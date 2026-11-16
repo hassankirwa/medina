@@ -1,6 +1,6 @@
 # Implementation status
 
-Current increment: 0 (foundation), complete pending first CI run on GitHub
+Current increment: 0 (foundation), complete; CI green on PR #1
 
 Workflow delivered: a developer starts Postgres, runs migrations, API and worker, checks health and readiness, views the generated OpenAPI, and runs the CI checks locally.
 
@@ -23,7 +23,7 @@ Tests/checks actually run and results (2026-11-16, macOS, Postgres 17):
 - Same test suite against Homebrew Postgres 17 (port 5432): all passed
 - `cargo audit`: clean, with one documented lockfile-only ignore (`.cargo/audit.toml`)
 - Manual smoke test of the real binaries: migrate, API health/ready/404, worker dead-lettered an unknown job kind, both exited 0 on SIGTERM
-- GitHub Actions: not yet run (runs on push)
+- GitHub Actions on PR #1: `check` passed (3m02s), `audit` passed (19s)
 
 Evidence/demo commands: see [../README.md](../README.md) quick start.
 

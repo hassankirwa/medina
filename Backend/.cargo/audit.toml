@@ -1,0 +1,9 @@
+# Each ignore needs a reason and a review date.
+[advisories]
+ignore = [
+    # libsqlite3-sys (SQLite CVE). Present in Cargo.lock only through sqlx's optional
+    # sqlite driver; never compiled (`cargo tree -i libsqlite3-sys --target all -e all`
+    # prints nothing). We use Postgres only. Remove when sqlx ships libsqlite3-sys >= 0.39.
+    # Reviewed 2026-11-16.
+    "RUSTSEC-2026-0459",
+]

@@ -1,0 +1,50 @@
+name: backend-ci
+
+on:
+  push:
+    branches: [main]
+    paths: ["Backend/**", ".github/workflows/ci.yml"]
+  pull_request:
+    paths: ["Backend/**", ".github/workflows/ci.yml"]
+
+defaults:
+  run:
+    working-directory: Backend
+
+env:
+  CARGO_TERM_COLOR: always
+  DATABASE_URL: postgres://medina:medina_ci@localhost:5432/medina_ci
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: medina
+          POSTGRES_PASSWORD: medina_ci
+          POSTGRES_DB: medina_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U medina -d medina_ci"
+          --health-interval 2s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned toolchain (rust-toolchain.toml)
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Backend
+      - name: Run checks (fmt, clippy, migrate, tests, OpenAPI drift)
+        run: ./scripts/check.sh
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - name: Dependency vulnerability audit
+        run: cargo audit

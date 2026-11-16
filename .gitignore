@@ -1,0 +1,12 @@
+.DS_Store
+# Rust
+/Backend/target/
+**/target/
+# Env / secrets
+.env
+.env.*
+!.env.example
+# Editors
+.vscode/
+.idea/
+*.swp

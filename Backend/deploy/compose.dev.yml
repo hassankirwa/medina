@@ -1,4 +1,5 @@
-# Local development database only. Not a production deployment.
+# Local development only: Postgres and a Keycloak realm with synthetic users.
+# Not a production deployment. Credentials here are dev-only placeholders.
 name: medina-dev
 services:
   postgres:
@@ -16,5 +17,29 @@ services:
       interval: 2s
       timeout: 3s
       retries: 20
+
+  # Realm `medina` is imported from deploy/keycloak/medina-realm.json on first start
+  # (dev-file storage; `docker compose down -v` resets it).
+  # Admin console: http://localhost:8180/admin (admin / admin_dev_only).
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.0
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin_dev_only
+      # Fixed public URL so the token issuer is always http://localhost:8180/realms/medina.
+      KC_HOSTNAME: http://localhost:8180
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8180:8080"
+    volumes:
+      - ./keycloak:/opt/keycloak/data/import:ro
+      - medina-keycloak:/opt/keycloak/data
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
 volumes:
   medina-pg:
+  medina-keycloak:

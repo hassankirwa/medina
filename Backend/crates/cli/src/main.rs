@@ -1,9 +1,16 @@
 //! Operator CLI. Uses the same application services and migrations as the API.
+//! Every write is audited with actor type `operator_cli`.
 
-use anyhow::Context;
-use clap::{Parser, Subcommand};
-use medina_infrastructure::config::DatabaseConfig;
-use medina_infrastructure::postgres::{self, MIGRATOR};
+mod seed;
+
+use anyhow::{Context, bail};
+use clap::{Parser, Subcommand, ValueEnum};
+use medina_application::context::{Actor, CommandMeta};
+use medina_application::identity::members::{self, AccessInput};
+use medina_application::ports::store::OrganizationStore;
+use medina_domain::organization::Code;
+use medina_infrastructure::config::{AppEnv, DatabaseConfig};
+use medina_infrastructure::postgres::{self, MIGRATOR, PgDirectory};
 
 #[derive(Parser)]
 #[command(name = "medina", about = "Medina backend operations", version)]
@@ -21,6 +28,21 @@ enum Command {
     },
     /// Print the OpenAPI document as JSON.
     Openapi,
+    /// Organization bootstrap.
+    Org {
+        #[command(subcommand)]
+        action: OrgAction,
+    },
+    /// User bootstrap (normally done through the API by an administrator).
+    User {
+        #[command(subcommand)]
+        action: UserAction,
+    },
+    /// Development-only helpers. Refused unless APP_ENV=development.
+    Dev {
+        #[command(subcommand)]
+        action: DevAction,
+    },
 }
 
 #[derive(Subcommand)]
@@ -29,6 +51,65 @@ enum MigrateAction {
     Run,
     /// List migrations and whether each is applied.
     Status,
+}
+
+#[derive(Subcommand)]
+enum OrgAction {
+    /// Create an organization.
+    Create {
+        #[arg(long)]
+        code: String,
+        #[arg(long)]
+        name: String,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum BranchScopeArg {
+    All,
+    None,
+}
+
+#[derive(Subcommand)]
+enum UserAction {
+    /// Invite a user by email (e.g. the first system administrator). They gain access at
+    /// their first Keycloak sign-in with that verified email.
+    Invite {
+        #[arg(long)]
+        org: String,
+        #[arg(long)]
+        email: String,
+        #[arg(long)]
+        name: String,
+        /// Role code; repeat for several roles.
+        #[arg(long = "role", required = true)]
+        roles: Vec<String>,
+        /// Branch scope: `all` branches or `none` (grant branches later through the API).
+        #[arg(long, value_enum, default_value = "none")]
+        branches: BranchScopeArg,
+    },
+}
+
+#[derive(Subcommand)]
+enum DevAction {
+    /// Create a synthetic organization, branches, locations and users matching the dev
+    /// Keycloak realm. Safe to re-run.
+    Seed,
+}
+
+fn operator() -> Actor {
+    let label = std::env::var("USER").unwrap_or_else(|_| "unknown".into());
+    Actor::OperatorCli {
+        label: format!("cli:{label}"),
+    }
+}
+
+async fn directory() -> anyhow::Result<PgDirectory> {
+    let db = DatabaseConfig::from_env()?;
+    let pool = postgres::connect(&db)
+        .await
+        .context("cannot connect to database")?;
+    Ok(PgDirectory::new(pool))
 }
 
 #[tokio::main]
@@ -65,6 +146,57 @@ async fn main() -> anyhow::Result<()> {
                 }
             }
             pool.close().await;
+        }
+        Command::Org {
+            action: OrgAction::Create { code, name },
+        } => {
+            let store = directory().await?;
+            let code = Code::parse("code", &code)?;
+            let name = medina_domain::organization::display_name("name", &name)?;
+            let org = store.create_organization(&code, &name, &operator()).await?;
+            println!("created organization {} ({})", org.code, org.id);
+        }
+        Command::User {
+            action:
+                UserAction::Invite {
+                    org,
+                    email,
+                    name,
+                    roles,
+                    branches,
+                },
+        } => {
+            let store = directory().await?;
+            let Some(org) = store.find_organization(&org).await? else {
+                bail!("organization {org} not found");
+            };
+            let meta = CommandMeta {
+                organization_id: org.id,
+                actor: operator(),
+                request_id: None,
+                idempotency: None,
+            };
+            let access = AccessInput {
+                roles,
+                all_branches: matches!(branches, BranchScopeArg::All),
+                branch_ids: vec![],
+            };
+            let member = members::invite_member(&store, &meta, &email, &name, &access).await?;
+            println!(
+                "invited {} to {} with roles [{}] (user {})",
+                member.email,
+                org.code,
+                member.roles.join(", "),
+                member.user_id
+            );
+        }
+        Command::Dev {
+            action: DevAction::Seed,
+        } => {
+            if AppEnv::from_env()? != AppEnv::Development {
+                bail!("refusing to seed: APP_ENV must be 'development'");
+            }
+            seed::run(&directory().await?, &operator()).await?;
         }
     }
     Ok(())

@@ -1,7 +1,11 @@
 //! PostgreSQL pool, migrations and adapters.
 
+mod audit;
+mod identity;
 pub mod jobs;
+mod organization;
 pub mod readiness;
+mod support;
 
 use sqlx::migrate::Migrator;
 pub use sqlx::postgres::PgPool;
@@ -11,6 +15,18 @@ use crate::config::DatabaseConfig;
 
 /// Migrations embedded at compile time. Applied by `medina migrate run`, never at API startup.
 pub static MIGRATOR: Migrator = sqlx::migrate!("../../migrations");
+
+/// Postgres implementation of the organization, identity and audit stores.
+#[derive(Clone)]
+pub struct PgDirectory {
+    pool: PgPool,
+}
+
+impl PgDirectory {
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+}
 
 /// Lazily connecting pool: the API can start and report not-ready while the database is down.
 pub fn connect_lazy(config: &DatabaseConfig) -> Result<PgPool, sqlx::Error> {

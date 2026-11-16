@@ -1,0 +1,133 @@
+# Access model: roles, permissions and branch scope
+
+The tables between the GENERATED markers come from the migrated database: run `DATABASE_URL=... ./scripts/access_model.py` after changing roles. Migrations are the source of truth; a test (`permission_catalogue_matches_the_code`) keeps it equal to `medina_domain::identity::Permission`. Decisions behind this model: [ADR 0004](adr/0004-identity-strategy.md) and [ADR 0005](adr/0005-authorization-model.md).
+
+## How access is decided
+
+1. **Who you are**: Keycloak authenticates the person. The API checks the access token's signature, issuer, audience and lifetime, then finds the Medina user linked to the token's issuer and subject.
+2. **Which organization**: the user's active membership. A user in several organizations sends `X-Organization-Id`.
+3. **What you may do**: the union of your roles' permissions.
+4. **Where you may do it**: branch-scoped permissions work only at branches you are granted (or at every branch if you have `all_branches`). Organization-scoped permissions do not depend on branches.
+
+Access is loaded from the database on every request. A change (new role, removed branch, suspension) takes effect on the user's next request, without waiting for their token to expire.
+
+## Medina's teams
+
+Provided by the product owner (BD-25). Main and every branch use the same roles; **where** a person acts is set by their branch grants. More roles will be added as Medina supplies them.
+
+| Team | Role | At main | At a branch |
+| --- | --- | --- | --- |
+| Telesales team | `telesales_agent` | ✓ | ✓ |
+| Normal sales | `sales_clerk` | ✓ | ✓ |
+| Procurement | `procurement_officer` | ✓ (buying is central) | |
+| Finance team | `finance_officer` | ✓ | ✓ |
+| Warehouse team | `warehouse_operator` | ✓ | ✓ |
+| Receiving | `receiving_clerk` | ✓ | ✓ |
+| Verification | `receiving_verifier` | ✓ | ✓ |
+| Head of branch | `branch_manager` | ✓ (head of main) | ✓ |
+| Overall head / director | `director` | organization-wide | |
+
+Other roles kept from the PRD: `system_admin` (users, branches and sessions only), `sales_supervisor`, `catalogue_steward`, `stock_planner`, `quality_officer`, `branch_operator`, `auditor`.
+
+### Who approves what (maker–checker)
+
+| Action | Recorded or requested by | Approved by |
+| --- | --- | --- |
+| Goods received | Receiving clerk, warehouse | Receiving verifier, quality officer (release or hold) |
+| Purchase order | Procurement | Director |
+| Branch stock request | Head of branch, branch operator, planner | Head of **main** (`transfers.approve` is checked at the supplying branch), director |
+| Stock count variance | Counters (warehouse, branch operator, head of branch) | Head of that branch, director |
+| Adjustment, write-off | Head of branch | Director (approval rule in ADR 0007) |
+| Price override on an order | Telesales, sales clerk (request) | Sales supervisor, head of branch |
+| Pricing rules (2% / 10% …) | Finance | Director (settings approval, ADR 0007) |
+| Replenishment suggestions | Stock planner | Director |
+| Legacy import | Catalogue steward approves the mapping | Director commits |
+
+Where one role holds both sides (e.g. a head of branch can record a count and approve counts), the workflow refuses approval by the same person who recorded the document. That is the no-self-approval rule in ADR 0007, enforced per document.
+
+<!-- GENERATED: roles and permissions -->
+
+## Roles
+
+| Role | Code | Responsibilities |
+| --- | --- | --- |
+| System administrator | `system_admin` | User access, branch setup, configuration. Cannot post stock or erase history. |
+| Director | `director` | Overall head: organization-wide approvals and read access to every branch |
+| Head of branch | `branch_manager` | Runs a branch (or main): approves its counts, adjustments, transfers and sales exceptions |
+| Telesales agent | `telesales_agent` | Customer lookup, quotes, orders and callbacks in assigned branches |
+| Sales clerk | `sales_clerk` | Counter and walk-in sales at their branch |
+| Sales supervisor | `sales_supervisor` | Commercial exceptions, order approvals and price overrides |
+| Procurement officer | `procurement_officer` | Supplier records and draft purchase orders |
+| Finance officer | `finance_officer` | Customer and supplier accounts, payments, statements, pricing rules |
+| Warehouse operator | `warehouse_operator` | Pick, dispatch, count and receive |
+| Receiving clerk | `receiving_clerk` | Records goods that arrived: quantities, batches, expiry, condition |
+| Receiving verifier | `receiving_verifier` | Checks receipts against purchase order and supplier invoice; releases or holds stock |
+| Quality officer | `quality_officer` | Release, block and disposition stock |
+| Branch operator | `branch_operator` | Assigned branch stock, transfer requests and receipt |
+| Stock planner | `stock_planner` | Replenishment and supply recommendations |
+| Catalogue steward | `catalogue_steward` | Draft, review and approve products, SKUs and packaging |
+| Auditor | `auditor` | Read-only evidence; no mutation privileges |
+
+## Permission matrix
+
+Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `telesales_agent`, Sales = `sales_clerk`, Sup = `sales_supervisor`, Proc = `procurement_officer`, Fin = `finance_officer`, WH = `warehouse_operator`, Recv = `receiving_clerk`, Verif = `receiving_verifier`, QA = `quality_officer`, BrOp = `branch_operator`, Plan = `stock_planner`, Cat = `catalogue_steward`, Aud = `auditor`.
+
+| Permission | Scope | Admin | Dir | Head | Tele | Sales | Sup | Proc | Fin | WH | Recv | Verif | QA | BrOp | Plan | Cat | Aud |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `accounts.read` | organization |  | ✓ |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
+| `audit.read` | organization | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `catalogue.approve` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |
+| `catalogue.draft` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |
+| `catalogue.read` | organization |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `identity.session.revoke` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `identity.user.manage` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `identity.user.read` | organization | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `imports.approve` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |
+| `imports.commit` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `organization.branch.manage` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `planning.replenishment.run` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |  |
+| `planning.suggestion.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `pricing.manage` | organization |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |
+| `procurement.po.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `procurement.po.draft` | organization |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |
+| `procurement.po.read` | organization |  | ✓ |  |  |  |  | ✓ | ✓ |  | ✓ | ✓ |  |  | ✓ |  | ✓ |
+| `procurement.supplier.manage` | organization |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  |
+| `customers.manage` | branch |  |  | ✓ |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |
+| `customers.read` | branch |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |  |  |  |  | ✓ |
+| `inventory.adjust.post` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `inventory.batch.read` | branch |  | ✓ | ✓ |  |  | ✓ |  |  | ✓ |  | ✓ | ✓ | ✓ |  |  | ✓ |
+| `inventory.count.approve` | branch |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `inventory.count.post` | branch |  |  | ✓ |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |
+| `inventory.dispatch.post` | branch |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |
+| `inventory.issue.post` | branch |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  |
+| `inventory.pick` | branch |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |
+| `inventory.quality.release` | branch |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |
+| `inventory.receive.post` | branch |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |  |
+| `inventory.reserve` | branch |  |  |  | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |
+| `inventory.stock.read` | branch |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |
+| `inventory.writeoff.post` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `pricing.override` | branch |  |  | ✓ |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |
+| `pricing.quote` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |
+| `sales.callback.manage` | branch |  |  | ✓ | ✓ |  | ✓ |  |  |  |  |  |  |  |  |  |  |
+| `sales.order.approve_exception` | branch |  |  | ✓ |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |
+| `sales.order.confirm` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |
+| `sales.order.create` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |
+| `transfers.approve` | branch |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `transfers.dispatch` | branch |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |
+| `transfers.receive` | branch |  |  | ✓ |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |
+| `transfers.request` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |
+
+### Unassigned permissions
+
+None.
+
+<!-- END GENERATED -->
+
+## Safeguards
+
+- **No self-service escalation.** Users cannot change their own roles, branch scope or membership status.
+- **At least one user administrator.** A change that would leave the organization without an active, linked member holding `identity.user.manage` is refused (`409 INVALID_STATE`). Concurrent changes are serialized per organization.
+- **Hidden scope.** Branches outside your scope, and every record of another organization, return `404`, as if they did not exist. Branches in your organization that you can see but not act on return `403`.
+- **Database-enforced isolation.** Branch grants, locations and working branches use composite `(organization_id, id)` foreign keys, so a cross-organization reference is impossible even through direct SQL.
+- **Audited.** Every invitation, access change, suspension, session revocation, branch/location change and account link writes an append-only audit event recording the actor, Keycloak session, request ID and before/after values.
+

@@ -1,8 +1,11 @@
 use std::time::Duration;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, Request, StatusCode};
-use axum::routing::get;
+use axum::routing::{get, post, put};
+use medina_infrastructure::oidc::JwtVerifier;
+use medina_infrastructure::postgres::PgDirectory;
 use medina_infrastructure::postgres::readiness::PgReadiness;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::timeout::TimeoutLayer;
@@ -16,6 +19,42 @@ pub const REQUEST_ID_HEADER: &str = "x-request-id";
 #[derive(Clone)]
 pub struct AppState {
     pub readiness: PgReadiness,
+    /// Verifies Keycloak access tokens.
+    pub verifier: JwtVerifier,
+    /// Organization, identity and audit stores.
+    pub directory: PgDirectory,
+}
+
+/// JSON bodies above this size are rejected (413).
+const MAX_BODY_BYTES: usize = 256 * 1024;
+
+fn api_v1() -> Router<AppState> {
+    use routes::{audit, branches, me, users};
+    Router::new()
+        .route("/me", get(me::me))
+        .route("/me/branches", get(me::my_branches))
+        .route("/me/working-branch", put(me::select_working_branch))
+        .route("/me/sign-out", post(me::sign_out))
+        .route("/branches", get(branches::list).post(branches::create))
+        .route(
+            "/branches/{branch_id}",
+            get(branches::get).patch(branches::update),
+        )
+        .route(
+            "/branches/{branch_id}/locations",
+            get(branches::list_locations).post(branches::create_location),
+        )
+        .route("/roles", get(users::roles))
+        .route("/users", get(users::list).post(users::invite))
+        .route("/users/{user_id}", get(users::get))
+        .route("/users/{user_id}/access", put(users::set_access))
+        .route("/users/{user_id}/suspend", post(users::suspend))
+        .route("/users/{user_id}/reactivate", post(users::reactivate))
+        .route(
+            "/users/{user_id}/revoke-sessions",
+            post(users::revoke_sessions),
+        )
+        .route("/audit-events", get(audit::list))
 }
 
 pub fn router(state: AppState, request_timeout: Duration) -> Router {
@@ -25,8 +64,10 @@ pub fn router(state: AppState, request_timeout: Duration) -> Router {
         .route("/health/live", get(routes::health::live))
         .route("/health/ready", get(routes::health::ready))
         .route("/api-docs/openapi.json", get(openapi::serve))
+        .nest("/api/v1", api_v1())
         .fallback(errors::not_found)
         .with_state(state)
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         // Layers run outermost-last: request ID is assigned before tracing sees the request.
         .layer(TimeoutLayer::with_status_code(StatusCode::REQUEST_TIMEOUT, request_timeout))
         .layer(PropagateRequestIdLayer::new(request_id.clone()))
@@ -36,7 +77,8 @@ pub fn router(state: AppState, request_timeout: Duration) -> Router {
                 .get(REQUEST_ID_HEADER)
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("-");
-            tracing::info_span!("http", method = %req.method(), path = %req.uri().path(), request_id = %id)
+            tracing::info_span!("http", method = %req.method(), path = %req.uri().path(), request_id = %id,
+                user_id = tracing::field::Empty)
         }).on_response(DefaultOnResponse::new().level(Level::INFO).latency_unit(tower_http::LatencyUnit::Millis)))
         .layer(SetRequestIdLayer::new(request_id, MakeRequestUuid))
 }

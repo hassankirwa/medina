@@ -81,7 +81,7 @@ async fn unknown_route_returns_error_envelope_with_request_id(pool: PgPool) {
     assert_eq!(res.status(), StatusCode::NOT_FOUND);
     assert_eq!(res.headers()["x-request-id"], "test-req-123");
     let body = json(res).await;
-    assert_eq!(body["code"], "not_found");
+    assert_eq!(body["code"], "NOT_FOUND");
     assert_eq!(body["request_id"], "test-req-123");
     assert!(body["details"].is_object());
 }

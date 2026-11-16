@@ -1,6 +1,19 @@
 # Runbook: local development
 
-- **Start or stop the DB:** `docker compose -f deploy/compose.dev.yml up -d --wait` / `down`. Add `-v` to `down` to wipe data.
+- **Start or stop Postgres and Keycloak:** `docker compose -f deploy/compose.dev.yml up -d --wait` / `down`. Add `-v` to `down` to wipe data, including Keycloak's imported realm.
+- **Keycloak admin console:** http://localhost:8180/admin (`admin` / `admin_dev_only`), realm `medina`. Realm changes made in the console are lost on `down -v`; put lasting ones in `deploy/keycloak/medina-realm.json`. The realm is imported only when it does not already exist.
+- **Dev users:** `admin@`, `agent.a@`, `supervisor@`, `warehouse@`, `branch.b@`, `auditor@`, `head.a@`, `head.main@`, `director@`, `outsider@medina.test`, all with password `medina-dev-password`. `outsider` has no Medina access (shows `ACCOUNT_NOT_PROVISIONED`). Run `APP_ENV=development cargo run -p medina-cli -- dev seed` to create the matching Medina organization, branches and invitations.
+- **Get a token for curl** (dev realm only):
+  ```bash
+  TOKEN=$(curl -s -X POST http://localhost:8180/realms/medina/protocol/openid-connect/token \
+    -d grant_type=password -d client_id=medina-dev-tools \
+    -d username=admin@medina.test -d password=medina-dev-password | jq -r .access_token)
+  curl -s localhost:8080/api/v1/me -H "Authorization: Bearer $TOKEN" | jq
+  ```
+- **`401 UNAUTHENTICATED` with a fresh token:** check `OIDC_ISSUER_URL` matches the token's `iss` exactly (`http://localhost:8180/realms/medina`). Keycloak fixes it with `KC_HOSTNAME`.
+- **`403 ACCOUNT_NOT_PROVISIONED`:** the Keycloak user has no Medina invitation, or their Keycloak email is not verified or does not match the invited email.
+- **`/health/ready` reports `identity_provider: signing keys unavailable`:** Keycloak is down or `OIDC_JWKS_URL` is wrong. Every authenticated request fails closed until keys load.
+- **Locked out after failed logins:** Keycloak brute-force protection. Unlock in the admin console under Users → the user → "Brute force" or wait (up to 15 min).
 - **Port 5433 is in use:** change the host port in `deploy/compose.dev.yml` and in `DATABASE_URL`.
 - **`/health/ready` returns 503 with `schema: N pending migration(s)`:** run `cargo run -p medina-cli -- migrate run`.
 - **`/health/ready` returns 503 with `database: unreachable`:** the DB is down or `DATABASE_URL` is wrong. The API keeps running and recovers once the DB comes back.

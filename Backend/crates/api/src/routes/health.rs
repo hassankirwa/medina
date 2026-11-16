@@ -33,14 +33,17 @@ pub async fn live() -> Json<LiveResponse> {
     Json(LiveResponse { status: "ok" })
 }
 
-/// Database reachable and all migrations applied.
+/// Database reachable, all migrations applied, and identity-provider signing keys loaded.
 #[utoipa::path(get, path = "/health/ready", tag = "health",
     responses(
         (status = 200, body = ReadyResponse, description = "Ready to serve traffic"),
         (status = 503, body = ReadyResponse, description = "A required dependency is unavailable"),
     ))]
 pub async fn ready(State(state): State<AppState>) -> (StatusCode, Json<ReadyResponse>) {
-    let report = medina_application::health::readiness(&state.readiness).await;
+    let mut report = medina_application::health::readiness(&state.readiness).await;
+    let identity = state.verifier.check().await;
+    report.ready &= identity.ok;
+    report.checks.push(identity);
     let status = if report.ready {
         StatusCode::OK
     } else {

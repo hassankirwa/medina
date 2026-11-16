@@ -40,6 +40,30 @@ typed_id!(
     /// Durable background job.
     JobId
 );
+typed_id!(
+    /// Tenant boundary. Medina is the initial organization.
+    OrganizationId
+);
+typed_id!(
+    /// Main warehouse or branch.
+    BranchId
+);
+typed_id!(
+    /// Stock-holding place inside a branch (warehouse, store, bin, transit).
+    LocationId
+);
+typed_id!(
+    /// Medina user account (linked to an identity-provider subject).
+    UserId
+);
+typed_id!(
+    /// A user's membership of one organization.
+    MembershipId
+);
+typed_id!(
+    /// Append-only audit event.
+    AuditEventId
+);
 
 #[cfg(test)]
 mod tests {

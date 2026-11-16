@@ -2,25 +2,102 @@
 //!
 //! Tests use `#[sqlx::test]`, which creates an isolated database per test from
 //! `DATABASE_URL`. Tests fail (they are never skipped) when it is not set.
+//!
+//! Access tokens are signed with a test-only RSA key (`tests/fixtures/jwt`) and checked by
+//! the production verifier. There is no authentication bypass in test builds.
 
 use std::time::Duration;
 
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Request, Response};
+use axum::http::{Method, Request, Response, StatusCode};
 use http_body_util::BodyExt;
+use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header};
 use medina_api::{AppState, router};
+use medina_application::context::{Actor, CommandMeta};
+use medina_application::identity::members::{self, AccessInput};
+use medina_application::organization;
+use medina_application::ports::store::{Branch, Organization, OrganizationStore};
+use medina_domain::organization::{BranchKind, Code};
+use medina_domain::shared::ids::{BranchId, UserId};
+use medina_infrastructure::config::AuthConfig;
+use medina_infrastructure::oidc::JwtVerifier;
+use medina_infrastructure::postgres::PgDirectory;
 use medina_infrastructure::postgres::readiness::PgReadiness;
+use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
+
+pub const ISSUER: &str = "https://idp.test/realms/medina";
+pub const AUDIENCE: &str = "medina-api";
+pub const KID: &str = "test-key-1";
+
+const PRIVATE_KEY: &[u8] = include_bytes!("../../fixtures/jwt/TEST_ONLY_rs256_private.pem");
+const PUBLIC_KEY: &[u8] = include_bytes!("../../fixtures/jwt/TEST_ONLY_rs256_public.pem");
+pub const UNTRUSTED_PRIVATE_KEY: &[u8] =
+    include_bytes!("../../fixtures/jwt/TEST_ONLY_untrusted_private.pem");
+
+pub fn auth_config() -> AuthConfig {
+    AuthConfig {
+        issuer: ISSUER.into(),
+        audience: AUDIENCE.into(),
+        jwks_url: format!("{ISSUER}/protocol/openid-connect/certs"),
+        leeway: Duration::from_secs(5),
+    }
+}
+
+pub fn verifier() -> JwtVerifier {
+    let key = DecodingKey::from_rsa_pem(PUBLIC_KEY).expect("test public key");
+    JwtVerifier::with_static_keys(&auth_config(), vec![(KID.into(), Algorithm::RS256, key)])
+}
 
 pub fn app(pool: PgPool) -> Router {
     router(
         AppState {
-            readiness: PgReadiness::new(pool),
+            readiness: PgReadiness::new(pool.clone()),
+            verifier: verifier(),
+            directory: PgDirectory::new(pool),
         },
         Duration::from_secs(10),
     )
+}
+
+pub fn now() -> i64 {
+    time::OffsetDateTime::now_utc().unix_timestamp()
+}
+
+/// Claims shaped like a Keycloak access token. Modify fields to test rejections.
+pub fn claims(subject: &str, email: &str) -> Value {
+    let now = now();
+    json!({
+        "iss": ISSUER,
+        "aud": [AUDIENCE, "account"],
+        "sub": subject,
+        "typ": "Bearer",
+        "azp": "medina-web",
+        "iat": now,
+        "exp": now + 300,
+        "sid": format!("sid-{subject}"),
+        "email": email,
+        "email_verified": true,
+        "name": "Test User",
+    })
+}
+
+pub fn sign(claims: &Value) -> String {
+    sign_with(claims, PRIVATE_KEY, KID)
+}
+
+pub fn sign_with(claims: &Value, private_pem: &[u8], kid: &str) -> String {
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some(kid.into());
+    let key = EncodingKey::from_rsa_pem(private_pem).expect("test private key");
+    jsonwebtoken::encode(&header, claims, &key).expect("sign token")
+}
+
+/// Token for a Keycloak user with this subject and verified email.
+pub fn token_for(subject: &str, email: &str) -> String {
+    sign(&claims(subject, email))
 }
 
 pub async fn get(app: Router, path: &str) -> Response<Body> {
@@ -35,12 +112,244 @@ pub async fn send(app: Router, request: Request<Body>) -> Response<Body> {
     app.oneshot(request).await.expect("infallible router")
 }
 
-pub async fn json(response: Response<Body>) -> serde_json::Value {
+pub async fn json(response: Response<Body>) -> Value {
     let bytes = response
         .into_body()
         .collect()
         .await
         .expect("body")
         .to_bytes();
+    if bytes.is_empty() {
+        return Value::Null;
+    }
     serde_json::from_slice(&bytes).expect("JSON body")
+}
+
+/// An authenticated API call. Returns status and JSON body (`Null` when empty).
+pub struct Call<'a> {
+    method: Method,
+    path: String,
+    token: Option<&'a str>,
+    body: Option<Value>,
+    headers: Vec<(String, String)>,
+}
+
+impl<'a> Call<'a> {
+    pub fn new(method: Method, path: impl Into<String>) -> Self {
+        Self {
+            method,
+            path: path.into(),
+            token: None,
+            body: None,
+            headers: vec![],
+        }
+    }
+    pub fn get(path: impl Into<String>) -> Self {
+        Self::new(Method::GET, path)
+    }
+    pub fn post(path: impl Into<String>) -> Self {
+        Self::new(Method::POST, path)
+    }
+    pub fn put(path: impl Into<String>) -> Self {
+        Self::new(Method::PUT, path)
+    }
+    pub fn patch(path: impl Into<String>) -> Self {
+        Self::new(Method::PATCH, path)
+    }
+    pub fn token(mut self, token: &'a str) -> Self {
+        self.token = Some(token);
+        self
+    }
+    pub fn json(mut self, body: Value) -> Self {
+        self.body = Some(body);
+        self
+    }
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.into(), value.into()));
+        self
+    }
+    pub fn idempotency(self, key: &str) -> Self {
+        self.header("Idempotency-Key", key)
+    }
+
+    pub async fn send(self, app: &Router) -> (StatusCode, Value) {
+        let mut builder = Request::builder().method(self.method).uri(&self.path);
+        if let Some(token) = self.token {
+            builder = builder.header("authorization", format!("Bearer {token}"));
+        }
+        for (name, value) in &self.headers {
+            builder = builder.header(name.as_str(), value.as_str());
+        }
+        let request = match self.body {
+            Some(body) => builder
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string())),
+            None => builder.body(Body::empty()),
+        }
+        .expect("request");
+        let response = send(app.clone(), request).await;
+        let status = response.status();
+        (status, json(response).await)
+    }
+}
+
+/// Two organizations with branches and users, created through application services.
+pub struct World {
+    pub app: Router,
+    pub directory: PgDirectory,
+    pub org: Organization,
+    pub main: Branch,
+    pub br_a: Branch,
+    pub br_b: Branch,
+    /// Another organization and its branch: must never be reachable from `org`.
+    pub other_org: Organization,
+    pub other_branch: Branch,
+}
+
+/// A user in `World`, with a token that links them on first use.
+pub struct TestUser {
+    pub email: String,
+    pub subject: String,
+    pub token: String,
+}
+
+impl TestUser {
+    pub fn new(email: &str) -> Self {
+        let subject = format!("kc-{}", uuid::Uuid::new_v4());
+        Self {
+            token: token_for(&subject, email),
+            email: email.into(),
+            subject,
+        }
+    }
+
+    /// Link the user (first request) and return their Medina user ID.
+    pub async fn user_id(&self, app: &Router) -> UserId {
+        let (status, body) = Call::get("/api/v1/me").token(&self.token).send(app).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        UserId::from_uuid(
+            body["user_id"]
+                .as_str()
+                .expect("user_id")
+                .parse()
+                .expect("uuid"),
+        )
+    }
+}
+
+pub fn operator() -> Actor {
+    Actor::OperatorCli {
+        label: "e2e".into(),
+    }
+}
+
+fn meta(org: &Organization) -> CommandMeta {
+    CommandMeta {
+        organization_id: org.id,
+        actor: operator(),
+        request_id: None,
+        idempotency: None,
+    }
+}
+
+async fn org_with_branches(
+    dir: &PgDirectory,
+    code: &str,
+    branches: &[(&str, BranchKind)],
+) -> (Organization, Vec<Branch>) {
+    let org = dir
+        .create_organization(
+            &Code::parse("code", code).expect("code"),
+            &format!("{code} (test)"),
+            &operator(),
+        )
+        .await
+        .expect("org");
+    let mut out = vec![];
+    for (code, kind) in branches {
+        out.push(
+            organization::create_branch(
+                dir,
+                &meta(&org),
+                code,
+                &format!("{code} (test)"),
+                *kind,
+                None,
+            )
+            .await
+            .expect("branch"),
+        );
+    }
+    (org, out)
+}
+
+impl World {
+    pub async fn new(pool: PgPool) -> Self {
+        let directory = PgDirectory::new(pool.clone());
+        let (org, mut b) = org_with_branches(
+            &directory,
+            "MEDINA",
+            &[
+                ("MAIN", BranchKind::MainWarehouse),
+                ("BR-A", BranchKind::Branch),
+                ("BR-B", BranchKind::Branch),
+            ],
+        )
+        .await;
+        let (other_org, mut ob) = org_with_branches(
+            &directory,
+            "OTHER",
+            &[("O-MAIN", BranchKind::MainWarehouse)],
+        )
+        .await;
+        let br_b = b.pop().expect("BR-B");
+        let br_a = b.pop().expect("BR-A");
+        let main = b.pop().expect("MAIN");
+        Self {
+            app: app(pool),
+            directory,
+            org,
+            main,
+            br_a,
+            br_b,
+            other_branch: ob.pop().expect("O-MAIN"),
+            other_org,
+        }
+    }
+
+    /// Invite a user into `org` (as the CLI operator) and return a signed-in test user.
+    pub async fn user(&self, email: &str, roles: &[&str], branches: &[BranchId]) -> TestUser {
+        self.user_in(&self.org, email, roles, branches).await
+    }
+
+    pub async fn user_in(
+        &self,
+        org: &Organization,
+        email: &str,
+        roles: &[&str],
+        branches: &[BranchId],
+    ) -> TestUser {
+        let access = AccessInput {
+            roles: roles.iter().map(|r| (*r).to_owned()).collect(),
+            all_branches: false,
+            branch_ids: branches.to_vec(),
+        };
+        members::invite_member(&self.directory, &meta(org), email, "Test User", &access)
+            .await
+            .expect("invite");
+        TestUser::new(email)
+    }
+
+    /// A system administrator with all-branch scope.
+    pub async fn admin(&self, email: &str) -> TestUser {
+        let access = AccessInput {
+            roles: vec!["system_admin".into()],
+            all_branches: true,
+            branch_ids: vec![],
+        };
+        members::invite_member(&self.directory, &meta(&self.org), email, "Admin", &access)
+            .await
+            .expect("invite admin");
+        TestUser::new(email)
+    }
 }

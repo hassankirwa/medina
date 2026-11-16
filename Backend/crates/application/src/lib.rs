@@ -1,6 +1,13 @@
 //! Use cases, authorization orchestration and transaction boundaries.
 //! Depends on `medina-domain`; infrastructure implements the ports defined here.
 
+pub mod audit;
+pub mod context;
+pub mod error;
 pub mod health;
+pub mod identity;
 pub mod jobs;
+pub mod organization;
 pub mod ports;
+
+pub use error::{AppError, AppResult};

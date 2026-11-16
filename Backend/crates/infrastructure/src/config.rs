@@ -49,6 +49,26 @@ pub struct WorkerConfig {
     pub heartbeat: Duration,
 }
 
+/// Deployment environment. Anything other than `development` fails closed: plain-HTTP
+/// identity-provider URLs and development seeding are refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppEnv {
+    Development,
+    Production,
+}
+
+/// OIDC resource-server settings (Keycloak realm, ADR 0004).
+#[derive(Debug, Clone)]
+pub struct AuthConfig {
+    /// Exact `iss` claim, e.g. `https://id.example.com/realms/medina`.
+    pub issuer: String,
+    /// Required `aud` entry in access tokens.
+    pub audience: String,
+    pub jwks_url: String,
+    /// Clock skew tolerated on `exp`/`nbf`/`iat`.
+    pub leeway: Duration,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct LogConfig {
     pub format: LogFormat,
@@ -165,6 +185,68 @@ impl WorkerConfig {
     }
 }
 
+impl AppEnv {
+    pub fn from_env() -> Result<Self, ConfigError> {
+        Self::from_lookup(&env_lookup)
+    }
+
+    pub fn from_lookup(get: Lookup<'_>) -> Result<Self, ConfigError> {
+        match get("APP_ENV").as_deref().map(str::trim) {
+            None | Some("production") => Ok(AppEnv::Production),
+            Some("development") => Ok(AppEnv::Development),
+            Some(other) => Err(ConfigError::Invalid {
+                name: "APP_ENV",
+                reason: format!("expected 'development' or 'production', got '{other}'"),
+            }),
+        }
+    }
+}
+
+fn http_url(name: &'static str, raw: &str, env: AppEnv) -> Result<String, ConfigError> {
+    let url = raw.trim().trim_end_matches('/').to_owned();
+    let secure = url.starts_with("https://");
+    let plain = url.starts_with("http://");
+    match (secure, plain, env) {
+        (true, _, _) | (_, true, AppEnv::Development) => Ok(url),
+        (false, true, AppEnv::Production) => Err(ConfigError::Invalid {
+            name,
+            reason: "must use https:// outside APP_ENV=development".into(),
+        }),
+        _ => Err(ConfigError::Invalid {
+            name,
+            reason: "must be an http(s) URL".into(),
+        }),
+    }
+}
+
+impl AuthConfig {
+    pub fn from_env(env: AppEnv) -> Result<Self, ConfigError> {
+        Self::from_lookup(&env_lookup, env)
+    }
+
+    pub fn from_lookup(get: Lookup<'_>, env: AppEnv) -> Result<Self, ConfigError> {
+        let issuer = http_url("OIDC_ISSUER_URL", &required(get, "OIDC_ISSUER_URL")?, env)?;
+        let jwks_url = match get("OIDC_JWKS_URL") {
+            Some(raw) => http_url("OIDC_JWKS_URL", &raw, env)?,
+            None => format!("{issuer}/protocol/openid-connect/certs"),
+        };
+        let audience = get("OIDC_AUDIENCE").unwrap_or_else(|| "medina-api".into());
+        let leeway_secs: u64 = parsed(get, "OIDC_CLOCK_LEEWAY_SECS", 30)?;
+        if leeway_secs > 300 {
+            return Err(ConfigError::Invalid {
+                name: "OIDC_CLOCK_LEEWAY_SECS",
+                reason: "must be at most 300".into(),
+            });
+        }
+        Ok(Self {
+            issuer,
+            audience: audience.trim().to_owned(),
+            jwks_url,
+            leeway: Duration::from_secs(leeway_secs),
+        })
+    }
+}
+
 impl LogConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(&env_lookup)
@@ -253,6 +335,43 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn app_env_defaults_to_production() {
+        assert_eq!(
+            AppEnv::from_lookup(&lookup(&[])).unwrap(),
+            AppEnv::Production
+        );
+        assert!(AppEnv::from_lookup(&lookup(&[("APP_ENV", "dev")])).is_err());
+    }
+
+    #[test]
+    fn auth_derives_keycloak_jwks_url() {
+        let cfg = AuthConfig::from_lookup(
+            &lookup(&[("OIDC_ISSUER_URL", "https://id.example.test/realms/medina/")]),
+            AppEnv::Production,
+        )
+        .unwrap();
+        assert_eq!(cfg.issuer, "https://id.example.test/realms/medina");
+        assert_eq!(
+            cfg.jwks_url,
+            "https://id.example.test/realms/medina/protocol/openid-connect/certs"
+        );
+        assert_eq!(cfg.audience, "medina-api");
+    }
+
+    #[test]
+    fn plain_http_issuer_only_in_development() {
+        let pairs = [("OIDC_ISSUER_URL", "http://localhost:8180/realms/medina")];
+        assert!(AuthConfig::from_lookup(&lookup(&pairs), AppEnv::Production).is_err());
+        assert!(AuthConfig::from_lookup(&lookup(&pairs), AppEnv::Development).is_ok());
+    }
+
+    #[test]
+    fn issuer_is_required() {
+        let err = AuthConfig::from_lookup(&lookup(&[]), AppEnv::Development).unwrap_err();
+        assert!(matches!(err, ConfigError::Missing("OIDC_ISSUER_URL")));
     }
 
     #[test]

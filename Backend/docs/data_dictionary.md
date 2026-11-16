@@ -15,3 +15,91 @@ Durable background jobs. See ADR 0003.
 | locked_by / lease_expires_at | text / timestamptz | Set only while `running` (CHECK enforced) |
 | last_error | text | Last failure message, truncated to 2000 chars |
 | finished_at | timestamptz | Set only when `succeeded` or `dead` (CHECK enforced) |
+
+## Organization structure (increment 1)
+
+### organizations
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id | uuid | UUIDv7 |
+| code | text, unique | `A-Z0-9_-`, up to 20 characters, e.g. `MEDINA` |
+| name | text | Display name |
+| active | bool | Inactive organizations authenticate no one |
+| version | int | Optimistic-concurrency version |
+
+### branches
+| Column | Type | Meaning |
+| --- | --- | --- |
+| organization_id | uuid | Owner; `(organization_id, id)` is the target of composite FKs |
+| code | text | Unique per organization, immutable, upper-case |
+| kind | branch_kind | `main_warehouse` (at most one per organization, partial unique index) or `branch` |
+| timezone | text | IANA zone for business-day boundaries, validated against `pg_timezone_names`; default `Africa/Nairobi` |
+| active | bool | Inactive branches disappear from workspaces; history is kept |
+| version | int | Optimistic-concurrency version (`expected_version` on edits) |
+
+### locations
+| Column | Type | Meaning |
+| --- | --- | --- |
+| branch_id | uuid | Composite FK `(organization_id, branch_id)` |
+| parent_location_id | uuid, nullable | Composite FK `(organization_id, branch_id, parent_location_id)`: parent must be in the same branch |
+| code | text | Unique per organization, `A-Z0-9_.-`, up to 40 characters |
+| location_type | location_type | `warehouse`, `store`, `bin`, `transit`. Transit is a location type, not a stock bucket |
+
+## Identity and access (increment 1)
+
+### users
+| Column | Type | Meaning |
+| --- | --- | --- |
+| email | text | Unique case-insensitively. Used once, to claim an invitation |
+| idp_issuer / idp_subject | text | Keycloak issuer and subject; unique pair; null until the first sign-in |
+| status | user_status | `invited` (not linked) → `active` (linked) · `disabled` (blocked everywhere). CHECKs tie status to the link columns |
+| sessions_revoked_before | timestamptz | Tokens with `iat` at or before this are rejected |
+| linked_at | timestamptz | When the Keycloak account was linked |
+
+### memberships
+| Column | Type | Meaning |
+| --- | --- | --- |
+| organization_id, user_id | uuid | Unique pair |
+| status | membership_status | `active` or `suspended` |
+| all_branches | bool | Branch scope covers every branch, including future ones |
+| working_branch_id | uuid, nullable | Selected branch; composite FK; re-validated on read |
+| version | int | Required to change access or status |
+
+### membership_roles / branch_grants
+A membership's roles, and its explicit branch grants. Both carry `organization_id` with composite FKs, so a grant to another organization's branch is rejected by the database.
+
+### permissions / roles / role_permissions
+Seeded by migration. `permissions.scope` is `organization` or `branch`. See [access_model.md](access_model.md).
+
+### revoked_sessions
+| Column | Type | Meaning |
+| --- | --- | --- |
+| idp_issuer, session_id | text | PK. Keycloak `sid` signed out through the API |
+| user_id | uuid | Whose session |
+| expires_at | timestamptz | `revoked_at + 30 days`; rows after this may be pruned |
+
+## Platform (increment 1)
+
+### audit_events (append-only)
+UPDATE, DELETE and TRUNCATE are rejected by triggers.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id | uuid | UUIDv7 (time-ordered; used as the pagination cursor) |
+| organization_id | uuid | Scope |
+| actor_type | actor_type | `user`, `service` or `operator_cli` |
+| actor_user_id / actor_label | uuid / text | User actor, or a label such as `cli:alice` |
+| session_id | text | Keycloak `sid` of the acting user |
+| action | text | e.g. `identity.member.access_changed`, `organization.branch.created` |
+| object_type / object_id | text / uuid | Subject of the action |
+| reason | text | Operator-supplied reason, where the command takes one |
+| changes | jsonb | Safe before/after values. Never tokens or secrets |
+| request_id | text | Correlates with the `x-request-id` response header and logs |
+
+### idempotency_records
+| Column | Type | Meaning |
+| --- | --- | --- |
+| organization_id, scope, key | | PK. `scope` names the operation (e.g. `branches.create`) |
+| request_hash | text | SHA-256 of operation, path target and canonical JSON body |
+| actor_user_id | uuid | The key belongs to this user; another user reusing it gets a conflict |
+| response | jsonb | Stored result, replayed on retry. Null only inside the claiming transaction |

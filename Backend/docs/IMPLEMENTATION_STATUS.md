@@ -8,6 +8,7 @@ One row per work session (AGENTS.md). Step IDs refer to the plan files linked be
 | Date | Author | Time worked | Steps | What changed | Checks |
 | --- | --- | --- | --- | --- | --- |
 | 2026-11-18 | Braison (`notbraison`) | planning session, ended ~13:45 EAT | 2a.0 | Read the KB and increment 1 code. Wrote the increment 2 plan (slices 2a–2d) in `docs/braison/`, this status entry and the work-log rule in AGENTS.md. No code. | None needed (docs only) |
+| 2026-11-18 | Braison (`notbraison`) | short session, ~14:00 EAT | 2a.1 | Q1–Q5 accepted as proposed and recorded in ADR 0009. `planning_design.md` §15 states what planning relies on from the catalogue. 2a plan and tracker updated. No code. | None needed (docs only) |
 
 ## Increment 2: catalogue and migration staging (in progress)
 
@@ -35,7 +36,7 @@ One row per work session (AGENTS.md). Step IDs refer to the plan files linked be
 
 **Gate (PRD §12):** approved synthetic products are found by code, brand, alias and barcode. Ambiguous products and units remain in review. Identical descriptions do not auto-merge. Reimport does not create duplicates. No opening balances are posted. Test coverage matches increment 1's categories (see the plan's test standard).
 
-**Open before 2a code:** questions Q1–Q5 in the 2a plan. **Open before 2d:** the legacy workbook (not in the repo) and a new `imports.stage` permission.
+**Decided:** 2a design questions Q1–Q5, accepted 2026-11-18 ([ADR 0009](adr/0009-catalogue-identity-and-approval.md)). **Open before 2d:** the legacy workbook (not in the repo) and a new `imports.stage` permission.
 
 ## Increment 1: organization, identity and access
 
@@ -121,6 +122,7 @@ Migration `20261116000003_medina_roles.sql` adds Medina's team roles (BD-25): `s
 - ADR 0006 (accepted): local-first operation, with one node per site including main, and sync to a cloud hub.
 - ADR 0007 (proposed): governed settings with comments and maker–checker approval. To be built before increment 4.
 - ADR 0008 (accepted): replenishment and purchasing policy, designed in [planning_design.md](planning_design.md).
+- ADR 0009 (accepted 2026-11-18): catalogue identity and approval (one lifecycle for all catalogue records, approver ≠ submitter, frozen approved identity, product kinds, duplicates flagged not merged).
 - Increment 3 must keep daily available-stock history; increment 5 must record lost demand. Both are needed by planning.
 
 ## Next increment and dependencies

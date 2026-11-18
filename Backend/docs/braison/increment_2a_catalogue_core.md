@@ -7,8 +7,10 @@ A catalogue steward records ingredients, manufacturers and brands, then drafts a
 
 Hierarchy: `Ingredient → Formulation (+ formulation_ingredients) → Product (+ manufacturer, brand) → SKU`. Batches and balances come in increment 3.
 
-## Open questions (step 2a.1, decide before code)
-| # | Question | Proposal |
+## Design decisions (step 2a.1)
+**Decided 2026-11-18** by Braison: all five proposals accepted as written. Recorded in [ADR 0009](../adr/0009-catalogue-identity-and-approval.md). Shared with the lead dev for review; an objection reopens the ADR.
+
+| # | Question | Decision |
 | --- | --- | --- |
 | Q1 | Do ingredients, manufacturers and brands need draft/approve too, or only formulation, product and SKU? | Same lifecycle for all six. One generic state machine, so the cost is small and nothing unreviewed reaches a SKU |
 | Q2 | Lifecycle states | `draft → in_review → approved → inactive`; `in_review → draft` on reject (comment required). PRD calls `in_review` "reviewed" |

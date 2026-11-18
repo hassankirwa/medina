@@ -1,0 +1,19 @@
+# ADR 0009: Catalogue identity and approval
+
+Status: accepted (2026-11-18, Braison; shared with the lead dev for review). Plan: [increment 2a](../braison/increment_2a_catalogue_core.md).
+
+## Decision
+1. **One lifecycle for every catalogue record.** Ingredients, manufacturers, brands, formulations, products and SKUs all go `draft → in_review → approved → inactive`. A reject sends `in_review` back to `draft` and needs a comment. One state machine in the domain serves all six, so nothing unreviewed can sit under an approved SKU.
+2. **Four-eyes approval.** The approver must differ from the submitter. This is checked in the application and by a database CHECK. `catalogue_steward` holds both `catalogue.draft` and `catalogue.approve`, so the permission model alone cannot enforce it. When ADR 0007's approval rules are built, this hard rule becomes the default rule for catalogue keys.
+3. **Approved identity is frozen.** After approval, identity fields (ingredients and strengths, dosage form, route, release type, manufacturer, brand, base unit) cannot change. A change means a new SKU or a new version. Non-identity fields (display label, notes) can be edited with `expected_version`.
+4. **Product kinds.** `medicine` requires a formulation. `device` forbids one and carries device attributes (capacity, size, gauge, sterility). `other` is for remaining goods. No ingredients are invented for non-medicines.
+5. **Duplicates are flagged, never merged.** A normalized identity key raises a duplicate flag that a person resolves (`not_duplicate` or `duplicate`) before approval.
+
+## Why
+Medicine identity is the base for search, pricing, stock and planning (PRD §7, `KB/doc.md` §2). A wrong identity or silent merge would spread into every later module. Reviewing every level and freezing approved identity keeps history and stock postings interpretable.
+
+## Consequences
+- Catalogue onboarding needs two people. A one-person site cannot approve its own catalogue changes.
+- Operational queries (search, stock, sales, planning) use approved records only; an inactive SKU stays readable for history.
+- Increment 3 can rely on a SKU's base unit never changing after approval.
+- Planning (ADR 0008) keys every number to an approved SKU; see [planning_design.md](../planning_design.md) §15.

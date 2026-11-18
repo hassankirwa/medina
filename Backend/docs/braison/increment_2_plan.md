@@ -24,7 +24,7 @@ Status: `todo` → `doing` → `done`. Update this table in the same commit as t
 | Step | What | Status |
 | --- | --- | --- |
 | 2a.0 | Plan, status entry and AGENTS rule | done |
-| 2a.1 | Decide open questions Q1–Q5 with the lead dev | todo |
+| 2a.1 | Decide open questions Q1–Q5 ([ADR 0009](../adr/0009-catalogue-identity-and-approval.md)); planning design §15 | done |
 | 2a.2 | Add `rust_decimal`; shared exact-amount type in domain | todo |
 | 2a.3 | Domain: catalogue types, strength, lifecycle state machine (unit tests) | todo |
 | 2a.4 | Migration `catalogue_core` | todo |

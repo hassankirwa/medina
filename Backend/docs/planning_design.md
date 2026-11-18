@@ -248,3 +248,14 @@ Each line stores and displays its inputs, so a planner can check the arithmetic:
 | 4 | Starting buffers and covers (or accept §7) | BD-29 |
 | 5 | Sales period of the legacy report; reason for 455 unmatched codes | BD-28 |
 | 6 | Minimum remaining shelf life for dispatch and sale | BD-09 |
+
+## 15. What planning takes from the catalogue (increment 2)
+
+Decided 2026-11-18 in [ADR 0009](adr/0009-catalogue-identity-and-approval.md); built in increment 2 ([plan](braison/increment_2_plan.md)).
+
+- **Planning unit = one approved SKU.** "Exact product" in §2 and §8 means one approved SKU. Draft or in-review SKUs never get a minimum, maximum or suggestion. An inactive SKU keeps its history but gets no new suggestion.
+- **Stable base unit.** A SKU's base unit is frozen once it is approved, so ADS, minimum and maximum (§2) keep their meaning over time.
+- **Versioned conversions.** Pack rounding (§6) uses the approved conversion in force at run time, and each run records the conversion version it used, like the policy versions in §7. A later pack change does not alter old runs.
+- **No merged items.** Duplicate descriptions are flagged and resolved by a person, never merged, so two legacy codes are only planned as one item after a reviewed mapping says so.
+- **Devices plan the same way.** Devices and other non-medicines are SKUs with their own attributes and follow the same rules; the expiry cap (§8) applies only when they have batch expiry.
+- **Legacy history goes through the import mappings.** History (§3) is joined to SKUs through the reviewed legacy code mappings from increment 2d, including the approved source unit. An unmapped code or an unapproved unit gives "review data" (§9), never zero demand.

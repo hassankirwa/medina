@@ -85,6 +85,13 @@ DB-level guards: `approved_by <> submitted_by` CHECK; an approved SKU cannot ref
 - New `AppError` variants mapped now so the API match stays exhaustive: `SelfApproval` (403 `SELF_APPROVAL`) and `Precondition { code }` (409 `INCOMPLETE_RECORD`, `DUPLICATE_UNRESOLVED`).
 - Added beyond the plan: resolving duplicate flags (`catalogue.approve`), else a flagged record could never be approved. A flag resolved as `duplicate` keeps blocking approval. Domain gained `CatalogueEntity`, `DuplicateResolution`, `DuplicateFlagId` and `sku_label`.
 - Visibility: `catalogue.read` alone sees approved only; drafters and approvers see every status. Hidden records are 404; a hidden status filter returns an empty page.
+- 2a.5 review:
+  - Makers of a record cannot resolve its flag as `not_duplicate` (`decide_resolution`, `SELF_APPROVAL`); otherwise a steward could draft a copy and silence the flag.
+  - Only flags raised *on* a record block it, not flags where it is the candidate; otherwise marking B a copy of A would block A forever.
+  - Formulation drafts carry the entered ingredient order for the label, since the identity sorts by ID.
+  - Brand and manufacturer must agree, a contract for 2a.6.
+  - The duplicate-flag permission is checked explicitly.
+  - Use-case tests run against a fake store.
 
 ## Step 2a.6: infrastructure
 

@@ -261,13 +261,17 @@ fn formulation(f: &FormulationInput) -> AppResult<NewFormulation> {
             Ok((row.ingredient_id, strength))
         })
         .collect::<AppResult<Vec<_>>>()?;
+    let label_order = ingredients.iter().map(|(id, _)| *id).collect();
     let identity = FormulationIdentity::new(
         ingredients,
         DosageForm::from_str(&f.dosage_form)?,
         Route::from_str(&f.route)?,
         ReleaseType::from_str(&f.release_type)?,
     )?;
-    Ok(NewFormulation { identity })
+    Ok(NewFormulation {
+        identity,
+        label_order,
+    })
 }
 
 fn device(d: &DeviceAttributesInput) -> AppResult<DeviceAttributes> {
@@ -437,6 +441,17 @@ mod tests {
             f.dosage_form = "pill".into();
         }
         assert_eq!(field_of(unknown_form.validate()), "dosage_form");
+    }
+
+    #[test]
+    fn labels_keep_the_entered_ingredient_order() {
+        let first = row(mg("500"));
+        let second = row(mg("125"));
+        let entered = vec![second.ingredient_id, first.ingredient_id];
+        match tablet(vec![second, first]).validate().unwrap() {
+            CatalogueDraft::Formulation(f) => assert_eq!(f.label_order, entered),
+            other => panic!("unexpected draft {other:?}"),
+        }
     }
 
     #[test]

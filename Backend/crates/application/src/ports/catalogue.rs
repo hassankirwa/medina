@@ -234,10 +234,14 @@ pub struct NewBrand {
     pub manufacturer_id: Option<ManufacturerId>,
 }
 
-/// The store builds the label from ingredient names and stores `identity.key()`.
+/// The store builds the label from ingredient names in `label_order` and stores
+/// `identity.key()`. The identity sorts by ID for a stable key; the label keeps the order
+/// the pharmacist entered ("Amoxicillin + Clavulanic acid", not the reverse).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewFormulation {
     pub identity: FormulationIdentity,
+    /// Ingredient IDs as entered; the store keeps this order to rebuild the label.
+    pub label_order: Vec<IngredientId>,
 }
 
 /// The store builds the label: the formulation label for a medicine, `name` otherwise,
@@ -293,6 +297,14 @@ pub struct ReviewRequest {
     pub comment: Option<String>,
 }
 
+/// A person's answer to a duplicate flag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlagResolution {
+    pub actor: UserId,
+    pub resolution: DuplicateResolution,
+    pub note: Option<String>,
+}
+
 /// What the store reads, with the record locked, before deciding a review step.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewContext {
@@ -301,7 +313,9 @@ pub struct ReviewContext {
     pub makers: Vec<UserId>,
     /// Parent kinds (manufacturer, formulation…) that are not approved yet.
     pub unapproved_parents: Vec<CatalogueEntity>,
-    /// Flags still open or resolved as a real duplicate.
+    /// Flags raised *on this record* (it is `entity_id`) that are still open or resolved as
+    /// a real duplicate. Flags where it is only the candidate never block it: marking B as a
+    /// copy of A must not stop A from being approved.
     pub blocking_duplicate_flags: u32,
     /// Required parts that are absent (e.g. a formulation with no ingredient rows).
     pub missing: Vec<&'static str>,
@@ -312,9 +326,10 @@ pub struct ReviewContext {
 // ---------------------------------------------------------------------------
 
 pub trait CatalogueStore: Send + Sync {
-    /// Inserts a draft made by the actor, and raises duplicate flags against records with
-    /// the same identity key. Referenced records must exist in the organization (else
-    /// `NotFound`); a used name is `Duplicate`.
+    /// Inserts a draft made by the actor, and raises duplicate flags *on the new record*
+    /// against existing records with the same identity key. Referenced records must exist in
+    /// the organization (else `NotFound`); a used name is `Duplicate`. A product's brand, if
+    /// it has a manufacturer, must have the product's manufacturer (field error `brand_id`).
     fn create_draft(
         &self,
         meta: &CommandMeta,
@@ -364,13 +379,13 @@ pub trait CatalogueStore: Send + Sync {
         target: RecordRef,
     ) -> impl Future<Output = AppResult<Vec<DuplicateFlag>>> + Send;
 
-    /// Records a person's answer. Locks the flag; `NotFound` or `VersionConflict`.
+    /// Locks the flag (`NotFound`, `VersionConflict`), loads the makers of the flagged
+    /// record and applies `catalogue::decide_resolution(&makers, resolution)` before writing.
     fn resolve_duplicate_flag(
         &self,
         meta: &CommandMeta,
         flag: DuplicateFlagId,
         expected_version: i32,
-        resolution: DuplicateResolution,
-        note: Option<&str>,
+        resolution: &FlagResolution,
     ) -> impl Future<Output = AppResult<DuplicateFlag>> + Send;
 }

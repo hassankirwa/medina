@@ -40,8 +40,11 @@ pub enum AppError {
     IdempotencyConflict,
     #[error("{0}")]
     InvalidState(String),
-    /// Four-eyes review: the approver drafted, edited or submitted the record (ADR 0009 §2).
-    #[error("a record cannot be approved by someone who drafted, edited or submitted it")]
+    /// Four-eyes review: a maker of the record tried to approve it or clear a duplicate flag
+    /// on it (ADR 0009 §2, §5).
+    #[error(
+        "someone who drafted, edited or submitted a record cannot approve it or clear its duplicate flags"
+    )]
     SelfApproval,
     /// A business precondition is not met; `code` is stable (e.g. `INCOMPLETE_RECORD`).
     #[error("{message}")]

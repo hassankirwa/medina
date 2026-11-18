@@ -15,19 +15,24 @@ use medina_domain::catalogue::lifecycle::{
 };
 use medina_domain::catalogue::naming::catalogue_text;
 use medina_domain::identity::{Access, Permission};
-use medina_domain::shared::ids::DuplicateFlagId;
+use medina_domain::shared::ids::{DuplicateFlagId, UserId};
 
 use crate::context::{IdempotencyKey, Page, Paged};
 use crate::error::{AppError, AppResult};
 use crate::identity::Principal;
 use crate::ports::catalogue::{
-    CatalogueRecord, CatalogueStore, DuplicateFlag, RecordRef, ReviewContext, ReviewRequest,
+    CatalogueRecord, CatalogueStore, DuplicateFlag, FlagResolution, RecordRef, ReviewContext,
+    ReviewRequest,
 };
 
-/// Operational users see approved records only; people who draft or review see every
-/// status, since they work on records before they are approved.
+/// People who draft or review work on records before they are approved.
+pub fn works_on_drafts(access: &Access) -> bool {
+    access.has(Permission::CatalogueDraft) || access.has(Permission::CatalogueApprove)
+}
+
+/// Operational users see approved records only; drafters and reviewers see every status.
 pub fn visible_statuses(access: &Access) -> &'static [CatalogueStatus] {
-    if access.has(Permission::CatalogueDraft) || access.has(Permission::CatalogueApprove) {
+    if works_on_drafts(access) {
         CatalogueStatus::ALL
     } else {
         &[CatalogueStatus::Approved]
@@ -89,6 +94,21 @@ pub fn decide_review(context: &ReviewContext, request: &ReviewRequest) -> AppRes
         });
     }
     Ok(outcome)
+}
+
+/// Clearing a flag as `not_duplicate` is a checker's call on the flagged record, so its
+/// makers cannot do it (else a steward could draft a copy and silence the flag). Confirming
+/// a duplicate only blocks the record, so anyone with the permission may do that.
+pub fn decide_resolution(makers: &[UserId], resolution: &FlagResolution) -> AppResult<()> {
+    match resolution.resolution {
+        DuplicateResolution::NotDuplicate if makers.is_empty() => Err(AppError::internal(
+            "duplicate flag resolution needs the flagged record's makers",
+        )),
+        DuplicateResolution::NotDuplicate if makers.contains(&resolution.actor) => {
+            Err(AppError::SelfApproval)
+        }
+        _ => Ok(()),
+    }
 }
 
 pub async fn create_draft<S: CatalogueStore>(
@@ -205,12 +225,12 @@ pub async fn list_duplicate_flags<S: CatalogueStore>(
     principal: &Principal,
     target: RecordRef,
 ) -> AppResult<Vec<DuplicateFlag>> {
-    let record = get_record(store, principal, target).await?;
-    if visible_statuses(&principal.access).len() == 1 {
+    if !works_on_drafts(&principal.access) {
         return Err(AppError::Forbidden(
             "duplicate flags are visible to catalogue drafters and reviewers".into(),
         ));
     }
+    let record = get_record(store, principal, target).await?;
     store
         .list_duplicate_flags(principal.organization_id(), record.record_ref())
         .await
@@ -226,14 +246,17 @@ pub async fn resolve_duplicate_flag<S: CatalogueStore>(
     note: Option<&str>,
 ) -> AppResult<DuplicateFlag> {
     principal.require(Permission::CatalogueApprove)?;
-    let note = validate_resolution(resolution, note)?;
+    let resolution = FlagResolution {
+        actor: principal.user_id,
+        resolution,
+        note: validate_resolution(resolution, note)?,
+    };
     store
         .resolve_duplicate_flag(
             &principal.command(request_id, None),
             flag,
             expected_version,
-            resolution,
-            note.as_deref(),
+            &resolution,
         )
         .await
 }
@@ -259,7 +282,6 @@ mod tests {
     use std::collections::BTreeSet;
 
     use medina_domain::identity::BranchScope;
-    use medina_domain::shared::ids::UserId;
 
     use super::*;
 
@@ -422,6 +444,36 @@ mod tests {
     }
 
     #[test]
+    fn makers_cannot_clear_their_own_duplicate_flag() {
+        let maker = UserId::new();
+        let answer = |actor, resolution| FlagResolution {
+            actor,
+            resolution,
+            note: None,
+        };
+        assert_eq!(
+            decide_resolution(&[maker], &answer(maker, DuplicateResolution::NotDuplicate)),
+            Err(AppError::SelfApproval)
+        );
+        // Admitting it is a duplicate only blocks the maker's own record.
+        assert!(
+            decide_resolution(&[maker], &answer(maker, DuplicateResolution::Duplicate)).is_ok()
+        );
+        let checker = UserId::new();
+        assert!(
+            decide_resolution(
+                &[maker],
+                &answer(checker, DuplicateResolution::NotDuplicate)
+            )
+            .is_ok()
+        );
+        assert!(matches!(
+            decide_resolution(&[], &answer(checker, DuplicateResolution::NotDuplicate)),
+            Err(AppError::Internal(_))
+        ));
+    }
+
+    #[test]
     fn duplicate_flags_are_answered_not_reopened() {
         assert!(validate_resolution(DuplicateResolution::Open, None).is_err());
         assert_eq!(
@@ -429,5 +481,225 @@ mod tests {
             Ok(Some("different pack".into()))
         );
         assert!(validate_resolution(DuplicateResolution::Duplicate, Some(" ")).is_err());
+    }
+
+    // Use cases against a fake store: permission and visibility checks only. Transactions,
+    // locks and constraints are tested against real Postgres in 2a.6 and 2a.8.
+    mod use_cases {
+        use std::sync::Mutex;
+
+        use medina_domain::shared::ids::{BrandId, IngredientId, OrganizationId};
+        use time::OffsetDateTime;
+
+        use super::*;
+        use crate::context::CommandMeta;
+        use crate::ports::catalogue::{CatalogueDraft, Ingredient, RecordState};
+
+        /// Holds one record and remembers the statuses `list` was asked for.
+        struct FakeStore {
+            record: Option<CatalogueRecord>,
+            listed: Mutex<Option<Vec<CatalogueStatus>>>,
+        }
+
+        fn unused<T>() -> AppResult<T> {
+            Err(AppError::internal("store reached"))
+        }
+
+        impl CatalogueStore for FakeStore {
+            async fn create_draft(
+                &self,
+                _: &CommandMeta,
+                _: &CatalogueDraft,
+            ) -> AppResult<CatalogueRecord> {
+                unused()
+            }
+            async fn update_draft(
+                &self,
+                _: &CommandMeta,
+                _: RecordRef,
+                _: i32,
+                _: &CatalogueDraft,
+            ) -> AppResult<CatalogueRecord> {
+                unused()
+            }
+            async fn review(
+                &self,
+                _: &CommandMeta,
+                _: RecordRef,
+                _: &ReviewRequest,
+            ) -> AppResult<CatalogueRecord> {
+                unused()
+            }
+            async fn get(
+                &self,
+                _: OrganizationId,
+                _: RecordRef,
+            ) -> AppResult<Option<CatalogueRecord>> {
+                Ok(self.record.clone())
+            }
+            async fn list(
+                &self,
+                _: OrganizationId,
+                _: CatalogueEntity,
+                statuses: &[CatalogueStatus],
+                _: Page,
+            ) -> AppResult<Paged<CatalogueRecord>> {
+                *self.listed.lock().expect("lock") = Some(statuses.to_vec());
+                Ok(Paged {
+                    items: Vec::new(),
+                    next_cursor: None,
+                })
+            }
+            async fn list_duplicate_flags(
+                &self,
+                _: OrganizationId,
+                _: RecordRef,
+            ) -> AppResult<Vec<DuplicateFlag>> {
+                Ok(Vec::new())
+            }
+            async fn resolve_duplicate_flag(
+                &self,
+                _: &CommandMeta,
+                _: DuplicateFlagId,
+                _: i32,
+                _: &FlagResolution,
+            ) -> AppResult<DuplicateFlag> {
+                unused()
+            }
+        }
+
+        fn store_with(status: CatalogueStatus) -> (FakeStore, RecordRef) {
+            let id = IngredientId::new();
+            let user = UserId::new();
+            let record = CatalogueRecord::Ingredient(Ingredient {
+                id,
+                name: "Amoxicillin".into(),
+                state: RecordState {
+                    status,
+                    version: 1,
+                    created_by: user,
+                    created_at: OffsetDateTime::UNIX_EPOCH,
+                    updated_by: user,
+                    updated_at: OffsetDateTime::UNIX_EPOCH,
+                    submitted_by: None,
+                    submitted_at: None,
+                    approved_by: None,
+                    approved_at: None,
+                },
+            });
+            let store = FakeStore {
+                record: Some(record),
+                listed: Mutex::new(None),
+            };
+            (store, RecordRef::Ingredient(id))
+        }
+
+        fn reader() -> Principal {
+            Principal::for_tests(access(&[Permission::CatalogueRead]))
+        }
+
+        fn steward() -> Principal {
+            Principal::for_tests(access(&[
+                Permission::CatalogueRead,
+                Permission::CatalogueDraft,
+                Permission::CatalogueApprove,
+            ]))
+        }
+
+        fn key() -> IdempotencyKey {
+            IdempotencyKey {
+                key: "k".into(),
+                request_hash: "h".into(),
+            }
+        }
+
+        fn ingredient() -> CatalogueInput {
+            CatalogueInput::Ingredient(IngredientInput {
+                name: "Amoxicillin".into(),
+            })
+        }
+
+        fn denied(result: AppResult<CatalogueRecord>) -> bool {
+            matches!(result, Err(AppError::Forbidden(_)))
+        }
+
+        #[tokio::test]
+        async fn operational_users_cannot_draft_or_review() {
+            let (store, target) = store_with(CatalogueStatus::Draft);
+            let input = ingredient();
+            assert!(denied(
+                create_draft(&store, &reader(), None, key(), &input).await
+            ));
+            assert!(denied(
+                update_draft(&store, &reader(), None, target, 1, &input).await
+            ));
+            for action in ReviewAction::ALL {
+                let result =
+                    review_record(&store, &reader(), None, key(), target, *action, None).await;
+                assert!(denied(result), "{action}");
+            }
+        }
+
+        #[tokio::test]
+        async fn unapproved_records_are_hidden_from_operational_users() {
+            let (store, target) = store_with(CatalogueStatus::Draft);
+            assert_eq!(
+                get_record(&store, &reader(), target).await,
+                Err(AppError::NotFound("ingredient"))
+            );
+            assert!(get_record(&store, &steward(), target).await.is_ok());
+
+            let (approved, target) = store_with(CatalogueStatus::Approved);
+            assert!(get_record(&approved, &reader(), target).await.is_ok());
+        }
+
+        #[tokio::test]
+        async fn listing_never_asks_for_hidden_statuses() {
+            let page = Page::new(None, None).expect("default page");
+            let (store, _) = store_with(CatalogueStatus::Approved);
+            list_records(&store, &reader(), CatalogueEntity::Sku, None, page)
+                .await
+                .expect("list");
+            assert_eq!(
+                store.listed.lock().expect("lock").take(),
+                Some(vec![CatalogueStatus::Approved])
+            );
+
+            let drafts = list_records(
+                &store,
+                &reader(),
+                CatalogueEntity::Sku,
+                Some(CatalogueStatus::Draft),
+                page,
+            )
+            .await
+            .expect("list");
+            assert!(drafts.items.is_empty());
+            assert_eq!(store.listed.lock().expect("lock").take(), None);
+        }
+
+        #[tokio::test]
+        async fn duplicate_flags_are_for_drafters_and_reviewers() {
+            let (store, target) = store_with(CatalogueStatus::Approved);
+            assert!(matches!(
+                list_duplicate_flags(&store, &reader(), target).await,
+                Err(AppError::Forbidden(_))
+            ));
+            assert!(
+                list_duplicate_flags(&store, &steward(), target)
+                    .await
+                    .is_ok()
+            );
+        }
+
+        #[tokio::test]
+        async fn edits_must_match_the_record_kind() {
+            let (store, _) = store_with(CatalogueStatus::Draft);
+            let brand = RecordRef::Brand(BrandId::new());
+            assert!(matches!(
+                update_draft(&store, &steward(), None, brand, 1, &ingredient()).await,
+                Err(AppError::Internal(_))
+            ));
+        }
     }
 }

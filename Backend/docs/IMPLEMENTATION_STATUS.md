@@ -9,6 +9,7 @@ One row per work session (AGENTS.md). Step IDs refer to the plan files linked be
 | --- | --- | --- | --- | --- | --- |
 | 2026-11-18 | Braison (`notbraison`) | planning session, ended ~13:45 EAT | 2a.0 | Read the KB and increment 1 code. Wrote the increment 2 plan (slices 2a–2d) in `docs/braison/`, this status entry and the work-log rule in AGENTS.md. No code. | None needed (docs only) |
 | 2026-11-18 | Braison (`notbraison`) | short session, ~14:00 EAT | 2a.1 | Q1–Q5 accepted as proposed and recorded in ADR 0009. `planning_design.md` §15 states what planning relies on from the catalogue. 2a plan and tracker updated. No code. | None needed (docs only) |
+| 2026-11-18 | Braison (`notbraison`) | ~14:30–15:30 EAT | 2a.2 | Added `rust_decimal` 1.43 (serde off) and `medina_domain::shared::amount::PositiveAmount` (exact, normalized, ≤6 decimals, ≤12 integer digits, string-only JSON) with 8 unit tests; `From<AmountError> for AppError`; ADR 0001 note; Windows notes in the local-development runbook. | `check.sh` on Windows 11 (Postgres 17 in Docker, `AWS_LC_SYS_PREBUILT_NASM=1`): fmt and clippy clean, migrations applied, **99 tests passed**. OpenAPI step reported drift that is CRLF line endings only (identical ignoring ``; API unchanged vs `main`). |
 
 ## Increment 2: catalogue and migration staging (in progress)
 

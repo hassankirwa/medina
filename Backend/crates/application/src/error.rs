@@ -3,6 +3,7 @@
 
 use medina_domain::identity::AccessDenied;
 use medina_domain::organization::StructureError;
+use medina_domain::shared::amount::AmountError;
 use serde::{Deserialize, Serialize};
 
 /// A validation problem with one input field.
@@ -70,6 +71,12 @@ impl From<StructureError> for AppError {
             | StructureError::UnknownValue { field, .. } => *field,
         };
         AppError::field(field, error.to_string())
+    }
+}
+
+impl From<AmountError> for AppError {
+    fn from(error: AmountError) -> Self {
+        AppError::field(error.field(), error.to_string())
     }
 }
 

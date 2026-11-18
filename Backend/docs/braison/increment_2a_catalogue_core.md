@@ -18,7 +18,9 @@ Hierarchy: `Ingredient → Formulation (+ formulation_ingredients) → Product (
 | Q4 | Changing an approved record | Identity fields (strength, form, manufacturer, base unit) are frozen after approval; a change means a new SKU or a new version. Non-identity fields (display label, notes) edit with `expected_version` |
 | Q5 | Devices and non-medicines | `product_kind`: `medicine` (formulation required), `device` (formulation forbidden; attributes such as capacity, gauge, sterile), `other`. No invented ingredients |
 
-## Step 2a.2: exact amounts
+## Step 2a.2: exact amounts (done 2026-11-18)
+Built as `medina_domain::shared::amount::PositiveAmount`: parsed from plain text only (no sign, exponent, separators or bare point), stored normalized (`500.0` = `500`), at most 6 decimals and 12 integer digits (`numeric(18, 6)`), refused rather than rounded, JSON string in and out (a JSON number is rejected). `AmountError` maps to a field error via `From<AmountError> for AppError`.
+
 - Add `rust_decimal` (serde as string) to the workspace; record the choice in ADR 0001.
 - Domain type for a positive, scale-bounded amount used by strengths. Serializes as a string. No floats anywhere.
 

@@ -1,6 +1,41 @@
 # Implementation status
 
-Current increment: 1 (organization, identity and access), complete locally. Increment 0 is complete with CI green on PR #1.
+Current increment: **2 (catalogue and migration staging), planned; slice 2a starting.** Increment 1 is complete locally. Increment 0 is complete with CI green on PR #1.
+
+## Work log
+One row per work session (AGENTS.md). Step IDs refer to the plan files linked below.
+
+| Date | Author | Time worked | Steps | What changed | Checks |
+| --- | --- | --- | --- | --- | --- |
+| 2026-11-18 | Braison (`notbraison`) | planning session, ended ~13:45 EAT | 2a.0 | Read the KB and increment 1 code. Wrote the increment 2 plan (slices 2a–2d) in `docs/braison/`, this status entry and the work-log rule in AGENTS.md. No code. | None needed (docs only) |
+
+## Increment 2: catalogue and migration staging (in progress)
+
+**Owner:** Braison, branch `braison`. **Plan and step tracker:** [braison/increment_2_plan.md](braison/increment_2_plan.md). Built as four slices, each its own PR, in order:
+
+| Slice | Plan | Status |
+| --- | --- | --- |
+| 2a. Catalogue core: ingredients, manufacturers, brands, formulations, products, SKUs; draft → in_review → approved → inactive with a second approver | [2a](braison/increment_2a_catalogue_core.md) | planned, next |
+| 2b. Packaging: base unit, exact versioned conversions, barcodes, aliases | [2b](braison/increment_2b_packaging.md) | planned |
+| 2c. Search: exact barcode/code/brand first, labelled fuzzy suggestions, p95 baseline | [2c](braison/increment_2c_search.md) | planned |
+| 2d. Import staging: legacy `.xls` staged with hash and raw rows, review queue, legacy mappings; nothing posted | [2d](braison/increment_2d_import_staging.md) | planned |
+
+**Workflow:** a catalogue steward drafts a medicine identity and its pack, a second person reviews and approves it, and only then can staff find it by code, brand, alias or barcode. Legacy Pharmacore rows are staged and reviewed against it.
+
+**Migrations planned (append-only, one per slice):** `catalogue_core`, `catalogue_packaging`, `catalogue_search` (needs `pg_trgm`), `import_staging`.
+
+**Invariants to enforce:**
+- Identity is never inferred: no auto-merge on description, no invented strength, manufacturer, pack factor or unit. Possible duplicates are flagged for a person.
+- Approver ≠ submitter, enforced in the application and by a database check.
+- Approved identity fields and the base unit are frozen; changes create a new version or SKU.
+- Conversions are exact integer ratios; nothing is rounded. No floats.
+- Operational users see approved records only. Every record is organization-scoped with composite foreign keys.
+- Every command is one transaction with its audit event and idempotency record.
+- Imports are idempotent by file hash and never post stock.
+
+**Gate (PRD §12):** approved synthetic products are found by code, brand, alias and barcode. Ambiguous products and units remain in review. Identical descriptions do not auto-merge. Reimport does not create duplicates. No opening balances are posted. Test coverage matches increment 1's categories (see the plan's test standard).
+
+**Open before 2a code:** questions Q1–Q5 in the 2a plan. **Open before 2d:** the legacy workbook (not in the repo) and a new `imports.stage` permission.
 
 ## Increment 1: organization, identity and access
 
@@ -90,4 +125,4 @@ Migration `20261116000003_medina_roles.sql` adds Medina's team roles (BD-25): `s
 
 ## Next increment and dependencies
 
-Increment 2 (catalogue and migration staging). It needs the legacy stock report file for staging tests; BD-02 must be decided before a live catalogue, but not for development.
+Increment 2 (catalogue and migration staging), now in progress (see the section above). It needs the legacy stock report file for the 2d rehearsal; BD-02 must be decided before a live catalogue, but not for development.

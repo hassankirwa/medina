@@ -15,3 +15,5 @@ Read first: `../KB/Medina_Rust_Backend_PRD_Implementation_Plan.md` (especially Â
 - Commands write their audit event in the same transaction. Creates and actions take `Idempotency-Key`; edits take `expected_version`.
 - Run `./scripts/check.sh` before declaring work done, and report the actual results. If a check could not run, say so.
 - Update OpenAPI (`./scripts/openapi.sh`), status, ADRs and the data dictionary when behavior changes.
+- While an increment is being worked on, add a row to the **Work log** in `docs/IMPLEMENTATION_STATUS.md` for every work session, in the same commit as the work: date, author (git user), time worked, plan step IDs, what changed, checks run and their result. Detailed per-developer plans live in `docs/<author>/` and are linked from the status file.
+- Keep code comments short and explain why (the rule or invariant), not what the code does.

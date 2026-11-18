@@ -1,0 +1,83 @@
+# 2a. Catalogue core: medicine identity and approval
+
+Tracker: [increment_2_plan.md](increment_2_plan.md). Sources: PRD §7 "Catalogue hierarchy", §10 (SKU lifecycle); Agent Instructions §4, §8 "Catalogue onboarding", §11 (catalogue routes).
+
+## Workflow delivered
+A catalogue steward records ingredients, manufacturers and brands, then drafts a formulation (ingredients with exact strengths, dosage form, route, release type), a product (formulation + manufacturer + optional brand) and a SKU (product + stock code + base inventory unit + presentation). They submit it for review. **A different person** with `catalogue.approve` approves or rejects it with a comment. Only approved SKUs are visible to operational users (telesales, warehouse). An approved SKU can be deactivated, never deleted or rewritten.
+
+Hierarchy: `Ingredient → Formulation (+ formulation_ingredients) → Product (+ manufacturer, brand) → SKU`. Batches and balances come in increment 3.
+
+## Open questions (step 2a.1, decide before code)
+| # | Question | Proposal |
+| --- | --- | --- |
+| Q1 | Do ingredients, manufacturers and brands need draft/approve too, or only formulation, product and SKU? | Same lifecycle for all six. One generic state machine, so the cost is small and nothing unreviewed reaches a SKU |
+| Q2 | Lifecycle states | `draft → in_review → approved → inactive`; `in_review → draft` on reject (comment required). PRD calls `in_review` "reviewed" |
+| Q3 | Self-approval | Hard rule now: approver ≠ submitter, checked in the application **and** a DB CHECK. Moves onto ADR 0007 approval rules later. `catalogue_steward` holds both draft and approve today, so this rule is what enforces four-eyes |
+| Q4 | Changing an approved record | Identity fields (strength, form, manufacturer, base unit) are frozen after approval; a change means a new SKU or a new version. Non-identity fields (display label, notes) edit with `expected_version` |
+| Q5 | Devices and non-medicines | `product_kind`: `medicine` (formulation required), `device` (formulation forbidden; attributes such as capacity, gauge, sterile), `other`. No invented ingredients |
+
+## Step 2a.2: exact amounts
+- Add `rust_decimal` (serde as string) to the workspace; record the choice in ADR 0001.
+- Domain type for a positive, scale-bounded amount used by strengths. Serializes as a string. No floats anywhere.
+
+## Step 2a.3: domain (`crates/domain/src/catalogue/`)
+- `CatalogueStatus` + `transition(from, action) -> Result<to>`. All allowed moves in one table, everything else is `INVALID_STATE`.
+- `Strength { amount, unit, per_amount?, per_unit? }`, e.g. 500 mg, 250 mg / 5 mL. `MeasurementUnit` (mg, g, mcg, mL, IU, %) is a **different type** from inventory units (2b), so they can't be mixed.
+- Enums: `DosageForm`, `Route`, `ReleaseType`, `ProductKind`.
+- `StockCode`: generated, independent of the name (e.g. `SKU-000123`); never reused.
+- `identity_key()`: normalized formulation + manufacturer + brand + presentation, used only to **flag** possible duplicates for a person to check.
+- Display name generated from approved fields; the original label is kept verbatim.
+- Unit tests: every legal and illegal transition; strength validation (zero, negative, excess scale, missing denominator unit); combination products keep one row per ingredient; identity key separates different strengths/forms/release types.
+
+## Step 2a.4: migration `catalogue_core`
+Every table has `organization_id`, `id` (UUIDv7), `version`, `created_at/by`, `updated_at/by`, and composite FKs `(organization_id, id)` like increment 1.
+
+| Table | Key columns and constraints |
+| --- | --- |
+| `ingredients` | `name`, `normalized_name` unique per org, status |
+| `manufacturers` | `name`, `normalized_name` unique per org, country (optional), status |
+| `brands` | `name`, optional `manufacturer_id`, status |
+| `formulations` | `dosage_form`, `route`, `release_type`, `display_label`, status |
+| `formulation_ingredients` | `formulation_id`, `ingredient_id`, `amount numeric`, `unit`, `per_amount`, `per_unit`; unique (formulation, ingredient) |
+| `products` | `product_kind`, `formulation_id` (required iff medicine, CHECK), `manufacturer_id`, `brand_id` (nullable), `original_label`, `attributes jsonb` (device fields only), status |
+| `skus` | `product_id`, `stock_code` unique per org, `base_unit` (text until 2b adds the unit table), `presentation`, `contents_amount/unit` (e.g. 60 mL, information only), status |
+| `catalogue_reviews` | entity type + id, action (submit/approve/reject/deactivate), actor, comment, at. Append-only trigger like `audit_events` |
+| `catalogue_duplicate_flags` | entity + candidate, reason, resolution (`open`, `not_duplicate`, `duplicate`), resolved_by |
+
+DB-level guards: `approved_by <> submitted_by` CHECK; an approved SKU cannot reference an unapproved product (checked in the transaction, tested); status changes only through the use cases (no generic PATCH of status).
+
+## Step 2a.5: application (`crates/application/src/catalogue/`)
+- Port `CatalogueStore`: one method per command, each one transaction (state + review row + audit + idempotency).
+- Commands: `create_*` (draft), `update_draft` (`expected_version`), `submit`, `approve`, `reject` (comment required), `deactivate`.
+- Queries: list (paginated, stable sort) and get. Operational users see `approved` only; `catalogue.draft` holders see drafts too.
+- `approve` re-checks inside the transaction: complete fields, parents approved, no open duplicate flags, approver ≠ submitter.
+- Permissions: `catalogue.read`, `catalogue.draft`, `catalogue.approve` already exist. **No new permission planned.**
+
+## Step 2a.6: infrastructure
+`crates/infrastructure/src/postgres/catalogue.rs`, following `organization.rs`: runtime SQL (ADR 0002), `SELECT … FOR UPDATE` on the record being transitioned, unique violations mapped to `DUPLICATE_CODE`.
+
+## Step 2a.7: API (`/api/v1`)
+| Route | Permission |
+| --- | --- |
+| `GET/POST /ingredients`, `/manufacturers`, `/brands`, `/formulations`, `/products`, `/skus` | read / draft |
+| `GET/PATCH /{collection}/{id}` | read / draft (`expected_version`) |
+| `POST /{collection}/{id}/submit` | draft |
+| `POST /{collection}/{id}/approve`, `/reject` | approve |
+| `POST /{collection}/{id}/deactivate` | approve |
+| `POST /duplicate-flags/{id}/resolve` | approve |
+
+New error codes: `UNVERIFIED_SKU` (used later by stock and sales), `SELF_APPROVAL`, `INCOMPLETE_RECORD`, `DUPLICATE_UNRESOLVED`. Run `./scripts/openapi.sh`.
+
+## Step 2a.8: tests (`tests/e2e/tests/catalogue.rs`)
+- Full lifecycle: draft → submit → approve by a second steward; SKU visible to telesales only after approval.
+- Drafter cannot approve own record (403 `SELF_APPROVAL`), even with `catalogue.approve`.
+- Reject requires a comment and returns the record to draft; review history kept and append-only.
+- Medicine without formulation and device with ingredients are both refused.
+- Same name, different strength / release type / pack: separate records, not merged (Agent Instructions §17).
+- Identical descriptions get a duplicate flag; approval blocked until resolved.
+- Approving a SKU whose product is unapproved fails.
+- Approved identity fields cannot be edited; stale version returns 409.
+- Plus the standard set from the tracker: permission gates, cross-org 404, idempotency (replay, conflict, 8 concurrent), audit per command, two approvers racing, pagination.
+
+## Gate for 2a
+A fully specified synthetic SKU (for example "Synthetic Amoxicillin 500 mg capsule, pack of 100") goes draft → approved through the API by two different users. Telesales can read it, cannot edit it, and can't see it before approval. Another organization gets 404. `check.sh` green.

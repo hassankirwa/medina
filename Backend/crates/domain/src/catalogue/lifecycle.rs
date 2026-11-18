@@ -108,6 +108,10 @@ pub fn review(
     let comment = review_comment(comment)?;
 
     match action {
+        // An in-review record always has a submitter; an empty list means the caller forgot.
+        ReviewAction::Approve if makers.is_empty() => {
+            return Err(CatalogueError::MakersUnknown);
+        }
         ReviewAction::Approve if makers.contains(&actor) => {
             return Err(CatalogueError::SelfApproval);
         }
@@ -185,6 +189,14 @@ mod tests {
         let ok = review(InReview, Approve, approver, &makers, Some(" looks right ")).unwrap();
         assert_eq!(ok.status, Approved);
         assert_eq!(ok.comment.as_deref(), Some("looks right"));
+    }
+
+    #[test]
+    fn approval_without_makers_fails_closed() {
+        assert_eq!(
+            review(InReview, Approve, UserId::new(), &[], None),
+            Err(CatalogueError::MakersUnknown)
+        );
     }
 
     #[test]

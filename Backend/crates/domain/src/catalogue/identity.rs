@@ -227,6 +227,9 @@ impl ProductShape {
             (ProductKind::Medicine, Some(formulation), None) => {
                 Ok(ProductShape::Medicine { formulation })
             }
+            (ProductKind::Medicine, Some(_), Some(_)) => {
+                invalid("device_attributes", "only a device has device attributes")
+            }
             (ProductKind::Medicine, None, _) => {
                 invalid("formulation_id", "a medicine needs a formulation")
             }
@@ -427,7 +430,13 @@ mod tests {
             Ok(ProductShape::Medicine { .. })
         ));
         assert!(ProductShape::new(ProductKind::Medicine, None, None).is_err());
-        assert!(ProductShape::new(ProductKind::Medicine, Some(f), Some(device.clone())).is_err());
+        assert_eq!(
+            ProductShape::new(ProductKind::Medicine, Some(f), Some(device.clone())),
+            Err(CatalogueError::Invalid {
+                field: "device_attributes",
+                message: "only a device has device attributes"
+            })
+        );
         assert!(ProductShape::new(ProductKind::Device, None, Some(device.clone())).is_ok());
         // No invented ingredients for a syringe.
         assert!(ProductShape::new(ProductKind::Device, Some(f), Some(device.clone())).is_err());

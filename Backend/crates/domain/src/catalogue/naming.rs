@@ -90,12 +90,14 @@ pub struct StockCode(u64);
 
 impl StockCode {
     const PREFIX: &'static str = "SKU-";
+    /// Largest 18-digit number: fits a Postgres bigint and prints in a form `parse` accepts.
+    pub const MAX_SEQUENCE: u64 = 999_999_999_999_999_999;
 
     pub fn from_sequence(n: u64) -> Result<Self, CatalogueError> {
-        if n == 0 {
+        if n == 0 || n > Self::MAX_SEQUENCE {
             return Err(CatalogueError::Invalid {
                 field: "stock_code",
-                message: "sequence starts at 1",
+                message: "sequence must be between 1 and 999999999999999999",
             });
         }
         Ok(Self(n))
@@ -206,6 +208,10 @@ mod tests {
             assert!(StockCode::parse(bad).is_err(), "{bad:?}");
         }
         assert!(StockCode::from_sequence(0).is_err());
+        // Every code that can be made can be read back.
+        let max = StockCode::from_sequence(StockCode::MAX_SEQUENCE).unwrap();
+        assert_eq!(StockCode::parse(&max.to_string()).unwrap(), max);
+        assert!(StockCode::from_sequence(StockCode::MAX_SEQUENCE + 1).is_err());
     }
 
     #[test]

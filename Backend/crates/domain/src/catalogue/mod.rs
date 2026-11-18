@@ -34,6 +34,10 @@ pub enum CatalogueError {
     },
     #[error("a record cannot be approved by someone who drafted, edited or submitted it")]
     SelfApproval,
+    /// Caller bug: approval was asked for without the record's makers. Refused rather than
+    /// letting four-eyes review silently pass.
+    #[error("approval requires the record's drafter and submitter")]
+    MakersUnknown,
     #[error("{field} cannot be changed while the record is {status}")]
     Locked {
         field: &'static str,
@@ -50,7 +54,9 @@ impl CatalogueError {
             | CatalogueError::Invalid { field, .. }
             | CatalogueError::Locked { field, .. } => Some(field),
             CatalogueError::Amount(error) => Some(error.field()),
-            CatalogueError::InvalidTransition { .. } | CatalogueError::SelfApproval => None,
+            CatalogueError::InvalidTransition { .. }
+            | CatalogueError::SelfApproval
+            | CatalogueError::MakersUnknown => None,
         }
     }
 }

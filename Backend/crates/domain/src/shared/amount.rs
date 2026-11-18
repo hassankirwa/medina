@@ -68,11 +68,20 @@ impl PositiveAmount {
             return Err(AmountError::TooLarge { field });
         }
         // Trailing zeros add no precision: 1.5000000 is 1.5.
-        if fraction.trim_end_matches('0').len() > MAX_SCALE as usize {
+        let fraction = fraction.trim_end_matches('0');
+        if fraction.len() > MAX_SCALE as usize {
             return Err(AmountError::TooPrecise { field });
         }
 
-        let value = Decimal::from_str_exact(text).map_err(|_| AmountError::Malformed { field })?;
+        // Parse without the trailing zeros so a long run of them (beyond rust_decimal's
+        // 28-digit scale) is not misreported as malformed.
+        let exact = if fraction.is_empty() {
+            integer.to_owned()
+        } else {
+            format!("{integer}.{fraction}")
+        };
+        let value =
+            Decimal::from_str_exact(&exact).map_err(|_| AmountError::Malformed { field })?;
         Self::from_decimal(field, value)
     }
 
@@ -153,6 +162,8 @@ mod tests {
         assert_eq!(text("500.000"), "500");
         assert_eq!(text("1.5000000"), "1.5");
         assert_eq!(text("000000000000001"), "1");
+        // 30 trailing zeros exceed rust_decimal's scale but still mean exactly 1.
+        assert_eq!(text(&format!("1.{}", "0".repeat(30))), "1");
     }
 
     #[test]

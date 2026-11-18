@@ -81,3 +81,24 @@ impl From<AmountError> for AppError {
 }
 
 pub type AppResult<T> = Result<T, AppError>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use medina_domain::shared::amount::PositiveAmount;
+
+    #[test]
+    fn amount_errors_become_field_errors() {
+        let err: AppError = PositiveAmount::parse("strength", "0")
+            .expect_err("zero is refused")
+            .into();
+        match err {
+            AppError::Validation(fields) => {
+                assert_eq!(fields.len(), 1);
+                assert_eq!(fields[0].field, "strength");
+                assert_eq!(fields[0].message, "strength must be greater than zero");
+            }
+            other => panic!("expected a validation error, got {other:?}"),
+        }
+    }
+}

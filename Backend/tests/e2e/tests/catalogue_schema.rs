@@ -607,3 +607,146 @@ async fn duplicate_flags_are_consistent(pool: PgPool) {
     db.exec(&flag(a, b, "")).await.unwrap();
     assert_refused(db.exec(&flag(a, b, "")).await, "the same flag twice");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn status_moves_only_along_the_lifecycle(pool: PgPool) {
+    let db = Db::new(pool).await;
+    let id = db.named("ingredients", db.org, "Loratadine").await;
+    let set =
+        |status: &str| format!("UPDATE ingredients SET status = '{status}' WHERE id = '{id}'");
+
+    // Draft cannot jump straight to approved, even with the review columns filled in.
+    assert_refused(
+        db.exec(&format!(
+            "UPDATE ingredients SET status = 'approved', submitted_by = '{m}', submitted_at = now(),
+                 approved_by = '{c}', approved_at = now() WHERE id = '{id}'",
+            m = db.maker,
+            c = db.checker
+        ))
+        .await,
+        "draft straight to approved",
+    );
+    db.approve("ingredients", id).await.unwrap();
+
+    // Moving an approved record back to draft would unfreeze its identity.
+    assert_refused(db.exec(&set("draft")).await, "approved back to draft");
+    assert_refused(
+        db.exec(&set("in_review")).await,
+        "approved back to in_review",
+    );
+    db.exec(&set("inactive")).await.unwrap();
+    assert_refused(db.exec(&set("approved")).await, "inactive back to approved");
+    assert_refused(db.exec(&set("draft")).await, "inactive back to draft");
+
+    // Every record starts as a draft.
+    assert_refused(
+        db.exec(&format!(
+            "INSERT INTO ingredients (id, organization_id, name, normalized_name, status, created_by,
+                 updated_by, submitted_by, submitted_at)
+             VALUES ('{}', '{}', 'Desloratadine', 'desloratadine', 'in_review', '{m}', '{m}', '{m}', now())",
+            Uuid::now_v7(),
+            db.org,
+            m = db.maker
+        ))
+        .await,
+        "inserted already in review",
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn review_rows_describe_real_transitions(pool: PgPool) {
+    let db = Db::new(pool).await;
+    let id = db.named("ingredients", db.org, "Omeprazole").await;
+    let review = |action: &str, from: &str, to: &str| {
+        format!(
+            "INSERT INTO catalogue_reviews (id, organization_id, entity, entity_id, action, from_status,
+                 to_status, actor_user_id, comment)
+             VALUES ('{}', '{}', 'ingredient', '{id}', '{action}', '{from}', '{to}', '{}', 'reason')",
+            Uuid::now_v7(),
+            db.org,
+            db.checker
+        )
+    };
+    assert_refused(
+        db.exec(&review("approve", "draft", "approved")).await,
+        "approval recorded from draft",
+    );
+    assert_refused(
+        db.exec(&review("submit", "draft", "approved")).await,
+        "submit recorded as approving",
+    );
+    for (action, from, to) in [
+        ("submit", "draft", "in_review"),
+        ("reject", "in_review", "draft"),
+        ("submit", "draft", "in_review"),
+        ("approve", "in_review", "approved"),
+        ("deactivate", "approved", "inactive"),
+    ] {
+        db.exec(&review(action, from, to)).await.unwrap();
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn ingredient_row_waits_for_a_concurrent_submit(pool: PgPool) {
+    let db = Db::new(pool.clone()).await;
+    let first = db.named("ingredients", db.org, "Amlodipine").await;
+    let second = db.named("ingredients", db.org, "Valsartan").await;
+    let formulation = db.formulation(Some(first)).await;
+
+    // Transaction 1 submits the formulation and holds its row lock.
+    let mut submit = pool.begin().await.unwrap();
+    sqlx::query(
+        "UPDATE formulations SET status = 'in_review', submitted_by = $2, submitted_at = now()
+         WHERE id = $1",
+    )
+    .bind(formulation)
+    .bind(db.maker)
+    .execute(&mut *submit)
+    .await
+    .unwrap();
+
+    // Transaction 2 adds an ingredient row while the submit is uncommitted.
+    let insert = {
+        let (pool, org) = (pool.clone(), db.org);
+        tokio::spawn(async move {
+            sqlx::query(
+                "INSERT INTO formulation_ingredients (organization_id, formulation_id, ingredient_id, amount, unit)
+                 VALUES ($1, $2, $3, 160, 'mg')",
+            )
+            .bind(org)
+            .bind(formulation)
+            .bind(second)
+            .execute(&pool)
+            .await
+            .map(|_| ())
+        })
+    };
+
+    // Commit only once transaction 2 is provably blocked on the formulation row.
+    let mut waited = false;
+    for _ in 0..200 {
+        let blocked: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'
+               AND query LIKE 'INSERT INTO formulation_ingredients%'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if blocked > 0 {
+            waited = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert!(
+        waited,
+        "the ingredient insert must wait for the submit's row lock"
+    );
+    submit.commit().await.unwrap();
+
+    assert_refused(
+        insert.await.unwrap(),
+        "ingredient added to a formulation that was submitted meanwhile",
+    );
+}

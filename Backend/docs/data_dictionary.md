@@ -116,7 +116,7 @@ Migration `20261118000001_catalogue_core.sql`. Rules: [ADR 0009](adr/0009-catalo
 | submitted_by / submitted_at | uuid / timestamptz | Required unless `draft` |
 | approved_by / approved_at | uuid / timestamptz | Required when `approved` or `inactive`; `approved_by <> submitted_by` (CHECK) |
 
-Guards (triggers): identity columns cannot change once a record leaves `draft`; a record can be approved (by update or insert) only when its parents are approved; a formulation needs at least one ingredient to be approved.
+Guards (triggers): every record is inserted as `draft` and status moves only along the lifecycle (`catalogue_transition_allowed`, migration `catalogue_guards`), so an approved record cannot be moved back to draft to unfreeze it; identity columns cannot change once a record leaves `draft`; a record can be approved (by update or insert) only when its parents are approved; a formulation needs at least one ingredient to be approved.
 
 ### ingredients, manufacturers
 | Column | Type | Meaning |
@@ -139,7 +139,7 @@ Guards (triggers): identity columns cannot change once a record leaves `draft`; 
 | identity_key | text | `FormulationIdentity::key()`. Not unique: equal keys raise a duplicate flag |
 
 ### formulation_ingredients
-One row per active ingredient (PK formulation_id, ingredient_id). Editable only while the formulation is a draft.
+One row per active ingredient (PK formulation_id, ingredient_id). Editable only while the formulation is a draft; the guard locks the formulation row (`FOR SHARE`), so a row cannot be added while a submit is committing.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
@@ -167,7 +167,7 @@ One row per active ingredient (PK formulation_id, ingredient_id). Editable only 
 | display_label / identity_key | text | As above |
 
 ### catalogue_reviews (append-only)
-Every submit, approve, reject and deactivate: entity, entity_id, action, from/to status, actor, comment. `reject` and `deactivate` require a comment. UPDATE, DELETE and TRUNCATE are rejected by triggers.
+Every submit, approve, reject and deactivate: entity, entity_id, action, from/to status, actor, comment. Action, from and to must match a lifecycle transition. `reject` and `deactivate` require a comment. UPDATE, DELETE and TRUNCATE are rejected by triggers.
 
 ### catalogue_duplicate_flags
 | Column | Type | Meaning |

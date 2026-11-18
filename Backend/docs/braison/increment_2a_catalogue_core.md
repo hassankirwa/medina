@@ -24,7 +24,16 @@ Built as `medina_domain::shared::amount::PositiveAmount`: parsed from plain text
 - Add `rust_decimal` (serde as string) to the workspace; record the choice in ADR 0001.
 - Domain type for a positive, scale-bounded amount used by strengths. Serializes as a string. No floats anywhere.
 
-## Step 2a.3: domain (`crates/domain/src/catalogue/`)
+## Step 2a.3: domain (`crates/domain/src/catalogue/`) (done 2026-11-18)
+Built as five modules, 30 unit tests:
+- `lifecycle`: `CatalogueStatus::apply` (the only transition table), `review()` (approver not among the makers; reject and deactivate need a reason; comments ≤ 2000 chars), `allows_edit(FieldKind)` (identity frozen at approval).
+- `strength`: `MeasurementUnit` (mcg, mg, g, ml, iu, mmol, percent), `Strength` with optional mass/volume denominator; equivalent concentrations (50 mg/mL vs 250 mg/5 mL) are **not** merged.
+- `classification`: `DosageForm`, `Route`, `ReleaseType` (incl. `not_applicable`), `ProductKind`.
+- `naming`: trimmed `catalogue_text`, `normalize_name` (comparison only), verbatim `OriginalLabel`, `StockCode` (`SKU-000123`, one spelling, fits bigint).
+- `identity`: `FormulationIdentity` (1–20 distinct ingredients, sorted), `ProductShape` (medicine/device/other rules), `DeviceAttributes`, `Contents`, duplicate keys built from IDs, display labels.
+- Typed IDs added: `IngredientId`, `ManufacturerId`, `BrandId`, `FormulationId`, `ProductId`, `SkuId`.
+
+Original plan for this step:
 - `CatalogueStatus` + `transition(from, action) -> Result<to>`. All allowed moves in one table, everything else is `INVALID_STATE`.
 - `Strength { amount, unit, per_amount?, per_unit? }`, e.g. 500 mg, 250 mg / 5 mL. `MeasurementUnit` (mg, g, mcg, mL, IU, %) is a **different type** from inventory units (2b), so they can't be mixed.
 - Enums: `DosageForm`, `Route`, `ReleaseType`, `ProductKind`.

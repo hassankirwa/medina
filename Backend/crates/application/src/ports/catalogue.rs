@@ -20,7 +20,7 @@ use medina_domain::shared::ids::{
     BrandId, DuplicateFlagId, FormulationId, IngredientId, ManufacturerId, OrganizationId,
     ProductId, SkuId, UserId,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use crate::context::{CommandMeta, Page, Paged};
@@ -31,7 +31,7 @@ use crate::error::AppResult;
 // ---------------------------------------------------------------------------
 
 /// Review columns shared by every catalogue record.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RecordState {
     pub status: CatalogueStatus,
     pub version: i32,
@@ -49,7 +49,7 @@ pub struct RecordState {
     pub approved_at: Option<OffsetDateTime>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Ingredient {
     pub id: IngredientId,
     pub name: String,
@@ -57,7 +57,7 @@ pub struct Ingredient {
     pub state: RecordState,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manufacturer {
     pub id: ManufacturerId,
     pub name: String,
@@ -66,7 +66,7 @@ pub struct Manufacturer {
     pub state: RecordState,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Brand {
     pub id: BrandId,
     pub name: String,
@@ -75,15 +75,16 @@ pub struct Brand {
     pub state: RecordState,
 }
 
-/// One active ingredient of a formulation, with its name for display.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+/// One active ingredient of a formulation, with its name for display. Listed in the order
+/// entered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FormulationIngredient {
     pub ingredient_id: IngredientId,
     pub ingredient_name: String,
     pub strength: Strength,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Formulation {
     pub id: FormulationId,
     pub ingredients: Vec<FormulationIngredient>,
@@ -95,7 +96,7 @@ pub struct Formulation {
     pub state: RecordState,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Product {
     pub id: ProductId,
     pub kind: ProductKind,
@@ -103,13 +104,15 @@ pub struct Product {
     pub manufacturer_id: ManufacturerId,
     pub brand_id: Option<BrandId>,
     pub device_attributes: Option<DeviceAttributes>,
+    /// Devices and other goods only; a medicine is named by its formulation.
+    pub name: Option<String>,
     pub original_label: Option<OriginalLabel>,
     pub display_label: String,
     #[serde(flatten)]
     pub state: RecordState,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sku {
     pub id: SkuId,
     pub product_id: ProductId,
@@ -122,8 +125,9 @@ pub struct Sku {
     pub state: RecordState,
 }
 
-/// Any catalogue record.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Any catalogue record. Serialized for audit events and idempotent replays.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "entity", content = "record", rename_all = "snake_case")]
 pub enum CatalogueRecord {
     Ingredient(Ingredient),
     Manufacturer(Manufacturer),
@@ -193,7 +197,7 @@ impl RecordRef {
 }
 
 /// A possible duplicate raised by the store when identity keys match.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DuplicateFlag {
     pub id: DuplicateFlagId,
     pub entity: CatalogueEntity,

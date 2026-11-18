@@ -97,6 +97,19 @@ DB-level guards: `approved_by <> submitted_by` CHECK; an approved SKU cannot ref
 
 `crates/infrastructure/src/postgres/catalogue.rs`, following `organization.rs`: runtime SQL (ADR 0002), `SELECT … FOR UPDATE` on the record being transitioned, unique violations mapped to `DUPLICATE_CODE`.
 
+**Built:**
+
+- Every command is one transaction: row lock, rules from `medina_application::catalogue` (`ensure_draft`, `decide_review`, `decide_resolution`), state, review row, audit event and idempotency record.
+- Makers come from `created_by`, `submitted_by` and the record's created/updated/submitted audit events.
+- Labels are built from parent names on every write and rebuilt at approval.
+- Duplicate flags (`same_identity`) are raised on the new or edited record; stale ones are dropped when a draft is edited.
+- Catalogue commands need a signed-in user: an operator CLI actor is refused, since history names a person.
+- Migration `20261118000003_catalogue_store.sql`:
+  - `formulation_ingredients.position` (entered order; defaults to last);
+  - `products.name` for devices and other goods;
+  - a brand/manufacturer agreement trigger on products and brands.
+- Tests: 11 store tests in `tests/e2e/tests/catalogue_store.rs` against real Postgres. Mutation checks confirmed that dropping the audit-event makers, or counting flags on both sides, fails a test.
+
 ## Step 2a.7: API (`/api/v1`)
 
 | Route                                                                                                   | Permission                          |

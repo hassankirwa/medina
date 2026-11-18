@@ -389,10 +389,12 @@ async fn product_shape_matches_its_kind(pool: PgPool) {
     let manufacturer = db.named("manufacturers", db.org, "Synthetic Devices").await;
     let formulation = db.formulation(None).await;
     let insert = |kind: &str, formulation: &str, attrs: &str| {
+        // A medicine is named by its formulation; other kinds carry their own name.
+        let name = if kind == "medicine" { "NULL" } else { "'X'" };
         format!(
             "INSERT INTO products (id, organization_id, product_kind, formulation_id, manufacturer_id,
-                 device_attributes, display_label, identity_key, created_by, updated_by)
-             VALUES ('{}', '{}', '{kind}', {formulation}, '{manufacturer}', {attrs}, 'X', 'k', '{m}', '{m}')",
+                 device_attributes, name, display_label, identity_key, created_by, updated_by)
+             VALUES ('{}', '{}', '{kind}', {formulation}, '{manufacturer}', {attrs}, {name}, 'X', 'k', '{m}', '{m}')",
             Uuid::now_v7(),
             db.org,
             m = db.maker

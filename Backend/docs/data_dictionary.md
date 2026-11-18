@@ -105,15 +105,15 @@ UPDATE, DELETE and TRUNCATE are rejected by triggers.
 | response | jsonb | Stored result, replayed on retry. Null only inside the claiming transaction |
 
 ## Catalogue (increment 2a)
-Migration `20261118000001_catalogue_core.sql`. Rules: [ADR 0009](adr/0009-catalogue-identity-and-approval.md). Domain types: `medina_domain::catalogue`.
+Migrations `20261118000001_catalogue_core.sql`, `…02_catalogue_guards.sql`, `…03_catalogue_store.sql`. Store: `crates/infrastructure/src/postgres/catalogue.rs`. Rules: [ADR 0009](adr/0009-catalogue-identity-and-approval.md). Domain types: `medina_domain::catalogue`.
 
 ### Review columns (on ingredients, manufacturers, brands, formulations, products, skus)
 | Column | Type | Meaning |
 | --- | --- | --- |
 | status | catalogue_status | `draft` → `in_review` → `approved` → `inactive`; reject returns to `draft` |
 | version | int | Optimistic-concurrency version |
-| created_by / updated_by | uuid | Drafter and last editor. Both count as makers, who cannot approve |
-| submitted_by / submitted_at | uuid / timestamptz | Required unless `draft` |
+| created_by / updated_by | uuid | Drafter and last editor. Makers (who cannot approve) are created_by, submitted_by and every actor of the record's `catalogue.<entity>.created/updated/submitted` audit events |
+| submitted_by / submitted_at | uuid / timestamptz | Required unless `draft`; cleared by reject (earlier submitters stay makers through the audit trail) |
 | approved_by / approved_at | uuid / timestamptz | Required when `approved` or `inactive`; `approved_by <> submitted_by` (CHECK) |
 
 Guards (triggers): every record is inserted as `draft` and status moves only along the lifecycle (`catalogue_transition_allowed`, migration `catalogue_guards`), so an approved record cannot be moved back to draft to unfreeze it; identity columns cannot change once a record leaves `draft`; a record can be approved (by update or insert) only when its parents are approved; a formulation needs at least one ingredient to be approved.
@@ -145,6 +145,7 @@ One row per active ingredient (PK formulation_id, ingredient_id). Editable only 
 | --- | --- | --- |
 | amount, unit | exact_amount, measurement_unit | Strength, e.g. 250 mg |
 | per_amount, per_unit | exact_amount, measurement_unit | Optional denominator, e.g. per 5 ml. Both or neither; mcg/mg/g/ml only; none for percent |
+| position | smallint | Entered order, 1–20, unique per formulation; labels print in this order. Defaults to last when omitted |
 
 `exact_amount` is a domain over unbounded `numeric`: > 0, < 10^12, at most 6 decimals. Excess precision is refused rather than rounded (a `numeric(18,6)` column would round silently).
 
@@ -152,10 +153,11 @@ One row per active ingredient (PK formulation_id, ingredient_id). Editable only 
 | Column | Type | Meaning |
 | --- | --- | --- |
 | product_kind | product_kind | `medicine` ⇔ formulation_id set; `device` ⇔ device_attributes set; `other` has neither |
-| formulation_id / manufacturer_id / brand_id | uuid | Composite FKs inside the organization; manufacturer required, brand optional |
+| formulation_id / manufacturer_id / brand_id | uuid | Composite FKs inside the organization; manufacturer required, brand optional. A brand with a manufacturer must have the product's (trigger `products_brand_manufacturer`, and on brands) |
 | device_attributes | jsonb object | `DeviceAttributes` (capacity, size, gauge, sterile, needle_included) |
+| name | text | Devices and other goods only (`products_name_by_kind`); a medicine is named by its formulation |
 | original_label | text | Source wording kept verbatim (≤ 500) |
-| display_label / identity_key | text | As for formulations |
+| display_label / identity_key | text | As for formulations. Labels are rebuilt at approval, when parent names are final |
 
 ### skus
 | Column | Type | Meaning |
@@ -173,5 +175,5 @@ Every submit, approve, reject and deactivate: entity, entity_id, action, from/to
 | Column | Type | Meaning |
 | --- | --- | --- |
 | entity, entity_id, candidate_id | | The record and the existing record it may duplicate (unique per pair, never itself) |
-| reason | text | e.g. `same_identity_key` |
+| reason | text | `same_identity`: raised on the new or edited record against existing records with the same identity key. Only flags on a record (open or `duplicate`) block its approval; flags whose keys no longer match are removed when a draft is edited |
 | resolution | duplicate_resolution | `open`, `not_duplicate` or `duplicate`; resolver and time set iff not `open` |

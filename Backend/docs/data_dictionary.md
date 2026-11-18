@@ -103,3 +103,75 @@ UPDATE, DELETE and TRUNCATE are rejected by triggers.
 | request_hash | text | SHA-256 of operation, path target and canonical JSON body |
 | actor_user_id | uuid | The key belongs to this user; another user reusing it gets a conflict |
 | response | jsonb | Stored result, replayed on retry. Null only inside the claiming transaction |
+
+## Catalogue (increment 2a)
+Migration `20261118000001_catalogue_core.sql`. Rules: [ADR 0009](adr/0009-catalogue-identity-and-approval.md). Domain types: `medina_domain::catalogue`.
+
+### Review columns (on ingredients, manufacturers, brands, formulations, products, skus)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| status | catalogue_status | `draft` → `in_review` → `approved` → `inactive`; reject returns to `draft` |
+| version | int | Optimistic-concurrency version |
+| created_by / updated_by | uuid | Drafter and last editor. Both count as makers, who cannot approve |
+| submitted_by / submitted_at | uuid / timestamptz | Required unless `draft` |
+| approved_by / approved_at | uuid / timestamptz | Required when `approved` or `inactive`; `approved_by <> submitted_by` (CHECK) |
+
+Guards (triggers): identity columns cannot change once a record leaves `draft`; a record can be approved (by update or insert) only when its parents are approved; a formulation needs at least one ingredient to be approved.
+
+### ingredients, manufacturers
+| Column | Type | Meaning |
+| --- | --- | --- |
+| name | text | Display name, 1–200 characters |
+| normalized_name | text | `normalize_name(name)`; unique per organization; frozen after draft |
+| country_code | text | Manufacturers only: optional ISO 3166-1 alpha-2 |
+
+### brands
+| Column | Type | Meaning |
+| --- | --- | --- |
+| name / normalized_name | text | As above |
+| manufacturer_id | uuid, nullable | Brand owner when known. Unique (organization, normalized_name, manufacturer_id), NULLs equal |
+
+### formulations
+| Column | Type | Meaning |
+| --- | --- | --- |
+| dosage_form / route / release_type | enums | `dosage_form`, `administration_route`, `release_type` |
+| display_label | text | Generated, e.g. "Amoxicillin 500 mg + Clavulanic acid 125 mg tablet" |
+| identity_key | text | `FormulationIdentity::key()`. Not unique: equal keys raise a duplicate flag |
+
+### formulation_ingredients
+One row per active ingredient (PK formulation_id, ingredient_id). Editable only while the formulation is a draft.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| amount, unit | exact_amount, measurement_unit | Strength, e.g. 250 mg |
+| per_amount, per_unit | exact_amount, measurement_unit | Optional denominator, e.g. per 5 ml. Both or neither; mcg/mg/g/ml only; none for percent |
+
+`exact_amount` is a domain over unbounded `numeric`: > 0, < 10^12, at most 6 decimals. Excess precision is refused rather than rounded (a `numeric(18,6)` column would round silently).
+
+### products
+| Column | Type | Meaning |
+| --- | --- | --- |
+| product_kind | product_kind | `medicine` ⇔ formulation_id set; `device` ⇔ device_attributes set; `other` has neither |
+| formulation_id / manufacturer_id / brand_id | uuid | Composite FKs inside the organization; manufacturer required, brand optional |
+| device_attributes | jsonb object | `DeviceAttributes` (capacity, size, gauge, sterile, needle_included) |
+| original_label | text | Source wording kept verbatim (≤ 500) |
+| display_label / identity_key | text | As for formulations |
+
+### skus
+| Column | Type | Meaning |
+| --- | --- | --- |
+| stock_code | bigint | From `sku_stock_code_seq`, unique per organization, shown as `SKU-000123`; never reused |
+| base_unit | text | Base stock unit code (`tablet`, `bottle`…). Becomes a FK to `inventory_units` in 2b |
+| presentation | text | e.g. "Blister of 10" |
+| contents_amount / contents_unit | exact_amount / measurement_unit | Pack contents, information only (60 ml bottle = 1 bottle) |
+| display_label / identity_key | text | As above |
+
+### catalogue_reviews (append-only)
+Every submit, approve, reject and deactivate: entity, entity_id, action, from/to status, actor, comment. `reject` and `deactivate` require a comment. UPDATE, DELETE and TRUNCATE are rejected by triggers.
+
+### catalogue_duplicate_flags
+| Column | Type | Meaning |
+| --- | --- | --- |
+| entity, entity_id, candidate_id | | The record and the existing record it may duplicate (unique per pair, never itself) |
+| reason | text | e.g. `same_identity_key` |
+| resolution | duplicate_resolution | `open`, `not_duplicate` or `duplicate`; resolver and time set iff not `open` |

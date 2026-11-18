@@ -42,7 +42,10 @@ Original plan for this step:
 - Display name generated from approved fields; the original label is kept verbatim.
 - Unit tests: every legal and illegal transition; strength validation (zero, negative, excess scale, missing denominator unit); combination products keep one row per ingredient; identity key separates different strengths/forms/release types.
 
-## Step 2a.4: migration `catalogue_core`
+## Step 2a.4: migration `catalogue_core` (done 2026-11-18)
+Built as `migrations/20261118000001_catalogue_core.sql`, documented in the [data dictionary](../data_dictionary.md). Beyond the plan below it adds database guards so the rules hold for any writer: identity frozen after draft (triggers, including ingredient rows), approval only with approved parents (on update **and** insert), status/review-column CHECKs, `exact_amount` domain (refuses excess precision instead of rounding), append-only `catalogue_reviews`. `skus.stock_code` comes from a sequence. Postgres enums mirror the domain vocabularies. 11 tests in `tests/e2e/tests/catalogue_schema.rs`, each refusal checked to be a constraint error (SQLSTATE 23xxx/42501), not a typo. Also added `build.rs` to `infrastructure` and `tests/e2e` so new migration files trigger a rebuild.
+
+Original plan for this step:
 Every table has `organization_id`, `id` (UUIDv7), `version`, `created_at/by`, `updated_at/by`, and composite FKs `(organization_id, id)` like increment 1.
 
 | Table | Key columns and constraints |

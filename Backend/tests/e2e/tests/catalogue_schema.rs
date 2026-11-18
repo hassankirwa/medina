@@ -5,7 +5,9 @@
 //! exact amounts, organization boundaries and append-only review history.
 
 use medina_domain::catalogue::classification::{DosageForm, ProductKind, ReleaseType, Route};
-use medina_domain::catalogue::lifecycle::{CatalogueStatus, ReviewAction};
+use medina_domain::catalogue::lifecycle::{
+    CatalogueEntity, CatalogueStatus, DuplicateResolution, ReviewAction,
+};
 use medina_domain::catalogue::strength::MeasurementUnit;
 use medina_e2e::World;
 use sqlx::{AssertSqlSafe, PgPool};
@@ -221,6 +223,14 @@ async fn database_vocabularies_match_the_domain(pool: PgPool) {
         (
             "measurement_unit",
             texts(MeasurementUnit::ALL, MeasurementUnit::as_str),
+        ),
+        (
+            "catalogue_entity",
+            texts(CatalogueEntity::ALL, CatalogueEntity::as_str),
+        ),
+        (
+            "duplicate_resolution",
+            texts(DuplicateResolution::ALL, DuplicateResolution::as_str),
         ),
     ];
     for (type_name, domain) in pairs {

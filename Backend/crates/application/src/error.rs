@@ -1,6 +1,7 @@
 //! Application errors. The API maps each variant to a status and a stable code.
 //! Messages are safe to show to callers: never SQL, tokens or connection strings.
 
+use medina_domain::catalogue::CatalogueError;
 use medina_domain::identity::AccessDenied;
 use medina_domain::organization::StructureError;
 use medina_domain::shared::amount::AmountError;
@@ -39,6 +40,12 @@ pub enum AppError {
     IdempotencyConflict,
     #[error("{0}")]
     InvalidState(String),
+    /// Four-eyes review: the approver drafted, edited or submitted the record (ADR 0009 §2).
+    #[error("a record cannot be approved by someone who drafted, edited or submitted it")]
+    SelfApproval,
+    /// A business precondition is not met; `code` is stable (e.g. `INCOMPLETE_RECORD`).
+    #[error("{message}")]
+    Precondition { code: &'static str, message: String },
     /// Unexpected failure. The detail is logged, never returned to callers.
     #[error("internal error")]
     Internal(String),
@@ -80,6 +87,23 @@ impl From<AmountError> for AppError {
     }
 }
 
+impl From<CatalogueError> for AppError {
+    fn from(error: CatalogueError) -> Self {
+        match error {
+            CatalogueError::SelfApproval => AppError::SelfApproval,
+            CatalogueError::InvalidTransition { .. } | CatalogueError::Locked { .. } => {
+                AppError::InvalidState(error.to_string())
+            }
+            // Only reachable through a bug in a caller; never shown as a user mistake.
+            CatalogueError::MakersUnknown => AppError::internal(error),
+            CatalogueError::InvalidText { field, .. }
+            | CatalogueError::UnknownValue { field, .. }
+            | CatalogueError::Invalid { field, .. } => AppError::field(field, error.to_string()),
+            CatalogueError::Amount(amount) => amount.into(),
+        }
+    }
+}
+
 pub type AppResult<T> = Result<T, AppError>;
 
 #[cfg(test)]
@@ -98,6 +122,35 @@ mod tests {
                 assert_eq!(fields[0].field, "strength");
                 assert_eq!(fields[0].message, "strength must be greater than zero");
             }
+            other => panic!("expected a validation error, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn catalogue_errors_keep_their_meaning() {
+        use medina_domain::catalogue::lifecycle::{CatalogueStatus, ReviewAction};
+
+        assert_eq!(
+            AppError::from(CatalogueError::SelfApproval),
+            AppError::SelfApproval
+        );
+        let moved = CatalogueError::InvalidTransition {
+            status: CatalogueStatus::Approved,
+            action: ReviewAction::Submit,
+        };
+        assert_eq!(
+            AppError::from(moved),
+            AppError::InvalidState("cannot submit a record that is approved".into())
+        );
+        assert!(matches!(
+            AppError::from(CatalogueError::MakersUnknown),
+            AppError::Internal(_)
+        ));
+        match AppError::from(CatalogueError::Invalid {
+            field: "comment",
+            message: "a reason is required",
+        }) {
+            AppError::Validation(fields) => assert_eq!(fields[0].field, "comment"),
             other => panic!("expected a validation error, got {other:?}"),
         }
     }

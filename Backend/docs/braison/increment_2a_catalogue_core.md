@@ -77,6 +77,15 @@ DB-level guards: `approved_by <> submitted_by` CHECK; an approved SKU cannot ref
 - `approve` re-checks inside the transaction: complete fields, parents approved, no open duplicate flags, approver ≠ submitter.
 - Permissions: `catalogue.read`, `catalogue.draft`, `catalogue.approve` already exist. **No new permission planned.**
 
+**Built** (`crates/application/src/catalogue/`, `ports/catalogue.rs`):
+
+- One generic port instead of six per-entity sets: `create_draft`, `update_draft` (drafts only, `expected_version`), `review` (submit/approve/reject/deactivate), `get`, `list` (by status, cursor page), `list_duplicate_flags`, `resolve_duplicate_flag`. Records and drafts are enums over the six kinds.
+- Rules stay out of infrastructure: the store locks the row, loads a `ReviewContext` (status, makers, unapproved parents, blocking flags, missing parts) and calls `decide_review`, which runs the domain `review()` and then the approval preconditions.
+- Input validation names the exact field, including nested ones (`ingredients[1].strength.per_unit`, `device_attributes.capacity.unit`).
+- New `AppError` variants mapped now so the API match stays exhaustive: `SelfApproval` (403 `SELF_APPROVAL`) and `Precondition { code }` (409 `INCOMPLETE_RECORD`, `DUPLICATE_UNRESOLVED`).
+- Added beyond the plan: resolving duplicate flags (`catalogue.approve`), else a flagged record could never be approved. A flag resolved as `duplicate` keeps blocking approval. Domain gained `CatalogueEntity`, `DuplicateResolution`, `DuplicateFlagId` and `sku_label`.
+- Visibility: `catalogue.read` alone sees approved only; drafters and approvers see every status. Hidden records are 404; a hidden status filter returns an empty page.
+
 ## Step 2a.6: infrastructure
 
 `crates/infrastructure/src/postgres/catalogue.rs`, following `organization.rs`: runtime SQL (ADR 0002), `SELECT … FOR UPDATE` on the record being transitioned, unique violations mapped to `DUPLICATE_CODE`.

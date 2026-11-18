@@ -27,6 +27,27 @@ catalogue_enum!(
     }
 );
 
+catalogue_enum!(
+    /// Which kind of catalogue record a review row, duplicate flag or audit event is about.
+    CatalogueEntity, "entity" {
+        Ingredient => "ingredient",
+        Manufacturer => "manufacturer",
+        Brand => "brand",
+        Formulation => "formulation",
+        Product => "product",
+        Sku => "sku",
+    }
+);
+
+catalogue_enum!(
+    /// A person's answer to a possible-duplicate flag. Records are never merged (ADR 0009 §5).
+    DuplicateResolution, "resolution" {
+        Open => "open",
+        NotDuplicate => "not_duplicate",
+        Duplicate => "duplicate",
+    }
+);
+
 /// Kind of field being edited: identity fields freeze at approval, descriptive ones do not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldKind {

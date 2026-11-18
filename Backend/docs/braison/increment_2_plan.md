@@ -28,8 +28,8 @@ Status: `todo` → `doing` → `done`. Update this table in the same commit as t
 | 2a.2 | Add `rust_decimal`; shared exact-amount type in domain (`shared::amount::PositiveAmount`) | done |
 | 2a.3 | Domain: catalogue types, strength, lifecycle state machine (unit tests) | done |
 | 2a.4 | Migration `catalogue_core` with DB guards and schema tests; review fixes in `catalogue_guards` | done |
-| 2a.5 | Application: `CatalogueStore` port and use cases | todo |
-| 2a.6 | Infrastructure: Postgres store (audit + idempotency in one transaction). Makers for `review()` = `created_by`, `submitted_by` and every actor of the record's create/edit audit events: `updated_by` keeps only the last editor (2a.4 review) | todo |
+| 2a.5 | Application: `CatalogueStore` port and use cases | done |
+| 2a.6 | Infrastructure: Postgres store (audit + idempotency in one transaction). Makers for `review()` = `created_by`, `submitted_by` and every actor of the record's create/edit audit events: `updated_by` keeps only the last editor (2a.4 review). The store must call `catalogue::decide_review` and `catalogue::ensure_draft` under the row lock, compute labels from parent names (refreshed at approval), and raise duplicate flags on matching identity keys | todo |
 | 2a.7 | API routes, DTOs, error codes, OpenAPI | todo |
 | 2a.8 | e2e tests (see test standard below) | todo |
 | 2a.9 | Data dictionary, status, `check.sh`, PR | todo |

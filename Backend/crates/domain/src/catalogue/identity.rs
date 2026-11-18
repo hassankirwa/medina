@@ -4,6 +4,8 @@
 //! merge records. Keys use record IDs (ingredient, manufacturer, brand) rather than names, so
 //! a renamed brand does not change what a product is.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::shared::amount::PositiveAmount;
@@ -143,6 +145,13 @@ impl Contents {
 
     fn key(&self) -> String {
         format!("{}{}", self.amount, self.unit)
+    }
+}
+
+/// `60 mL`, `500 mg`.
+impl fmt::Display for Contents {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", self.amount, self.unit.symbol())
     }
 }
 
@@ -288,6 +297,14 @@ pub fn product_label(generic: &str, brand: Option<&str>) -> String {
     match brand {
         Some(brand) => format!("{brand} ({generic})"),
         None => generic.to_owned(),
+    }
+}
+
+/// "Amoxil (Amoxicillin 250 mg/5 mL suspension), 100 mL bottle".
+pub fn sku_label(product_label: &str, presentation: &str, contents: Option<&Contents>) -> String {
+    match contents {
+        Some(contents) => format!("{product_label}, {contents} {presentation}"),
+        None => format!("{product_label}, {presentation}"),
     }
 }
 
@@ -499,5 +516,22 @@ mod tests {
         assert!(Contents::new(amt("60"), Ml).is_ok());
         assert!(Contents::new(amt("1"), Percent).is_err());
         assert!(Contents::new(amt("1"), Iu).is_err());
+    }
+
+    #[test]
+    fn sku_labels_add_contents_and_presentation() {
+        let ml = Contents::new(amt("100"), MeasurementUnit::Ml).unwrap();
+        assert_eq!(
+            sku_label(
+                "Amoxil (Amoxicillin 250 mg/5 mL suspension)",
+                "bottle",
+                Some(&ml)
+            ),
+            "Amoxil (Amoxicillin 250 mg/5 mL suspension), 100 mL bottle"
+        );
+        assert_eq!(
+            sku_label("Paracetamol 500 mg tablet", "blister of 10", None),
+            "Paracetamol 500 mg tablet, blister of 10"
+        );
     }
 }

@@ -89,6 +89,10 @@ typed_id!(
     /// Stock-keeping unit: one stocked presentation of a product.
     SkuId
 );
+typed_id!(
+    /// Possible-duplicate flag between two catalogue records.
+    DuplicateFlagId
+);
 
 #[cfg(test)]
 mod tests {

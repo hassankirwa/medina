@@ -1,5 +1,6 @@
 //! Contracts that infrastructure adapters implement.
 
+pub mod catalogue;
 pub mod identity;
 pub mod jobs;
 pub mod readiness;

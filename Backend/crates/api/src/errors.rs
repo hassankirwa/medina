@@ -100,6 +100,10 @@ impl ApiError {
                 Self::new(S::CONFLICT, "IDEMPOTENCY_CONFLICT", e.to_string(), ctx)
             }
             AppError::InvalidState(m) => Self::new(S::CONFLICT, "INVALID_STATE", m, ctx),
+            e @ AppError::SelfApproval => {
+                Self::new(S::FORBIDDEN, "SELF_APPROVAL", e.to_string(), ctx)
+            }
+            AppError::Precondition { code, message } => Self::new(S::CONFLICT, code, message, ctx),
             AppError::Internal(detail) => {
                 tracing::error!(%detail, request_id = ?ctx.request_id, "internal error");
                 Self::new(

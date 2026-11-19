@@ -33,6 +33,49 @@ impl As<'_> {
         .await
     }
 
+    async fn step_with(
+        &self,
+        collection: &str,
+        id: &Value,
+        step: &str,
+        key: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        Call::post(format!(
+            "/api/v1/catalogue/{collection}/{}/{step}",
+            id.as_str().expect("id")
+        ))
+        .token(&self.user.token)
+        .idempotency(key)
+        .json(body)
+        .send(&self.w.app)
+        .await
+    }
+
+    /// A review step with a comment and a fresh key.
+    async fn step_saying(
+        &self,
+        collection: &str,
+        id: &Value,
+        step: &str,
+        comment: &str,
+    ) -> (StatusCode, Value) {
+        let key = uuid::Uuid::new_v4().to_string();
+        self.step_with(collection, id, step, &key, json!({"comment": comment}))
+            .await
+    }
+
+    async fn replace(&self, collection: &str, id: &Value, body: Value) -> (StatusCode, Value) {
+        Call::put(format!(
+            "/api/v1/catalogue/{collection}/{}",
+            id.as_str().expect("id")
+        ))
+        .token(&self.user.token)
+        .json(body)
+        .send(&self.w.app)
+        .await
+    }
+
     async fn get(&self, path: &str) -> (StatusCode, Value) {
         Call::get(format!("/api/v1/catalogue/{path}"))
             .token(&self.user.token)
@@ -43,6 +86,70 @@ impl As<'_> {
 
 fn code(body: &Value) -> Option<&str> {
     body["code"].as_str()
+}
+
+fn act<'a>(w: &'a World, user: &'a TestUser) -> As<'a> {
+    As { w, user }
+}
+
+fn id(record: &Value) -> &str {
+    record["id"].as_str().expect("id")
+}
+
+/// Two catalogue stewards: one drafts, the other checks.
+async fn stewards(w: &World) -> (TestUser, TestUser) {
+    let main = [w.main.id];
+    (
+        w.user("maker@example.test", &["catalogue_steward"], &main)
+            .await,
+        w.user("checker@example.test", &["catalogue_steward"], &main)
+            .await,
+    )
+}
+
+fn formulation(ingredient: &Value, amount: &str, release_type: &str) -> Value {
+    json!({
+        "ingredients": [{"ingredient_id": ingredient["id"], "strength": {"amount": amount, "unit": "mg"}}],
+        "dosage_form": "capsule", "route": "oral", "release_type": release_type,
+    })
+}
+
+fn medicine(formulation: &Value, manufacturer: &Value) -> Value {
+    json!({"kind": "medicine", "formulation_id": formulation["id"], "manufacturer_id": manufacturer["id"]})
+}
+
+/// Approved Amoxicillin 500 mg capsule by Cosmos.
+async fn approved_product(maker: &As<'_>, checker: &As<'_>) -> Value {
+    let ingredient = approved(
+        maker,
+        checker,
+        "ingredients",
+        json!({"name": "Amoxicillin"}),
+    )
+    .await;
+    let f = approved(
+        maker,
+        checker,
+        "formulations",
+        formulation(&ingredient, "500", "immediate"),
+    )
+    .await;
+    let m = approved(maker, checker, "manufacturers", json!({"name": "Cosmos"})).await;
+    approved(maker, checker, "products", medicine(&f, &m)).await
+}
+
+async fn join_all<F: std::future::Future + Send + 'static>(
+    futures: impl Iterator<Item = F>,
+) -> Vec<F::Output>
+where
+    F::Output: Send + 'static,
+{
+    let handles: Vec<_> = futures.map(tokio::spawn).collect();
+    let mut out = vec![];
+    for h in handles {
+        out.push(h.await.expect("task"));
+    }
+    out
 }
 
 /// Drafted by `maker`, submitted, and approved by `checker`.
@@ -296,6 +403,32 @@ async fn duplicate_flag_blocks_approval_until_answered(pool: PgPool) {
     );
     let (status, body) = checker.step("products", &twin["id"], "approve").await;
     assert_eq!(status, StatusCode::OK, "{body}");
+
+    let auditor = w.admin("admin@example.test").await;
+    let (_, events) = Call::get(format!(
+        "/api/v1/audit-events?object_type=duplicate_flag&object_id={}",
+        id(&flags[0])
+    ))
+    .token(&auditor.token)
+    .send(&w.app)
+    .await;
+    let checker_id = checker_user.user_id(&w.app).await.to_string();
+    assert_eq!(
+        (
+            &events["items"][0]["action"],
+            &events["items"][0]["actor_user_id"]
+        ),
+        (
+            &json!("catalogue.duplicate_flag.resolved"),
+            &json!(checker_id)
+        ),
+        "{events}"
+    );
+    assert_eq!(
+        events["items"].as_array().map(Vec::len),
+        Some(1),
+        "the refused attempt left no event"
+    );
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -353,4 +486,738 @@ async fn a_retry_with_an_explicit_null_replays(pool: PgPool) {
         (StatusCode::CREATED, &first["id"]),
         "{again}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// Visibility and permissions (the 2a gate)
+// ---------------------------------------------------------------------------
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn telesales_sees_a_sku_only_once_approved_and_cannot_change_it(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+    let agent_user = w
+        .user("agent@example.test", &["telesales_agent"], &[w.br_a.id])
+        .await;
+    let agent = act(&w, &agent_user);
+
+    let product = approved_product(&maker, &checker).await;
+    let sku_body =
+        json!({"product_id": product["id"], "base_unit": "capsule", "presentation": "box"});
+    let (_, sku) = maker.create("skus", sku_body.clone()).await;
+    let path = format!("skus/{}", id(&sku));
+    assert_eq!(agent.get(&path).await.0, StatusCode::NOT_FOUND, "draft");
+    let (_, page) = agent.get("skus?status=draft").await;
+    assert_eq!(
+        page["items"],
+        json!([]),
+        "a reader asking for drafts gets none"
+    );
+    maker.step("skus", &sku["id"], "submit").await;
+    assert_eq!(agent.get(&path).await.0, StatusCode::NOT_FOUND, "in review");
+
+    checker.step("skus", &sku["id"], "approve").await;
+    let (status, seen) = agent.get(&path).await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    assert!(
+        seen["display_label"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Amoxicillin 500 mg capsule"),
+        "{seen}"
+    );
+    let (_, page) = agent.get("skus").await;
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(1));
+
+    // Reading is all telesales may do.
+    let forbidden = |(status, body): (StatusCode, Value)| {
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::FORBIDDEN, Some("FORBIDDEN")),
+            "{body}"
+        );
+    };
+    forbidden(agent.create("skus", sku_body.clone()).await);
+    let mut replacement = sku_body;
+    replacement["expected_version"] = seen["version"].clone();
+    forbidden(agent.replace("skus", &sku["id"], replacement).await);
+    forbidden(
+        agent
+            .step_saying("skus", &sku["id"], "deactivate", "no")
+            .await,
+    );
+    forbidden(agent.get(&format!("{path}/duplicate-flags")).await);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_catalogue_needs_catalogue_permissions(pool: PgPool) {
+    let w = World::new(pool).await;
+    let admin_user = w.admin("admin@example.test").await;
+    let admin = act(&w, &admin_user);
+    assert_eq!(admin.get("ingredients").await.0, StatusCode::FORBIDDEN);
+    let (status, _) = admin
+        .create("ingredients", json!({"name": "Aspirin"}))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn another_organization_finds_nothing(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+    let outsider_user = w
+        .user_in(
+            &w.other_org,
+            "outsider@example.test",
+            &["catalogue_steward"],
+            &[w.other_branch.id],
+        )
+        .await;
+    let outsider = act(&w, &outsider_user);
+
+    let product = approved_product(&maker, &checker).await;
+    let path = format!("products/{}", id(&product));
+    let not_found = |(status, body): (StatusCode, Value)| {
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::NOT_FOUND, Some("NOT_FOUND")),
+            "{body}"
+        );
+    };
+    not_found(outsider.get(&path).await);
+    not_found(outsider.get(&format!("{path}/duplicate-flags")).await);
+    not_found(
+        outsider
+            .step_saying("products", &product["id"], "deactivate", "mine now")
+            .await,
+    );
+    let mut body =
+        json!({"kind": "other", "manufacturer_id": product["manufacturer_id"], "name": "Gauze"});
+    // Referencing another organization's manufacturer is the same as referencing nothing.
+    not_found(outsider.create("products", body.clone()).await);
+    body["expected_version"] = product["version"].clone();
+    not_found(outsider.replace("products", &product["id"], body).await);
+    let (_, page) = outsider.get("products").await;
+    assert_eq!(page["items"], json!([]));
+}
+
+// ---------------------------------------------------------------------------
+// Review rules
+// ---------------------------------------------------------------------------
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn reject_and_deactivate_need_a_reason_and_history_is_kept(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+    let clerk_user = w
+        .user("clerk@example.test", &["sales_clerk"], &[w.main.id])
+        .await;
+    let clerk = act(&w, &clerk_user);
+
+    let (_, record) = maker
+        .create("ingredients", json!({"name": "Ibuprofn"}))
+        .await;
+    let rid = &record["id"];
+    maker.step("ingredients", rid, "submit").await;
+    let (status, body) = checker.step("ingredients", rid, "reject").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, rejected) = checker
+        .step_saying("ingredients", rid, "reject", "Spelling: Ibuprofen")
+        .await;
+    assert_eq!(
+        (status, &rejected["status"]),
+        (StatusCode::OK, &json!("draft")),
+        "{rejected}"
+    );
+
+    // Back with the maker, who fixes it and tries again.
+    let (status, fixed) = maker
+        .replace(
+            "ingredients",
+            rid,
+            json!({"expected_version": rejected["version"], "name": "Ibuprofen"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{fixed}");
+    maker.step("ingredients", rid, "submit").await;
+    let (status, _) = checker.step("ingredients", rid, "approve").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        clerk.get("ingredients").await.1["items"][0]["name"],
+        "Ibuprofen"
+    );
+
+    let (status, _) = checker.step("ingredients", rid, "deactivate").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, retired) = checker
+        .step_saying(
+            "ingredients",
+            rid,
+            "deactivate",
+            "Withdrawn by the supplier",
+        )
+        .await;
+    assert_eq!(
+        (status, &retired["status"]),
+        (StatusCode::OK, &json!("inactive")),
+        "{retired}"
+    );
+    assert_eq!(
+        clerk.get("ingredients").await.1["items"],
+        json!([]),
+        "inactive is not operational"
+    );
+
+    let history: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT action::text, comment FROM catalogue_reviews WHERE entity_id = $1 ORDER BY occurred_at, id",
+    )
+    .bind(id(&record).parse::<uuid::Uuid>().expect("uuid"))
+    .fetch_all(&pool)
+    .await
+    .expect("history");
+    let some = |s: &str| Some(s.to_owned());
+    assert_eq!(
+        history,
+        vec![
+            ("submit".into(), None),
+            ("reject".into(), some("Spelling: Ibuprofen")),
+            ("submit".into(), None),
+            ("approve".into(), None),
+            ("deactivate".into(), some("Withdrawn by the supplier")),
+        ]
+    );
+    let audited: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_events WHERE object_id = $1 ORDER BY occurred_at, id",
+    )
+    .bind(id(&record).parse::<uuid::Uuid>().expect("uuid"))
+    .fetch_all(&pool)
+    .await
+    .expect("audit");
+    let expected: Vec<String> = [
+        "created",
+        "submitted",
+        "rejected",
+        "updated",
+        "submitted",
+        "approved",
+        "deactivated",
+    ]
+    .iter()
+    .map(|a| format!("catalogue.ingredient.{a}"))
+    .collect();
+    assert_eq!(audited, expected);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn only_drafts_can_be_edited(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+
+    let (_, record) = maker
+        .create("ingredients", json!({"name": "Cetirizine"}))
+        .await;
+    let rid = &record["id"];
+    let rename = |version: &Value| json!({"expected_version": version, "name": "Levocetirizine"});
+    let (_, submitted) = maker.step("ingredients", rid, "submit").await;
+    let (status, body) = maker
+        .replace("ingredients", rid, rename(&submitted["version"]))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, Some("INVALID_STATE")),
+        "in review"
+    );
+
+    let (_, approved) = checker.step("ingredients", rid, "approve").await;
+    let (status, body) = maker
+        .replace("ingredients", rid, rename(&approved["version"]))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, Some("INVALID_STATE")),
+        "approved"
+    );
+    let (_, now) = maker.get(&format!("ingredients/{}", id(&record))).await;
+    assert_eq!(
+        (&now["name"], &now["version"]),
+        (&json!("Cetirizine"), &approved["version"])
+    );
+
+    let (_, draft) = maker
+        .create("ingredients", json!({"name": "Loratadin"}))
+        .await;
+    let fix = |version: i64| json!({"expected_version": version, "name": "Loratadine"});
+    let (status, _) = maker.replace("ingredients", &draft["id"], fix(1)).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = maker.replace("ingredients", &draft["id"], fix(1)).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, Some("VERSION_CONFLICT")),
+        "stale"
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn approval_waits_for_approved_parents(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+
+    let ingredient = approved(
+        &maker,
+        &checker,
+        "ingredients",
+        json!({"name": "Metformin"}),
+    )
+    .await;
+    let f = approved(
+        &maker,
+        &checker,
+        "formulations",
+        formulation(&ingredient, "500", "extended"),
+    )
+    .await;
+    let (_, manufacturer) = maker.create("manufacturers", json!({"name": "Dawa"})).await;
+    let (status, product) = maker.create("products", medicine(&f, &manufacturer)).await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "drafts may point at drafts: {product}"
+    );
+    let (_, sku) = maker
+        .create(
+            "skus",
+            json!({"product_id": product["id"], "base_unit": "tablet", "presentation": "box"}),
+        )
+        .await;
+
+    let blocked = |(status, body): (StatusCode, Value)| {
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::CONFLICT, Some("INCOMPLETE_RECORD")),
+            "{body}"
+        );
+    };
+    maker.step("products", &product["id"], "submit").await;
+    blocked(checker.step("products", &product["id"], "approve").await);
+    maker.step("skus", &sku["id"], "submit").await;
+    blocked(checker.step("skus", &sku["id"], "approve").await);
+
+    maker
+        .step("manufacturers", &manufacturer["id"], "submit")
+        .await;
+    checker
+        .step("manufacturers", &manufacturer["id"], "approve")
+        .await;
+    blocked(checker.step("skus", &sku["id"], "approve").await);
+    assert_eq!(
+        checker.step("products", &product["id"], "approve").await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        checker.step("skus", &sku["id"], "approve").await.0,
+        StatusCode::OK
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn product_kind_decides_its_fields(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+    let ingredient = approved(
+        &maker,
+        &checker,
+        "ingredients",
+        json!({"name": "Amoxicillin"}),
+    )
+    .await;
+    let f = approved(
+        &maker,
+        &checker,
+        "formulations",
+        formulation(&ingredient, "500", "immediate"),
+    )
+    .await;
+    let mf = approved(&maker, &checker, "manufacturers", json!({"name": "Cosmos"})).await;
+    let refused = |(status, body): (StatusCode, Value), field: &str| {
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["details"]["fields"][0]["field"], field, "{body}");
+    };
+
+    let medicine_without_formulation = json!({"kind": "medicine", "manufacturer_id": mf["id"]});
+    refused(
+        maker.create("products", medicine_without_formulation).await,
+        "formulation_id",
+    );
+    let device_with_ingredients = json!({
+        "kind": "device", "manufacturer_id": mf["id"], "formulation_id": f["id"], "name": "Syringe",
+        "device_attributes": {"sterile": true},
+    });
+    refused(
+        maker.create("products", device_with_ingredients).await,
+        "formulation_id",
+    );
+    let device_without_attributes =
+        json!({"kind": "device", "manufacturer_id": mf["id"], "name": "Syringe"});
+    refused(
+        maker.create("products", device_without_attributes).await,
+        "device_attributes",
+    );
+
+    let device = json!({
+        "kind": "device", "manufacturer_id": mf["id"], "name": "Syringe 5 ml",
+        "device_attributes": {"capacity": {"amount": "5", "unit": "ml"}, "sterile": true},
+    });
+    let (status, body) = maker.create("products", device).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, body) = maker.create("products", medicine(&f, &mf)).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn same_name_with_a_different_identity_stays_separate(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+    let ingredient = approved(
+        &maker,
+        &checker,
+        "ingredients",
+        json!({"name": "Amoxicillin"}),
+    )
+    .await;
+    let mf = approved(&maker, &checker, "manufacturers", json!({"name": "Cosmos"})).await;
+    async fn no_flags(maker: &As<'_>, collection: &str, record: &Value) {
+        let (status, flags) = maker
+            .get(&format!("{collection}/{}/duplicate-flags", id(record)))
+            .await;
+        assert_eq!(
+            (status, &flags),
+            (StatusCode::OK, &json!([])),
+            "{collection} {record}"
+        );
+    }
+
+    // Strength and release type are identity: three formulations, none a duplicate.
+    let mut formulations = vec![];
+    for (amount, release) in [
+        ("500", "immediate"),
+        ("250", "immediate"),
+        ("500", "extended"),
+    ] {
+        let f = approved(
+            &maker,
+            &checker,
+            "formulations",
+            formulation(&ingredient, amount, release),
+        )
+        .await;
+        no_flags(&maker, "formulations", &f).await;
+        formulations.push(f);
+    }
+    let labels: std::collections::HashSet<String> = formulations
+        .iter()
+        .map(|f| f["display_label"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(labels.len(), 3, "{labels:?}");
+
+    // One product per formulation, and two packs of one product.
+    let product = approved(
+        &maker,
+        &checker,
+        "products",
+        medicine(&formulations[0], &mf),
+    )
+    .await;
+    no_flags(&maker, "products", &product).await;
+    let (_, p250) = maker
+        .create("products", medicine(&formulations[1], &mf))
+        .await;
+    no_flags(&maker, "products", &p250).await;
+    let (_, box_of) = maker
+        .create(
+            "skus",
+            json!({"product_id": product["id"], "base_unit": "capsule", "presentation": "box"}),
+        )
+        .await;
+    let (_, bottle) = maker
+        .create(
+            "skus",
+            json!({"product_id": product["id"], "base_unit": "capsule", "presentation": "bottle"}),
+        )
+        .await;
+    assert_ne!(box_of["stock_code"], bottle["stock_code"]);
+    no_flags(&maker, "skus", &box_of).await;
+    no_flags(&maker, "skus", &bottle).await;
+
+    // Control: the same identity again is flagged, so the empty lists above mean something.
+    let (_, twin) = maker
+        .create("formulations", formulation(&ingredient, "500", "immediate"))
+        .await;
+    let (_, flags) = maker
+        .get(&format!("formulations/{}/duplicate-flags", id(&twin)))
+        .await;
+    assert_eq!(flags[0]["candidate_id"], formulations[0]["id"], "{flags}");
+}
+
+// ---------------------------------------------------------------------------
+// Idempotency, races, audit and paging
+// ---------------------------------------------------------------------------
+
+async fn count(pool: &PgPool, sql: &'static str, id: &Value) -> i64 {
+    sqlx::query_scalar(sql)
+        .bind(
+            id.as_str()
+                .expect("id")
+                .parse::<uuid::Uuid>()
+                .expect("uuid"),
+        )
+        .fetch_one(pool)
+        .await
+        .expect("count")
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn creates_and_review_steps_replay_by_key(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, _) = stewards(&w).await;
+    let maker = act(&w, &m);
+    let create = |key: &str, name: &str| {
+        Call::post("/api/v1/catalogue/ingredients")
+            .token(&m.token)
+            .idempotency(key)
+            .json(json!({"name": name}))
+    };
+
+    let (status, first) = create("c1", "Omeprazole").send(&w.app).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let (status, again) = create("c1", "Omeprazole").send(&w.app).await;
+    assert_eq!(
+        (status, &again),
+        (StatusCode::CREATED, &first),
+        "a replay returns the stored record"
+    );
+    let (status, body) = create("c1", "Esomeprazole").send(&w.app).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, Some("IDEMPOTENCY_CONFLICT"))
+    );
+    // The key is per operation: the same key on another collection is a new command.
+    let (status, _) = Call::post("/api/v1/catalogue/manufacturers")
+        .token(&m.token)
+        .idempotency("c1")
+        .json(json!({"name": "Omeprazole"}))
+        .send(&w.app)
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, submitted) = maker
+        .step_with("ingredients", &first["id"], "submit", "s1", json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{submitted}");
+    let (status, replayed) = maker
+        .step_with("ingredients", &first["id"], "submit", "s1", json!({}))
+        .await;
+    assert_eq!(
+        (status, &replayed["version"]),
+        (StatusCode::OK, &submitted["version"]),
+        "{replayed}"
+    );
+    let reviews = "SELECT count(*) FROM catalogue_reviews WHERE entity_id = $1";
+    assert_eq!(
+        count(&pool, reviews, &first["id"]).await,
+        1,
+        "one submit recorded"
+    );
+    let (_, other) = maker
+        .create("ingredients", json!({"name": "Pantoprazole"}))
+        .await;
+    let (status, body) = maker
+        .step_with("ingredients", &other["id"], "submit", "s1", json!({}))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, Some("IDEMPOTENCY_CONFLICT")),
+        "{body}"
+    );
+    assert_eq!(count(&pool, reviews, &other["id"]).await, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn concurrent_creates_with_one_key_make_one_record(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, _) = stewards(&w).await;
+    m.user_id(&w.app).await;
+    let calls = (0..8).map(|_| {
+        let (app, token) = (w.app.clone(), m.token.clone());
+        async move {
+            Call::post("/api/v1/catalogue/ingredients")
+                .token(&token)
+                .idempotency("race-key")
+                .json(json!({"name": "Salbutamol"}))
+                .send(&app)
+                .await
+        }
+    });
+    let ids: std::collections::HashSet<String> = join_all(calls)
+        .await
+        .into_iter()
+        .map(|(status, body)| {
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+            id(&body).to_owned()
+        })
+        .collect();
+    assert_eq!(ids.len(), 1, "every retry returns the same record");
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM ingredients")
+        .fetch_one(&pool)
+        .await
+        .expect("count");
+    assert_eq!(rows, 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn two_checkers_approving_at_once_approve_once(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, c) = stewards(&w).await;
+    let other_user = w
+        .user(
+            "checker2@example.test",
+            &["catalogue_steward"],
+            &[w.main.id],
+        )
+        .await;
+    let (maker, checker, other) = (act(&w, &m), act(&w, &c), act(&w, &other_user));
+    other_user.user_id(&w.app).await;
+
+    let (_, record) = maker
+        .create("ingredients", json!({"name": "Furosemide"}))
+        .await;
+    maker.step("ingredients", &record["id"], "submit").await;
+    let (a, b) = tokio::join!(
+        checker.step("ingredients", &record["id"], "approve"),
+        other.step("ingredients", &record["id"], "approve"),
+    );
+    let mut statuses = [a.0, b.0];
+    statuses.sort();
+    assert_eq!(
+        statuses,
+        [StatusCode::OK, StatusCode::CONFLICT],
+        "{a:?} / {b:?}"
+    );
+    let loser = if a.0 == StatusCode::CONFLICT {
+        &a.1
+    } else {
+        &b.1
+    };
+    assert_eq!(code(loser), Some("INVALID_STATE"), "{loser}");
+    let approvals =
+        "SELECT count(*) FROM catalogue_reviews WHERE entity_id = $1 AND action = 'approve'";
+    assert_eq!(count(&pool, approvals, &record["id"]).await, 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn every_command_leaves_audit_evidence(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+    let auditor = w.admin("admin@example.test").await;
+    let (maker_id, checker_id) = (m.user_id(&w.app).await, c.user_id(&w.app).await);
+
+    let (_, record) = maker
+        .create("ingredients", json!({"name": "Atenolo"}))
+        .await;
+    let (_, fixed) = maker
+        .replace(
+            "ingredients",
+            &record["id"],
+            json!({"expected_version": record["version"], "name": "Atenolol"}),
+        )
+        .await;
+    assert_eq!(fixed["name"], "Atenolol", "{fixed}");
+    maker.step("ingredients", &record["id"], "submit").await;
+    checker.step("ingredients", &record["id"], "approve").await;
+
+    let (status, events) = Call::get(format!(
+        "/api/v1/audit-events?object_type=ingredient&object_id={}",
+        id(&record)
+    ))
+    .token(&auditor.token)
+    .send(&w.app)
+    .await;
+    assert_eq!(status, StatusCode::OK, "{events}");
+    let mut seen: Vec<(String, String)> = events["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|e| {
+            (
+                e["action"].as_str().unwrap_or_default().to_owned(),
+                e["actor_user_id"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    seen.sort();
+    let by = |action: &str, who: &medina_domain::shared::ids::UserId| {
+        (format!("catalogue.ingredient.{action}"), who.to_string())
+    };
+    assert_eq!(
+        seen,
+        vec![
+            by("approved", &checker_id),
+            by("created", &maker_id),
+            by("submitted", &maker_id),
+            by("updated", &maker_id),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn lists_page_oldest_first(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, _) = stewards(&w).await;
+    let maker = act(&w, &m);
+    let names = ["Drug A", "Drug B", "Drug C", "Drug D", "Drug E"];
+    for name in names {
+        let (status, body) = maker.create("ingredients", json!({"name": name})).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+
+    let (mut seen, mut pages, mut after) = (vec![], 0, String::new());
+    loop {
+        let (status, page) = maker
+            .get(&format!("ingredients?status=draft&limit=2{after}"))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        pages += 1;
+        for item in page["items"].as_array().expect("items") {
+            seen.push(item["name"].as_str().unwrap_or_default().to_owned());
+        }
+        match page["next_cursor"].as_str() {
+            Some(cursor) => after = format!("&after={cursor}"),
+            None => break,
+        }
+    }
+    assert_eq!((seen, pages), (names.map(String::from).to_vec(), 3));
+    assert_eq!(
+        maker.get("ingredients?status=approved").await.1["items"],
+        json!([])
+    );
+
+    for bad in [
+        "ingredients?limit=0",
+        "ingredients?limit=201",
+        "ingredients?status=pending",
+    ] {
+        let (status, body) = maker.get(bad).await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::UNPROCESSABLE_ENTITY, Some("VALIDATION_FAILED")),
+            "{bad}: {body}"
+        );
+    }
 }

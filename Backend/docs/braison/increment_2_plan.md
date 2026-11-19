@@ -31,7 +31,7 @@ Status: `todo` → `doing` → `done`. Update this table in the same commit as t
 | 2a.5 | Application: `CatalogueStore` port and use cases | done |
 | 2a.6 | Infrastructure: Postgres store (audit + idempotency in one transaction). Makers for `review()` = `created_by`, `submitted_by` and every actor of the record's create/edit audit events: `updated_by` keeps only the last editor (2a.4 review). The store must call `catalogue::decide_review` and `catalogue::ensure_draft` under the row lock, compute labels from parent names (refreshed at approval), and raise duplicate flags on matching identity keys (on the new or edited record only). From the 2a.5 review: a migration adds an ingredient `position` so labels keep the entered order (`NewFormulation.label_order`); a product's brand must belong to the product's manufacturer (store check plus trigger); flag resolution calls `catalogue::decide_resolution` with the flagged record's makers | done |
 | 2a.7 | API routes, DTOs, error codes, OpenAPI. Routes under `/api/v1/catalogue/{collection}`; edits are `PUT` (whole draft + `expected_version`); added a duplicate-flags list route; `UNVERIFIED_SKU` waits for stock/sales | done |
-| 2a.8 | e2e tests (see test standard below) | todo |
+| 2a.8 | e2e tests (see test standard below). 17 API tests in `tests/e2e/tests/catalogue.rs`; four mutation checks | done |
 | 2a.9 | Data dictionary, status, `check.sh`, PR | todo |
 | 2b.1 | Domain: inventory units, exact conversions, quantum rules | todo |
 | 2b.2 | Migration `catalogue_packaging` | todo |

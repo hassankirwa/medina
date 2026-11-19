@@ -158,6 +158,17 @@ New error codes: `UNVERIFIED_SKU` (used later by stock and sales), `SELF_APPROVA
 - Approved identity fields cannot be edited; stale version returns 409.
 - Plus the standard set from the tracker: permission gates, cross-org 404, idempotency (replay, conflict, 8 concurrent), audit per command, two approvers racing, pagination.
 
+**Built:** 17 API tests in `tests/e2e/tests/catalogue.rs`, covering every item above:
+
+- Gate: a SKU is invisible to telesales as a draft and in review, visible once approved; telesales gets 403 on create, replace, review steps and duplicate flags. A user without catalogue permissions gets 403. A steward in another organization gets 404 on read, flags, review, replace, and on creating a product that points at our manufacturer.
+- Review: reject and deactivate need a comment; reject returns the record to draft for the maker to fix; inactive records drop out of reader lists. History (`catalogue_reviews`) and audit events are checked in order.
+- Rules: unapproved parents block a product's and a SKU's approval (`INCOMPLETE_RECORD`) until approved; records in review or approved cannot be edited; a stale version conflicts; medicine/device fields are checked by kind.
+- Identity: different strength, release type or pack gives separate records with no flags; a true twin is flagged (control).
+- Idempotency: create and review-step replays return the stored result; a reused key with another body or record conflicts; 8 concurrent creates with one key make one record. Two checkers approving at once: one wins, the other gets `INVALID_STATE`, one approval row.
+- Audit: create, edit, submit, approve, reject, deactivate and flag resolution each leave one event naming the actor.
+- Paging: oldest first, cursor until exhausted; bad `limit` or `status` is refused.
+- Mutation checks, each failing its test: readers seeing every status; ignoring parent approval; loads ignoring the organization; the review-step key ignoring the record.
+
 ## Gate for 2a
 
 A fully specified synthetic SKU (for example "Synthetic Amoxicillin 500 mg capsule, pack of 100") goes draft → approved through the API by two different users. Telesales can read it, cannot edit it, and can't see it before approval. Another organization gets 404. `check.sh` green.

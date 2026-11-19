@@ -99,7 +99,20 @@ pub fn decide_review(context: &ReviewContext, request: &ReviewRequest) -> AppRes
 /// Clearing a flag as `not_duplicate` is a checker's call on the flagged record, so its
 /// makers cannot do it (else a steward could draft a copy and silence the flag). Confirming
 /// a duplicate only blocks the record, so anyone with the permission may do that.
-pub fn decide_resolution(makers: &[UserId], resolution: &FlagResolution) -> AppResult<()> {
+///
+/// An answer is final: flipping `duplicate` to `not_duplicate` would unblock a confirmed copy
+/// on one person's say. A wrong `duplicate` is undone by drafting the record again, which
+/// raises a fresh flag for a checker to answer.
+pub fn decide_resolution(
+    current: DuplicateResolution,
+    makers: &[UserId],
+    resolution: &FlagResolution,
+) -> AppResult<()> {
+    if current != DuplicateResolution::Open {
+        return Err(AppError::InvalidState(format!(
+            "this duplicate flag was already answered `{current}`"
+        )));
+    }
     match resolution.resolution {
         DuplicateResolution::NotDuplicate if makers.is_empty() => Err(AppError::internal(
             "duplicate flag resolution needs the flagged record's makers",
@@ -445,32 +458,64 @@ mod tests {
 
     #[test]
     fn makers_cannot_clear_their_own_duplicate_flag() {
-        let maker = UserId::new();
+        let (maker, open) = (UserId::new(), DuplicateResolution::Open);
         let answer = |actor, resolution| FlagResolution {
             actor,
             resolution,
             note: None,
         };
         assert_eq!(
-            decide_resolution(&[maker], &answer(maker, DuplicateResolution::NotDuplicate)),
+            decide_resolution(
+                open,
+                &[maker],
+                &answer(maker, DuplicateResolution::NotDuplicate)
+            ),
             Err(AppError::SelfApproval)
         );
         // Admitting it is a duplicate only blocks the maker's own record.
         assert!(
-            decide_resolution(&[maker], &answer(maker, DuplicateResolution::Duplicate)).is_ok()
+            decide_resolution(
+                open,
+                &[maker],
+                &answer(maker, DuplicateResolution::Duplicate)
+            )
+            .is_ok()
         );
         let checker = UserId::new();
         assert!(
             decide_resolution(
+                open,
                 &[maker],
                 &answer(checker, DuplicateResolution::NotDuplicate)
             )
             .is_ok()
         );
         assert!(matches!(
-            decide_resolution(&[], &answer(checker, DuplicateResolution::NotDuplicate)),
+            decide_resolution(
+                open,
+                &[],
+                &answer(checker, DuplicateResolution::NotDuplicate)
+            ),
             Err(AppError::Internal(_))
         ));
+    }
+
+    #[test]
+    fn an_answered_flag_cannot_be_answered_again() {
+        let answer = FlagResolution {
+            actor: UserId::new(),
+            resolution: DuplicateResolution::NotDuplicate,
+            note: None,
+        };
+        for answered in [
+            DuplicateResolution::Duplicate,
+            DuplicateResolution::NotDuplicate,
+        ] {
+            assert!(matches!(
+                decide_resolution(answered, &[UserId::new()], &answer),
+                Err(AppError::InvalidState(_))
+            ));
+        }
     }
 
     #[test]

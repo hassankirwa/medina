@@ -1328,7 +1328,7 @@ impl CatalogueStore for PgDirectory {
         let before = flag_row(&row)?;
         check_version(before.version, expected_version)?;
         let makers = makers(&mut tx, org, before.entity, before.entity_id).await?;
-        decide_resolution(&makers, resolution)?;
+        decide_resolution(before.resolution, &makers, resolution)?;
         let row = sqlx::query(AssertSqlSafe(format!(
             "UPDATE catalogue_duplicate_flags
              SET resolution = $3::duplicate_resolution, resolved_by = $4, resolved_at = now(),

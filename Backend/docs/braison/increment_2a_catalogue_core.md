@@ -168,6 +168,10 @@ New error codes: `UNVERIFIED_SKU` (used later by stock and sales), `SELF_APPROVA
 - Audit: create, edit, submit, approve, reject, deactivate and flag resolution each leave one event naming the actor.
 - Paging: oldest first, cursor until exhausted; bad `limit` or `status` is refused.
 - Mutation checks, each failing its test: readers seeing every status; ignoring parent approval; loads ignoring the organization; the review-step key ignoring the record.
+- 2a.8 review:
+  - The racing-approvers test passed with the row lock removed: two requests joined in one task ran one after the other. The lifecycle trigger does not catch approved → approved, so both would have succeeded. Now eight approvals run on spawned tasks; without `FOR UPDATE` it fails 5 of 5 runs.
+  - An answered duplicate flag could be answered again, so `duplicate` could be flipped to `not_duplicate` and unblock a confirmed copy. `decide_resolution` now refuses a flag that is not `open` (`INVALID_STATE`), and migration `20261119000001_duplicate_flag_answers.sql` adds a trigger refusing updates to answered flags. A wrong `duplicate` is undone by drafting the record again.
+  - Added tests: a late replay of a review step returns the stored result after the record has moved on; another user's reuse of a key conflicts (increment 1 convention); a stale flag version conflicts; a confirmed duplicate stays blocked and can be rejected.
 
 ## Gate for 2a
 

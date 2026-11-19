@@ -1081,40 +1081,51 @@ async fn concurrent_creates_with_one_key_make_one_record(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn two_checkers_approving_at_once_approve_once(pool: PgPool) {
+async fn checkers_approving_at_once_approve_once(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, c) = stewards(&w).await;
-    let other_user = w
-        .user(
-            "checker2@example.test",
-            &["catalogue_steward"],
-            &[w.main.id],
-        )
-        .await;
-    let (maker, checker, other) = (act(&w, &m), act(&w, &c), act(&w, &other_user));
-    other_user.user_id(&w.app).await;
-
+    let (m, _) = stewards(&w).await;
+    let maker = act(&w, &m);
+    let mut checkers = vec![];
+    for n in 0..4 {
+        let user = w
+            .user(
+                &format!("checker{n}@example.test"),
+                &["catalogue_steward"],
+                &[w.main.id],
+            )
+            .await;
+        user.user_id(&w.app).await;
+        checkers.push(user.token);
+    }
     let (_, record) = maker
         .create("ingredients", json!({"name": "Furosemide"}))
         .await;
     maker.step("ingredients", &record["id"], "submit").await;
-    let (a, b) = tokio::join!(
-        checker.step("ingredients", &record["id"], "approve"),
-        other.step("ingredients", &record["id"], "approve"),
-    );
-    let mut statuses = [a.0, b.0];
-    statuses.sort();
-    assert_eq!(
-        statuses,
-        [StatusCode::OK, StatusCode::CONFLICT],
-        "{a:?} / {b:?}"
-    );
-    let loser = if a.0 == StatusCode::CONFLICT {
-        &a.1
-    } else {
-        &b.1
-    };
-    assert_eq!(code(loser), Some("INVALID_STATE"), "{loser}");
+
+    // Spawned, so the eight requests overlap; joined in one task they ran one after another
+    // and passed even with the row lock removed.
+    let path = format!("/api/v1/catalogue/ingredients/{}/approve", id(&record));
+    let calls = (0..8).map(|n| {
+        let (app, token, path) = (w.app.clone(), checkers[n % 4].clone(), path.clone());
+        async move {
+            Call::post(path)
+                .token(&token)
+                .idempotency(&format!("approve-{n}"))
+                .json(json!({}))
+                .send(&app)
+                .await
+        }
+    });
+    let results = join_all(calls).await;
+    let wins = results.iter().filter(|(s, _)| *s == StatusCode::OK).count();
+    assert_eq!(wins, 1, "{results:?}");
+    for (status, body) in results.iter().filter(|(s, _)| *s != StatusCode::OK) {
+        assert_eq!(
+            (*status, code(body)),
+            (StatusCode::CONFLICT, Some("INVALID_STATE")),
+            "{body}"
+        );
+    }
     let approvals =
         "SELECT count(*) FROM catalogue_reviews WHERE entity_id = $1 AND action = 'approve'";
     assert_eq!(count(&pool, approvals, &record["id"]).await, 1);
@@ -1220,4 +1231,131 @@ async fn lists_page_oldest_first(pool: PgPool) {
             "{bad}: {body}"
         );
     }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_late_replay_returns_the_stored_result_not_a_new_check(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+    let (_, record) = maker
+        .create("ingredients", json!({"name": "Digoxin"}))
+        .await;
+    let submit = || maker.step_with("ingredients", &record["id"], "submit", "late", json!({}));
+    let (status, submitted) = submit().await;
+    assert_eq!(status, StatusCode::OK, "{submitted}");
+    checker.step("ingredients", &record["id"], "approve").await;
+
+    // The record is approved now; a retried submit must not be re-judged against that.
+    let (status, replayed) = submit().await;
+    assert_eq!(
+        (status, &replayed),
+        (StatusCode::OK, &submitted),
+        "{replayed}"
+    );
+    let submits =
+        "SELECT count(*) FROM catalogue_reviews WHERE entity_id = $1 AND action = 'submit'";
+    assert_eq!(count(&pool, submits, &record["id"]).await, 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn another_users_key_conflicts_instead_of_replaying(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    fn create(user: &TestUser) -> Call<'_> {
+        Call::post("/api/v1/catalogue/ingredients")
+            .token(&user.token)
+            .idempotency("shared-key")
+            .json(json!({"name": "Warfarin"}))
+    }
+    let (status, mine) = create(&m).send(&w.app).await;
+    assert_eq!(status, StatusCode::CREATED, "{mine}");
+    // Same key and body from someone else: never hand them the first user's result.
+    let (status, body) = create(&c).send(&w.app).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, Some("IDEMPOTENCY_CONFLICT")),
+        "{body}"
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_confirmed_duplicate_stays_blocked_and_flags_are_versioned(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+    let product = approved_product(&maker, &checker).await;
+    let body = json!({"kind": "medicine", "formulation_id": product["formulation_id"], "manufacturer_id": product["manufacturer_id"]});
+    let (_, twin) = maker.create("products", body).await;
+    let (_, flags) = maker
+        .get(&format!("products/{}/duplicate-flags", id(&twin)))
+        .await;
+    let flag = &flags[0];
+    let resolve = |version: &Value, resolution: &str| {
+        Call::post(format!(
+            "/api/v1/catalogue/duplicate-flags/{}/resolve",
+            id(flag)
+        ))
+        .token(&c.token)
+        .json(json!({"expected_version": version, "resolution": resolution}))
+    };
+
+    let stale = json!(flag["version"].as_i64().expect("version") + 1);
+    let (status, body) = resolve(&stale, "duplicate").send(&w.app).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, Some("VERSION_CONFLICT")),
+        "{body}"
+    );
+    let (status, answered) = resolve(&flag["version"], "duplicate").send(&w.app).await;
+    assert_eq!(
+        (status, &answered["resolution"]),
+        (StatusCode::OK, &json!("duplicate")),
+        "{answered}"
+    );
+    // Answered once: flipping it would unblock a confirmed copy on one person's say.
+    let (status, body) = resolve(&answered["version"], "not_duplicate")
+        .send(&w.app)
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, Some("INVALID_STATE")),
+        "{body}"
+    );
+    let (_, flags) = maker
+        .get(&format!("products/{}/duplicate-flags", id(&twin)))
+        .await;
+    assert_eq!(
+        (&flags[0]["resolution"], &flags[0]["version"]),
+        (&json!("duplicate"), &answered["version"])
+    );
+    // The database refuses it too, for writers that bypass the application.
+    let flipped = sqlx::query(
+        "UPDATE catalogue_duplicate_flags SET resolution = 'not_duplicate' WHERE id = $1",
+    )
+    .bind(id(flag).parse::<uuid::Uuid>().expect("uuid"))
+    .execute(&pool)
+    .await;
+    assert!(flipped.is_err(), "answered flags are fixed in the database");
+
+    maker.step("products", &twin["id"], "submit").await;
+    let (status, body) = checker.step("products", &twin["id"], "approve").await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, Some("DUPLICATE_UNRESOLVED")),
+        "{body}"
+    );
+    let (status, body) = checker
+        .step_saying(
+            "products",
+            &twin["id"],
+            "reject",
+            "Copy of the approved product",
+        )
+        .await;
+    assert_eq!(
+        (status, &body["status"]),
+        (StatusCode::OK, &json!("draft")),
+        "{body}"
+    );
 }

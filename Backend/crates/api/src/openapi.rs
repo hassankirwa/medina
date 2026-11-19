@@ -5,7 +5,7 @@ use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
-use crate::routes::{audit, branches, health, me, users};
+use crate::routes::{audit, branches, catalogue, health, me, users};
 
 struct BearerAuth;
 
@@ -34,8 +34,10 @@ impl Modify for BearerAuth {
         users::roles, users::list, users::invite, users::get, users::set_access,
         users::suspend, users::reactivate, users::revoke_sessions,
         audit::list,
+        catalogue::list, catalogue::create, catalogue::get, catalogue::replace,
+        catalogue::review, catalogue::duplicate_flags, catalogue::resolve_flag,
     ),
-    components(schemas(ErrorBody)),
+    components(schemas(ErrorBody, catalogue::Collection, catalogue::ReviewStep)),
     modifiers(&BearerAuth),
     tags(
         (name = "health", description = "Liveness and readiness"),
@@ -43,6 +45,7 @@ impl Modify for BearerAuth {
         (name = "organization", description = "Branches and stock locations"),
         (name = "users", description = "Roles, user invitations, access and sessions"),
         (name = "audit", description = "Audit evidence"),
+        (name = "catalogue", description = "Medicines and products: drafts, maker-checker review, duplicate flags"),
     )
 )]
 pub struct ApiDoc;
@@ -53,4 +56,31 @@ pub fn document() -> utoipa::openapi::OpenApi {
 
 pub async fn serve() -> Json<utoipa::openapi::OpenApi> {
     Json(document())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    /// Every `$ref` names a registered schema. Enums used only as path parameters are not
+    /// collected automatically and must be listed in `components`.
+    #[test]
+    fn schema_refs_resolve() {
+        let doc = super::document();
+        let text = serde_json::to_string(&doc).expect("serializes");
+        let known: BTreeSet<String> = doc
+            .components
+            .map(|c| c.schemas.into_keys().collect())
+            .unwrap_or_default();
+        let prefix = "#/components/schemas/";
+        let dangling: BTreeSet<&str> = text
+            .match_indices(prefix)
+            .map(|(i, _)| {
+                let rest = &text[i + prefix.len()..];
+                &rest[..rest.find('"').unwrap_or(rest.len())]
+            })
+            .filter(|name| !known.contains(*name))
+            .collect();
+        assert!(dangling.is_empty(), "unregistered schemas: {dangling:?}");
+    }
 }

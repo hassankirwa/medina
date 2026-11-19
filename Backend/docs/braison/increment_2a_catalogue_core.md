@@ -128,6 +128,19 @@ DB-level guards: `approved_by <> submitted_by` CHECK; an approved SKU cannot ref
 
 New error codes: `UNVERIFIED_SKU` (used later by stock and sales), `SELF_APPROVAL`, `INCOMPLETE_RECORD`, `DUPLICATE_UNRESOLVED`. Run `./scripts/openapi.sh`.
 
+**Built** (`crates/api/src/routes/catalogue.rs`, `crates/api/src/dto/catalogue.rs`):
+
+- Deviations from the table above:
+  - Every route sits under `/api/v1/catalogue/`. This keeps generic `{collection}` routes clear of the top-level routes, and a static segment (`duplicate-flags`) still wins over `{collection}`.
+  - Edits use `PUT` with the whole draft plus `expected_version`, not `PATCH`: a draft is validated as a complete record, so a partial patch would need a merge rule for nested ingredients.
+  - Added `GET /catalogue/{collection}/{id}/duplicate-flags` (draft or approve) so a checker can see what blocks approval.
+  - `UNVERIFIED_SKU` is not added yet; stock and sales will raise it.
+- `{collection}` and `{step}` are enums; an unknown value returns 404. The body is parsed in the collection's shape, and unknown fields are refused with `VALIDATION_FAILED` naming the field.
+- Creates and review steps require `Idempotency-Key`. The hash covers the collection, record ID and body, so one key cannot be replayed on another record.
+- Responses carry `entity`, the record fields, `display_label` and the review state (status, version, who and when).
+- OpenAPI: request bodies as `oneOf` per collection; vocabularies listed as enums. A unit test fails if any `$ref` names an unregistered schema; path-only enums were missing at first.
+- Tests: `tests/e2e/tests/catalogue.rs` starts with two API tests: ingredient to approved SKU (self-approval refused, readers see approved records only, unknown fields and versions checked), and a duplicate product blocked until a second user answers the flag. Mapping `approve` to `submit` in the route fails both. 2a.8 adds the full set.
+
 ## Step 2a.8: tests (`tests/e2e/tests/catalogue.rs`)
 
 - Full lifecycle: draft → submit → approve by a second steward; SKU visible to telesales only after approval.

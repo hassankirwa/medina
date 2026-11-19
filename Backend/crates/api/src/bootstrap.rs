@@ -21,7 +21,7 @@ pub struct AppState {
     pub readiness: PgReadiness,
     /// Verifies Keycloak access tokens.
     pub verifier: JwtVerifier,
-    /// Organization, identity and audit stores.
+    /// Organization, identity, audit and catalogue stores.
     pub directory: PgDirectory,
 }
 
@@ -29,7 +29,7 @@ pub struct AppState {
 const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
-    use routes::{audit, branches, me, users};
+    use routes::{audit, branches, catalogue, me, users};
     Router::new()
         .route("/me", get(me::me))
         .route("/me/branches", get(me::my_branches))
@@ -55,6 +55,27 @@ fn api_v1() -> Router<AppState> {
             post(users::revoke_sessions),
         )
         .route("/audit-events", get(audit::list))
+        // Static segments win over parameters, so this does not reach `{collection}`.
+        .route(
+            "/catalogue/duplicate-flags/{flag_id}/resolve",
+            post(catalogue::resolve_flag),
+        )
+        .route(
+            "/catalogue/{collection}",
+            get(catalogue::list).post(catalogue::create),
+        )
+        .route(
+            "/catalogue/{collection}/{id}",
+            get(catalogue::get).put(catalogue::replace),
+        )
+        .route(
+            "/catalogue/{collection}/{id}/duplicate-flags",
+            get(catalogue::duplicate_flags),
+        )
+        .route(
+            "/catalogue/{collection}/{id}/{step}",
+            post(catalogue::review),
+        )
 }
 
 pub fn router(state: AppState, request_timeout: Duration) -> Router {

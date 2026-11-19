@@ -479,6 +479,598 @@
         ]
       }
     },
+    "/api/v1/catalogue/duplicate-flags/{flag_id}/resolve": {
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Answer a duplicate flag. Requires `catalogue.approve`. People who drafted, edited or\nsubmitted the flagged record cannot clear it as `not_duplicate`.",
+        "operationId": "resolve_flag",
+        "parameters": [
+          {
+            "name": "flag_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveFlagRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateFlagDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalogue/{collection}": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Records of one kind, oldest first. Requires `catalogue.read`.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "collection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Collection"
+            }
+          },
+          {
+            "name": "status",
+            "in": "path",
+            "description": "`draft`, `in_review`, `approved` or `inactive`. Users with only `catalogue.read` see\napproved records only; asking for another status returns an empty page.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "path",
+            "description": "1-200, default 50.",
+            "required": true,
+            "schema": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "path",
+            "description": "`next_cursor` from the previous page.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CataloguePage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Draft a new record. Requires `catalogue.draft` and an `Idempotency-Key`. The body takes\nthe shape of the collection (an ingredient for `ingredients`, …).",
+        "operationId": "create",
+        "parameters": [
+          {
+            "name": "collection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Collection"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogueRecordDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A referenced record does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DUPLICATE_CODE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED, naming the field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalogue/{collection}/{id}": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "One record. Requires `catalogue.read`; unapproved records are visible only to drafters\nand approvers.",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "collection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Collection"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogueRecordDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Replace a draft with a new version of every field. Drafts only: records in review are\nfrozen, and approved identity is never rewritten. Requires `catalogue.draft`.",
+        "operationId": "replace",
+        "parameters": [
+          {
+            "name": "collection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Collection"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceDraftRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogueRecordDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (not a draft) or DUPLICATE_CODE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalogue/{collection}/{id}/duplicate-flags": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Possible duplicates involving the record, on either side. Requires `catalogue.draft` or\n`catalogue.approve`.",
+        "operationId": "duplicate_flags",
+        "parameters": [
+          {
+            "name": "collection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Collection"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DuplicateFlagDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/catalogue/{collection}/{id}/{step}": {
+      "post": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Submit, approve, reject or deactivate. Requires an `Idempotency-Key`. Approval also needs\na complete record, approved parents and no unresolved duplicate flags.",
+        "operationId": "review",
+        "parameters": [
+          {
+            "name": "collection",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Collection"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReviewStep"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogueRecordDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, or SELF_APPROVAL: the approver drafted, edited or submitted the record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE, INCOMPLETE_RECORD, DUPLICATE_UNRESOLVED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A comment is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -1416,6 +2008,247 @@
           "branch"
         ]
       },
+      "BrandDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewStateDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "manufacturer_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "BrandRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "manufacturer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Brand owner when known; products using the brand must have this manufacturer."
+          },
+          "name": {
+            "type": "string",
+            "example": "Amoxil"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CataloguePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogueRecordDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Pass as `after` for the next page; absent on the last page."
+          }
+        }
+      },
+      "CatalogueRecordDto": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/IngredientDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "entity"
+                ],
+                "properties": {
+                  "entity": {
+                    "type": "string",
+                    "enum": [
+                      "ingredient"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ManufacturerDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "entity"
+                ],
+                "properties": {
+                  "entity": {
+                    "type": "string",
+                    "enum": [
+                      "manufacturer"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BrandDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "entity"
+                ],
+                "properties": {
+                  "entity": {
+                    "type": "string",
+                    "enum": [
+                      "brand"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FormulationDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "entity"
+                ],
+                "properties": {
+                  "entity": {
+                    "type": "string",
+                    "enum": [
+                      "formulation"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ProductDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "entity"
+                ],
+                "properties": {
+                  "entity": {
+                    "type": "string",
+                    "enum": [
+                      "product"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SkuDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "entity"
+                ],
+                "properties": {
+                  "entity": {
+                    "type": "string",
+                    "enum": [
+                      "sku"
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "description": "Any catalogue record; `entity` says which."
+      },
+      "Collection": {
+        "type": "string",
+        "description": "The kind of catalogue record a route works on.",
+        "enum": [
+          "ingredients",
+          "manufacturers",
+          "brands",
+          "formulations",
+          "products",
+          "skus"
+        ]
+      },
+      "ContentsDto": {
+        "type": "object",
+        "description": "An amount of mass or volume, e.g. 60 ml in a bottle. Information only.",
+        "required": [
+          "amount",
+          "unit"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "example": "60"
+          },
+          "unit": {
+            "type": "string",
+            "description": "Mass or volume unit",
+            "enum": [
+              "mcg",
+              "mg",
+              "g",
+              "ml"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateBranchRequest": {
         "type": "object",
         "required": [
@@ -1495,6 +2328,156 @@
           }
         }
       },
+      "DeviceAttributesDto": {
+        "type": "object",
+        "description": "At least one attribute is required for a device.",
+        "properties": {
+          "capacity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContentsDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "gauge": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1-50.",
+            "minimum": 0
+          },
+          "needle_included": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "size": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Medium"
+          },
+          "sterile": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "DraftRequest": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/IngredientRequest"
+          },
+          {
+            "$ref": "#/components/schemas/ManufacturerRequest"
+          },
+          {
+            "$ref": "#/components/schemas/BrandRequest"
+          },
+          {
+            "$ref": "#/components/schemas/FormulationRequest"
+          },
+          {
+            "$ref": "#/components/schemas/ProductRequest"
+          },
+          {
+            "$ref": "#/components/schemas/SkuRequest"
+          }
+        ],
+        "description": "The body for creating or replacing a draft; its shape depends on the collection in the\npath (`ingredients` takes an ingredient, and so on)."
+      },
+      "DuplicateFlagDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "entity",
+          "entity_id",
+          "candidate_id",
+          "reason",
+          "resolution",
+          "created_at",
+          "version"
+        ],
+        "properties": {
+          "candidate_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The existing record it may duplicate."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "entity": {
+            "type": "string",
+            "description": "Record kind",
+            "enum": [
+              "ingredient",
+              "manufacturer",
+              "brand",
+              "formulation",
+              "product",
+              "sku"
+            ]
+          },
+          "entity_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The record the flag was raised on; only this side is blocked from approval."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "example": "same_identity"
+          },
+          "resolution": {
+            "type": "string",
+            "description": "Answer to a duplicate flag",
+            "enum": [
+              "open",
+              "not_duplicate",
+              "duplicate"
+            ]
+          },
+          "resolution_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "resolved_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "ErrorBody": {
         "type": "object",
         "required": [
@@ -1521,6 +2504,254 @@
             ]
           }
         }
+      },
+      "FlagAnswer": {
+        "type": "string",
+        "description": "How a duplicate flag was answered.",
+        "enum": [
+          "not_duplicate",
+          "duplicate"
+        ]
+      },
+      "FormulationDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewStateDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "ingredients",
+              "dosage_form",
+              "route",
+              "release_type",
+              "display_label"
+            ],
+            "properties": {
+              "display_label": {
+                "type": "string",
+                "example": "Amoxicillin 500 mg + Clavulanic acid 125 mg tablet"
+              },
+              "dosage_form": {
+                "type": "string",
+                "description": "Dosage form",
+                "enum": [
+                  "tablet",
+                  "capsule",
+                  "syrup",
+                  "suspension",
+                  "solution",
+                  "powder",
+                  "injection",
+                  "cream",
+                  "ointment",
+                  "gel",
+                  "lotion",
+                  "drops",
+                  "spray",
+                  "inhaler",
+                  "suppository",
+                  "pessary",
+                  "patch",
+                  "lozenge",
+                  "granules"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "ingredients": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FormulationIngredientDto"
+                },
+                "description": "In the order the label prints them."
+              },
+              "release_type": {
+                "type": "string",
+                "description": "Release type",
+                "enum": [
+                  "immediate",
+                  "extended",
+                  "delayed",
+                  "modified",
+                  "not_applicable"
+                ]
+              },
+              "route": {
+                "type": "string",
+                "description": "Route of administration",
+                "enum": [
+                  "oral",
+                  "sublingual",
+                  "buccal",
+                  "topical",
+                  "transdermal",
+                  "ophthalmic",
+                  "otic",
+                  "nasal",
+                  "inhalation",
+                  "intravenous",
+                  "intramuscular",
+                  "subcutaneous",
+                  "rectal",
+                  "vaginal"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "FormulationIngredientDto": {
+        "type": "object",
+        "required": [
+          "ingredient_id",
+          "ingredient_name",
+          "strength"
+        ],
+        "properties": {
+          "ingredient_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ingredient_name": {
+            "type": "string"
+          },
+          "strength": {
+            "$ref": "#/components/schemas/StrengthDto"
+          }
+        }
+      },
+      "FormulationIngredientRequest": {
+        "type": "object",
+        "required": [
+          "ingredient_id",
+          "strength"
+        ],
+        "properties": {
+          "ingredient_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "strength": {
+            "$ref": "#/components/schemas/StrengthDto"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FormulationRequest": {
+        "type": "object",
+        "required": [
+          "ingredients",
+          "dosage_form",
+          "route",
+          "release_type"
+        ],
+        "properties": {
+          "dosage_form": {
+            "type": "string",
+            "description": "Dosage form",
+            "enum": [
+              "tablet",
+              "capsule",
+              "syrup",
+              "suspension",
+              "solution",
+              "powder",
+              "injection",
+              "cream",
+              "ointment",
+              "gel",
+              "lotion",
+              "drops",
+              "spray",
+              "inhaler",
+              "suppository",
+              "pessary",
+              "patch",
+              "lozenge",
+              "granules"
+            ]
+          },
+          "ingredients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormulationIngredientRequest"
+            },
+            "description": "1-20 active ingredients, each once, in the order the label should print them."
+          },
+          "release_type": {
+            "type": "string",
+            "description": "Release type",
+            "enum": [
+              "immediate",
+              "extended",
+              "delayed",
+              "modified",
+              "not_applicable"
+            ]
+          },
+          "route": {
+            "type": "string",
+            "description": "Route of administration",
+            "enum": [
+              "oral",
+              "sublingual",
+              "buccal",
+              "topical",
+              "transdermal",
+              "ophthalmic",
+              "otic",
+              "nasal",
+              "inhalation",
+              "intravenous",
+              "intramuscular",
+              "subcutaneous",
+              "rectal",
+              "vaginal"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "IngredientDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewStateDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "IngredientRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "International non-proprietary name, 1-200 characters. Unique in the organization,\nignoring case and punctuation.",
+            "example": "Amoxicillin"
+          }
+        },
+        "additionalProperties": false
       },
       "InviteUserRequest": {
         "type": "object",
@@ -1631,6 +2862,56 @@
           "bin",
           "transit"
         ]
+      },
+      "ManufacturerDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewStateDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "country_code": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "ManufacturerRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "country_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 3166-1 alpha-2.",
+            "example": "KE"
+          },
+          "name": {
+            "type": "string",
+            "example": "Cosmos Ltd"
+          }
+        },
+        "additionalProperties": false
       },
       "MeResponse": {
         "type": "object",
@@ -1807,6 +3088,145 @@
           }
         }
       },
+      "ProductDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewStateDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "manufacturer_id",
+              "display_label"
+            ],
+            "properties": {
+              "brand_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "device_attributes": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DeviceAttributesDto"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "display_label": {
+                "type": "string",
+                "example": "Amoxil (Amoxicillin 500 mg capsule)"
+              },
+              "formulation_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "description": "medicine (needs formulation_id), device (needs device_attributes) or other",
+                "enum": [
+                  "medicine",
+                  "device",
+                  "other"
+                ]
+              },
+              "manufacturer_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "original_label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "ProductRequest": {
+        "type": "object",
+        "required": [
+          "kind",
+          "manufacturer_id"
+        ],
+        "properties": {
+          "brand_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "device_attributes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeviceAttributesDto",
+                "description": "Devices only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "formulation_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Medicines only."
+          },
+          "kind": {
+            "type": "string",
+            "description": "medicine (needs formulation_id), device (needs device_attributes) or other",
+            "enum": [
+              "medicine",
+              "device",
+              "other"
+            ]
+          },
+          "manufacturer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Devices and other goods only; a medicine is named by its formulation.",
+            "example": "Disposable syringe 5 ml"
+          },
+          "original_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Source wording kept verbatim, e.g. a supplier's description."
+          }
+        },
+        "additionalProperties": false
+      },
       "ReadyResponse": {
         "type": "object",
         "required": [
@@ -1825,6 +3245,148 @@
             "description": "`ready` or `not_ready`."
           }
         }
+      },
+      "ReplaceDraftRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DraftRequest"
+          },
+          {
+            "type": "object",
+            "required": [
+              "expected_version"
+            ],
+            "properties": {
+              "expected_version": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The `version` you last read. A mismatch returns `VERSION_CONFLICT`."
+              }
+            }
+          }
+        ],
+        "description": "Replaces a draft: `expected_version` plus every field of the create body."
+      },
+      "ResolveFlagRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "resolution"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The flag's `version` you last read."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Different pack size; checked against the supplier list"
+          },
+          "resolution": {
+            "$ref": "#/components/schemas/FlagAnswer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReviewStateDto": {
+        "type": "object",
+        "description": "Review state shared by every catalogue record.",
+        "required": [
+          "status",
+          "version",
+          "created_by",
+          "created_at",
+          "updated_by",
+          "updated_at"
+        ],
+        "properties": {
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "approved_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "description": "Review status. Only approved records are operational",
+            "enum": [
+              "draft",
+              "in_review",
+              "approved",
+              "inactive"
+            ]
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "submitted_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ReviewStep": {
+        "type": "string",
+        "description": "A review step.",
+        "enum": [
+          "submit",
+          "approve",
+          "reject",
+          "deactivate"
+        ]
+      },
+      "ReviewStepRequest": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required for reject and deactivate; optional otherwise. Kept in the review history.",
+            "example": "Strength does not match the supplier leaflet"
+          }
+        },
+        "additionalProperties": false
       },
       "RevokeSessionsRequest": {
         "type": "object",
@@ -1905,6 +3467,93 @@
           }
         }
       },
+      "SkuDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewStateDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "product_id",
+              "stock_code",
+              "base_unit",
+              "presentation",
+              "display_label"
+            ],
+            "properties": {
+              "base_unit": {
+                "type": "string"
+              },
+              "contents": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ContentsDto"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "display_label": {
+                "type": "string",
+                "example": "Amoxil (Amoxicillin 500 mg capsule), pack of 100"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "presentation": {
+                "type": "string"
+              },
+              "product_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "stock_code": {
+                "type": "string",
+                "description": "Assigned by the system; never reused.",
+                "example": "SKU-000123"
+              }
+            }
+          }
+        ]
+      },
+      "SkuRequest": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "base_unit",
+          "presentation"
+        ],
+        "properties": {
+          "base_unit": {
+            "type": "string",
+            "description": "Base stock unit code (`tablet`, `bottle`…), lower case.",
+            "example": "bottle"
+          },
+          "contents": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContentsDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "presentation": {
+            "type": "string",
+            "example": "bottle"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "StatusChangeRequest": {
         "type": "object",
         "required": [
@@ -1923,6 +3572,51 @@
             "description": "Recorded on the audit event."
           }
         }
+      },
+      "StrengthDto": {
+        "type": "object",
+        "description": "`500 mg`, or `250 mg` per `5 ml`. Amounts are decimal strings, kept exactly.",
+        "required": [
+          "amount",
+          "unit"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "example": "250"
+          },
+          "per_amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "5"
+          },
+          "per_unit": {
+            "type": "string",
+            "description": "Denominator unit; give with per_amount",
+            "enum": [
+              "mcg",
+              "mg",
+              "g",
+              "ml"
+            ]
+          },
+          "unit": {
+            "type": "string",
+            "description": "Measurement unit (never an inventory unit)",
+            "enum": [
+              "mcg",
+              "mg",
+              "g",
+              "ml",
+              "iu",
+              "mmol",
+              "percent"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "UpdateBranchRequest": {
         "type": "object",
@@ -1994,6 +3688,10 @@
     {
       "name": "audit",
       "description": "Audit evidence"
+    },
+    {
+      "name": "catalogue",
+      "description": "Medicines and products: drafts, maker-checker review, duplicate flags"
     }
   ]
 }

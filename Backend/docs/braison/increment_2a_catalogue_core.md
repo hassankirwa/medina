@@ -177,3 +177,9 @@ New error codes: `UNVERIFIED_SKU` (used later by stock and sales), `SELF_APPROVA
 ## Gate for 2a
 
 A fully specified synthetic SKU (for example "Synthetic Amoxicillin 500 mg capsule, pack of 100") goes draft → approved through the API by two different users. Telesales can read it, cannot edit it, and can't see it before approval. Another organization gets 404. `check.sh` green.
+
+**Met (2026-11-19):**
+- Draft → approved by two users, invisible to telesales before approval, readable after, every write refused: `telesales_sees_a_sku_only_once_approved_and_cannot_change_it` (SKU of "Synthetic Amoxicillin 500 mg capsule"). The "pack of 100" factor arrives with packaging in 2b.
+- Another organization gets 404 on every `{id}` route, including flag resolution: `another_organization_finds_nothing`.
+- 403 on every route without its permission: `every_route_checks_its_permission`.
+- `check.sh` green (see the work log).

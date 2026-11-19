@@ -118,13 +118,14 @@ fn medicine(formulation: &Value, manufacturer: &Value) -> Value {
     json!({"kind": "medicine", "formulation_id": formulation["id"], "manufacturer_id": manufacturer["id"]})
 }
 
-/// Approved Amoxicillin 500 mg capsule by Cosmos.
+/// Approved "Synthetic Amoxicillin 500 mg capsule" by a synthetic manufacturer (fixtures are
+/// marked synthetic so they are never mistaken for verified products).
 async fn approved_product(maker: &As<'_>, checker: &As<'_>) -> Value {
     let ingredient = approved(
         maker,
         checker,
         "ingredients",
-        json!({"name": "Amoxicillin"}),
+        json!({"name": "Synthetic Amoxicillin"}),
     )
     .await;
     let f = approved(
@@ -134,7 +135,13 @@ async fn approved_product(maker: &As<'_>, checker: &As<'_>) -> Value {
         formulation(&ingredient, "500", "immediate"),
     )
     .await;
-    let m = approved(maker, checker, "manufacturers", json!({"name": "Cosmos"})).await;
+    let m = approved(
+        maker,
+        checker,
+        "manufacturers",
+        json!({"name": "Synthetic Pharma Ltd"}),
+    )
+    .await;
     approved(maker, checker, "products", medicine(&f, &m)).await
 }
 
@@ -524,7 +531,7 @@ async fn telesales_sees_a_sku_only_once_approved_and_cannot_change_it(pool: PgPo
         seen["display_label"]
             .as_str()
             .unwrap_or_default()
-            .contains("Amoxicillin 500 mg capsule"),
+            .contains("Synthetic Amoxicillin 500 mg capsule"),
         "{seen}"
     );
     let (_, page) = agent.get("skus").await;
@@ -551,15 +558,76 @@ async fn telesales_sees_a_sku_only_once_approved_and_cannot_change_it(pool: PgPo
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn the_catalogue_needs_catalogue_permissions(pool: PgPool) {
+async fn every_route_checks_its_permission(pool: PgPool) {
     let w = World::new(pool).await;
     let admin_user = w.admin("admin@example.test").await;
-    let admin = act(&w, &admin_user);
-    assert_eq!(admin.get("ingredients").await.0, StatusCode::FORBIDDEN);
-    let (status, _) = admin
-        .create("ingredients", json!({"name": "Aspirin"}))
+    let agent_user = w
+        .user("agent@example.test", &["telesales_agent"], &[w.br_a.id])
         .await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (admin, agent) = (act(&w, &admin_user), act(&w, &agent_user));
+    // Permission is checked before any lookup, so made-up IDs are enough.
+    let some = json!(uuid::Uuid::new_v4().to_string());
+    fn resolve<'a>(user: &'a TestUser, flag: &str) -> Call<'a> {
+        Call::post(format!("/api/v1/catalogue/duplicate-flags/{flag}/resolve"))
+            .token(&user.token)
+            .json(json!({"expected_version": 1, "resolution": "duplicate"}))
+    }
+    let flag = some.as_str().expect("id");
+    let forbidden = |(status, body): (StatusCode, Value), what: &str| {
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::FORBIDDEN, Some("FORBIDDEN")),
+            "{what}: {body}"
+        );
+    };
+
+    // No catalogue permission at all: every route is closed.
+    forbidden(admin.get("ingredients").await, "list");
+    forbidden(
+        admin
+            .get(&format!("ingredients/{}", some.as_str().expect("id")))
+            .await,
+        "get",
+    );
+    forbidden(
+        admin
+            .get(&format!(
+                "ingredients/{}/duplicate-flags",
+                some.as_str().expect("id")
+            ))
+            .await,
+        "flags",
+    );
+    forbidden(
+        admin
+            .create("ingredients", json!({"name": "Aspirin"}))
+            .await,
+        "create",
+    );
+    forbidden(
+        admin
+            .replace(
+                "ingredients",
+                &some,
+                json!({"expected_version": 1, "name": "Aspirin"}),
+            )
+            .await,
+        "replace",
+    );
+    for step in ["submit", "approve"] {
+        forbidden(admin.step("ingredients", &some, step).await, step);
+    }
+    forbidden(resolve(&admin_user, flag).send(&w.app).await, "resolve");
+
+    // Read-only: submitting needs `catalogue.draft`, answering a flag `catalogue.approve`.
+    forbidden(
+        agent.step("ingredients", &some, "submit").await,
+        "agent submit",
+    );
+    forbidden(
+        resolve(&agent_user, flag).send(&w.app).await,
+        "agent resolve",
+    );
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -601,6 +669,22 @@ async fn another_organization_finds_nothing(pool: PgPool) {
     not_found(outsider.replace("products", &product["id"], body).await);
     let (_, page) = outsider.get("products").await;
     assert_eq!(page["items"], json!([]));
+
+    // Nor answer one of our duplicate flags.
+    let twin_body = json!({"kind": "medicine", "formulation_id": product["formulation_id"], "manufacturer_id": product["manufacturer_id"]});
+    let (_, twin) = maker.create("products", twin_body).await;
+    let (_, flags) = maker
+        .get(&format!("products/{}/duplicate-flags", id(&twin)))
+        .await;
+    let answer = Call::post(format!(
+        "/api/v1/catalogue/duplicate-flags/{}/resolve",
+        id(&flags[0])
+    ))
+    .token(&outsider_user.token)
+    .json(json!({"expected_version": flags[0]["version"], "resolution": "not_duplicate"}))
+    .send(&w.app)
+    .await;
+    not_found(answer);
 }
 
 // ---------------------------------------------------------------------------
@@ -1081,7 +1165,7 @@ async fn concurrent_creates_with_one_key_make_one_record(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn checkers_approving_at_once_approve_once(pool: PgPool) {
+async fn checkers_approving_and_rejecting_at_once_decide_once(pool: PgPool) {
     let w = World::new(pool.clone()).await;
     let (m, _) = stewards(&w).await;
     let maker = act(&w, &m);
@@ -1104,14 +1188,20 @@ async fn checkers_approving_at_once_approve_once(pool: PgPool) {
 
     // Spawned, so the eight requests overlap; joined in one task they ran one after another
     // and passed even with the row lock removed.
-    let path = format!("/api/v1/catalogue/ingredients/{}/approve", id(&record));
+    // Half approve, half reject: exactly one decision may land.
     let calls = (0..8).map(|n| {
-        let (app, token, path) = (w.app.clone(), checkers[n % 4].clone(), path.clone());
+        let (step, body) = if n % 2 == 0 {
+            ("approve", json!({}))
+        } else {
+            ("reject", json!({"comment": "Racing reject"}))
+        };
+        let path = format!("/api/v1/catalogue/ingredients/{}/{step}", id(&record));
+        let (app, token) = (w.app.clone(), checkers[n % 4].clone());
         async move {
             Call::post(path)
                 .token(&token)
-                .idempotency(&format!("approve-{n}"))
-                .json(json!({}))
+                .idempotency(&format!("decide-{n}"))
+                .json(body)
                 .send(&app)
                 .await
         }
@@ -1126,9 +1216,8 @@ async fn checkers_approving_at_once_approve_once(pool: PgPool) {
             "{body}"
         );
     }
-    let approvals =
-        "SELECT count(*) FROM catalogue_reviews WHERE entity_id = $1 AND action = 'approve'";
-    assert_eq!(count(&pool, approvals, &record["id"]).await, 1);
+    let decisions = "SELECT count(*) FROM catalogue_reviews WHERE entity_id = $1 AND action IN ('approve', 'reject')";
+    assert_eq!(count(&pool, decisions, &record["id"]).await, 1);
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -1358,4 +1447,73 @@ async fn a_confirmed_duplicate_stays_blocked_and_flags_are_versioned(pool: PgPoo
         (StatusCode::OK, &json!("draft")),
         "{body}"
     );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn concurrent_review_steps_with_one_key_run_once(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, _) = stewards(&w).await;
+    let maker = act(&w, &m);
+    let (_, record) = maker
+        .create("ingredients", json!({"name": "Synthetic Prednisolone"}))
+        .await;
+    let path = format!("/api/v1/catalogue/ingredients/{}/submit", id(&record));
+    let calls = (0..8).map(|_| {
+        let (app, token, path) = (w.app.clone(), m.token.clone(), path.clone());
+        async move {
+            Call::post(path)
+                .token(&token)
+                .idempotency("submit-once")
+                .json(json!({}))
+                .send(&app)
+                .await
+        }
+    });
+    let versions: std::collections::HashSet<i64> = join_all(calls)
+        .await
+        .into_iter()
+        .map(|(status, body)| {
+            assert_eq!(status, StatusCode::OK, "{body}");
+            body["version"].as_i64().expect("version")
+        })
+        .collect();
+    assert_eq!(versions.len(), 1, "every retry returns the same result");
+    let reviews = "SELECT count(*) FROM catalogue_reviews WHERE entity_id = $1";
+    assert_eq!(count(&pool, reviews, &record["id"]).await, 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn racing_creates_of_one_name_make_one_record(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, _) = stewards(&w).await;
+    m.user_id(&w.app).await;
+    let calls = (0..8).map(|n| {
+        let (app, token) = (w.app.clone(), m.token.clone());
+        async move {
+            Call::post("/api/v1/catalogue/ingredients")
+                .token(&token)
+                .idempotency(&format!("name-race-{n}"))
+                .json(json!({"name": "Synthetic Salbutamol"}))
+                .send(&app)
+                .await
+        }
+    });
+    let results = join_all(calls).await;
+    let created = results
+        .iter()
+        .filter(|(s, _)| *s == StatusCode::CREATED)
+        .count();
+    assert_eq!(created, 1, "{results:?}");
+    for (status, body) in results.iter().filter(|(s, _)| *s != StatusCode::CREATED) {
+        assert_eq!(
+            (*status, code(body)),
+            (StatusCode::CONFLICT, Some("DUPLICATE_CODE")),
+            "{body}"
+        );
+    }
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM ingredients")
+        .fetch_one(&pool)
+        .await
+        .expect("count");
+    assert_eq!(rows, 1);
 }

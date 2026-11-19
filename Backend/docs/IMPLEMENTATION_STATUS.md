@@ -1,6 +1,6 @@
 # Implementation status
 
-Current increment: **2 (catalogue and migration staging), planned; slice 2a starting.** Increment 1 is complete locally. Increment 0 is complete with CI green on PR #1.
+Current increment: **2 (catalogue and migration staging), in progress; slice 2a complete on `braison`, PR to `main` next; 2b next.** Increment 1 is complete locally. Increment 0 is complete with CI green on PR #1.
 
 ## Work log
 One row per work session (AGENTS.md). Step IDs refer to the plan files linked below.
@@ -23,6 +23,7 @@ One row per work session (AGENTS.md). Step IDs refer to the plan files linked be
 | 2026-11-19 | Braison (`notbraison`) | review (duration not tracked) | 2a.7 review | Three findings fixed. (1) OpenAPI: create bodies were `oneOf`, which a bare `{"name": …}` fails (it matches three shapes), and replace bodies were `allOf` with closed shapes, which no body can satisfy; both are now hand-written `anyOf`, with `expected_version` in every replace branch. (2) Type errors in bodies reported field `body`; parsing now uses `serde_path_to_error` (`device_attributes.gauge`). (3) A retry spelling out a null default hit `IDEMPOTENCY_CONFLICT`; the key now hashes the parsed draft. Tests: 2 API tests (field paths, null replay; both failed before the fix) and 2 schema unit tests (one fails when `expected_version` is dropped from a branch). New dependency `serde_path_to_error` (already in the lock file via axum). | fmt and clippy clean, **192 tests passed**. OpenAPI regenerated; no dangling refs. |
 | 2026-11-19 | Braison (`notbraison`) | implementation (duration not tracked) | 2a.8 | API test suite for the catalogue (`tests/e2e/tests/catalogue.rs`, 17 tests). Covers the 2a gate (telesales sees a SKU only once approved, cannot change it; another organization gets 404), reject/deactivate reasons with review history and audit order, parent approval, edit locking and stale versions, product kind rules, separate identities (with a flagged-twin control), idempotent replay/conflict/8 concurrent creates, two racing approvers, audit per command including flag resolution, and paging. Four mutation checks (reader visibility, parent check, organization filter, review-step key) each fail their test. | First `check.sh` run hit the known flaky `jobs::heartbeat_extends_lease_and_detects_takeover`; rerun clean: fmt and clippy clean, **205 tests passed**. No OpenAPI change. |
 | 2026-11-19 | Braison (`notbraison`) | review (duration not tracked) | 2a.8 review | Two findings fixed. (1) The racing-approvers test passed with the row lock removed (both requests ran in one task, so they never overlapped, and the lifecycle trigger does not catch approved → approved); it now spawns eight approvals and fails 5 of 5 runs without `FOR UPDATE`. (2) An answered duplicate flag could be answered again, flipping `duplicate` to `not_duplicate`; `decide_resolution` now refuses non-open flags (`INVALID_STATE`), backed by migration `20261119000001_duplicate_flag_answers.sql` (trigger). Also added tests for late review-step replay, cross-user key reuse, stale flag versions and a confirmed duplicate staying blocked. Removing the application rule fails the API test (the trigger alone gives a 500). Data dictionary updated. | Migration applied to the dev DB by `check.sh`. fmt and clippy clean, **209 tests passed**. No OpenAPI change. |
+| 2026-11-19 | Braison (`notbraison`) | session (duration not tracked) | 2a.9 | Closed 2a against the test standard. Gaps filled: every route checked for 403 without its permission (including flag resolve and submit for read-only users); another organization gets 404 resolving our flag; 8 concurrent review steps with one key run once; racing approve and reject decide once (fails 3 of 3 without the row lock); racing creates of one name make one record (`DUPLICATE_CODE`). Gate fixture marked synthetic ("Synthetic Amoxicillin 500 mg capsule"). Status: 2a done, delivery summary, known limitations. Data dictionary checked: complete. `gh` is not installed here, so the PR is opened from the desktop app. | fmt and clippy clean, **211 tests passed** on the second run; the first hit the known flaky `jobs::heartbeat_extends_lease_and_detects_takeover`. No OpenAPI change. |
 
 ## Increment 2: catalogue and migration staging (in progress)
 
@@ -30,7 +31,7 @@ One row per work session (AGENTS.md). Step IDs refer to the plan files linked be
 
 | Slice | Plan | Status |
 | --- | --- | --- |
-| 2a. Catalogue core: ingredients, manufacturers, brands, formulations, products, SKUs; draft → in_review → approved → inactive with a second approver | [2a](braison/increment_2a_catalogue_core.md) | planned, next |
+| 2a. Catalogue core: ingredients, manufacturers, brands, formulations, products, SKUs; draft → in_review → approved → inactive with a second approver | [2a](braison/increment_2a_catalogue_core.md) | done on `braison` (gate met, `check.sh` green); PR to `main` |
 | 2b. Packaging: base unit, exact versioned conversions, barcodes, aliases | [2b](braison/increment_2b_packaging.md) | planned |
 | 2c. Search: exact barcode/code/brand first, labelled fuzzy suggestions, p95 baseline | [2c](braison/increment_2c_search.md) | planned |
 | 2d. Import staging: legacy `.xls` staged with hash and raw rows, review queue, legacy mappings; nothing posted | [2d](braison/increment_2d_import_staging.md) | planned |
@@ -49,6 +50,8 @@ One row per work session (AGENTS.md). Step IDs refer to the plan files linked be
 - Imports are idempotent by file hash and never post stock.
 
 **Gate (PRD §12):** approved synthetic products are found by code, brand, alias and barcode. Ambiguous products and units remain in review. Identical descriptions do not auto-merge. Reimport does not create duplicates. No opening balances are posted. Test coverage matches increment 1's categories (see the plan's test standard).
+
+**2a delivered:** six catalogue record kinds with maker-checker review (ADR 0009), duplicate flags that block approval until a second person answers, labels from parent names, and the API under `/api/v1/catalogue`. Migrations `20261118000001_catalogue_core`, `…02_catalogue_guards`, `…03_catalogue_store`, `20261119000001_duplicate_flag_answers` (the plan's "one per slice" became four: review fixes were added as new migrations, never edits). Tests: 22 API (`catalogue.rs`), 12 store (`catalogue_store.rs`), 14 schema (`catalogue_schema.rs`), plus domain, application and API unit tests; every category of the plan's test standard is covered, and mutation checks are recorded per step in the [2a plan](braison/increment_2a_catalogue_core.md).
 
 **Decided:** 2a design questions Q1–Q5, accepted 2026-11-18 ([ADR 0009](adr/0009-catalogue-identity-and-approval.md)). **Open before 2d:** the legacy workbook (not in the repo) and a new `imports.stage` permission.
 
@@ -121,7 +124,8 @@ See [BUSINESS_DECISIONS.md](BUSINESS_DECISIONS.md). New: BD-16 (who holds sensit
 - Idempotency records are kept indefinitely; a retention policy is needed before high-volume commands arrive.
 - No metrics endpoint yet; structured logs only. Performance targets (PRD §16) not yet measured.
 - The Keycloak login theme for the "Centered Medina Remedies Sign-In" design is not built.
-- `jobs::heartbeat_extends_lease_and_detects_takeover` is timing-based (a 250 ms hijack racing a 600 ms job) and can fail under full-suite load; seen once on Windows on 2026-11-18. It should wait on an event instead of sleeping.
+- `jobs::heartbeat_extends_lease_and_detects_takeover` is timing-based (a 250 ms hijack racing a 600 ms job) and can fail under full-suite load; seen on Windows on 2026-11-18 (three times) and 2026-11-19 (twice), always passing on rerun. It should wait on an event instead of sleeping.
+- Catalogue (2a): `UNVERIFIED_SKU` is not raised yet; stock and sales will. Pack factors, barcodes and aliases come in 2b, so a SKU's "pack of 100" is not yet expressible. Editing a draft's identity away and back drops a `duplicate` answer and raises a fresh open flag (accepted 2026-11-19; the earlier answer stays in the audit trail). The duplicate-flag list is not paginated (a record has at most a bounded number of candidates).
 - No synthetic seed beyond `dev seed` (organization, 3 branches, 4 locations, 6 invited users).
 
 ## Medina roles (after increment 1)

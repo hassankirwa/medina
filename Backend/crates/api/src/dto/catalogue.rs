@@ -16,8 +16,9 @@ use medina_domain::catalogue::strength::{MeasurementUnit, Strength};
 use medina_domain::shared::ids::{BrandId, FormulationId, IngredientId, ManufacturerId, ProductId};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
-use utoipa::ToSchema;
-use utoipa::openapi::schema::{Object, ObjectBuilder, Type};
+use utoipa::openapi::schema::{AnyOfBuilder, Object, ObjectBuilder, Schema, Type};
+use utoipa::openapi::{Ref, RefOr};
+use utoipa::{PartialSchema, ToSchema};
 use uuid::Uuid;
 
 /// String schema listing the stored values of a catalogue vocabulary.
@@ -209,9 +210,8 @@ pub struct SkuRequest {
     pub contents: Option<ContentsDto>,
 }
 
-/// The body for creating or replacing a draft; its shape depends on the collection in the
-/// path (`ingredients` takes an ingredient, and so on).
-#[derive(Debug, Clone, Serialize, ToSchema)]
+/// A create body, parsed in the shape the path's collection names.
+#[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
 pub enum DraftRequest {
     Ingredient(IngredientRequest),
@@ -222,13 +222,101 @@ pub enum DraftRequest {
     Sku(SkuRequest),
 }
 
-/// Replaces a draft: `expected_version` plus every field of the create body.
-#[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct ReplaceDraftRequest {
-    /// The `version` you last read. A mismatch returns `VERSION_CONFLICT`.
-    pub expected_version: i32,
-    #[serde(flatten)]
-    pub draft: DraftRequest,
+const DRAFT_DESCRIPTION: &str = "Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`.";
+
+/// (name, schema) of each draft shape, in collection order.
+fn draft_shapes() -> [(String, RefOr<Schema>); 6] {
+    fn shape<T: ToSchema>() -> (String, RefOr<Schema>) {
+        (T::name().into_owned(), T::schema())
+    }
+    [
+        shape::<IngredientRequest>(),
+        shape::<ManufacturerRequest>(),
+        shape::<BrandRequest>(),
+        shape::<FormulationRequest>(),
+        shape::<ProductRequest>(),
+        shape::<SkuRequest>(),
+    ]
+}
+
+fn register_draft_shapes(schemas: &mut Vec<(String, RefOr<Schema>)>) {
+    schemas.extend(draft_shapes());
+    StrengthDto::schemas(schemas);
+    schemas.push((StrengthDto::name().into_owned(), StrengthDto::schema()));
+    FormulationIngredientRequest::schemas(schemas);
+    schemas.push((
+        FormulationIngredientRequest::name().into_owned(),
+        FormulationIngredientRequest::schema(),
+    ));
+    schemas.push((ContentsDto::name().into_owned(), ContentsDto::schema()));
+    schemas.push((
+        DeviceAttributesDto::name().into_owned(),
+        DeviceAttributesDto::schema(),
+    ));
+}
+
+// Written by hand: a derived untagged enum documents `oneOf`, which a bare `name` body fails
+// because it matches three shapes.
+impl PartialSchema for DraftRequest {
+    fn schema() -> RefOr<Schema> {
+        let any = draft_shapes()
+            .into_iter()
+            .fold(AnyOfBuilder::new(), |b, (name, _)| {
+                b.item(Ref::from_schema_name(name))
+            });
+        RefOr::T(Schema::AnyOf(
+            any.description(Some(DRAFT_DESCRIPTION)).build(),
+        ))
+    }
+}
+
+impl ToSchema for DraftRequest {
+    fn schemas(schemas: &mut Vec<(String, RefOr<Schema>)>) {
+        register_draft_shapes(schemas);
+    }
+}
+
+/// Documents a replace body: the create shape plus `expected_version`. The handler reads the
+/// JSON object directly.
+pub struct ReplaceDraftRequest;
+
+// Each shape refuses unknown fields, so `expected_version` must be added inside every
+// branch; `allOf` with the shapes would accept no body at all.
+impl PartialSchema for ReplaceDraftRequest {
+    fn schema() -> RefOr<Schema> {
+        let version: RefOr<Schema> = ObjectBuilder::new()
+            .schema_type(Type::Integer)
+            .format(Some(utoipa::openapi::schema::SchemaFormat::KnownFormat(
+                utoipa::openapi::schema::KnownFormat::Int32,
+            )))
+            .description(Some(
+                "The `version` you last read. A mismatch returns `VERSION_CONFLICT`.",
+            ))
+            .build()
+            .into();
+        let any =
+            draft_shapes()
+                .into_iter()
+                .fold(AnyOfBuilder::new(), |b, (_, shape)| match shape {
+                    RefOr::T(Schema::Object(mut object)) => {
+                        object
+                            .properties
+                            .insert("expected_version".into(), version.clone());
+                        object.required.push("expected_version".into());
+                        b.item(Schema::Object(object))
+                    }
+                    other => b.item(other),
+                });
+        RefOr::T(Schema::AnyOf(
+            any.description(Some(DRAFT_DESCRIPTION)).build(),
+        ))
+    }
+}
+
+impl ToSchema for ReplaceDraftRequest {
+    fn schemas(schemas: &mut Vec<(String, RefOr<Schema>)>) {
+        register_draft_shapes(schemas);
+    }
 }
 
 fn strength(s: StrengthDto) -> StrengthInput {
@@ -567,6 +655,48 @@ impl From<DuplicateFlag> for DuplicateFlagDto {
             resolution_note: f.resolution_note,
             created_at: f.created_at,
             version: f.version,
+        }
+    }
+}
+
+#[cfg(test)]
+mod schema_tests {
+    use super::*;
+
+    fn branches<T: PartialSchema>() -> Vec<serde_json::Value> {
+        let json = serde_json::to_value(T::schema()).expect("serializes");
+        assert!(
+            json.get("oneOf").is_none(),
+            "a bare `name` matches three shapes"
+        );
+        json["anyOf"].as_array().expect("anyOf").clone()
+    }
+
+    #[test]
+    fn draft_bodies_are_any_of_the_six_shapes() {
+        let names: Vec<_> = branches::<DraftRequest>()
+            .iter()
+            .map(|b| b["$ref"].as_str().unwrap_or_default().to_owned())
+            .collect();
+        assert_eq!(names.len(), 6);
+        assert!(
+            names.iter().all(|n| n.starts_with("#/components/schemas/")),
+            "{names:?}"
+        );
+    }
+
+    #[test]
+    fn every_replace_shape_requires_expected_version() {
+        let shapes = branches::<ReplaceDraftRequest>();
+        assert_eq!(shapes.len(), 6);
+        for shape in shapes {
+            assert_eq!(shape["additionalProperties"], false, "{shape}");
+            assert!(
+                shape["properties"]["expected_version"].is_object(),
+                "{shape}"
+            );
+            let required = shape["required"].as_array().expect("required");
+            assert!(required.contains(&"expected_version".into()), "{shape}");
         }
     }
 }

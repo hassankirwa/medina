@@ -138,8 +138,13 @@ New error codes: `UNVERIFIED_SKU` (used later by stock and sales), `SELF_APPROVA
 - `{collection}` and `{step}` are enums; an unknown value returns 404. The body is parsed in the collection's shape, and unknown fields are refused with `VALIDATION_FAILED` naming the field.
 - Creates and review steps require `Idempotency-Key`. The hash covers the collection, record ID and body, so one key cannot be replayed on another record.
 - Responses carry `entity`, the record fields, `display_label` and the review state (status, version, who and when).
-- OpenAPI: request bodies as `oneOf` per collection; vocabularies listed as enums. A unit test fails if any `$ref` names an unregistered schema; path-only enums were missing at first.
+- OpenAPI: request bodies as `anyOf` of the six shapes (see review below); vocabularies listed as enums. A unit test fails if any `$ref` names an unregistered schema; path-only enums were missing at first.
 - Tests: `tests/e2e/tests/catalogue.rs` starts with two API tests: ingredient to approved SKU (self-approval refused, readers see approved records only, unknown fields and versions checked), and a duplicate product blocked until a second user answers the flag. Mapping `approve` to `submit` in the route fails both. 2a.8 adds the full set.
+- 2a.7 review:
+  - The spec described create bodies as `oneOf`; a bare `{"name": …}` matches the ingredient, manufacturer and brand shapes, so a validating client rejected it. Replace bodies were `allOf` with shapes that refuse extra fields, so no body with `expected_version` could validate. Both schemas are now written by hand as `anyOf`, with `expected_version` inside every replace branch; unit tests guard both.
+  - Bodies parsed from JSON values lost the field path on type errors (`gauge: "wide"` reported field `body`). Parsing now goes through `serde_path_to_error`, as `ApiJson` does: `device_attributes.gauge`, `ingredients[0].strength`.
+  - The create idempotency hash covered the raw JSON, so a retry adding `"country_code": null` got `IDEMPOTENCY_CONFLICT`. It now hashes the parsed draft.
+  - Left as is: review steps need a JSON body (`{}`), as increment 1 status actions do; flag resolution uses `expected_version` rather than `Idempotency-Key`, so a retried resolve answers `VERSION_CONFLICT`.
 
 ## Step 2a.8: tests (`tests/e2e/tests/catalogue.rs`)
 

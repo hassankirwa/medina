@@ -297,3 +297,60 @@ async fn duplicate_flag_blocks_approval_until_answered(pool: PgPool) {
     let (status, body) = checker.step("products", &twin["id"], "approve").await;
     assert_eq!(status, StatusCode::OK, "{body}");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn malformed_bodies_name_the_field(pool: PgPool) {
+    let w = World::new(pool).await;
+    let maker_user = w
+        .user("maker@example.test", &["catalogue_steward"], &[w.main.id])
+        .await;
+    let maker = As {
+        w: &w,
+        user: &maker_user,
+    };
+    let product = json!({
+        "kind": "device", "manufacturer_id": uuid::Uuid::new_v4(), "name": "Syringe",
+        "device_attributes": {"gauge": "wide"},
+    });
+    let (status, body) = maker.create("products", product).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        body["details"]["fields"][0]["field"], "device_attributes.gauge",
+        "{body}"
+    );
+
+    let formulation = json!({
+        "ingredients": [{"ingredient_id": uuid::Uuid::new_v4(), "strength": {"amount": "5"}}],
+        "dosage_form": "tablet", "route": "oral", "release_type": "immediate",
+    });
+    let (status, body) = maker.create("formulations", formulation).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        body["details"]["fields"][0]["field"], "ingredients[0].strength",
+        "{body}"
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_retry_with_an_explicit_null_replays(pool: PgPool) {
+    let w = World::new(pool).await;
+    let maker_user = w
+        .user("maker@example.test", &["catalogue_steward"], &[w.main.id])
+        .await;
+    let create = |body: Value| {
+        Call::post("/api/v1/catalogue/manufacturers")
+            .token(&maker_user.token)
+            .idempotency("same-key")
+            .json(body)
+    };
+    let (status, first) = create(json!({"name": "Cosmos"})).send(&w.app).await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let (status, again) = create(json!({"country_code": null, "name": "Cosmos"}))
+        .send(&w.app)
+        .await;
+    assert_eq!(
+        (status, &again["id"]),
+        (StatusCode::CREATED, &first["id"]),
+        "{again}"
+    );
+}

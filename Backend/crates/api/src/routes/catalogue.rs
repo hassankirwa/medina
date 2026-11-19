@@ -70,9 +70,13 @@ impl Collection {
 
     /// Parses a body in this collection's shape. Unknown fields are refused.
     fn draft(self, ctx: &RequestContext, body: Value) -> Result<DraftRequest, ApiError> {
+        // Same field paths as typed `ApiJson` bodies (`ingredients[0].strength`).
         fn parse<T: DeserializeOwned>(ctx: &RequestContext, body: Value) -> Result<T, ApiError> {
-            serde_json::from_value(body)
-                .map_err(|e| ApiError::validation(ctx, "body", e.to_string()))
+            serde_path_to_error::deserialize(body).map_err(|e| {
+                let path = e.path().to_string();
+                let field = if path == "." { "body" } else { path.as_str() };
+                ApiError::validation(ctx, field, e.inner().to_string())
+            })
         }
         Ok(match self {
             Collection::Ingredients => {
@@ -190,8 +194,10 @@ pub async fn create(
     ApiJson(body): ApiJson<Value>,
 ) -> Result<(StatusCode, Json<CatalogueRecordDto>), ApiError> {
     let operation = format!("catalogue.{}.create", collection.as_str());
-    let key = idempotency_key(&headers, &ctx, &operation, "", &body)?;
-    let input: CatalogueInput = collection.draft(&ctx, body)?.into();
+    let draft = collection.draft(&ctx, body)?;
+    // Hash the parsed draft, so a retry that spells a default out (`"brand_id": null`) replays.
+    let key = idempotency_key(&headers, &ctx, &operation, "", &draft)?;
+    let input: CatalogueInput = draft.into();
     let record = catalogue::create_draft(&state.directory, &p, ctx.request_id.clone(), key, &input)
         .await
         .map_err(|e| ctx.err(e))?;
@@ -249,7 +255,7 @@ pub async fn replace(
             ApiError::validation(
                 &ctx,
                 "expected_version",
-                "is required: the version you last read",
+                "is required and must be the integer `version` you last read",
             )
         })?;
     let input: CatalogueInput = collection.draft(&ctx, Value::Object(fields))?.into();

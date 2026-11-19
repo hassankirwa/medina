@@ -2374,7 +2374,7 @@
         "additionalProperties": false
       },
       "DraftRequest": {
-        "oneOf": [
+        "anyOf": [
           {
             "$ref": "#/components/schemas/IngredientRequest"
           },
@@ -2394,7 +2394,7 @@
             "$ref": "#/components/schemas/SkuRequest"
           }
         ],
-        "description": "The body for creating or replacing a draft; its shape depends on the collection in the\npath (`ingredients` takes an ingredient, and so on)."
+        "description": "Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`."
       },
       "DuplicateFlagDto": {
         "type": "object",
@@ -3247,13 +3247,11 @@
         }
       },
       "ReplaceDraftRequest": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/DraftRequest"
-          },
+        "anyOf": [
           {
             "type": "object",
             "required": [
+              "name",
               "expected_version"
             ],
             "properties": {
@@ -3261,11 +3259,262 @@
                 "type": "integer",
                 "format": "int32",
                 "description": "The `version` you last read. A mismatch returns `VERSION_CONFLICT`."
+              },
+              "name": {
+                "type": "string",
+                "description": "International non-proprietary name, 1-200 characters. Unique in the organization,\nignoring case and punctuation.",
+                "example": "Amoxicillin"
               }
-            }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "expected_version"
+            ],
+            "properties": {
+              "country_code": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "ISO 3166-1 alpha-2.",
+                "example": "KE"
+              },
+              "expected_version": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The `version` you last read. A mismatch returns `VERSION_CONFLICT`."
+              },
+              "name": {
+                "type": "string",
+                "example": "Cosmos Ltd"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "expected_version"
+            ],
+            "properties": {
+              "expected_version": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The `version` you last read. A mismatch returns `VERSION_CONFLICT`."
+              },
+              "manufacturer_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Brand owner when known; products using the brand must have this manufacturer."
+              },
+              "name": {
+                "type": "string",
+                "example": "Amoxil"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "ingredients",
+              "dosage_form",
+              "route",
+              "release_type",
+              "expected_version"
+            ],
+            "properties": {
+              "dosage_form": {
+                "type": "string",
+                "description": "Dosage form",
+                "enum": [
+                  "tablet",
+                  "capsule",
+                  "syrup",
+                  "suspension",
+                  "solution",
+                  "powder",
+                  "injection",
+                  "cream",
+                  "ointment",
+                  "gel",
+                  "lotion",
+                  "drops",
+                  "spray",
+                  "inhaler",
+                  "suppository",
+                  "pessary",
+                  "patch",
+                  "lozenge",
+                  "granules"
+                ]
+              },
+              "expected_version": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The `version` you last read. A mismatch returns `VERSION_CONFLICT`."
+              },
+              "ingredients": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FormulationIngredientRequest"
+                },
+                "description": "1-20 active ingredients, each once, in the order the label should print them."
+              },
+              "release_type": {
+                "type": "string",
+                "description": "Release type",
+                "enum": [
+                  "immediate",
+                  "extended",
+                  "delayed",
+                  "modified",
+                  "not_applicable"
+                ]
+              },
+              "route": {
+                "type": "string",
+                "description": "Route of administration",
+                "enum": [
+                  "oral",
+                  "sublingual",
+                  "buccal",
+                  "topical",
+                  "transdermal",
+                  "ophthalmic",
+                  "otic",
+                  "nasal",
+                  "inhalation",
+                  "intravenous",
+                  "intramuscular",
+                  "subcutaneous",
+                  "rectal",
+                  "vaginal"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "manufacturer_id",
+              "expected_version"
+            ],
+            "properties": {
+              "brand_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "device_attributes": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DeviceAttributesDto",
+                    "description": "Devices only."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "expected_version": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The `version` you last read. A mismatch returns `VERSION_CONFLICT`."
+              },
+              "formulation_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Medicines only."
+              },
+              "kind": {
+                "type": "string",
+                "description": "medicine (needs formulation_id), device (needs device_attributes) or other",
+                "enum": [
+                  "medicine",
+                  "device",
+                  "other"
+                ]
+              },
+              "manufacturer_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Devices and other goods only; a medicine is named by its formulation.",
+                "example": "Disposable syringe 5 ml"
+              },
+              "original_label": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Source wording kept verbatim, e.g. a supplier's description."
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "product_id",
+              "base_unit",
+              "presentation",
+              "expected_version"
+            ],
+            "properties": {
+              "base_unit": {
+                "type": "string",
+                "description": "Base stock unit code (`tablet`, `bottle`…), lower case.",
+                "example": "bottle"
+              },
+              "contents": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ContentsDto"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "expected_version": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The `version` you last read. A mismatch returns `VERSION_CONFLICT`."
+              },
+              "presentation": {
+                "type": "string",
+                "example": "bottle"
+              },
+              "product_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "additionalProperties": false
           }
         ],
-        "description": "Replaces a draft: `expected_version` plus every field of the create body."
+        "description": "Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`."
       },
       "ResolveFlagRequest": {
         "type": "object",

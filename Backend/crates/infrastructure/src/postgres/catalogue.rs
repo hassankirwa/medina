@@ -506,6 +506,7 @@ fn write_error(entity: CatalogueEntity) -> impl Fn(sqlx::Error) -> AppError {
                 CatalogueEntity::Brand => {
                     "this manufacturer already has a brand with that name".into()
                 }
+                CatalogueEntity::Ingredient => "an ingredient with that name already exists".into(),
                 other => format!("a {other} with that name already exists"),
             },
         },
@@ -855,6 +856,11 @@ fn record_ref(entity: CatalogueEntity, id: Uuid) -> RecordRef {
 // Duplicate flags
 // ---------------------------------------------------------------------------
 
+/// Transaction-lock key for one identity: `catalogue-identity:<org>:<entity>:<identity_key>`.
+fn identity_lock_key(org: OrganizationId, entity: CatalogueEntity, key: &str) -> String {
+    format!("catalogue-identity:{org}:{entity}:{key}")
+}
+
 /// Drops flags involving this record whose two sides no longer share an identity key (the
 /// draft was edited), then flags it against every other record with its new key.
 async fn refresh_flags(
@@ -879,6 +885,14 @@ async fn refresh_flags(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
+    // Under READ COMMITTED two writers of the same identity cannot see each other's
+    // uncommitted rows, so both would miss the twin. Serializing per key until commit makes
+    // the later writer see the earlier one. Other writers (e.g. 2d import) use the same key.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(identity_lock_key(org, entity, key))
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
     let candidates: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(format!(
         "SELECT id FROM {tbl}
          WHERE organization_id = $1 AND identity_key = $2 AND id <> $3
@@ -1240,7 +1254,7 @@ impl CatalogueStore for PgDirectory {
         let mut conn = self.pool.acquire().await.map_err(db)?;
         let rows = sqlx::query(AssertSqlSafe(format!(
             "SELECT {}, {STATE_COLUMNS} FROM {}
-             WHERE organization_id = $1 AND status::text = ANY($2)
+             WHERE organization_id = $1 AND status = ANY($2::catalogue_status[])
                AND ($3::uuid IS NULL OR id > $3)
              ORDER BY id LIMIT $4",
             columns(entity),
@@ -1368,6 +1382,18 @@ mod tests {
         }
         assert!(has_identity_key(CatalogueEntity::Sku));
         assert!(!has_identity_key(CatalogueEntity::Brand));
+    }
+
+    #[test]
+    fn identity_locks_are_per_organization_kind_and_key() {
+        let org = OrganizationId::new();
+        let key = identity_lock_key(org, CatalogueEntity::Product, "k");
+        assert_eq!(key, format!("catalogue-identity:{org}:product:k"));
+        assert_ne!(key, identity_lock_key(org, CatalogueEntity::Sku, "k"));
+        assert_ne!(
+            key,
+            identity_lock_key(OrganizationId::new(), CatalogueEntity::Product, "k")
+        );
     }
 
     #[test]

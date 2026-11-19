@@ -109,6 +109,11 @@ DB-level guards: `approved_by <> submitted_by` CHECK; an approved SKU cannot ref
   - `products.name` for devices and other goods;
   - a brand/manufacturer agreement trigger on products and brands.
 - Tests: 11 store tests in `tests/e2e/tests/catalogue_store.rs` against real Postgres. Mutation checks confirmed that dropping the audit-event makers, or counting flags on both sides, fails a test.
+- 2a.6 review:
+  - Concurrent creates of the same identity could both miss each other (READ COMMITTED), leaving twins unflagged. Writers now take a transaction lock per identity key before searching; a deterministic race test fails without it.
+  - Device keys include the device name, so different devices with the same attributes are not flagged.
+  - Error wording fixed ("an ingredient").
+  - The status filter compares enums, so the status index can be used.
 
 ## Step 2a.7: API (`/api/v1`)
 

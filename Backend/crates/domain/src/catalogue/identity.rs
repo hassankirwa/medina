@@ -267,7 +267,8 @@ impl ProductShape {
 
 /// Possible-duplicate key for a product: shape + manufacturer + brand.
 ///
-/// `generic_name` is only used for `Other` goods, which have no structured identity.
+/// `generic_name` is ignored for medicines (named by their formulation). Devices use it with
+/// their attributes: attributes alone ("sterile") would call a syringe and gloves the same.
 pub fn product_key(
     shape: &ProductShape,
     manufacturer: ManufacturerId,
@@ -277,7 +278,11 @@ pub fn product_key(
     let brand = brand.map(|b| b.to_string()).unwrap_or_default();
     let what = match shape {
         ProductShape::Medicine { formulation } => format!("medicine:{formulation}"),
-        ProductShape::Device { attributes } => format!("device:{}", attributes.key()),
+        ProductShape::Device { attributes } => format!(
+            "device:{}:{}",
+            normalize_name(generic_name),
+            attributes.key()
+        ),
         ProductShape::Other => format!("other:{}", normalize_name(generic_name)),
     };
     format!("{what}|mfr={manufacturer}|brand={brand}")
@@ -497,6 +502,21 @@ mod tests {
         assert_eq!(generic, product_key(&shape, m1, None, ""));
         assert_ne!(generic, product_key(&shape, m2, None, ""));
         assert_ne!(generic, product_key(&shape, m1, Some(brand), ""));
+
+        let sterile = ProductShape::Device {
+            attributes: DeviceAttributes {
+                sterile: Some(true),
+                ..Default::default()
+            },
+        };
+        assert_ne!(
+            product_key(&sterile, m1, None, "Syringe 5 mL"),
+            product_key(&sterile, m1, None, "Examination gloves")
+        );
+        assert_eq!(
+            product_key(&sterile, m1, None, "Syringe 5 mL"),
+            product_key(&sterile, m1, None, "syringe 5 ml")
+        );
 
         let p = ProductId::new();
         let bottle60 = Contents::new(amt("60"), Ml).unwrap();

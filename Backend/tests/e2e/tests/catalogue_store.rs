@@ -732,3 +732,86 @@ async fn catalogue_changes_need_a_person(pool: PgPool) {
         Err(AppError::Forbidden(_))
     ));
 }
+
+/// Two writers creating the same identity at once must not both miss each other: under READ
+/// COMMITTED neither sees the other's uncommitted row. Writers serialize on a transaction
+/// lock per identity key, so the later one sees the earlier and flags it.
+#[sqlx::test(migrations = "../../migrations")]
+async fn concurrent_twins_are_still_flagged(pool: PgPool) {
+    let c = Catalogue::new(pool.clone()).await;
+    let (formulation, manufacturer) = c.approved_parents().await;
+    let first = product_id(&c.medicine(formulation, manufacturer, None).await.unwrap());
+    let key: String = sqlx::query_scalar("SELECT identity_key FROM products WHERE id = $1")
+        .bind(first.as_uuid())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+    // Writer 1: a twin, uncommitted, written under the identity lock as the store does.
+    let mut twin_tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("catalogue-identity:{}:product:{key}", c.org))
+        .execute(&mut *twin_tx)
+        .await
+        .unwrap();
+    let twin = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO products (id, organization_id, product_kind, formulation_id,
+                               manufacturer_id, display_label, identity_key,
+                               created_by, updated_by)
+         VALUES ($1, $2, 'medicine', $3, $4, 'Twin', $5, $6, $6)",
+    )
+    .bind(twin)
+    .bind(c.org.as_uuid())
+    .bind(formulation.as_uuid())
+    .bind(manufacturer.as_uuid())
+    .bind(&key)
+    .bind(c.maker.as_uuid())
+    .execute(&mut *twin_tx)
+    .await
+    .unwrap();
+
+    // Writer 2: the store, while writer 1 is still open.
+    let third = {
+        let store = c.store.clone();
+        let meta = c.meta(c.maker, Some("third-twin"));
+        let draft = CatalogueInput::Product(medicine(formulation, manufacturer, None))
+            .validate()
+            .unwrap();
+        tokio::spawn(async move { store.create_draft(&meta, &draft).await })
+    };
+    let mut waited = false;
+    for _ in 0..200 {
+        let blocked: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'
+               AND wait_event = 'advisory'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        if blocked > 0 || third.is_finished() {
+            waited = blocked > 0;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    twin_tx.commit().await.unwrap();
+    let third = product_id(&third.await.unwrap().unwrap());
+
+    let candidates: Vec<Uuid> = c
+        .store
+        .list_duplicate_flags(c.org, RecordRef::Product(third))
+        .await
+        .unwrap()
+        .into_iter()
+        .filter(|f| f.entity_id == third.as_uuid())
+        .map(|f| f.candidate_id)
+        .collect();
+    assert!(candidates.contains(&first.as_uuid()));
+    assert!(
+        candidates.contains(&twin),
+        "missed the twin committed while it was writing"
+    );
+    assert!(waited, "the store did not wait for the identity lock");
+}

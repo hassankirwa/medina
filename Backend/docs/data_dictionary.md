@@ -157,7 +157,7 @@ One row per active ingredient (PK formulation_id, ingredient_id). Editable only 
 | device_attributes | jsonb object | `DeviceAttributes` (capacity, size, gauge, sterile, needle_included) |
 | name | text | Devices and other goods only (`products_name_by_kind`); a medicine is named by its formulation |
 | original_label | text | Source wording kept verbatim (≤ 500) |
-| display_label / identity_key | text | As for formulations. Labels are rebuilt at approval, when parent names are final |
+| display_label / identity_key | text | As for formulations. Labels are rebuilt at approval, when parent names are final. A device's key includes its normalized name, since attributes alone do not tell a syringe from gloves |
 
 ### skus
 | Column | Type | Meaning |
@@ -175,5 +175,5 @@ Every submit, approve, reject and deactivate: entity, entity_id, action, from/to
 | Column | Type | Meaning |
 | --- | --- | --- |
 | entity, entity_id, candidate_id | | The record and the existing record it may duplicate (unique per pair, never itself) |
-| reason | text | `same_identity`: raised on the new or edited record against existing records with the same identity key. Only flags on a record (open or `duplicate`) block its approval; flags whose keys no longer match are removed when a draft is edited |
+| reason | text | `same_identity`: raised on the new or edited record against existing records with the same identity key. Only flags on a record (open or `duplicate`) block its approval; flags whose keys no longer match are removed when a draft is edited. Any writer raising flags must first take `pg_advisory_xact_lock(hashtextextended('catalogue-identity:<org>:<entity>:<identity_key>', 0))`, so concurrent twins see each other |
 | resolution | duplicate_resolution | `open`, `not_duplicate` or `duplicate`; resolver and time set iff not `open` |

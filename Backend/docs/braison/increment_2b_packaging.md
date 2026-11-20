@@ -30,15 +30,20 @@ A steward defines how a SKU is counted and traded: one base unit (capsule, table
 - `Barcode::parse` (digits/charset, length, GTIN check digit).
 - Unit tests (Agent Instructions §17): 10 packs × 100 = 1,000 capsules; 12 cartons × 20 packs × 100 = 24,000; a 60 mL bottle stays 1; fractional discrete quantity rejected; overflow rejected; property test that conversion round-trips are exact.
 
-Built as `medina_domain::catalogue::packaging`, 10 unit tests:
-- `UnitCode`: 2a's lower-case format; 2a's `base_unit` check now calls it, so both rules are one.
-- `Conversion`: positive integers kept in lowest terms (200/2 = 100), each at most `i32::MAX` so it fits a Postgres `integer`. `for_discrete_base` refuses a denominator other than 1 (half a tablet is not a unit). `to_base` and `from_base` are checked: a remainder is `QUANTITY_PRECISION`, overflow is an error, nothing is rounded. 975 capsules are refused as packs of 100.
-- `DiscreteQuantity`: whole and positive; parses "2.000" as 2 and refuses "2.5" (`QUANTITY_PRECISION`).
-- `UnitRules`: `can_sell`, `can_purchase` and an ordering multiple of 1 or more; `check` gives `INVALID_UOM` for a use the unit does not allow or a quantity off the multiple (BD-03).
-- `Barcode::parse`: GTIN-8/12/13/14 (digits, length, GS1 check digit) or `internal` (1-48 visible ASCII characters). Text is kept as printed (`00123`). `lookup_key` pads a GTIN to 14 digits, so the same pack read as UPC-A and EAN-13 is one barcode for uniqueness.
+Built as `medina_domain::catalogue::packaging`, 14 unit tests:
+- `UnitCode`: 2a's lower-case format; 2a's `base_unit` check now calls it, so both rules are one. `InventoryUnit { code, discrete }` with `require_base`, which refuses a measured unit as a base unit.
+- `Conversion`: positive integers kept in lowest terms (200/2 = 100), each at most `i32::MAX` so it fits a Postgres `integer`. `for_discrete_base` refuses a denominator other than 1 (half a tablet is not a unit). `to_base` and `from_base` are checked: a remainder is a precision error, overflow is an error, nothing is rounded. 975 capsules are refused as packs of 100.
+- `BaseQuantity`: a count in the base unit, its own type so entered units and base units cannot be mixed, and at most `i64::MAX` so it fits a Postgres `bigint`.
+- `DiscreteQuantity`: whole and positive. It parses with 2a's `PositiveAmount` grammar, so `1_000`, `+5` and `1e3` are malformed rather than numbers; "2.000" is 2 and "2.5" is a precision error.
+- `UnitRules`: `can_sell`, `can_purchase` and an ordering multiple of 1 or more; `check` refuses a use the unit does not allow or a quantity off the multiple (BD-03).
+- `Barcode::parse`: GTIN-8/12/13/14 (digits, length, GS1 check digit) or `internal` (1-48 visible ASCII characters). Text is kept as printed (`00123`).
+- `barcode_key` (also `Barcode::lookup_key`): the uniqueness and scan key. It depends on the text only, because a scan carries no symbology: a valid GTIN of any length becomes 14 digits (UPC-A and EAN-13 reads of one pack match, and the same digits entered as `internal` collide); other text stays as printed.
 - Vocabularies `UnitUse`, `Symbology`, `AliasOwner`, `AliasSource`.
 - The validated types are built only through their constructors (no `Deserialize`).
-- The property test is an exhaustive check instead (factors 1-2,000 × quantities 1-500: round trip and sums exact), so no new dependency. Seven mutations (check-digit weights, remainder check, fraction check, overflow check, discrete denominator, ordering multiple, GTIN padding) each fail a test.
+- `QuantityError` carries no API codes; 2b.3 maps it in the application (`Precision` to `QUANTITY_PRECISION`, `UnitNotAllowed`/`NotMultiple` to `INVALID_UOM`, the rest to field errors), as 2a does for `CatalogueError`.
+- The property test is an exhaustive check instead (10 factors from 1 to 2,000, plus 3/2, each with every quantity 1-500: round trip and sums exact), so no new dependency. Eleven mutations (check-digit weights, remainder check, fraction check, overflow check, discrete denominator, ordering multiple, GTIN padding, `bigint` bound, discrete base, malformed input, check digit in the key) each fail a test.
+
+**Review (2026-11-20).** Four findings fixed: quantity text went through `rust_decimal`'s lenient parser (`1_000`, `+5` and `1e3` were accepted, and `two` was reported as a precision error); base quantities could exceed `bigint`; the barcode key depended on the chosen symbology, so the same printed digits could be active on two SKUs as GTIN and as internal; the plan's discrete-base rule had no domain check. Also moved API codes out of the domain. Each fix has a test that fails without it.
 
 ## Step 2b.2: migration `catalogue_packaging`
 | Table | Key columns and constraints |

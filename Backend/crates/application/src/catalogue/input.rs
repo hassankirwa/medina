@@ -221,10 +221,7 @@ impl CatalogueInput {
             }),
             CatalogueInput::Alias(a) => {
                 let alias = catalogue_text("alias", &a.alias, MAX_NAME_CHARS)?;
-                let normalized_alias = normalize_name(&alias);
-                if normalized_alias.is_empty() {
-                    return Err(AppError::field("alias", "must contain a letter or digit"));
-                }
+                let normalized_alias = comparison_form("alias", &alias)?;
                 CatalogueDraft::Alias(NewAlias {
                     owner_type: AliasOwner::from_str(&a.owner_type)?,
                     owner_id: a.owner_id,
@@ -250,14 +247,30 @@ fn at(field: String, error: impl Into<CatalogueError>) -> AppError {
     }
 }
 
-/// Display name plus its comparison form; the comparison form must not be empty.
+/// Display name plus its comparison form.
 fn name(raw: &str) -> AppResult<(String, String)> {
     let name = catalogue_text("name", raw, MAX_NAME_CHARS)?;
-    let normalized = normalize_name(&name);
-    if normalized.is_empty() {
-        return Err(AppError::field("name", "must contain a letter or digit"));
-    }
+    let normalized = comparison_form("name", &name)?;
     Ok((name, normalized))
+}
+
+/// `normalize_name(text)`, which must not be empty and must fit the same 200 characters as
+/// the text: lower-casing can lengthen it ("İ" becomes "i" plus a combining dot, folded to
+/// "i "), and the stored column is bounded.
+fn comparison_form(field: &str, text: &str) -> AppResult<String> {
+    let normalized = normalize_name(text);
+    if normalized.is_empty() {
+        return Err(AppError::field(field, "must contain a letter or digit"));
+    }
+    if normalized.chars().count() > MAX_NAME_CHARS {
+        return Err(AppError::field(
+            field,
+            format!(
+                "is too long once case and punctuation are folded (over {MAX_NAME_CHARS} characters)"
+            ),
+        ));
+    }
+    Ok(normalized)
 }
 
 /// ISO 3166-1 alpha-2, e.g. `KE`, `IN`. Lower case is accepted.
@@ -457,6 +470,32 @@ mod tests {
         );
         let punctuation_only = CatalogueInput::Ingredient(IngredientInput { name: "--".into() });
         assert_eq!(field_of(punctuation_only.validate()), "name");
+    }
+
+    #[test]
+    fn a_comparison_form_longer_than_the_column_is_refused() {
+        // 200 characters that fold to 399 ("i i i …"); the column holds 200.
+        let dotted = "\u{130}".repeat(MAX_NAME_CHARS);
+        assert_eq!(
+            normalize_name(&dotted).chars().count(),
+            2 * MAX_NAME_CHARS - 1
+        );
+        let ingredient = CatalogueInput::Ingredient(IngredientInput {
+            name: dotted.clone(),
+        });
+        assert_eq!(field_of(ingredient.validate()), "name");
+        let alias = CatalogueInput::Alias(AliasInput {
+            owner_type: "sku".into(),
+            owner_id: Uuid::now_v7(),
+            alias: dotted,
+            source: "staff".into(),
+        });
+        assert_eq!(field_of(alias.validate()), "alias");
+        // Exactly at the limit is fine.
+        let full = CatalogueInput::Ingredient(IngredientInput {
+            name: "a".repeat(MAX_NAME_CHARS),
+        });
+        assert!(full.validate().is_ok());
     }
 
     #[test]

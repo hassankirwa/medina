@@ -179,11 +179,11 @@ Every submit, approve, reject and deactivate: entity, entity_id, action, from/to
 | resolution | duplicate_resolution | `open`, `not_duplicate` or `duplicate`; resolver and time set iff not `open`. Answered once: a trigger (`20261119000001`) refuses any update to an answered flag. A wrong `duplicate` is undone by drafting the record again, which raises a fresh flag. Editing a draft's identity away and back also drops an answered flag and raises a fresh `open` one; the earlier answer stays in the audit trail |
 
 ## Packaging (increment 2b)
-Migrations `20261120000001_catalogue_packaging.sql` and `…02_packaging_unit_barcodes.sql` (2b.2 review). Rules: [ADR 0010](adr/0010-packaging-units-and-conversions.md). Domain types: `medina_domain::catalogue::packaging`; application rules: `medina_application::catalogue::packaging`.
+Migrations `20261120000001_catalogue_packaging.sql`, `…02_packaging_unit_barcodes.sql` (2b.2 review), `…03_packaging_review_entities.sql` and `…04_packaging_parent_guards.sql` (2b.3 review). Rules: [ADR 0010](adr/0010-packaging-units-and-conversions.md). Domain types: `medina_domain::catalogue::packaging`; application rules: `medina_application::catalogue::packaging`.
 
 Review rows (`catalogue_reviews.entity`) and audit events name them `sku_uom`, `barcode` and `alias` (values added by `20261120000003_packaging_review_entities.sql`). Audit actions follow 2a: `catalogue.sku_uom.created`, `.updated`, `.submitted`, `.approved`, `.rejected`, `.deactivated`, and likewise for `barcode` and `alias`.
 
-`sku_uoms`, `barcodes` and `aliases` carry the same review columns and lifecycle as the 2a tables (status transitions by `guard_status_transition`, inserted as `draft`, approver ≠ submitter). Once a record leaves `draft`, every column except the review columns is frozen (`guard_packaging_frozen`): a different factor, rule, code or alias is a new record, reviewed again. Approval needs approved parents (`guard_packaging_parents`).
+`sku_uoms`, `barcodes` and `aliases` carry the same review columns and lifecycle as the 2a tables (status transitions by `guard_status_transition`, inserted as `draft`, approver ≠ submitter). Once a record leaves `draft`, every column except the review columns is frozen (`guard_packaging_frozen`): a different factor, rule, code or alias is a new record, reviewed again. Approval needs approved parents (`guard_packaging_parents`). Every approval guard, 2a's included, raises check violation `catalogue_parent_approved` (named from `20261120000004`), which the API answers with 409 `INCOMPLETE_RECORD`.
 
 ### inventory_units
 Primary key (organization_id, code). Seeded for every organization (existing ones in the migration, new ones by trigger `organizations_seed_units`) with unit names only: tablet, capsule, bottle, vial, ampoule, sachet, tube, strip, pack, box, carton, piece. Base units already used by 2a SKUs were added as discrete units.
@@ -211,7 +211,7 @@ At most one approved version (`sku_uoms_one_approved`) and one draft or in-revie
 ### barcodes
 | Column | Type | Meaning |
 | --- | --- | --- |
-| sku_id, unit_code | uuid, text | The SKU and the unit the code is printed on. Approval needs an approved `sku_uoms` row for that unit, which it locks (`FOR SHARE`) so a concurrent deactivation waits and then sees the barcode |
+| sku_id, unit_code | uuid, text | The SKU and the unit the code is printed on. Approval needs an approved SKU (from 2b.3 review: a retired SKU keeps its units approved) and an approved `sku_uoms` row for that unit, which it locks (`FOR SHARE`) so a concurrent deactivation waits and then sees the barcode. If that version was replaced meanwhile, the guard reads again and uses the replacement |
 | barcode | text | As printed, leading zeros kept; visible ASCII, 1–48 characters |
 | symbology | barcode_symbology | `gtin8`, `gtin12`, `gtin13`, `gtin14` (length and GS1 check digit enforced by `barcodes_gtin_valid`) or `internal` |
 | lookup_key | text, generated | `barcode_key(barcode)`: a valid GTIN padded to 14 digits, anything else as printed. Matches `catalogue::packaging::barcode_key` (tested). Unique among approved barcodes per organization (`barcodes_active_key`), so a scan finds at most one SKU; a deactivated code may be reused. Drafts reserve nothing in the index, so writers refuse a key that is approved or pending elsewhere after taking `pg_advisory_xact_lock(hashtextextended('barcode:<org>:<lookup_key>', 0))` |

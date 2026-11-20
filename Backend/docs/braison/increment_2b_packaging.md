@@ -94,6 +94,13 @@ Built on 2a's review machinery: units, barcodes and aliases are three more catal
 
 Tests: 13 application unit tests (8 for the rules and conversion, 3 for inputs, 2 for use cases), 2 store unit tests, and 6 API tests in `tests/e2e/tests/packaging.rs` (the gate flow: capsule, pack of 100, carton of 2,000, a GTIN on the pack, an approved alias; a new version retiring the old; `BASE_UNIT_LOCKED`; unit rules; barcode reuse, the UPC-A/EAN-13 clash and `UNIT_IN_USE`; alias visibility). 2b.4 adds the race, cross-organization, idempotency and permission tests.
 
+**Review (2026-11-20).** Three findings, each confirmed with a probe first, fixed in migration `20261120000004_packaging_parent_guards` and the store:
+1. An approval that lost a race with a parent's change answered 500: the database guards raised a check violation with no constraint name, which the store could not tell from a failure. The guard (`raise_parent_unapproved`, shared with 2a) now names `catalogue_parent_approved`, answered with 409 `INCOMPLETE_RECORD` ("reload and retry"), for 2a and 2b approvals alike.
+2. A barcode approval that waited on its unit version failed even when that version was being replaced by a new one: the guard now looks once more with a fresh statement, which sees the replacement, so the barcode is approved on the new version.
+3. A barcode could be approved on a deactivated SKU (its units stay approved). Barcode approval now needs an approved SKU too, in the store's parent check and in the guard.
+
+Also fixed in passing, in 2a's code too: a name or alias of 200 characters whose comparison form folds to more than 200 (`İ` lower-cases to two characters) answered 500 at the database CHECK; it is now a field error. Three API tests and one input test, each failing without its fix (six mutations).
+
 ## Step 2b.4: tests (`tests/e2e/tests/packaging.rs`)
 - Base unit change after approval → 409 `BASE_UNIT_LOCKED`.
 - New conversion version leaves version 1 unchanged and readable.

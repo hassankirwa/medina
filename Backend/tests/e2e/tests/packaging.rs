@@ -568,3 +568,150 @@ async fn an_alias_is_searchable_by_operational_users_only_once_approved(pool: Pg
         "{body}"
     );
 }
+
+fn uuid_of(record: &Value) -> uuid::Uuid {
+    uuid::Uuid::parse_str(record["id"].as_str().expect("id")).expect("uuid")
+}
+
+/// An approved pack unit (version 1) and a barcode on it submitted for review.
+async fn barcode_in_review(maker: &As<'_>, checker: &As<'_>) -> (Value, Value, Value) {
+    let sku = approved_sku(maker, checker).await;
+    let pack = approved(maker, checker, "uoms", unit(&sku, "pack", 100)).await;
+    let (status, barcode) = maker
+        .create(
+            "barcodes",
+            json!({"sku_id": sku["id"], "unit_code": "pack", "barcode": "00123", "symbology": "internal"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{barcode}");
+    maker
+        .step("barcodes", &barcode["id"], "submit", json!({}))
+        .await;
+    (sku, pack, barcode)
+}
+
+/// Approves `barcode` while `tx` (which changed its unit) is still open, then commits `tx`.
+async fn approve_while_open(
+    w: &World,
+    checker: &TestUser,
+    barcode: &Value,
+    tx: sqlx::Transaction<'static, sqlx::Postgres>,
+) -> (StatusCode, Value) {
+    let app = w.app.clone();
+    let token = checker.token.clone();
+    let path = format!(
+        "/api/v1/catalogue/barcodes/{}/approve",
+        barcode["id"].as_str().expect("id")
+    );
+    let approve = tokio::spawn(async move {
+        Call::post(path)
+            .token(&token)
+            .idempotency(&uuid::Uuid::new_v4().to_string())
+            .json(json!({}))
+            .send(&app)
+            .await
+    });
+    // Long enough for the approval to reach the unit row the open transaction holds.
+    tokio::time::sleep(std::time::Duration::from_millis(1_000)).await;
+    tx.commit().await.expect("commit");
+    approve.await.expect("task")
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_barcode_needs_an_approved_sku_as_well_as_its_unit(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
+    let (sku, _, barcode) = barcode_in_review(&maker, &checker).await;
+
+    // A retired SKU keeps its units approved; its barcodes must not become active.
+    let (status, _) = checker
+        .step(
+            "skus",
+            &sku["id"],
+            "deactivate",
+            json!({"comment": "discontinued"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = checker
+        .step("barcodes", &barcode["id"], "approve", json!({}))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, Some("INCOMPLETE_RECORD")),
+        "{body}"
+    );
+    // Named by the store's check, before the database guard would answer.
+    assert_eq!(body["message"], "the sku must be approved first", "{body}");
+
+    // The database refuses it for any writer.
+    let error = sqlx::query(
+        "UPDATE barcodes SET status = 'approved', approved_by = u.id, approved_at = now()
+         FROM users u WHERE u.email = 'checker@example.test' AND barcodes.id = $1",
+    )
+    .bind(uuid_of(&barcode))
+    .execute(&pool)
+    .await
+    .expect_err("an inactive SKU's barcode cannot be approved");
+    let db = error.as_database_error().expect("database error");
+    assert_eq!(db.constraint(), Some("catalogue_parent_approved"), "{db}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_barcode_approval_waiting_on_a_superseded_unit_uses_the_new_version(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
+    let (sku, v1, barcode) = barcode_in_review(&maker, &checker).await;
+    let (_, v2) = maker.create("uoms", unit(&sku, "pack", 50)).await;
+    maker.step("uoms", &v2["id"], "submit", json!({})).await;
+
+    // Another writer replaces version 1 with version 2 and has not committed yet.
+    let mut tx = pool.begin().await.expect("begin");
+    sqlx::query("UPDATE sku_uoms SET status = 'inactive', version = version + 1 WHERE id = $1")
+        .bind(uuid_of(&v1))
+        .execute(&mut *tx)
+        .await
+        .expect("retire version 1");
+    sqlx::query(
+        "UPDATE sku_uoms SET status = 'approved', approved_at = now(), version = version + 1,
+                approved_by = (SELECT id FROM users WHERE email = 'checker@example.test')
+         WHERE id = $1",
+    )
+    .bind(uuid_of(&v2))
+    .execute(&mut *tx)
+    .await
+    .expect("approve version 2");
+
+    let (status, body) = approve_while_open(&w, &c, &barcode, tx).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "approved");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_approval_whose_unit_is_retired_meanwhile_is_a_conflict(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
+    let (_, pack, barcode) = barcode_in_review(&maker, &checker).await;
+
+    // The unit is retired with no replacement while the approval waits for it.
+    let mut tx = pool.begin().await.expect("begin");
+    sqlx::query("UPDATE sku_uoms SET status = 'inactive', version = version + 1 WHERE id = $1")
+        .bind(uuid_of(&pack))
+        .execute(&mut *tx)
+        .await
+        .expect("retire the unit");
+
+    let (status, body) = approve_while_open(&w, &c, &barcode, tx).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, Some("INCOMPLETE_RECORD")),
+        "{body}"
+    );
+    let (_, after) = maker
+        .get(&format!("barcodes/{}", barcode["id"].as_str().expect("id")))
+        .await;
+    assert_eq!(after["status"], "in_review", "{after}");
+}

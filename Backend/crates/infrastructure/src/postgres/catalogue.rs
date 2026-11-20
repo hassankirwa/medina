@@ -1294,9 +1294,13 @@ async fn unapproved_parents(
             "SELECT 'sku' FROM sku_uoms u JOIN skus s ON s.id = u.sku_id
              WHERE u.id = $1 AND s.status <> 'approved'"
         }
-        // The unit a barcode is printed on needs an approved version (the base unit too).
+        // The SKU (a retired SKU keeps its units approved) and an approved version of the
+        // unit the code is printed on (the base unit too).
         CatalogueEntity::Barcode => {
-            "SELECT 'sku_uom' FROM barcodes b
+            "SELECT 'sku' FROM barcodes b JOIN skus s ON s.id = b.sku_id
+             WHERE b.id = $1 AND s.status <> 'approved'
+             UNION ALL
+             SELECT 'sku_uom' FROM barcodes b
              WHERE b.id = $1 AND NOT EXISTS (
                  SELECT 1 FROM sku_uoms u
                  WHERE u.sku_id = b.sku_id AND u.unit_code = b.unit_code
@@ -1368,6 +1372,15 @@ fn review_error(e: sqlx::Error) -> AppError {
     match constraint(&e) {
         Some((c, name)) if c == UNIQUE_VIOLATION && name == "barcodes_active_key" => {
             duplicate_barcode()
+        }
+        // The approval guards (20261120000004): a parent changed after the store checked it,
+        // under a lock or by a concurrent commit.
+        Some((c, name)) if c == CHECK_VIOLATION && name == "catalogue_parent_approved" => {
+            AppError::Precondition {
+                code: "INCOMPLETE_RECORD",
+                message: "a record this one depends on is no longer approved; reload and retry"
+                    .into(),
+            }
         }
         // Raised at commit (deferred): the unit's last approved version still has barcodes.
         Some((c, name)) if c == CHECK_VIOLATION && name == "sku_uoms_keep_barcoded_units" => {

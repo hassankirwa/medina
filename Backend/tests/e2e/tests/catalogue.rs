@@ -1517,3 +1517,45 @@ async fn racing_creates_of_one_name_make_one_record(pool: PgPool) {
         .expect("count");
     assert_eq!(rows, 1);
 }
+
+// 2b.2: base units come from the organization's unit list (ADR 0010 §2).
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_base_unit_must_be_a_listed_discrete_unit(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+    let product = approved_product(&maker, &checker).await;
+    let sku = |unit: &str| json!({"product_id": product["id"], "base_unit": unit, "presentation": format!("box of {unit}")});
+
+    let (status, body) = maker.create("skus", sku("spoonful")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["details"]["fields"][0]["field"], "base_unit", "{body}");
+
+    // A steward-added measured unit exists but cannot be a base unit yet.
+    sqlx::query(
+        "INSERT INTO inventory_units (organization_id, code, name, discrete)
+         VALUES ($1, 'millilitre', 'Millilitre', false)",
+    )
+    .bind(w.org.id.as_uuid())
+    .execute(&pool)
+    .await
+    .expect("test setup query");
+    let (status, body) = maker.create("skus", sku("millilitre")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["details"]["fields"][0]["field"], "base_unit", "{body}");
+
+    // Another organization's list does not count: units are per organization.
+    sqlx::query(
+        "INSERT INTO inventory_units (organization_id, code, name, discrete)
+         VALUES ($1, 'blister', 'Blister', true)",
+    )
+    .bind(w.other_org.id.as_uuid())
+    .execute(&pool)
+    .await
+    .expect("test setup query");
+    let (status, body) = maker.create("skus", sku("blister")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    let (status, body) = maker.create("skus", sku("capsule")).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+}

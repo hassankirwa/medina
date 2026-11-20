@@ -35,7 +35,7 @@ Status: `todo` → `doing` → `done`. Update this table in the same commit as t
 | 2a.9 | Data dictionary, status, `check.sh`, PR. Test-standard gaps closed (403 matrix, cross-org flag, concurrent review key, approve/reject race, name race) | done (PR from the desktop app) |
 | 2b.0 | Design decisions Q1–Q4 accepted ([ADR 0010](../adr/0010-packaging-units-and-conversions.md)): each item reviewed, org unit table, factor to base, barcode reuse after deactivation | done |
 | 2b.1 | Domain: inventory units, exact conversions, quantum rules | done |
-| 2b.2 | Migration `catalogue_packaging` | todo |
+| 2b.2 | Migration `catalogue_packaging` | done |
 | 2b.3 | Application, infrastructure and API for UOMs, barcodes and aliases | todo |
 | 2b.4 | Tests, docs, PR | todo |
 | 2c.1 | Migration `catalogue_search` (pg_trgm, normalized columns, indexes) | todo |

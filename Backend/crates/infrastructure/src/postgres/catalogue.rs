@@ -510,6 +510,15 @@ fn write_error(entity: CatalogueEntity) -> impl Fn(sqlx::Error) -> AppError {
                 other => format!("a {other} with that name already exists"),
             },
         },
+        Some((c, name)) if c == FOREIGN_KEY_VIOLATION && name == "skus_base_unit_known" => {
+            AppError::field("base_unit", "is not in this organization's unit list")
+        }
+        Some((c, name)) if c == CHECK_VIOLATION && name == "skus_base_unit_discrete" => {
+            AppError::field(
+                "base_unit",
+                "must be a discrete unit; measured stock is not supported yet",
+            )
+        }
         Some((c, name)) if c == FOREIGN_KEY_VIOLATION => {
             let parent = [
                 "manufacturer",

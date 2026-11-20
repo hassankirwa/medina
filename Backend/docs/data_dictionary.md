@@ -163,7 +163,7 @@ One row per active ingredient (PK formulation_id, ingredient_id). Editable only 
 | Column | Type | Meaning |
 | --- | --- | --- |
 | stock_code | bigint | From `sku_stock_code_seq`, unique per organization, shown as `SKU-000123`; never reused |
-| base_unit | text | Base stock unit code (`tablet`, `bottle`…). Becomes a FK to `inventory_units` in 2b |
+| base_unit | text | Base stock unit code (`tablet`, `bottle`…). FK `skus_base_unit_known` to `inventory_units (organization_id, code)` and discrete (trigger `skus_base_unit_discrete`), both from 2b |
 | presentation | text | e.g. "Blister of 10" |
 | contents_amount / contents_unit | exact_amount / measurement_unit | Pack contents, information only (60 ml bottle = 1 bottle) |
 | display_label / identity_key | text | As above |
@@ -177,3 +177,50 @@ Every submit, approve, reject and deactivate: entity, entity_id, action, from/to
 | entity, entity_id, candidate_id | | The record and the existing record it may duplicate (unique per pair, never itself) |
 | reason | text | `same_identity`: raised on the new or edited record against existing records with the same identity key. Only flags on a record (open or `duplicate`) block its approval; flags whose keys no longer match are removed when a draft is edited. Any writer raising flags must first take `pg_advisory_xact_lock(hashtextextended('catalogue-identity:<org>:<entity>:<identity_key>', 0))`, so concurrent twins see each other |
 | resolution | duplicate_resolution | `open`, `not_duplicate` or `duplicate`; resolver and time set iff not `open`. Answered once: a trigger (`20261119000001`) refuses any update to an answered flag. A wrong `duplicate` is undone by drafting the record again, which raises a fresh flag. Editing a draft's identity away and back also drops an answered flag and raises a fresh `open` one; the earlier answer stays in the audit trail |
+
+## Packaging (increment 2b)
+Migration `20261120000001_catalogue_packaging.sql`. Rules: [ADR 0010](adr/0010-packaging-units-and-conversions.md). Domain types: `medina_domain::catalogue::packaging`.
+
+`sku_uoms`, `barcodes` and `aliases` carry the same review columns and lifecycle as the 2a tables (status transitions by `guard_status_transition`, inserted as `draft`, approver ≠ submitter). Once a record leaves `draft`, every column except the review columns is frozen (`guard_packaging_frozen`): a different factor, rule, code or alias is a new record, reviewed again. Approval needs approved parents (`guard_packaging_parents`).
+
+### inventory_units
+Primary key (organization_id, code). Seeded for every organization (existing ones in the migration, new ones by trigger `organizations_seed_units`) with unit names only: tablet, capsule, bottle, vial, ampoule, sachet, tube, strip, pack, box, carton, piece. Base units already used by 2a SKUs were added as discrete units.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| code | text | `^[a-z][a-z_]{0,29}$`, same as `skus.base_unit`. Cannot change |
+| name | text | Display name, 1–100 characters; the only column that may change |
+| discrete | boolean | Counted in whole units. Only discrete units can be base units in 2b. Cannot change |
+| created_by | uuid, nullable | NULL for seeded units; otherwise the steward who added it |
+
+### sku_uoms
+A SKU's units. Each version is its own reviewed record; changing a factor or rule is a new version. The base unit has its own row (factor 1), which carries its sale and purchase rules.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| sku_id, unit_code | uuid, text | Composite FKs inside the organization (unit from `inventory_units`) |
+| conversion_version | int | 1, 2…; unique per (sku, unit). Stock documents will record the row they used |
+| numerator / denominator | int | One unit is numerator / denominator base units. Positive; `denominator = 1` while every base unit is discrete (`sku_uoms_whole_base_units`). The base unit's row is 1 / 1 (`sku_uoms_base_unit_is_one`) |
+| can_sell / can_purchase / order_multiple | boolean, boolean, int | Break-pack is disabled (BD-03): what the unit may be used for, and the multiple it is traded in (≥ 1) |
+| description | text, nullable | How staff describe the unit ("carton of 20 packs"); the factor is what counts |
+
+At most one approved version (`sku_uoms_one_approved`) and one draft or in-review version (`sku_uoms_one_pending`) per SKU and unit. Approving a new version deactivates the old one in the same transaction. Approval needs an approved SKU.
+
+### barcodes
+| Column | Type | Meaning |
+| --- | --- | --- |
+| sku_id, unit_code | uuid, text | The SKU and the unit the code is printed on. Approval needs an approved `sku_uoms` row for that unit |
+| barcode | text | As printed, leading zeros kept; visible ASCII, 1–48 characters |
+| symbology | barcode_symbology | `gtin8`, `gtin12`, `gtin13`, `gtin14` (length and GS1 check digit enforced by `barcodes_gtin_valid`) or `internal` |
+| lookup_key | text, generated | `barcode_key(barcode)`: a valid GTIN padded to 14 digits, anything else as printed. Matches `catalogue::packaging::barcode_key` (tested). Unique among approved barcodes per organization (`barcodes_active_key`), so a scan finds at most one SKU; a deactivated code may be reused |
+
+### aliases
+| Column | Type | Meaning |
+| --- | --- | --- |
+| owner_type | alias_owner | `ingredient`, `brand`, `product` or `sku` |
+| ingredient_id / brand_id / product_id / sku_id | uuid | Exactly one is set and matches owner_type (`aliases_one_owner`); real composite FKs |
+| owner_id | uuid, generated | The one owner id, for lookups |
+| alias / normalized_alias | text | As entered, and `normalize_name(alias)` for search. Unique per owner among records not inactive (`aliases_once_per_owner`); the same alias may name different owners |
+| source | alias_source | `staff`, `legacy_import` or `supplier` |
+
+Approval needs an approved owner.

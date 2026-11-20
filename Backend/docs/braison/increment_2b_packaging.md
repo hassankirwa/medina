@@ -48,12 +48,23 @@ Built as `medina_domain::catalogue::packaging`, 14 unit tests:
 ## Step 2b.2: migration `catalogue_packaging`
 | Table | Key columns and constraints |
 | --- | --- |
-| `inventory_units` | org, code (`TAB`, `CAP`, `BTL`, `PCK`, `CTN`…), name, `discrete` |
-| `sku_uoms` | sku, unit, `numerator`, `denominator` (>0), `conversion_version`, `can_sell`, `can_purchase`, `order_multiple`, `effective_from`, status; unique (sku, unit, version) |
-| `barcodes` | org, `barcode text`, symbology, sku, sku_uom; unique (org, barcode) |
+| `inventory_units` | org, code (`tablet`, `capsule`, `bottle`, `pack`, `carton`…), name, `discrete` |
+| `sku_uoms` | sku, unit, `numerator`, `denominator` (>0), `conversion_version`, `can_sell`, `can_purchase`, `order_multiple`, status; unique (sku, unit, version) |
+| `barcodes` | org, `barcode text`, symbology, sku, unit; unique (org, key) among active barcodes |
 | `aliases` | org, owner type/id, alias, `normalized_alias`, source, status |
 
-`skus.base_unit` becomes a FK to `inventory_units` (added column + backfill in this migration; 2a's migration is not edited).
+`skus.base_unit` becomes a FK to `inventory_units` (2a's migration is not edited).
+
+Built as `migrations/20261120000001_catalogue_packaging.sql`, documented in the [data dictionary](../data_dictionary.md). Differences from the table above:
+- `skus.base_unit` keeps its column: codes already have the unit format, so a composite FK `(organization_id, base_unit)` to `inventory_units (organization_id, code)` replaces the planned extra column and backfill. Base units already in use were added to the list. A trigger refuses a measured base unit.
+- Units are seeded for existing organizations and, by trigger, for new ones (unit names only, no factors). Code and kind cannot change.
+- `sku_uoms` has no `effective_from`: a version takes effect when approved (`approved_at`). `denominator = 1` while every base unit is discrete; the base unit's own row is 1 / 1 and carries its sale rules. At most one approved and one pending version per SKU and unit.
+- Barcodes point at the SKU and a unit code rather than one `sku_uoms` version, so a new conversion version does not orphan them; approval needs an approved unit row. `lookup_key` is a generated column from a SQL `barcode_key` that matches the Rust one (tested). "Active" means approved: drafts do not reserve a code, so the application refuses a code that is already pending.
+- Aliases use four nullable FKs (exactly one set) instead of a polymorphic id.
+- All three record kinds reuse 2a's lifecycle trigger, freeze everything but review columns after draft, and need approved parents. Their `catalogue_entity` values (for review rows) come in 2b.3 with the domain enum.
+- The catalogue store maps an unlisted or measured base unit to a `base_unit` field error (422).
+
+Tests: `tests/e2e/tests/packaging_schema.rs` (10) and one API test in `catalogue.rs`.
 
 ## Step 2b.3: application, infrastructure, API
 | Route | Permission |

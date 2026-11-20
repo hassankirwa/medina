@@ -36,6 +36,7 @@ impl Modify for BearerAuth {
         audit::list,
         catalogue::list, catalogue::create, catalogue::get, catalogue::replace,
         catalogue::review, catalogue::duplicate_flags, catalogue::resolve_flag,
+        catalogue::convert,
     ),
     components(schemas(ErrorBody, catalogue::Collection, catalogue::ReviewStep)),
     modifiers(&BearerAuth),
@@ -45,7 +46,7 @@ impl Modify for BearerAuth {
         (name = "organization", description = "Branches and stock locations"),
         (name = "users", description = "Roles, user invitations, access and sessions"),
         (name = "audit", description = "Audit evidence"),
-        (name = "catalogue", description = "Medicines and products: drafts, maker-checker review, duplicate flags"),
+        (name = "catalogue", description = "Medicines and products, their units, barcodes and aliases: drafts, maker-checker review, duplicate flags"),
     )
 )]
 pub struct ApiDoc;

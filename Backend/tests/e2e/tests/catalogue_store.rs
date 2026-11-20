@@ -671,6 +671,7 @@ async fn reads_stay_inside_the_organization_and_page_by_id(pool: PgPool) {
             c.org,
             CatalogueEntity::Ingredient,
             CatalogueStatus::ALL,
+            None,
             Page::new(Some(2), None).unwrap(),
         )
         .await
@@ -682,6 +683,7 @@ async fn reads_stay_inside_the_organization_and_page_by_id(pool: PgPool) {
             c.org,
             CatalogueEntity::Ingredient,
             CatalogueStatus::ALL,
+            None,
             Page::new(Some(2), first.next_cursor).unwrap(),
         )
         .await
@@ -695,6 +697,7 @@ async fn reads_stay_inside_the_organization_and_page_by_id(pool: PgPool) {
             c.org,
             CatalogueEntity::Ingredient,
             &[CatalogueStatus::Approved],
+            None,
             Page::new(None, None).unwrap(),
         )
         .await

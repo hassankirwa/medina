@@ -36,7 +36,7 @@ Status: `todo` → `doing` → `done`. Update this table in the same commit as t
 | 2b.0 | Design decisions Q1–Q4 accepted ([ADR 0010](../adr/0010-packaging-units-and-conversions.md)): each item reviewed, org unit table, factor to base, barcode reuse after deactivation | done |
 | 2b.1 | Domain: inventory units, exact conversions, quantum rules | done |
 | 2b.2 | Migration `catalogue_packaging` | done |
-| 2b.3 | Application, infrastructure and API for UOMs, barcodes and aliases | todo |
+| 2b.3 | Application, infrastructure and API for UOMs, barcodes and aliases. Three more record kinds on 2a's routes (`uoms`, `barcodes`, `aliases`, `?parent_id=`); new versions supersede on approval; `GET /catalogue/conversions`; codes `INVALID_UOM`, `QUANTITY_PRECISION` (422), `DUPLICATE_BARCODE`, `BASE_UNIT_LOCKED`, `UNIT_IN_USE` (409) | done |
 | 2b.4 | Tests, docs, PR | todo |
 | 2c.1 | Migration `catalogue_search` (pg_trgm, normalized columns, indexes) | todo |
 | 2c.2 | Normalizer (domain) and ranked search query | todo |

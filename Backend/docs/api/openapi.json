@@ -479,6 +479,88 @@
         ]
       }
     },
+    "/api/v1/catalogue/conversions": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Converts a quantity in one of a SKU's units to base units, exactly, with the unit's\napproved version. Requires `catalogue.read`. Nothing is rounded: a fraction, a unit not\nallowed for the use, or a quantity off the ordering multiple is refused.",
+        "operationId": "convert",
+        "parameters": [
+          {
+            "name": "sku_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unit",
+            "in": "query",
+            "description": "Unit code the quantity is in, e.g. `pack`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quantity",
+            "in": "query",
+            "description": "Whole number of units, e.g. `10`. `2.5` is `QUANTITY_PRECISION`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unit_use",
+            "in": "query",
+            "description": "`sale` or `purchase`; checked against the unit's `can_sell` / `can_purchase` and\nordering multiple.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversionDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "INVALID_UOM (no approved unit, use not allowed, off the ordering multiple), QUANTITY_PRECISION or VALIDATION_FAILED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/catalogue/duplicate-flags/{flag_id}/resolve": {
       "post": {
         "tags": [
@@ -617,6 +699,19 @@
               ],
               "format": "uuid"
             }
+          },
+          {
+            "name": "parent_id",
+            "in": "path",
+            "description": "`uoms` and `barcodes`: only this SKU's. `aliases`: only this owner's. Refused for\nother collections.",
+            "required": true,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -659,6 +754,7 @@
           "catalogue"
         ],
         "summary": "Draft a new record. Requires `catalogue.draft` and an `Idempotency-Key`. The body takes\nthe shape of the collection (an ingredient for `ingredients`, …).",
+        "description": "`uoms`: the SKU must be approved; posting a unit the SKU already has drafts its next\nconversion version, which replaces the approved one when approved. `barcodes`: the code\nmust not be approved or pending elsewhere in the organization, and the SKU must have the\nunit.",
         "operationId": "create",
         "parameters": [
           {
@@ -718,7 +814,7 @@
             }
           },
           "409": {
-            "description": "DUPLICATE_CODE or IDEMPOTENCY_CONFLICT",
+            "description": "DUPLICATE_CODE, DUPLICATE_BARCODE, INCOMPLETE_RECORD (unit on an unapproved SKU) or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -728,7 +824,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED, naming the field",
+            "description": "VALIDATION_FAILED or INVALID_UOM, naming the field",
             "content": {
               "application/json": {
                 "schema": {
@@ -871,7 +967,7 @@
             }
           },
           "409": {
-            "description": "VERSION_CONFLICT, INVALID_STATE (not a draft) or DUPLICATE_CODE",
+            "description": "VERSION_CONFLICT, INVALID_STATE (not a draft), BASE_UNIT_LOCKED (SKU base unit after the SKU left draft), DUPLICATE_CODE or DUPLICATE_BARCODE",
             "content": {
               "application/json": {
                 "schema": {
@@ -881,6 +977,7 @@
             }
           },
           "422": {
+            "description": "VALIDATION_FAILED or INVALID_UOM, naming the field",
             "content": {
               "application/json": {
                 "schema": {
@@ -967,7 +1064,7 @@
         "tags": [
           "catalogue"
         ],
-        "summary": "Submit, approve, reject or deactivate. Requires an `Idempotency-Key`. Approval also needs\na complete record, approved parents and no unresolved duplicate flags.",
+        "summary": "Submit, approve, reject or deactivate. Requires an `Idempotency-Key`. Approval also needs\na complete record, approved parents and no unresolved duplicate flags. Approving a unit\nversion retires the version it replaces; a barcode needs an approved version of its unit.",
         "operationId": "review",
         "parameters": [
           {
@@ -1044,7 +1141,7 @@
             }
           },
           "409": {
-            "description": "INVALID_STATE, INCOMPLETE_RECORD, DUPLICATE_UNRESOLVED or IDEMPOTENCY_CONFLICT",
+            "description": "INVALID_STATE, INCOMPLETE_RECORD, DUPLICATE_UNRESOLVED, DUPLICATE_BARCODE, UNIT_IN_USE (deactivating a unit that still has approved barcodes) or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -1834,6 +1931,96 @@
   },
   "components": {
     "schemas": {
+      "AliasDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewStateDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "owner_type",
+              "owner_id",
+              "alias",
+              "source"
+            ],
+            "properties": {
+              "alias": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "owner_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "owner_type": {
+                "type": "string",
+                "description": "Kind of record the alias names",
+                "enum": [
+                  "ingredient",
+                  "brand",
+                  "product",
+                  "sku"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "description": "Where the alias came from",
+                "enum": [
+                  "staff",
+                  "legacy_import",
+                  "supplier"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "AliasRequest": {
+        "type": "object",
+        "required": [
+          "owner_type",
+          "owner_id",
+          "alias",
+          "source"
+        ],
+        "properties": {
+          "alias": {
+            "type": "string",
+            "description": "1-200 characters. Unique per owner, ignoring case and punctuation; may repeat across\nowners.",
+            "example": "Amoxy"
+          },
+          "owner_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The ingredient, brand, product or SKU the alias names."
+          },
+          "owner_type": {
+            "type": "string",
+            "description": "Kind of record the alias names",
+            "enum": [
+              "ingredient",
+              "brand",
+              "product",
+              "sku"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "description": "Where the alias came from",
+            "enum": [
+              "staff",
+              "legacy_import",
+              "supplier"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "AuditEventDto": {
         "type": "object",
         "required": [
@@ -1927,6 +2114,94 @@
             "format": "uuid"
           }
         }
+      },
+      "BarcodeDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewStateDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "sku_id",
+              "unit_code",
+              "barcode",
+              "symbology",
+              "lookup_key"
+            ],
+            "properties": {
+              "barcode": {
+                "type": "string",
+                "description": "As printed.",
+                "example": "00123"
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "lookup_key": {
+                "type": "string",
+                "description": "What a scan is matched on: a valid GTIN as 14 digits, other codes as printed."
+              },
+              "sku_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "symbology": {
+                "type": "string",
+                "description": "gtin8/12/13/14 (digits and GS1 check digit) or internal (1-48 visible ASCII characters)",
+                "enum": [
+                  "gtin8",
+                  "gtin12",
+                  "gtin13",
+                  "gtin14",
+                  "internal"
+                ]
+              },
+              "unit_code": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "BarcodeRequest": {
+        "type": "object",
+        "required": [
+          "sku_id",
+          "unit_code",
+          "barcode",
+          "symbology"
+        ],
+        "properties": {
+          "barcode": {
+            "type": "string",
+            "description": "As printed; leading zeros are kept.",
+            "example": "4006381333931"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "symbology": {
+            "type": "string",
+            "description": "gtin8/12/13/14 (digits and GS1 check digit) or internal (1-48 visible ASCII characters)",
+            "enum": [
+              "gtin8",
+              "gtin12",
+              "gtin13",
+              "gtin14",
+              "internal"
+            ]
+          },
+          "unit_code": {
+            "type": "string",
+            "description": "The unit the code is printed on; the SKU must have it.",
+            "example": "pack"
+          }
+        },
+        "additionalProperties": false
       },
       "BranchAccessDto": {
         "type": "object",
@@ -2208,6 +2483,69 @@
                 }
               }
             ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SkuUomDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "entity"
+                ],
+                "properties": {
+                  "entity": {
+                    "type": "string",
+                    "enum": [
+                      "sku_uom"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BarcodeDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "entity"
+                ],
+                "properties": {
+                  "entity": {
+                    "type": "string",
+                    "enum": [
+                      "barcode"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AliasDto"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "entity"
+                ],
+                "properties": {
+                  "entity": {
+                    "type": "string",
+                    "enum": [
+                      "alias"
+                    ]
+                  }
+                }
+              }
+            ]
           }
         ],
         "description": "Any catalogue record; `entity` says which."
@@ -2221,7 +2559,10 @@
           "brands",
           "formulations",
           "products",
-          "skus"
+          "skus",
+          "uoms",
+          "barcodes",
+          "aliases"
         ]
       },
       "ContentsDto": {
@@ -2248,6 +2589,72 @@
           }
         },
         "additionalProperties": false
+      },
+      "ConversionDto": {
+        "type": "object",
+        "description": "A quantity converted exactly to base units.",
+        "required": [
+          "sku_id",
+          "unit_code",
+          "unit_use",
+          "quantity",
+          "conversion_version",
+          "numerator",
+          "denominator",
+          "base_unit",
+          "base_quantity"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 1000,
+            "minimum": 0
+          },
+          "base_unit": {
+            "type": "string",
+            "example": "capsule"
+          },
+          "conversion_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The unit version used; stock documents will record it."
+          },
+          "denominator": {
+            "type": "integer",
+            "format": "int32",
+            "example": 1,
+            "minimum": 0
+          },
+          "numerator": {
+            "type": "integer",
+            "format": "int32",
+            "example": 100,
+            "minimum": 0
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "example": 10,
+            "minimum": 0
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit_code": {
+            "type": "string",
+            "example": "pack"
+          },
+          "unit_use": {
+            "type": "string",
+            "description": "sale or purchase",
+            "enum": [
+              "sale",
+              "purchase"
+            ]
+          }
+        }
       },
       "CreateBranchRequest": {
         "type": "object",
@@ -2392,6 +2799,15 @@
           },
           {
             "$ref": "#/components/schemas/SkuRequest"
+          },
+          {
+            "$ref": "#/components/schemas/SkuUomRequest"
+          },
+          {
+            "$ref": "#/components/schemas/BarcodeRequest"
+          },
+          {
+            "$ref": "#/components/schemas/AliasRequest"
           }
         ],
         "description": "Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`."
@@ -2427,7 +2843,10 @@
               "brand",
               "formulation",
               "product",
-              "sku"
+              "sku",
+              "sku_uom",
+              "barcode",
+              "alias"
             ]
           },
           "entity_id": {
@@ -3512,6 +3931,161 @@
               }
             },
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "description": "One unit of a SKU and its exact factor to the base unit: one unit is\n`numerator / denominator` base units. A carton of 20 packs of 100 capsules is 2000.",
+            "required": [
+              "sku_id",
+              "unit_code",
+              "numerator",
+              "can_sell",
+              "can_purchase",
+              "expected_version"
+            ],
+            "properties": {
+              "can_purchase": {
+                "type": "boolean"
+              },
+              "can_sell": {
+                "type": "boolean"
+              },
+              "denominator": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Must be 1 while base units are discrete (no half tablets). Default 1.",
+                "example": 1,
+                "minimum": 0
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "How staff know it, e.g. \"carton of 20 packs\". Information only.",
+                "example": "pack of 100"
+              },
+              "expected_version": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The `version` you last read. A mismatch returns `VERSION_CONFLICT`."
+              },
+              "numerator": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Base units in one of this unit, 1 to 2147483647.",
+                "example": 100,
+                "minimum": 0
+              },
+              "order_multiple": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Quantities in this unit must be a multiple of it. Default 1.",
+                "example": 1,
+                "minimum": 0
+              },
+              "sku_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "An approved SKU."
+              },
+              "unit_code": {
+                "type": "string",
+                "description": "A code from the organization's unit list. The SKU's base unit needs a row too\n(numerator 1), which carries its sale rules.",
+                "example": "pack"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "sku_id",
+              "unit_code",
+              "barcode",
+              "symbology",
+              "expected_version"
+            ],
+            "properties": {
+              "barcode": {
+                "type": "string",
+                "description": "As printed; leading zeros are kept.",
+                "example": "4006381333931"
+              },
+              "expected_version": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The `version` you last read. A mismatch returns `VERSION_CONFLICT`."
+              },
+              "sku_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "symbology": {
+                "type": "string",
+                "description": "gtin8/12/13/14 (digits and GS1 check digit) or internal (1-48 visible ASCII characters)",
+                "enum": [
+                  "gtin8",
+                  "gtin12",
+                  "gtin13",
+                  "gtin14",
+                  "internal"
+                ]
+              },
+              "unit_code": {
+                "type": "string",
+                "description": "The unit the code is printed on; the SKU must have it.",
+                "example": "pack"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "owner_type",
+              "owner_id",
+              "alias",
+              "source",
+              "expected_version"
+            ],
+            "properties": {
+              "alias": {
+                "type": "string",
+                "description": "1-200 characters. Unique per owner, ignoring case and punctuation; may repeat across\nowners.",
+                "example": "Amoxy"
+              },
+              "expected_version": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The `version` you last read. A mismatch returns `VERSION_CONFLICT`."
+              },
+              "owner_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The ingredient, brand, product or SKU the alias names."
+              },
+              "owner_type": {
+                "type": "string",
+                "description": "Kind of record the alias names",
+                "enum": [
+                  "ingredient",
+                  "brand",
+                  "product",
+                  "sku"
+                ]
+              },
+              "source": {
+                "type": "string",
+                "description": "Where the alias came from",
+                "enum": [
+                  "staff",
+                  "legacy_import",
+                  "supplier"
+                ]
+              }
+            },
+            "additionalProperties": false
           }
         ],
         "description": "Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`."
@@ -3803,6 +4377,136 @@
         },
         "additionalProperties": false
       },
+      "SkuUomDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReviewStateDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "sku_id",
+              "unit_code",
+              "conversion_version",
+              "numerator",
+              "denominator",
+              "can_sell",
+              "can_purchase",
+              "order_multiple"
+            ],
+            "properties": {
+              "can_purchase": {
+                "type": "boolean"
+              },
+              "can_sell": {
+                "type": "boolean"
+              },
+              "conversion_version": {
+                "type": "integer",
+                "format": "int32",
+                "description": "1 for the unit's first version; each new factor is the next."
+              },
+              "denominator": {
+                "type": "integer",
+                "format": "int32",
+                "example": 1,
+                "minimum": 0
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "numerator": {
+                "type": "integer",
+                "format": "int32",
+                "description": "One unit is `numerator / denominator` base units.",
+                "example": 100,
+                "minimum": 0
+              },
+              "order_multiple": {
+                "type": "integer",
+                "format": "int32",
+                "minimum": 0
+              },
+              "sku_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "unit_code": {
+                "type": "string",
+                "example": "pack"
+              }
+            }
+          }
+        ],
+        "description": "One version of a SKU's unit. Superseded versions stay readable as `inactive`."
+      },
+      "SkuUomRequest": {
+        "type": "object",
+        "description": "One unit of a SKU and its exact factor to the base unit: one unit is\n`numerator / denominator` base units. A carton of 20 packs of 100 capsules is 2000.",
+        "required": [
+          "sku_id",
+          "unit_code",
+          "numerator",
+          "can_sell",
+          "can_purchase"
+        ],
+        "properties": {
+          "can_purchase": {
+            "type": "boolean"
+          },
+          "can_sell": {
+            "type": "boolean"
+          },
+          "denominator": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Must be 1 while base units are discrete (no half tablets). Default 1.",
+            "example": 1,
+            "minimum": 0
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How staff know it, e.g. \"carton of 20 packs\". Information only.",
+            "example": "pack of 100"
+          },
+          "numerator": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Base units in one of this unit, 1 to 2147483647.",
+            "example": 100,
+            "minimum": 0
+          },
+          "order_multiple": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Quantities in this unit must be a multiple of it. Default 1.",
+            "example": 1,
+            "minimum": 0
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An approved SKU."
+          },
+          "unit_code": {
+            "type": "string",
+            "description": "A code from the organization's unit list. The SKU's base unit needs a row too\n(numerator 1), which carries its sale rules.",
+            "example": "pack"
+          }
+        },
+        "additionalProperties": false
+      },
       "StatusChangeRequest": {
         "type": "object",
         "required": [
@@ -3940,7 +4644,7 @@
     },
     {
       "name": "catalogue",
-      "description": "Medicines and products: drafts, maker-checker review, duplicate flags"
+      "description": "Medicines and products, their units, barcodes and aliases: drafts, maker-checker review, duplicate flags"
     }
   ]
 }

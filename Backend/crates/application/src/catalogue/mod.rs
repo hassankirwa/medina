@@ -1,4 +1,5 @@
-//! Catalogue use cases: drafts, review and reads (increment 2a, ADR 0009).
+//! Catalogue use cases: drafts, review and reads (increment 2a, ADR 0009), and packaging
+//! units, barcodes and aliases as records of the same kind (increment 2b, ADR 0010).
 //!
 //! Permissions: `catalogue.read` to read, `catalogue.draft` to create, edit and submit,
 //! `catalogue.approve` to approve, reject, deactivate and resolve duplicate flags. Holding
@@ -6,8 +7,10 @@
 //! makers inside the transaction through [`decide_review`].
 
 mod input;
+mod packaging;
 
 pub use input::*;
+pub use packaging::*;
 
 use medina_domain::catalogue::lifecycle::{
     CatalogueEntity, CatalogueStatus, DuplicateResolution, MAX_COMMENT_CHARS, ReviewAction,
@@ -16,6 +19,7 @@ use medina_domain::catalogue::lifecycle::{
 use medina_domain::catalogue::naming::catalogue_text;
 use medina_domain::identity::{Access, Permission};
 use medina_domain::shared::ids::{DuplicateFlagId, UserId};
+use uuid::Uuid;
 
 use crate::context::{IdempotencyKey, Page, Paged};
 use crate::error::{AppError, AppResult};
@@ -206,16 +210,24 @@ pub async fn get_record<S: CatalogueStore>(
     }
 }
 
-/// One page of records, optionally of one status. Asking for a status the caller cannot
-/// see returns an empty page, as if no such records existed.
+/// One page of records, optionally of one status and one parent (see
+/// [`accepts_parent_filter`]). Asking for a status the caller cannot see returns an empty
+/// page, as if no such records existed.
 pub async fn list_records<S: CatalogueStore>(
     store: &S,
     principal: &Principal,
     entity: CatalogueEntity,
     status: Option<CatalogueStatus>,
+    parent: Option<Uuid>,
     page: Page,
 ) -> AppResult<Paged<CatalogueRecord>> {
     principal.require(Permission::CatalogueRead)?;
+    if parent.is_some() && !accepts_parent_filter(entity) {
+        return Err(AppError::field(
+            "parent_id",
+            "filters units and barcodes by SKU, and aliases by owner",
+        ));
+    }
     let visible = visible_statuses(&principal.access);
     let statuses: Vec<CatalogueStatus> = match status {
         Some(s) if visible.contains(&s) => vec![s],
@@ -228,7 +240,7 @@ pub async fn list_records<S: CatalogueStore>(
         None => visible.to_vec(),
     };
     store
-        .list(principal.organization_id(), entity, &statuses, page)
+        .list(principal.organization_id(), entity, &statuses, parent, page)
         .await
 }
 
@@ -533,12 +545,13 @@ mod tests {
     mod use_cases {
         use std::sync::Mutex;
 
-        use medina_domain::shared::ids::{BrandId, IngredientId, OrganizationId};
+        use medina_domain::catalogue::packaging::UnitCode;
+        use medina_domain::shared::ids::{BrandId, IngredientId, OrganizationId, SkuId};
         use time::OffsetDateTime;
 
         use super::*;
         use crate::context::CommandMeta;
-        use crate::ports::catalogue::{CatalogueDraft, Ingredient, RecordState};
+        use crate::ports::catalogue::{ApprovedUnit, CatalogueDraft, Ingredient, RecordState};
 
         /// Holds one record and remembers the statuses `list` was asked for.
         struct FakeStore {
@@ -587,6 +600,7 @@ mod tests {
                 _: OrganizationId,
                 _: CatalogueEntity,
                 statuses: &[CatalogueStatus],
+                _: Option<Uuid>,
                 _: Page,
             ) -> AppResult<Paged<CatalogueRecord>> {
                 *self.listed.lock().expect("lock") = Some(statuses.to_vec());
@@ -594,6 +608,14 @@ mod tests {
                     items: Vec::new(),
                     next_cursor: None,
                 })
+            }
+            async fn approved_unit(
+                &self,
+                _: OrganizationId,
+                _: SkuId,
+                _: &UnitCode,
+            ) -> AppResult<Option<ApprovedUnit>> {
+                Ok(None)
             }
             async fn list_duplicate_flags(
                 &self,
@@ -702,7 +724,7 @@ mod tests {
         async fn listing_never_asks_for_hidden_statuses() {
             let page = Page::new(None, None).expect("default page");
             let (store, _) = store_with(CatalogueStatus::Approved);
-            list_records(&store, &reader(), CatalogueEntity::Sku, None, page)
+            list_records(&store, &reader(), CatalogueEntity::Sku, None, None, page)
                 .await
                 .expect("list");
             assert_eq!(
@@ -715,12 +737,69 @@ mod tests {
                 &reader(),
                 CatalogueEntity::Sku,
                 Some(CatalogueStatus::Draft),
+                None,
                 page,
             )
             .await
             .expect("list");
             assert!(drafts.items.is_empty());
             assert_eq!(store.listed.lock().expect("lock").take(), None);
+        }
+
+        #[tokio::test]
+        async fn only_packaging_lists_take_a_parent() {
+            let page = Page::new(None, None).expect("default page");
+            let (store, _) = store_with(CatalogueStatus::Approved);
+            let parent = Some(Uuid::now_v7());
+            let refused = list_records(&store, &reader(), CatalogueEntity::Sku, None, parent, page)
+                .await
+                .expect_err("skus have no parent filter");
+            assert!(
+                matches!(&refused, AppError::Validation(f) if f[0].field == "parent_id"),
+                "{refused:?}"
+            );
+            assert_eq!(store.listed.lock().expect("lock").take(), None);
+            list_records(
+                &store,
+                &reader(),
+                CatalogueEntity::Barcode,
+                None,
+                parent,
+                page,
+            )
+            .await
+            .expect("barcodes filter by SKU");
+            assert!(store.listed.lock().expect("lock").take().is_some());
+        }
+
+        #[tokio::test]
+        async fn conversions_need_read_access_and_an_approved_unit() {
+            let (store, _) = store_with(CatalogueStatus::Approved);
+            let nobody = Principal::for_tests(access(&[]));
+            let sku = SkuId::new();
+            assert!(matches!(
+                convert_quantity(&store, &nobody, sku, "pack", "1", "sale").await,
+                Err(AppError::Forbidden(_))
+            ));
+            assert!(matches!(
+                convert_quantity(&store, &reader(), sku, "pack", "1", "sale").await,
+                Err(AppError::InvalidValue {
+                    code: "INVALID_UOM",
+                    ..
+                })
+            ));
+            // Input is checked before the store is asked.
+            assert!(matches!(
+                convert_quantity(&store, &reader(), sku, "pack", "2.5", "sale").await,
+                Err(AppError::InvalidValue {
+                    code: "QUANTITY_PRECISION",
+                    ..
+                })
+            ));
+            assert!(matches!(
+                convert_quantity(&store, &reader(), sku, "pack", "1", "gift").await,
+                Err(AppError::Validation(_))
+            ));
         }
 
         #[tokio::test]

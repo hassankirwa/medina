@@ -93,6 +93,18 @@ typed_id!(
     /// Possible-duplicate flag between two catalogue records.
     DuplicateFlagId
 );
+typed_id!(
+    /// One version of a SKU's unit of measure and its factor to the base unit.
+    SkuUomId
+);
+typed_id!(
+    /// A barcode printed on one unit of a SKU.
+    BarcodeId
+);
+typed_id!(
+    /// A search alias of an ingredient, brand, product or SKU.
+    AliasId
+);
 
 #[cfg(test)]
 mod tests {

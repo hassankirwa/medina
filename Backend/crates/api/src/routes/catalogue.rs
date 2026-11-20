@@ -1,5 +1,6 @@
 //! Catalogue: ingredients, manufacturers, brands, formulations, products and SKUs, with
-//! maker-checker review and duplicate flags (increment 2a, ADR 0009).
+//! maker-checker review and duplicate flags (increment 2a, ADR 0009); SKU units, barcodes and
+//! aliases, each reviewed the same way (increment 2b, ADR 0010).
 //!
 //! One set of routes serves every collection: `/catalogue/{collection}/…`. The body of a
 //! create or replace takes the shape of that collection's record.
@@ -15,9 +16,7 @@ use medina_application::ports::catalogue::RecordRef;
 use medina_domain::catalogue::lifecycle::{
     CatalogueEntity, CatalogueStatus, DuplicateResolution, ReviewAction,
 };
-use medina_domain::shared::ids::{
-    BrandId, DuplicateFlagId, FormulationId, IngredientId, ManufacturerId, ProductId, SkuId,
-};
+use medina_domain::shared::ids::{DuplicateFlagId, SkuId};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -26,9 +25,9 @@ use uuid::Uuid;
 
 use crate::bootstrap::AppState;
 use crate::dto::catalogue::{
-    BrandRequest, CataloguePage, CatalogueRecordDto, DraftRequest, DuplicateFlagDto,
-    FormulationRequest, IngredientRequest, ManufacturerRequest, ProductRequest,
-    ReplaceDraftRequest, SkuRequest,
+    AliasRequest, BarcodeRequest, BrandRequest, CataloguePage, CatalogueRecordDto, ConversionDto,
+    DraftRequest, DuplicateFlagDto, FormulationRequest, IngredientRequest, ManufacturerRequest,
+    ProductRequest, ReplaceDraftRequest, SkuRequest, SkuUomRequest,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
@@ -43,6 +42,10 @@ pub enum Collection {
     Formulations,
     Products,
     Skus,
+    /// SKU units of measure, one row per conversion version.
+    Uoms,
+    Barcodes,
+    Aliases,
 }
 
 impl Collection {
@@ -54,18 +57,14 @@ impl Collection {
             Collection::Formulations => CatalogueEntity::Formulation,
             Collection::Products => CatalogueEntity::Product,
             Collection::Skus => CatalogueEntity::Sku,
+            Collection::Uoms => CatalogueEntity::SkuUom,
+            Collection::Barcodes => CatalogueEntity::Barcode,
+            Collection::Aliases => CatalogueEntity::Alias,
         }
     }
 
     fn target(self, id: Uuid) -> RecordRef {
-        match self {
-            Collection::Ingredients => RecordRef::Ingredient(IngredientId::from_uuid(id)),
-            Collection::Manufacturers => RecordRef::Manufacturer(ManufacturerId::from_uuid(id)),
-            Collection::Brands => RecordRef::Brand(BrandId::from_uuid(id)),
-            Collection::Formulations => RecordRef::Formulation(FormulationId::from_uuid(id)),
-            Collection::Products => RecordRef::Product(ProductId::from_uuid(id)),
-            Collection::Skus => RecordRef::Sku(SkuId::from_uuid(id)),
-        }
+        RecordRef::new(self.entity(), id)
     }
 
     /// Parses a body in this collection's shape. Unknown fields are refused.
@@ -91,6 +90,9 @@ impl Collection {
             }
             Collection::Products => DraftRequest::Product(parse::<ProductRequest>(ctx, body)?),
             Collection::Skus => DraftRequest::Sku(parse::<SkuRequest>(ctx, body)?),
+            Collection::Uoms => DraftRequest::SkuUom(parse::<SkuUomRequest>(ctx, body)?),
+            Collection::Barcodes => DraftRequest::Barcode(parse::<BarcodeRequest>(ctx, body)?),
+            Collection::Aliases => DraftRequest::Alias(parse::<AliasRequest>(ctx, body)?),
         })
     }
 
@@ -102,6 +104,9 @@ impl Collection {
             Collection::Formulations => "formulations",
             Collection::Products => "products",
             Collection::Skus => "skus",
+            Collection::Uoms => "uoms",
+            Collection::Barcodes => "barcodes",
+            Collection::Aliases => "aliases",
         }
     }
 }
@@ -140,6 +145,9 @@ pub struct ListQuery {
     pub limit: Option<u32>,
     /// `next_cursor` from the previous page.
     pub after: Option<Uuid>,
+    /// `uoms` and `barcodes`: only this SKU's. `aliases`: only this owner's. Refused for
+    /// other collections.
+    pub parent_id: Option<Uuid>,
 }
 
 /// Records of one kind, oldest first. Requires `catalogue.read`.
@@ -164,9 +172,16 @@ pub async fn list(
         .transpose()
         .map_err(|e| ctx.err(e.into()))?;
     let page = Page::new(q.limit, q.after).map_err(|e| ctx.err(e))?;
-    let result = catalogue::list_records(&state.directory, &p, collection.entity(), status, page)
-        .await
-        .map_err(|e| ctx.err(e))?;
+    let result = catalogue::list_records(
+        &state.directory,
+        &p,
+        collection.entity(),
+        status,
+        q.parent_id,
+        page,
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
     Ok(Json(CataloguePage {
         items: result.items.into_iter().map(Into::into).collect(),
         next_cursor: result.next_cursor,
@@ -175,6 +190,11 @@ pub async fn list(
 
 /// Draft a new record. Requires `catalogue.draft` and an `Idempotency-Key`. The body takes
 /// the shape of the collection (an ingredient for `ingredients`, …).
+///
+/// `uoms`: the SKU must be approved; posting a unit the SKU already has drafts its next
+/// conversion version, which replaces the approved one when approved. `barcodes`: the code
+/// must not be approved or pending elsewhere in the organization, and the SKU must have the
+/// unit.
 #[utoipa::path(post, path = "/api/v1/catalogue/{collection}", tag = "catalogue", security(("bearer" = [])),
     params(("collection" = Collection, Path), ("Idempotency-Key" = String, Header)),
     request_body = DraftRequest,
@@ -182,8 +202,8 @@ pub async fn list(
         (status = 201, body = CatalogueRecordDto),
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody, description = "A referenced record does not exist"),
-        (status = 409, body = ErrorBody, description = "DUPLICATE_CODE or IDEMPOTENCY_CONFLICT"),
-        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED, naming the field"),
+        (status = 409, body = ErrorBody, description = "DUPLICATE_CODE, DUPLICATE_BARCODE, INCOMPLETE_RECORD (unit on an unapproved SKU) or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED or INVALID_UOM, naming the field"),
     ))]
 pub async fn create(
     State(state): State<AppState>,
@@ -234,8 +254,8 @@ pub async fn get(
         (status = 200, body = CatalogueRecordDto),
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT, INVALID_STATE (not a draft) or DUPLICATE_CODE"),
-        (status = 422, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT, INVALID_STATE (not a draft), BASE_UNIT_LOCKED (SKU base unit after the SKU left draft), DUPLICATE_CODE or DUPLICATE_BARCODE"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED or INVALID_UOM, naming the field"),
     ))]
 pub async fn replace(
     State(state): State<AppState>,
@@ -281,7 +301,8 @@ pub struct ReviewStepRequest {
 }
 
 /// Submit, approve, reject or deactivate. Requires an `Idempotency-Key`. Approval also needs
-/// a complete record, approved parents and no unresolved duplicate flags.
+/// a complete record, approved parents and no unresolved duplicate flags. Approving a unit
+/// version retires the version it replaces; a barcode needs an approved version of its unit.
 #[utoipa::path(post, path = "/api/v1/catalogue/{collection}/{id}/{step}", tag = "catalogue", security(("bearer" = [])),
     params(
         ("collection" = Collection, Path),
@@ -294,7 +315,7 @@ pub struct ReviewStepRequest {
         (status = 200, body = CatalogueRecordDto),
         (status = 403, body = ErrorBody, description = "FORBIDDEN, or SELF_APPROVAL: the approver drafted, edited or submitted the record"),
         (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody, description = "INVALID_STATE, INCOMPLETE_RECORD, DUPLICATE_UNRESOLVED or IDEMPOTENCY_CONFLICT"),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE, INCOMPLETE_RECORD, DUPLICATE_UNRESOLVED, DUPLICATE_BARCODE, UNIT_IN_USE (deactivating a unit that still has approved barcodes) or IDEMPOTENCY_CONFLICT"),
         (status = 422, body = ErrorBody, description = "A comment is required"),
     ))]
 pub async fn review(
@@ -399,4 +420,46 @@ pub async fn resolve_flag(
     .await
     .map_err(|e| ctx.err(e))?;
     Ok(Json(flag.into()))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ConversionQuery {
+    pub sku_id: Uuid,
+    /// Unit code the quantity is in, e.g. `pack`.
+    pub unit: String,
+    /// Whole number of units, e.g. `10`. `2.5` is `QUANTITY_PRECISION`.
+    pub quantity: String,
+    /// `sale` or `purchase`; checked against the unit's `can_sell` / `can_purchase` and
+    /// ordering multiple.
+    pub unit_use: String,
+}
+
+/// Converts a quantity in one of a SKU's units to base units, exactly, with the unit's
+/// approved version. Requires `catalogue.read`. Nothing is rounded: a fraction, a unit not
+/// allowed for the use, or a quantity off the ordering multiple is refused.
+#[utoipa::path(get, path = "/api/v1/catalogue/conversions", tag = "catalogue", security(("bearer" = [])),
+    params(ConversionQuery),
+    responses(
+        (status = 200, body = ConversionDto),
+        (status = 403, body = ErrorBody),
+        (status = 422, body = ErrorBody, description = "INVALID_UOM (no approved unit, use not allowed, off the ordering multiple), QUANTITY_PRECISION or VALIDATION_FAILED"),
+    ))]
+pub async fn convert(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<ConversionQuery>,
+) -> Result<Json<ConversionDto>, ApiError> {
+    let converted = catalogue::convert_quantity(
+        &state.directory,
+        &p,
+        SkuId::from_uuid(q.sku_id),
+        &q.unit,
+        &q.quantity,
+        &q.unit_use,
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(converted.into()))
 }

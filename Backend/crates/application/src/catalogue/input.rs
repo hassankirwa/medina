@@ -14,15 +14,24 @@ use medina_domain::catalogue::lifecycle::CatalogueEntity;
 use medina_domain::catalogue::naming::{
     MAX_NAME_CHARS, OriginalLabel, catalogue_text, normalize_name,
 };
-use medina_domain::catalogue::packaging::UnitCode;
+use medina_domain::catalogue::packaging::{
+    AliasOwner, AliasSource, Barcode, Conversion, Symbology, UnitCode, UnitRules,
+};
 use medina_domain::catalogue::strength::{MeasurementUnit, Strength};
 use medina_domain::shared::amount::PositiveAmount;
-use medina_domain::shared::ids::{BrandId, FormulationId, IngredientId, ManufacturerId, ProductId};
+use medina_domain::shared::ids::{
+    BrandId, FormulationId, IngredientId, ManufacturerId, ProductId, SkuId,
+};
+use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 use crate::ports::catalogue::{
-    CatalogueDraft, NewBrand, NewFormulation, NewIngredient, NewManufacturer, NewProduct, NewSku,
+    CatalogueDraft, NewAlias, NewBarcode, NewBrand, NewFormulation, NewIngredient, NewManufacturer,
+    NewProduct, NewSku, NewSkuUom,
 };
+
+/// Longest unit description (`sku_uoms.description` CHECK).
+pub const MAX_UNIT_DESCRIPTION_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IngredientInput {
@@ -97,6 +106,35 @@ pub struct SkuInput {
     pub contents: Option<ContentsInput>,
 }
 
+/// One unit of a SKU: one unit is `numerator / denominator` base units.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkuUomInput {
+    pub sku_id: SkuId,
+    pub unit_code: String,
+    pub numerator: u64,
+    pub denominator: u64,
+    pub can_sell: bool,
+    pub can_purchase: bool,
+    pub order_multiple: u64,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BarcodeInput {
+    pub sku_id: SkuId,
+    pub unit_code: String,
+    pub barcode: String,
+    pub symbology: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AliasInput {
+    pub owner_type: String,
+    pub owner_id: Uuid,
+    pub alias: String,
+    pub source: String,
+}
+
 /// Input for creating or editing any record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CatalogueInput {
@@ -106,6 +144,9 @@ pub enum CatalogueInput {
     Formulation(FormulationInput),
     Product(ProductInput),
     Sku(SkuInput),
+    SkuUom(SkuUomInput),
+    Barcode(BarcodeInput),
+    Alias(AliasInput),
 }
 
 impl CatalogueInput {
@@ -117,6 +158,9 @@ impl CatalogueInput {
             CatalogueInput::Formulation(_) => CatalogueEntity::Formulation,
             CatalogueInput::Product(_) => CatalogueEntity::Product,
             CatalogueInput::Sku(_) => CatalogueEntity::Sku,
+            CatalogueInput::SkuUom(_) => CatalogueEntity::SkuUom,
+            CatalogueInput::Barcode(_) => CatalogueEntity::Barcode,
+            CatalogueInput::Alias(_) => CatalogueEntity::Alias,
         }
     }
 
@@ -158,6 +202,37 @@ impl CatalogueInput {
                     .map(|c| contents("contents", c))
                     .transpose()?,
             }),
+            CatalogueInput::SkuUom(u) => CatalogueDraft::SkuUom(NewSkuUom {
+                sku_id: u.sku_id,
+                unit_code: UnitCode::parse("unit_code", &u.unit_code)?,
+                // Every base unit is discrete in 2b, so a unit is a whole number of them.
+                conversion: Conversion::for_discrete_base(u.numerator, u.denominator)?,
+                rules: UnitRules::new(u.can_sell, u.can_purchase, u.order_multiple)?,
+                description: u
+                    .description
+                    .as_deref()
+                    .map(|d| catalogue_text("description", d, MAX_UNIT_DESCRIPTION_CHARS))
+                    .transpose()?,
+            }),
+            CatalogueInput::Barcode(b) => CatalogueDraft::Barcode(NewBarcode {
+                sku_id: b.sku_id,
+                unit_code: UnitCode::parse("unit_code", &b.unit_code)?,
+                barcode: Barcode::parse(Symbology::from_str(&b.symbology)?, &b.barcode)?,
+            }),
+            CatalogueInput::Alias(a) => {
+                let alias = catalogue_text("alias", &a.alias, MAX_NAME_CHARS)?;
+                let normalized_alias = normalize_name(&alias);
+                if normalized_alias.is_empty() {
+                    return Err(AppError::field("alias", "must contain a letter or digit"));
+                }
+                CatalogueDraft::Alias(NewAlias {
+                    owner_type: AliasOwner::from_str(&a.owner_type)?,
+                    owner_id: a.owner_id,
+                    alias,
+                    normalized_alias,
+                    source: AliasSource::from_str(&a.source)?,
+                })
+            }
         })
     }
 }
@@ -506,6 +581,97 @@ mod tests {
         assert_eq!(
             field_of(CatalogueInput::Product(syringe).validate()),
             "device_attributes.capacity.unit"
+        );
+    }
+
+    #[test]
+    fn units_are_whole_factors_with_trading_rules() {
+        let unit = |numerator, denominator, order_multiple| {
+            CatalogueInput::SkuUom(SkuUomInput {
+                sku_id: SkuId::new(),
+                unit_code: "pack".into(),
+                numerator,
+                denominator,
+                can_sell: true,
+                can_purchase: true,
+                order_multiple,
+                description: Some(" pack of 100 ".into()),
+            })
+        };
+        match unit(200, 2, 1).validate() {
+            Ok(CatalogueDraft::SkuUom(u)) => {
+                assert_eq!(u.conversion.numerator(), 100);
+                assert_eq!(u.conversion.denominator(), 1);
+                assert_eq!(u.unit_code.as_str(), "pack");
+                assert_eq!(u.description.as_deref(), Some("pack of 100"));
+            }
+            other => panic!("expected a unit draft, got {other:?}"),
+        }
+        assert_eq!(field_of(unit(3, 2, 1).validate()), "denominator");
+        assert_eq!(field_of(unit(0, 1, 1).validate()), "numerator");
+        assert_eq!(field_of(unit(100, 1, 0).validate()), "order_multiple");
+        let mut bad_code = unit(100, 1, 1);
+        if let CatalogueInput::SkuUom(u) = &mut bad_code {
+            u.unit_code = "Pack".into();
+        }
+        assert_eq!(field_of(bad_code.validate()), "unit_code");
+    }
+
+    #[test]
+    fn barcodes_keep_their_text_and_check_the_symbology() {
+        let barcode = |symbology: &str, text: &str| {
+            CatalogueInput::Barcode(BarcodeInput {
+                sku_id: SkuId::new(),
+                unit_code: "pack".into(),
+                barcode: text.into(),
+                symbology: symbology.into(),
+            })
+        };
+        match barcode("internal", " 00123 ").validate() {
+            Ok(CatalogueDraft::Barcode(b)) => assert_eq!(b.barcode.as_str(), "00123"),
+            other => panic!("expected a barcode draft, got {other:?}"),
+        }
+        assert_eq!(
+            field_of(barcode("gtin13", "4006381333932").validate()),
+            "barcode"
+        );
+        assert!(barcode("gtin13", "4006381333931").validate().is_ok());
+        assert_eq!(
+            field_of(barcode("ean", "4006381333931").validate()),
+            "symbology"
+        );
+    }
+
+    #[test]
+    fn aliases_get_a_comparison_form_and_known_vocabularies() {
+        let alias = |owner: &str, text: &str, source: &str| {
+            CatalogueInput::Alias(AliasInput {
+                owner_type: owner.into(),
+                owner_id: Uuid::now_v7(),
+                alias: text.into(),
+                source: source.into(),
+            })
+        };
+        match alias("ingredient", " Amoxy-500 ", "staff").validate() {
+            Ok(CatalogueDraft::Alias(a)) => {
+                assert_eq!(a.alias, "Amoxy-500");
+                assert_eq!(a.normalized_alias, normalize_name("Amoxy-500"));
+                assert_eq!(a.owner_type, AliasOwner::Ingredient);
+                assert_eq!(a.source, AliasSource::Staff);
+            }
+            other => panic!("expected an alias draft, got {other:?}"),
+        }
+        assert_eq!(
+            field_of(alias("ingredient", "--", "staff").validate()),
+            "alias"
+        );
+        assert_eq!(
+            field_of(alias("supplier", "Amoxy", "staff").validate()),
+            "owner_type"
+        );
+        assert_eq!(
+            field_of(alias("sku", "Amoxy", "whatsapp").validate()),
+            "source"
         );
     }
 

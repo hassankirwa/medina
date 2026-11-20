@@ -1,19 +1,25 @@
-//! Catalogue records, review and duplicate flags (increment 2a, ADR 0009).
+//! Catalogue records, review and duplicate flags (increment 2a, ADR 0009), including
+//! packaging units, barcodes and aliases (increment 2b, ADR 0010).
 //!
 //! Business rules live in `medina_application::catalogue`; this module supplies what needs
 //! the database: row locks, parent names for labels, identity-key matches and the makers of
-//! a record. Database triggers (20261118000001-3) back up every rule for other writers.
+//! a record. Database triggers (20261118000001-3, 20261120000001-2) back up every rule for
+//! other writers.
 
 use std::collections::HashMap;
 use std::str::FromStr;
 
-use medina_application::catalogue::{decide_resolution, decide_review, ensure_draft};
+use medina_application::catalogue::{
+    check_unit_factor, decide_base_unit_change, decide_resolution, decide_review,
+    duplicate_barcode, ensure_barcode_free, ensure_draft, ensure_same_unit, ensure_sku_takes_units,
+    invalid_uom,
+};
 use medina_application::context::{CommandMeta, Page, Paged};
 use medina_application::ports::catalogue::{
-    Brand, CatalogueDraft, CatalogueRecord, CatalogueStore, DuplicateFlag, FlagResolution,
-    Formulation, FormulationIngredient, Ingredient, Manufacturer, NewBrand, NewFormulation,
-    NewIngredient, NewManufacturer, NewProduct, NewSku, Product, RecordRef, RecordState,
-    ReviewContext, ReviewRequest, Sku,
+    Alias, ApprovedUnit, Barcode, Brand, CatalogueDraft, CatalogueRecord, CatalogueStore,
+    DuplicateFlag, FlagResolution, Formulation, FormulationIngredient, Ingredient, Manufacturer,
+    NewAlias, NewBarcode, NewBrand, NewFormulation, NewIngredient, NewManufacturer, NewProduct,
+    NewSku, NewSkuUom, Product, RecordRef, RecordState, ReviewContext, ReviewRequest, Sku, SkuUom,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::catalogue::classification::{DosageForm, ReleaseType};
@@ -25,11 +31,12 @@ use medina_domain::catalogue::lifecycle::{
     CatalogueEntity, CatalogueStatus, DuplicateResolution, ReviewAction,
 };
 use medina_domain::catalogue::naming::{OriginalLabel, StockCode};
+use medina_domain::catalogue::packaging::{AliasOwner, UnitCode};
 use medina_domain::catalogue::strength::{MeasurementUnit, Strength};
 use medina_domain::shared::amount::PositiveAmount;
 use medina_domain::shared::ids::{
-    BrandId, DuplicateFlagId, FormulationId, IngredientId, ManufacturerId, OrganizationId,
-    ProductId, SkuId, UserId,
+    AliasId, BarcodeId, BrandId, DuplicateFlagId, FormulationId, IngredientId, ManufacturerId,
+    OrganizationId, ProductId, SkuId, SkuUomId, UserId,
 };
 use serde_json::json;
 use sqlx::postgres::PgRow;
@@ -59,6 +66,18 @@ fn table(entity: CatalogueEntity) -> &'static str {
         CatalogueEntity::Formulation => "formulations",
         CatalogueEntity::Product => "products",
         CatalogueEntity::Sku => "skus",
+        CatalogueEntity::SkuUom => "sku_uoms",
+        CatalogueEntity::Barcode => "barcodes",
+        CatalogueEntity::Alias => "aliases",
+    }
+}
+
+/// Column a list can be narrowed by: the SKU of a unit or barcode, the owner of an alias.
+fn parent_column(entity: CatalogueEntity) -> Option<&'static str> {
+    match entity {
+        CatalogueEntity::SkuUom | CatalogueEntity::Barcode => Some("sku_id"),
+        CatalogueEntity::Alias => Some("owner_id"),
+        _ => None,
     }
 }
 
@@ -79,6 +98,16 @@ fn columns(entity: CatalogueEntity) -> &'static str {
             "id, product_id, stock_code, base_unit, presentation, \
              contents_amount::text AS contents_amount, contents_unit::text AS contents_unit, \
              display_label"
+        }
+        CatalogueEntity::SkuUom => {
+            "id, sku_id, unit_code, conversion_version, numerator, denominator, can_sell, \
+             can_purchase, order_multiple, description"
+        }
+        CatalogueEntity::Barcode => {
+            "id, sku_id, unit_code, barcode, symbology::text AS symbology, lookup_key"
+        }
+        CatalogueEntity::Alias => {
+            "id, owner_type::text AS owner_type, owner_id, alias, source::text AS source"
         }
     }
 }
@@ -139,6 +168,12 @@ fn state(row: &PgRow) -> AppResult<RecordState> {
 
 fn stored_amount(raw: &str) -> AppResult<PositiveAmount> {
     PositiveAmount::parse("amount", raw).map_err(corrupt)
+}
+
+/// A positive `integer` column read as the `u32` the domain uses.
+fn stored_count(row: &PgRow, col: &str) -> AppResult<u32> {
+    let value: i32 = row.try_get(col).map_err(db)?;
+    u32::try_from(value).map_err(corrupt)
 }
 
 fn stored_enum<T: FromStr>(row: &PgRow, col: &str) -> AppResult<T>
@@ -237,6 +272,36 @@ fn record_row(entity: CatalogueEntity, row: &PgRow) -> AppResult<CatalogueRecord
                 state,
             })
         }
+        CatalogueEntity::SkuUom => CatalogueRecord::SkuUom(SkuUom {
+            id: SkuUomId::from_uuid(id),
+            sku_id: SkuId::from_uuid(row.try_get("sku_id").map_err(db)?),
+            unit_code: row.try_get("unit_code").map_err(db)?,
+            conversion_version: row.try_get("conversion_version").map_err(db)?,
+            numerator: stored_count(row, "numerator")?,
+            denominator: stored_count(row, "denominator")?,
+            can_sell: row.try_get("can_sell").map_err(db)?,
+            can_purchase: row.try_get("can_purchase").map_err(db)?,
+            order_multiple: stored_count(row, "order_multiple")?,
+            description: row.try_get("description").map_err(db)?,
+            state,
+        }),
+        CatalogueEntity::Barcode => CatalogueRecord::Barcode(Barcode {
+            id: BarcodeId::from_uuid(id),
+            sku_id: SkuId::from_uuid(row.try_get("sku_id").map_err(db)?),
+            unit_code: row.try_get("unit_code").map_err(db)?,
+            barcode: row.try_get("barcode").map_err(db)?,
+            symbology: stored_enum(row, "symbology")?,
+            lookup_key: row.try_get("lookup_key").map_err(db)?,
+            state,
+        }),
+        CatalogueEntity::Alias => CatalogueRecord::Alias(Alias {
+            id: AliasId::from_uuid(id),
+            owner_type: stored_enum(row, "owner_type")?,
+            owner_id: row.try_get("owner_id").map_err(db)?,
+            alias: row.try_get("alias").map_err(db)?,
+            source: stored_enum(row, "source")?,
+            state,
+        }),
     })
 }
 
@@ -500,6 +565,21 @@ async fn current_label(
 
 fn write_error(entity: CatalogueEntity) -> impl Fn(sqlx::Error) -> AppError {
     move |e| match constraint(&e) {
+        Some((c, name)) if c == UNIQUE_VIOLATION && name == "sku_uoms_one_pending" => {
+            AppError::Duplicate {
+                code: "DUPLICATE_CODE",
+                message: "this unit already has a version waiting for review".into(),
+            }
+        }
+        Some((c, name)) if c == UNIQUE_VIOLATION && name == "aliases_once_per_owner" => {
+            AppError::Duplicate {
+                code: "DUPLICATE_CODE",
+                message: "this record already has that alias".into(),
+            }
+        }
+        Some((c, _)) if c == UNIQUE_VIOLATION && entity == CatalogueEntity::Barcode => {
+            duplicate_barcode()
+        }
         Some((c, _)) if c == UNIQUE_VIOLATION => AppError::Duplicate {
             code: "DUPLICATE_CODE",
             message: match entity {
@@ -519,17 +599,27 @@ fn write_error(entity: CatalogueEntity) -> impl Fn(sqlx::Error) -> AppError {
                 "must be a discrete unit; measured stock is not supported yet",
             )
         }
+        Some((c, name)) if c == FOREIGN_KEY_VIOLATION && name.contains("unit_code") => {
+            invalid_uom("unit_code", "is not in this organization's unit list")
+        }
+        Some((c, name)) if c == CHECK_VIOLATION && name == "sku_uoms_base_unit_is_one" => {
+            invalid_uom(
+                "numerator",
+                "the SKU's base unit converts to exactly 1 base unit",
+            )
+        }
         Some((c, name)) if c == FOREIGN_KEY_VIOLATION => {
             let parent = [
-                "manufacturer",
-                "brand",
-                "formulation",
-                "product",
-                "ingredient",
+                ("manufacturer", "manufacturer"),
+                ("brand", "brand"),
+                ("formulation", "formulation"),
+                ("product", "product"),
+                ("ingredient", "ingredient"),
+                ("sku_id", "sku"),
             ]
             .into_iter()
-            .find(|p| name.contains(p))
-            .unwrap_or("record");
+            .find(|(p, _)| name.contains(p))
+            .map_or("record", |(_, kind)| kind);
             AppError::NotFound(parent)
         }
         Some((c, name)) if c == CHECK_VIOLATION && name == "products_brand_manufacturer" => {
@@ -818,6 +908,182 @@ async fn write_sku(
     Ok(key)
 }
 
+/// Locks the SKU (serializing version numbers per SKU) and applies the unit rules: an
+/// approved SKU, and 1 / 1 for the base unit's own row.
+async fn write_sku_uom(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    actor: UserId,
+    id: Uuid,
+    new: &NewSkuUom,
+    insert: bool,
+) -> AppResult<()> {
+    let (status, base_unit): (String, String) = sqlx::query_as(
+        "SELECT status::text, base_unit FROM skus
+         WHERE organization_id = $1 AND id = $2 FOR NO KEY UPDATE",
+    )
+    .bind(org.as_uuid())
+    .bind(new.sku_id.as_uuid())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?
+    .ok_or(AppError::NotFound("sku"))?;
+    ensure_sku_takes_units(status.parse().map_err(corrupt)?)?;
+    check_unit_factor(base_unit == new.unit_code.as_str(), new.conversion)?;
+    let sql = if insert {
+        "INSERT INTO sku_uoms (id, organization_id, sku_id, unit_code, conversion_version,
+                               numerator, denominator, can_sell, can_purchase, order_multiple,
+                               description, created_by, updated_by)
+         VALUES ($1, $2, $3, $4,
+                 (SELECT COALESCE(max(conversion_version), 0) + 1 FROM sku_uoms
+                  WHERE sku_id = $3 AND unit_code = $4),
+                 $5, $6, $7, $8, $9, $10, $11, $11)"
+    } else {
+        "UPDATE sku_uoms SET numerator = $5, denominator = $6, can_sell = $7,
+                can_purchase = $8, order_multiple = $9, description = $10, updated_by = $11,
+                updated_at = now(), version = version + 1
+         WHERE id = $1 AND organization_id = $2 AND sku_id = $3 AND unit_code = $4"
+    };
+    sqlx::query(sql)
+        .bind(id)
+        .bind(org.as_uuid())
+        .bind(new.sku_id.as_uuid())
+        .bind(new.unit_code.as_str())
+        .bind(int(new.conversion.numerator())?)
+        .bind(int(new.conversion.denominator())?)
+        .bind(new.rules.can_sell)
+        .bind(new.rules.can_purchase)
+        .bind(int(new.rules.order_multiple())?)
+        .bind(new.description.as_deref())
+        .bind(actor.as_uuid())
+        .execute(&mut *conn)
+        .await
+        .map_err(write_error(CatalogueEntity::SkuUom))?;
+    Ok(())
+}
+
+/// Factors and multiples are bounded to `i32::MAX` by the domain, so they fit `integer`.
+fn int(n: u32) -> AppResult<i32> {
+    i32::try_from(n).map_err(AppError::internal)
+}
+
+/// Transaction-lock key for one barcode: `barcode:<org>:<lookup_key>`.
+fn barcode_lock_key(org: OrganizationId, lookup_key: &str) -> String {
+    format!("barcode:{org}:{lookup_key}")
+}
+
+/// Refuses a code approved or pending on another barcode, and a unit the SKU does not have.
+async fn write_barcode(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    actor: UserId,
+    id: Uuid,
+    new: &NewBarcode,
+    insert: bool,
+) -> AppResult<()> {
+    let key = new.barcode.lookup_key();
+    // Drafts hold no unique index, so two stewards adding one code at once would both see it
+    // free under READ COMMITTED. The lock makes the later one wait and see the first.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(barcode_lock_key(org, &key))
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    let others: Vec<String> = sqlx::query_scalar(
+        "SELECT status::text FROM barcodes
+         WHERE organization_id = $1 AND lookup_key = $2 AND id <> $3",
+    )
+    .bind(org.as_uuid())
+    .bind(&key)
+    .bind(id)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let others = others
+        .iter()
+        .map(|s| s.parse().map_err(corrupt))
+        .collect::<AppResult<Vec<CatalogueStatus>>>()?;
+    ensure_barcode_free(&others)?;
+    let unit: Option<bool> = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sku_uoms
+                        WHERE sku_id = s.id AND unit_code = $3 AND status <> 'inactive')
+         FROM skus s WHERE s.organization_id = $1 AND s.id = $2",
+    )
+    .bind(org.as_uuid())
+    .bind(new.sku_id.as_uuid())
+    .bind(new.unit_code.as_str())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    if !unit.ok_or(AppError::NotFound("sku"))? {
+        return Err(invalid_uom(
+            "unit_code",
+            "the SKU has no such unit; add the unit before its barcode",
+        ));
+    }
+    let sql = if insert {
+        "INSERT INTO barcodes (id, organization_id, sku_id, unit_code, barcode, symbology,
+                               created_by, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6::barcode_symbology, $7, $7)"
+    } else {
+        "UPDATE barcodes SET sku_id = $3, unit_code = $4, barcode = $5,
+                symbology = $6::barcode_symbology, updated_by = $7, updated_at = now(),
+                version = version + 1
+         WHERE id = $1 AND organization_id = $2"
+    };
+    sqlx::query(sql)
+        .bind(id)
+        .bind(org.as_uuid())
+        .bind(new.sku_id.as_uuid())
+        .bind(new.unit_code.as_str())
+        .bind(new.barcode.as_str())
+        .bind(new.barcode.symbology().as_str())
+        .bind(actor.as_uuid())
+        .execute(&mut *conn)
+        .await
+        .map_err(write_error(CatalogueEntity::Barcode))?;
+    Ok(())
+}
+
+async fn write_alias(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    actor: UserId,
+    id: Uuid,
+    new: &NewAlias,
+    insert: bool,
+) -> AppResult<()> {
+    let owner = |kind: AliasOwner| (new.owner_type == kind).then_some(new.owner_id);
+    let sql = if insert {
+        "INSERT INTO aliases (id, organization_id, owner_type, ingredient_id, brand_id,
+                              product_id, sku_id, alias, normalized_alias, source,
+                              created_by, updated_by)
+         VALUES ($1, $2, $3::alias_owner, $4, $5, $6, $7, $8, $9, $10::alias_source, $11, $11)"
+    } else {
+        "UPDATE aliases SET owner_type = $3::alias_owner, ingredient_id = $4, brand_id = $5,
+                product_id = $6, sku_id = $7, alias = $8, normalized_alias = $9,
+                source = $10::alias_source, updated_by = $11, updated_at = now(),
+                version = version + 1
+         WHERE id = $1 AND organization_id = $2"
+    };
+    sqlx::query(sql)
+        .bind(id)
+        .bind(org.as_uuid())
+        .bind(new.owner_type.as_str())
+        .bind(owner(AliasOwner::Ingredient))
+        .bind(owner(AliasOwner::Brand))
+        .bind(owner(AliasOwner::Product))
+        .bind(owner(AliasOwner::Sku))
+        .bind(&new.alias)
+        .bind(&new.normalized_alias)
+        .bind(new.source.as_str())
+        .bind(actor.as_uuid())
+        .execute(&mut *conn)
+        .await
+        .map_err(write_error(CatalogueEntity::Alias))?;
+    Ok(())
+}
+
 /// Inserts or replaces a draft's row(s); returns the identity key where the kind has one.
 async fn write_draft(
     conn: &mut PgConnection,
@@ -847,18 +1113,19 @@ async fn write_draft(
             Some(write_product(conn, org, actor, id, new, insert).await?)
         }
         CatalogueDraft::Sku(new) => Some(write_sku(conn, org, actor, id, new, insert).await?),
+        CatalogueDraft::SkuUom(new) => {
+            write_sku_uom(conn, org, actor, id, new, insert).await?;
+            None
+        }
+        CatalogueDraft::Barcode(new) => {
+            write_barcode(conn, org, actor, id, new, insert).await?;
+            None
+        }
+        CatalogueDraft::Alias(new) => {
+            write_alias(conn, org, actor, id, new, insert).await?;
+            None
+        }
     })
-}
-
-fn record_ref(entity: CatalogueEntity, id: Uuid) -> RecordRef {
-    match entity {
-        CatalogueEntity::Ingredient => RecordRef::Ingredient(IngredientId::from_uuid(id)),
-        CatalogueEntity::Manufacturer => RecordRef::Manufacturer(ManufacturerId::from_uuid(id)),
-        CatalogueEntity::Brand => RecordRef::Brand(BrandId::from_uuid(id)),
-        CatalogueEntity::Formulation => RecordRef::Formulation(FormulationId::from_uuid(id)),
-        CatalogueEntity::Product => RecordRef::Product(ProductId::from_uuid(id)),
-        CatalogueEntity::Sku => RecordRef::Sku(SkuId::from_uuid(id)),
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1023,6 +1290,29 @@ async fn unapproved_parents(
             "SELECT 'product' FROM skus s JOIN products p ON p.id = s.product_id
              WHERE s.id = $1 AND p.status <> 'approved'"
         }
+        CatalogueEntity::SkuUom => {
+            "SELECT 'sku' FROM sku_uoms u JOIN skus s ON s.id = u.sku_id
+             WHERE u.id = $1 AND s.status <> 'approved'"
+        }
+        // The unit a barcode is printed on needs an approved version (the base unit too).
+        CatalogueEntity::Barcode => {
+            "SELECT 'sku_uom' FROM barcodes b
+             WHERE b.id = $1 AND NOT EXISTS (
+                 SELECT 1 FROM sku_uoms u
+                 WHERE u.sku_id = b.sku_id AND u.unit_code = b.unit_code
+                   AND u.status = 'approved')"
+        }
+        CatalogueEntity::Alias => {
+            "SELECT a.owner_type::text FROM aliases a
+             WHERE a.id = $1 AND NOT EXISTS (
+                 SELECT 1 FROM ingredients WHERE id = a.ingredient_id AND status = 'approved'
+                 UNION ALL
+                 SELECT 1 FROM brands WHERE id = a.brand_id AND status = 'approved'
+                 UNION ALL
+                 SELECT 1 FROM products WHERE id = a.product_id AND status = 'approved'
+                 UNION ALL
+                 SELECT 1 FROM skus WHERE id = a.sku_id AND status = 'approved')"
+        }
     };
     let names: Vec<String> = sqlx::query_scalar(sql)
         .bind(id)
@@ -1073,6 +1363,92 @@ fn past_tense(action: ReviewAction) -> &'static str {
     }
 }
 
+/// Review steps that the database refuses for a business reason.
+fn review_error(e: sqlx::Error) -> AppError {
+    match constraint(&e) {
+        Some((c, name)) if c == UNIQUE_VIOLATION && name == "barcodes_active_key" => {
+            duplicate_barcode()
+        }
+        // Raised at commit (deferred): the unit's last approved version still has barcodes.
+        Some((c, name)) if c == CHECK_VIOLATION && name == "sku_uoms_keep_barcoded_units" => {
+            AppError::Precondition {
+                code: "UNIT_IN_USE",
+                message: "approved barcodes are on this unit: deactivate them first, or \
+                          approve a new version of the unit"
+                    .into(),
+            }
+        }
+        _ => db(e),
+    }
+}
+
+/// Approving a unit version retires the approved one it replaces, in the same transaction,
+/// with its own review row and audit event. Only one version per unit is in use.
+async fn retire_superseded_unit(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    actor: UserId,
+    unit: &SkuUom,
+) -> AppResult<()> {
+    let org = meta.organization_id;
+    let old: Option<(Uuid, i32)> = sqlx::query_as(
+        "SELECT id, conversion_version FROM sku_uoms
+         WHERE organization_id = $1 AND sku_id = $2 AND unit_code = $3 AND status = 'approved'
+         FOR UPDATE",
+    )
+    .bind(org.as_uuid())
+    .bind(unit.sku_id.as_uuid())
+    .bind(&unit.unit_code)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let Some((old_id, old_version)) = old else {
+        return Ok(());
+    };
+    let comment = format!(
+        "superseded by version {} ({})",
+        unit.conversion_version, unit.id
+    );
+    sqlx::query(
+        "UPDATE sku_uoms SET status = 'inactive', version = version + 1, updated_at = now()
+         WHERE id = $1",
+    )
+    .bind(old_id)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    sqlx::query(
+        "INSERT INTO catalogue_reviews (id, organization_id, entity, entity_id, action,
+                                        from_status, to_status, actor_user_id, comment)
+         VALUES ($1, $2, 'sku_uom', $3, 'deactivate', 'approved', 'inactive', $4, $5)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(org.as_uuid())
+    .bind(old_id)
+    .bind(actor.as_uuid())
+    .bind(&comment)
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    audit_meta(
+        conn,
+        meta,
+        AuditEntry {
+            action: "catalogue.sku_uom.deactivated",
+            object_type: CatalogueEntity::SkuUom.as_str(),
+            object_id: Some(old_id),
+            reason: Some(&comment),
+            changes: json!({
+                "before": {"status": CatalogueStatus::Approved},
+                "after": {"status": CatalogueStatus::Inactive},
+                "conversion_version": old_version,
+                "superseded_by": unit.id,
+            }),
+        },
+    )
+    .await
+}
+
 // ---------------------------------------------------------------------------
 // Port
 // ---------------------------------------------------------------------------
@@ -1095,7 +1471,7 @@ impl CatalogueStore for PgDirectory {
         if let Some(key) = write_draft(&mut tx, org, actor, id, draft, true).await? {
             refresh_flags(&mut tx, org, entity, id, &key).await?;
         }
-        let record = load_locked(&mut tx, org, record_ref(entity, id)).await?;
+        let record = load_locked(&mut tx, org, RecordRef::new(entity, id)).await?;
         audit_meta(
             &mut tx,
             meta,
@@ -1129,7 +1505,13 @@ impl CatalogueStore for PgDirectory {
         let mut tx = self.pool.begin().await.map_err(db)?;
         let before = load_locked(&mut tx, org, target).await?;
         check_version(before.state().version, expected_version)?;
+        if let (CatalogueRecord::Sku(sku), CatalogueDraft::Sku(new)) = (&before, draft) {
+            decide_base_unit_change(sku.state.status, &sku.base_unit, &new.base_unit)?;
+        }
         ensure_draft(before.state().status)?;
+        if let (CatalogueRecord::SkuUom(unit), CatalogueDraft::SkuUom(new)) = (&before, draft) {
+            ensure_same_unit((unit.sku_id, &unit.unit_code), (new.sku_id, &new.unit_code))?;
+        }
         if let Some(key) = write_draft(&mut tx, org, actor, target.uuid(), draft, false).await? {
             refresh_flags(&mut tx, org, entity, target.uuid(), &key).await?;
         }
@@ -1172,6 +1554,9 @@ impl CatalogueStore for PgDirectory {
         let before = load_locked(&mut tx, org, target).await?;
         let context = review_context(&mut tx, org, &before).await?;
         let outcome = decide_review(&context, request)?;
+        if let (CatalogueRecord::SkuUom(unit), ReviewAction::Approve) = (&before, request.action) {
+            retire_superseded_unit(&mut tx, meta, actor, unit).await?;
+        }
         let refreshed = if request.action == ReviewAction::Approve {
             current_label(&mut tx, org, &before).await?
         } else {
@@ -1204,7 +1589,7 @@ impl CatalogueStore for PgDirectory {
         .bind(refreshed)
         .execute(&mut *tx)
         .await
-        .map_err(db)?;
+        .map_err(review_error)?;
         sqlx::query(
             "INSERT INTO catalogue_reviews (id, organization_id, entity, entity_id, action,
                                             from_status, to_status, actor_user_id, comment)
@@ -1240,7 +1625,7 @@ impl CatalogueStore for PgDirectory {
         )
         .await?;
         complete(&mut tx, meta, &scope, &after).await?;
-        tx.commit().await.map_err(db)?;
+        tx.commit().await.map_err(review_error)?;
         Ok(after)
     }
 
@@ -1258,13 +1643,21 @@ impl CatalogueStore for PgDirectory {
         organization: OrganizationId,
         entity: CatalogueEntity,
         statuses: &[CatalogueStatus],
+        parent: Option<Uuid>,
         page: Page,
     ) -> AppResult<Paged<CatalogueRecord>> {
+        let parent_filter = match (parent, parent_column(entity)) {
+            (None, _) => String::new(),
+            (Some(_), Some(column)) => format!(" AND {column} = $5"),
+            (Some(_), None) => {
+                return Err(AppError::internal(format!("{entity} has no parent filter")));
+            }
+        };
         let mut conn = self.pool.acquire().await.map_err(db)?;
         let rows = sqlx::query(AssertSqlSafe(format!(
             "SELECT {}, {STATE_COLUMNS} FROM {}
              WHERE organization_id = $1 AND status = ANY($2::catalogue_status[])
-               AND ($3::uuid IS NULL OR id > $3)
+               AND ($3::uuid IS NULL OR id > $3){parent_filter}
              ORDER BY id LIMIT $4",
             columns(entity),
             table(entity)
@@ -1273,6 +1666,7 @@ impl CatalogueStore for PgDirectory {
         .bind(statuses.iter().map(|s| s.as_str()).collect::<Vec<_>>())
         .bind(page.after)
         .bind(i64::from(page.limit) + 1)
+        .bind(parent)
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
@@ -1289,6 +1683,51 @@ impl CatalogueStore for PgDirectory {
             None
         };
         Ok(Paged { items, next_cursor })
+    }
+
+    async fn approved_unit(
+        &self,
+        organization: OrganizationId,
+        sku: SkuId,
+        unit: &UnitCode,
+    ) -> AppResult<Option<ApprovedUnit>> {
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        // One snapshot: the version read is the one in use with the base unit read.
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let base_unit: Option<String> = sqlx::query_scalar(
+            "SELECT base_unit FROM skus
+             WHERE organization_id = $1 AND id = $2 AND status = 'approved'",
+        )
+        .bind(organization.as_uuid())
+        .bind(sku.as_uuid())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        let Some(base_unit) = base_unit else {
+            return Ok(None);
+        };
+        let entity = CatalogueEntity::SkuUom;
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {}, {STATE_COLUMNS} FROM sku_uoms
+             WHERE organization_id = $1 AND sku_id = $2 AND unit_code = $3
+               AND status = 'approved'",
+            columns(entity)
+        )))
+        .bind(organization.as_uuid())
+        .bind(sku.as_uuid())
+        .bind(unit.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        match row.map(|r| record_row(entity, &r)).transpose()? {
+            Some(CatalogueRecord::SkuUom(uom)) => Ok(Some(ApprovedUnit { base_unit, uom })),
+            Some(_) => Err(AppError::internal("a sku_uoms row read as another kind")),
+            None => Ok(None),
+        }
     }
 
     async fn list_duplicate_flags(
@@ -1391,6 +1830,30 @@ mod tests {
         }
         assert!(has_identity_key(CatalogueEntity::Sku));
         assert!(!has_identity_key(CatalogueEntity::Brand));
+    }
+
+    #[test]
+    fn only_packaging_lists_have_a_parent_column() {
+        assert_eq!(parent_column(CatalogueEntity::SkuUom), Some("sku_id"));
+        assert_eq!(parent_column(CatalogueEntity::Barcode), Some("sku_id"));
+        assert_eq!(parent_column(CatalogueEntity::Alias), Some("owner_id"));
+        assert_eq!(parent_column(CatalogueEntity::Sku), None);
+        assert!(!has_identity_key(CatalogueEntity::Barcode));
+    }
+
+    #[test]
+    fn barcode_locks_are_per_organization_and_key() {
+        let org = OrganizationId::new();
+        let key = barcode_lock_key(org, "00012345678905");
+        assert_eq!(key, format!("barcode:{org}:00012345678905"));
+        assert_ne!(
+            key,
+            barcode_lock_key(OrganizationId::new(), "00012345678905")
+        );
+        assert_ne!(
+            key,
+            identity_lock_key(org, CatalogueEntity::Barcode, "00012345678905")
+        );
     }
 
     #[test]

@@ -1,19 +1,23 @@
-//! Catalogue request and response shapes (increment 2a).
+//! Catalogue request and response shapes (increments 2a and 2b).
 //!
 //! Requests carry raw text for amounts and vocabularies: the application validates them and
 //! names the exact field on error (`ingredients[1].strength.per_unit`). Unknown fields are
 //! refused, so a typo such as `per_unt` cannot silently drop a denominator.
 
 use medina_application::catalogue::{
-    BrandInput, CatalogueInput, ContentsInput, DeviceAttributesInput, FormulationIngredientInput,
-    FormulationInput, IngredientInput, ManufacturerInput, ProductInput, SkuInput, StrengthInput,
+    AliasInput, BarcodeInput, BrandInput, CatalogueInput, ContentsInput, ConvertedQuantity,
+    DeviceAttributesInput, FormulationIngredientInput, FormulationInput, IngredientInput,
+    ManufacturerInput, ProductInput, SkuInput, SkuUomInput, StrengthInput,
 };
 use medina_application::ports::catalogue::{CatalogueRecord, DuplicateFlag, RecordState};
 use medina_domain::catalogue::classification::{DosageForm, ProductKind, ReleaseType, Route};
 use medina_domain::catalogue::identity::{Contents, DeviceAttributes};
 use medina_domain::catalogue::lifecycle::{CatalogueEntity, CatalogueStatus, DuplicateResolution};
+use medina_domain::catalogue::packaging::{AliasOwner, AliasSource, Symbology, UnitUse};
 use medina_domain::catalogue::strength::{MeasurementUnit, Strength};
-use medina_domain::shared::ids::{BrandId, FormulationId, IngredientId, ManufacturerId, ProductId};
+use medina_domain::shared::ids::{
+    BrandId, FormulationId, IngredientId, ManufacturerId, ProductId, SkuId,
+};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::openapi::schema::{AnyOfBuilder, Object, ObjectBuilder, Schema, Type};
@@ -83,6 +87,33 @@ fn entity_schema() -> Object {
         CatalogueEntity::ALL.iter().map(|v| v.as_str()),
         "Record kind",
     )
+}
+fn symbology_schema() -> Object {
+    text_enum(
+        Symbology::ALL.iter().map(|v| v.as_str()),
+        "gtin8/12/13/14 (digits and GS1 check digit) or internal (1-48 visible ASCII characters)",
+    )
+}
+fn alias_owner_schema() -> Object {
+    text_enum(
+        AliasOwner::ALL.iter().map(|v| v.as_str()),
+        "Kind of record the alias names",
+    )
+}
+fn alias_source_schema() -> Object {
+    text_enum(
+        AliasSource::ALL.iter().map(|v| v.as_str()),
+        "Where the alias came from",
+    )
+}
+fn unit_use_schema() -> Object {
+    text_enum(UnitUse::ALL.iter().map(|v| v.as_str()), "sale or purchase")
+}
+fn default_denominator() -> u64 {
+    1
+}
+fn default_order_multiple() -> u64 {
+    1
 }
 fn resolution_schema() -> Object {
     text_enum(
@@ -210,6 +241,64 @@ pub struct SkuRequest {
     pub contents: Option<ContentsDto>,
 }
 
+/// One unit of a SKU and its exact factor to the base unit: one unit is
+/// `numerator / denominator` base units. A carton of 20 packs of 100 capsules is 2000.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SkuUomRequest {
+    /// An approved SKU.
+    pub sku_id: Uuid,
+    /// A code from the organization's unit list. The SKU's base unit needs a row too
+    /// (numerator 1), which carries its sale rules.
+    #[schema(example = "pack")]
+    pub unit_code: String,
+    /// Base units in one of this unit, 1 to 2147483647.
+    #[schema(example = 100)]
+    pub numerator: u64,
+    /// Must be 1 while base units are discrete (no half tablets). Default 1.
+    #[serde(default = "default_denominator")]
+    #[schema(example = 1)]
+    pub denominator: u64,
+    pub can_sell: bool,
+    pub can_purchase: bool,
+    /// Quantities in this unit must be a multiple of it. Default 1.
+    #[serde(default = "default_order_multiple")]
+    #[schema(example = 1)]
+    pub order_multiple: u64,
+    /// How staff know it, e.g. "carton of 20 packs". Information only.
+    #[schema(example = "pack of 100")]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BarcodeRequest {
+    pub sku_id: Uuid,
+    /// The unit the code is printed on; the SKU must have it.
+    #[schema(example = "pack")]
+    pub unit_code: String,
+    /// As printed; leading zeros are kept.
+    #[schema(example = "4006381333931")]
+    pub barcode: String,
+    #[schema(schema_with = symbology_schema)]
+    pub symbology: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AliasRequest {
+    #[schema(schema_with = alias_owner_schema)]
+    pub owner_type: String,
+    /// The ingredient, brand, product or SKU the alias names.
+    pub owner_id: Uuid,
+    /// 1-200 characters. Unique per owner, ignoring case and punctuation; may repeat across
+    /// owners.
+    #[schema(example = "Amoxy")]
+    pub alias: String,
+    #[schema(schema_with = alias_source_schema)]
+    pub source: String,
+}
+
 /// A create body, parsed in the shape the path's collection names.
 #[derive(Debug, Clone, Serialize)]
 #[serde(untagged)]
@@ -220,12 +309,15 @@ pub enum DraftRequest {
     Formulation(FormulationRequest),
     Product(ProductRequest),
     Sku(SkuRequest),
+    SkuUom(SkuUomRequest),
+    Barcode(BarcodeRequest),
+    Alias(AliasRequest),
 }
 
 const DRAFT_DESCRIPTION: &str = "Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`.";
 
 /// (name, schema) of each draft shape, in collection order.
-fn draft_shapes() -> [(String, RefOr<Schema>); 6] {
+fn draft_shapes() -> [(String, RefOr<Schema>); 9] {
     fn shape<T: ToSchema>() -> (String, RefOr<Schema>) {
         (T::name().into_owned(), T::schema())
     }
@@ -236,6 +328,9 @@ fn draft_shapes() -> [(String, RefOr<Schema>); 6] {
         shape::<FormulationRequest>(),
         shape::<ProductRequest>(),
         shape::<SkuRequest>(),
+        shape::<SkuUomRequest>(),
+        shape::<BarcodeRequest>(),
+        shape::<AliasRequest>(),
     ]
 }
 
@@ -383,6 +478,28 @@ impl From<DraftRequest> for CatalogueInput {
                 presentation: r.presentation,
                 contents: r.contents.map(contents),
             }),
+            DraftRequest::SkuUom(r) => CatalogueInput::SkuUom(SkuUomInput {
+                sku_id: SkuId::from_uuid(r.sku_id),
+                unit_code: r.unit_code,
+                numerator: r.numerator,
+                denominator: r.denominator,
+                can_sell: r.can_sell,
+                can_purchase: r.can_purchase,
+                order_multiple: r.order_multiple,
+                description: r.description,
+            }),
+            DraftRequest::Barcode(r) => CatalogueInput::Barcode(BarcodeInput {
+                sku_id: SkuId::from_uuid(r.sku_id),
+                unit_code: r.unit_code,
+                barcode: r.barcode,
+                symbology: r.symbology,
+            }),
+            DraftRequest::Alias(r) => CatalogueInput::Alias(AliasInput {
+                owner_type: r.owner_type,
+                owner_id: r.owner_id,
+                alias: r.alias,
+                source: r.source,
+            }),
         }
     }
 }
@@ -511,6 +628,57 @@ pub struct SkuDto {
     pub review: ReviewStateDto,
 }
 
+/// One version of a SKU's unit. Superseded versions stay readable as `inactive`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SkuUomDto {
+    pub id: Uuid,
+    pub sku_id: Uuid,
+    #[schema(example = "pack")]
+    pub unit_code: String,
+    /// 1 for the unit's first version; each new factor is the next.
+    pub conversion_version: i32,
+    /// One unit is `numerator / denominator` base units.
+    #[schema(example = 100)]
+    pub numerator: u32,
+    #[schema(example = 1)]
+    pub denominator: u32,
+    pub can_sell: bool,
+    pub can_purchase: bool,
+    pub order_multiple: u32,
+    pub description: Option<String>,
+    #[serde(flatten)]
+    pub review: ReviewStateDto,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BarcodeDto {
+    pub id: Uuid,
+    pub sku_id: Uuid,
+    pub unit_code: String,
+    /// As printed.
+    #[schema(example = "00123")]
+    pub barcode: String,
+    #[schema(schema_with = symbology_schema)]
+    pub symbology: String,
+    /// What a scan is matched on: a valid GTIN as 14 digits, other codes as printed.
+    pub lookup_key: String,
+    #[serde(flatten)]
+    pub review: ReviewStateDto,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AliasDto {
+    pub id: Uuid,
+    #[schema(schema_with = alias_owner_schema)]
+    pub owner_type: String,
+    pub owner_id: Uuid,
+    pub alias: String,
+    #[schema(schema_with = alias_source_schema)]
+    pub source: String,
+    #[serde(flatten)]
+    pub review: ReviewStateDto,
+}
+
 /// Any catalogue record; `entity` says which.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(tag = "entity", rename_all = "snake_case")]
@@ -521,6 +689,9 @@ pub enum CatalogueRecordDto {
     Formulation(FormulationDto),
     Product(ProductDto),
     Sku(SkuDto),
+    SkuUom(SkuUomDto),
+    Barcode(BarcodeDto),
+    Alias(AliasDto),
 }
 
 fn strength_dto(s: &Strength) -> StrengthDto {
@@ -608,6 +779,74 @@ impl From<CatalogueRecord> for CatalogueRecordDto {
                 display_label: r.display_label,
                 review: r.state.into(),
             }),
+            CatalogueRecord::SkuUom(r) => Self::SkuUom(SkuUomDto {
+                id: r.id.as_uuid(),
+                sku_id: r.sku_id.as_uuid(),
+                unit_code: r.unit_code,
+                conversion_version: r.conversion_version,
+                numerator: r.numerator,
+                denominator: r.denominator,
+                can_sell: r.can_sell,
+                can_purchase: r.can_purchase,
+                order_multiple: r.order_multiple,
+                description: r.description,
+                review: r.state.into(),
+            }),
+            CatalogueRecord::Barcode(r) => Self::Barcode(BarcodeDto {
+                id: r.id.as_uuid(),
+                sku_id: r.sku_id.as_uuid(),
+                unit_code: r.unit_code,
+                barcode: r.barcode,
+                symbology: r.symbology.as_str().to_owned(),
+                lookup_key: r.lookup_key,
+                review: r.state.into(),
+            }),
+            CatalogueRecord::Alias(r) => Self::Alias(AliasDto {
+                id: r.id.as_uuid(),
+                owner_type: r.owner_type.as_str().to_owned(),
+                owner_id: r.owner_id,
+                alias: r.alias,
+                source: r.source.as_str().to_owned(),
+                review: r.state.into(),
+            }),
+        }
+    }
+}
+
+/// A quantity converted exactly to base units.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ConversionDto {
+    pub sku_id: Uuid,
+    #[schema(example = "pack")]
+    pub unit_code: String,
+    #[schema(schema_with = unit_use_schema)]
+    pub unit_use: String,
+    #[schema(example = 10)]
+    pub quantity: u64,
+    /// The unit version used; stock documents will record it.
+    pub conversion_version: i32,
+    #[schema(example = 100)]
+    pub numerator: u32,
+    #[schema(example = 1)]
+    pub denominator: u32,
+    #[schema(example = "capsule")]
+    pub base_unit: String,
+    #[schema(example = 1000)]
+    pub base_quantity: u64,
+}
+
+impl From<ConvertedQuantity> for ConversionDto {
+    fn from(c: ConvertedQuantity) -> Self {
+        Self {
+            sku_id: c.sku_id.as_uuid(),
+            unit_code: c.unit_code,
+            unit_use: c.unit_use.as_str().to_owned(),
+            quantity: c.quantity,
+            conversion_version: c.conversion_version,
+            numerator: c.numerator,
+            denominator: c.denominator,
+            base_unit: c.base_unit,
+            base_quantity: c.base_quantity,
         }
     }
 }
@@ -673,12 +912,12 @@ mod schema_tests {
     }
 
     #[test]
-    fn draft_bodies_are_any_of_the_six_shapes() {
+    fn draft_bodies_are_any_of_the_nine_shapes() {
         let names: Vec<_> = branches::<DraftRequest>()
             .iter()
             .map(|b| b["$ref"].as_str().unwrap_or_default().to_owned())
             .collect();
-        assert_eq!(names.len(), 6);
+        assert_eq!(names.len(), 9);
         assert!(
             names.iter().all(|n| n.starts_with("#/components/schemas/")),
             "{names:?}"
@@ -688,7 +927,7 @@ mod schema_tests {
     #[test]
     fn every_replace_shape_requires_expected_version() {
         let shapes = branches::<ReplaceDraftRequest>();
-        assert_eq!(shapes.len(), 6);
+        assert_eq!(shapes.len(), 9);
         for shape in shapes {
             assert_eq!(shape["additionalProperties"], false, "{shape}");
             assert!(

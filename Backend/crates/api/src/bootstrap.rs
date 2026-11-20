@@ -60,6 +60,7 @@ fn api_v1() -> Router<AppState> {
             "/catalogue/duplicate-flags/{flag_id}/resolve",
             post(catalogue::resolve_flag),
         )
+        .route("/catalogue/conversions", get(catalogue::convert))
         .route(
             "/catalogue/{collection}",
             get(catalogue::list).post(catalogue::create),

@@ -1375,3 +1375,52 @@ async fn packaging_lists_page_within_one_parent(pool: PgPool) {
         assert_eq!(theirs["items"], json!([]), "{theirs}");
     }
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn concurrent_approvals_of_a_new_version_with_one_key_supersede_once(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
+    let sku = approved_sku(&maker, &checker).await;
+    let v1 = approved(&maker, &checker, "uoms", unit(&sku, "pack", 100)).await;
+    let (_, v2) = maker.create("uoms", unit(&sku, "pack", 50)).await;
+    maker.step("uoms", &v2["id"], "submit", json!({})).await;
+
+    let path = format!(
+        "/api/v1/catalogue/uoms/{}/approve",
+        v2["id"].as_str().expect("id")
+    );
+    let calls = (0..8).map(|_| {
+        let (app, token, path) = (w.app.clone(), c.token.clone(), path.clone());
+        async move {
+            Call::post(path)
+                .token(&token)
+                .idempotency("approve-key")
+                .json(json!({}))
+                .send(&app)
+                .await
+        }
+    });
+    let results = join_all(calls).await;
+    let first = results[0].1.clone();
+    for (status, body) in &results {
+        assert_eq!((*status, body), (StatusCode::OK, &first), "{results:?}");
+    }
+    let approvals =
+        "SELECT count(*) FROM catalogue_reviews WHERE entity_id = $1 AND action = 'approve'";
+    assert_eq!(rows(&pool, approvals, &v2).await, 1);
+    let retirements =
+        "SELECT count(*) FROM catalogue_reviews WHERE entity_id = $1 AND action = 'deactivate'";
+    assert_eq!(rows(&pool, retirements, &v1).await, 1);
+    let events = "SELECT count(*) FROM audit_events WHERE object_id = $1";
+    assert_eq!(
+        rows(&pool, events, &v1).await,
+        4,
+        "created, submitted, approved, retired"
+    );
+    assert_eq!(
+        rows(&pool, events, &v2).await,
+        3,
+        "created, submitted, approved"
+    );
+}

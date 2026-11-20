@@ -37,7 +37,7 @@ Status: `todo` → `doing` → `done`. Update this table in the same commit as t
 | 2b.1 | Domain: inventory units, exact conversions, quantum rules | done |
 | 2b.2 | Migration `catalogue_packaging` | done |
 | 2b.3 | Application, infrastructure and API for UOMs, barcodes and aliases. Three more record kinds on 2a's routes (`uoms`, `barcodes`, `aliases`, `?parent_id=`); new versions supersede on approval; `GET /catalogue/conversions`; codes `INVALID_UOM`, `QUANTITY_PRECISION` (422), `DUPLICATE_BARCODE`, `BASE_UNIT_LOCKED`, `UNIT_IN_USE` (409). Review: parent-guard races answer 409 not 500, a barcode waiting on a superseded unit uses the new version, barcodes need an approved SKU | done |
-| 2b.4 | Tests, docs, PR. Eight API tests complete the test standard for units, barcodes and aliases (permissions, other organization, idempotency, racing creates, stale versions, audit, paging); gate met | done |
+| 2b.4 | Tests, docs, PR. Eight API tests complete the test standard for units, barcodes and aliases (permissions, other organization, idempotency, racing creates, stale versions, audit, paging); gate met. Review: concurrent same-key approval of a new unit version | done |
 | 2c.1 | Migration `catalogue_search` (pg_trgm, normalized columns, indexes) | todo |
 | 2c.2 | Normalizer (domain) and ranked search query | todo |
 | 2c.3 | `GET /catalog/search` and tests | todo |

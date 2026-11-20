@@ -7,6 +7,7 @@ pub mod classification;
 pub mod identity;
 pub mod lifecycle;
 pub mod naming;
+pub mod packaging;
 pub mod strength;
 
 use crate::shared::amount::AmountError;

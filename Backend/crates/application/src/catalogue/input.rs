@@ -14,6 +14,7 @@ use medina_domain::catalogue::lifecycle::CatalogueEntity;
 use medina_domain::catalogue::naming::{
     MAX_NAME_CHARS, OriginalLabel, catalogue_text, normalize_name,
 };
+use medina_domain::catalogue::packaging::UnitCode;
 use medina_domain::catalogue::strength::{MeasurementUnit, Strength};
 use medina_domain::shared::amount::PositiveAmount;
 use medina_domain::shared::ids::{BrandId, FormulationId, IngredientId, ManufacturerId, ProductId};
@@ -196,20 +197,9 @@ fn country_code(raw: &str) -> AppResult<String> {
     Ok(code)
 }
 
-/// Inventory unit code until increment 2b adds the unit table: `tablet`, `bottle`…
+/// Inventory unit code (`tablet`, `bottle`…), same format as 2b's unit table.
 fn base_unit(raw: &str) -> AppResult<String> {
-    let unit = raw.trim();
-    let mut chars = unit.chars();
-    let ok = unit.len() <= 30
-        && chars.next().is_some_and(|c| c.is_ascii_lowercase())
-        && chars.all(|c| c.is_ascii_lowercase() || c == '_');
-    if !ok {
-        return Err(AppError::field(
-            "base_unit",
-            "must be a lower-case unit code such as tablet or bottle",
-        ));
-    }
-    Ok(unit.to_owned())
+    Ok(UnitCode::parse("base_unit", raw)?.into())
 }
 
 fn amount(field: String, raw: &str) -> AppResult<PositiveAmount> {

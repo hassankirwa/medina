@@ -66,6 +66,11 @@ Built as `migrations/20261120000001_catalogue_packaging.sql`, documented in the 
 
 Tests: `tests/e2e/tests/packaging_schema.rs` (10) and one API test in `catalogue.rs`.
 
+**Review (2026-11-20).** Two findings, both confirmed with a probe first; fixed in migration `20261120000002_packaging_unit_barcodes.sql` (the first was already pushed).
+1. An approved barcode could be left on a unit with no approved version: retiring the unit was not checked, and barcode approval read the unit without a lock, so a concurrent retirement slipped past. A scan would then find a unit with no conversion. Barcode approval now locks the unit version (`FOR SHARE`), and a deferred constraint trigger refuses, at commit, retiring the last approved version of a unit that has approved barcodes. Replacing a version (retire old, approve new) in one transaction still works.
+2. The alias approval guard was tested only for ingredient owners; removing the brand, product or SKU check went unnoticed. A test now covers each owner kind.
+Three tests added (13 in `packaging_schema.rs`), including a two-transaction race that fails without the lock. Six mutations each fail a test.
+
 ## Step 2b.3: application, infrastructure, API
 | Route | Permission |
 | --- | --- |

@@ -643,3 +643,142 @@ async fn references_stay_inside_one_organization(pool: PgPool) {
         "an alias of another organization's SKU",
     );
 }
+
+// 2b.2 review: an approved barcode always has an approved unit version to convert with.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_barcoded_unit_keeps_an_approved_version(pool: PgPool) {
+    let db = Db::new(pool).await;
+    let sku = db.approved_sku().await;
+    let v1 = db.uom(sku, "pack", 100, 1, 1).await.unwrap();
+    db.approve("sku_uoms", v1).await.unwrap();
+    let code = db
+        .barcode(sku, "pack", "036000291452", "gtin12")
+        .await
+        .unwrap();
+    db.approve("barcodes", code).await.unwrap();
+    assert_refused(
+        db.deactivate("sku_uoms", v1).await,
+        "retiring the only version of a barcoded unit",
+    );
+
+    // Replacing the version in one transaction is fine: the check runs at commit.
+    let v2 = db.uom(sku, "pack", 50, 1, 2).await.unwrap();
+    db.submit("sku_uoms", v2).await.unwrap();
+    let mut tx = db.pool.begin().await.unwrap();
+    for sql in [
+        format!("UPDATE sku_uoms SET status = 'inactive' WHERE id = '{v1}'"),
+        format!(
+            "UPDATE sku_uoms SET status = 'approved', approved_by = '{}', approved_at = now()
+             WHERE id = '{v2}'",
+            db.checker
+        ),
+    ] {
+        sqlx::query(AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    // Once the barcode is retired, the unit may be retired too.
+    db.deactivate("barcodes", code).await.unwrap();
+    db.deactivate("sku_uoms", v2).await.unwrap();
+}
+
+// Without the lock, the deactivation commits before the barcode and checks nothing.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_unit_retired_while_a_barcode_is_approved_waits_and_is_refused(pool: PgPool) {
+    let db = Db::new(pool).await;
+    let sku = db.approved_sku().await;
+    let pack = db.uom(sku, "pack", 100, 1, 1).await.unwrap();
+    db.approve("sku_uoms", pack).await.unwrap();
+    let code = db
+        .barcode(sku, "pack", "036000291452", "gtin12")
+        .await
+        .unwrap();
+    db.submit("barcodes", code).await.unwrap();
+
+    let mut approving = db.pool.begin().await.unwrap();
+    sqlx::query(AssertSqlSafe(format!(
+        "UPDATE barcodes SET status = 'approved', approved_by = '{}', approved_at = now()
+         WHERE id = '{code}'",
+        db.checker
+    )))
+    .execute(&mut *approving)
+    .await
+    .unwrap();
+
+    let pool = db.pool.clone();
+    let retiring = tokio::spawn(async move {
+        let mut tx = pool.begin().await?;
+        sqlx::query(AssertSqlSafe(format!(
+            "UPDATE sku_uoms SET status = 'inactive' WHERE id = '{pack}'"
+        )))
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await
+    });
+    // Give the deactivation time to reach the lock (or, without it, to commit).
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    approving.commit().await.unwrap();
+
+    assert_refused(
+        retiring.await.unwrap(),
+        "retiring a unit while its barcode is being approved",
+    );
+    assert_eq!(
+        db.scalar(&format!(
+            "SELECT b.status || '/' || u.status FROM barcodes b JOIN sku_uoms u ON u.id = '{pack}'
+             WHERE b.id = '{code}'"
+        ))
+        .await,
+        "approved/approved"
+    );
+}
+
+// The approval guard covers every kind of alias owner, not only ingredients.
+#[sqlx::test(migrations = "../../migrations")]
+async fn every_alias_owner_must_be_approved_first(pool: PgPool) {
+    let db = Db::new(pool).await;
+    let brand = db.named("brands", "Synthetic Brand").await;
+    let manufacturer = db.named("manufacturers", "Synthetic Maker").await;
+    let product = db
+        .insert(&format!(
+            "INSERT INTO products (id, organization_id, product_kind, manufacturer_id, name,
+                 display_label, identity_key, created_by, updated_by)
+             VALUES ('{{id}}', '{{org}}', 'other', '{manufacturer}', 'Synthetic Gloves',
+                 'Synthetic Gloves', 'key-{{id}}', '{{maker}}', '{{maker}}')"
+        ))
+        .await
+        .unwrap();
+    let sku = db.sku(db.approved_product().await, "piece").await.unwrap();
+    for (owner_type, owners, table, id) in [
+        (
+            "brand",
+            format!("NULL, '{brand}', NULL, NULL"),
+            "brands",
+            brand,
+        ),
+        (
+            "product",
+            format!("NULL, NULL, '{product}', NULL"),
+            "products",
+            product,
+        ),
+        ("sku", format!("NULL, NULL, NULL, '{sku}'"), "skus", sku),
+    ] {
+        let alias = db
+            .alias(owner_type, &owners, "Synthetic Nickname")
+            .await
+            .unwrap();
+        assert_refused(
+            db.approve("aliases", alias).await,
+            &format!("an alias of a draft {owner_type}"),
+        );
+        if table == "products" {
+            db.approve("manufacturers", manufacturer).await.unwrap();
+        }
+        db.approve(table, id).await.unwrap();
+        db.approve_as("aliases", alias, db.checker).await.unwrap();
+    }
+}

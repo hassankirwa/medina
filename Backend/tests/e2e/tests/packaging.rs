@@ -715,3 +715,663 @@ async fn an_approval_whose_unit_is_retired_meanwhile_is_a_conflict(pool: PgPool)
         .await;
     assert_eq!(after["status"], "in_review", "{after}");
 }
+
+// ---------------------------------------------------------------------------
+// 2b.4: permissions, isolation, idempotency, versions, audit, races and paging
+// ---------------------------------------------------------------------------
+
+async fn join_all<F: std::future::Future + Send + 'static>(
+    futures: impl Iterator<Item = F>,
+) -> Vec<F::Output>
+where
+    F::Output: Send + 'static,
+{
+    // Spawned, so the requests overlap.
+    let handles: Vec<_> = futures.map(tokio::spawn).collect();
+    let mut out = vec![];
+    for h in handles {
+        out.push(h.await.expect("task"));
+    }
+    out
+}
+
+/// A create with a chosen idempotency key.
+fn create_with<'a>(user: &'a TestUser, collection: &str, key: &str, body: Value) -> Call<'a> {
+    Call::post(format!("/api/v1/catalogue/{collection}"))
+        .token(&user.token)
+        .idempotency(key)
+        .json(body)
+}
+
+fn barcode_body(sku: &Value, text: &str, symbology: &str) -> Value {
+    json!({"sku_id": sku["id"], "unit_code": "pack", "barcode": text, "symbology": symbology})
+}
+
+fn alias_body(sku: &Value, alias: &str) -> Value {
+    json!({"owner_type": "sku", "owner_id": sku["id"], "alias": alias, "source": "staff"})
+}
+
+/// `sql` counted for `record`'s ID.
+async fn rows(pool: &PgPool, sql: &'static str, record: &Value) -> i64 {
+    sqlx::query_scalar(sql)
+        .bind(uuid_of(record))
+        .fetch_one(pool)
+        .await
+        .expect("count")
+}
+
+/// Audit actions and actors' emails for one record, in order.
+async fn audit_trail(pool: &PgPool, record: &Value) -> Vec<(String, String)> {
+    sqlx::query_as(
+        "SELECT a.action, u.email FROM audit_events a JOIN users u ON u.id = a.actor_user_id
+         WHERE a.object_id = $1 ORDER BY a.occurred_at, a.id",
+    )
+    .bind(uuid_of(record))
+    .fetch_all(pool)
+    .await
+    .expect("audit")
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn every_packaging_route_checks_its_permission(pool: PgPool) {
+    let w = World::new(pool).await;
+    let admin_user = w.admin("admin@example.test").await;
+    let agent_user = w
+        .user("agent@example.test", &["telesales_agent"], &[w.br_a.id])
+        .await;
+    let (admin, agent) = (
+        As {
+            w: &w,
+            user: &admin_user,
+        },
+        As {
+            w: &w,
+            user: &agent_user,
+        },
+    );
+    // Permission is checked before any lookup, so made-up IDs are enough.
+    let some = json!(uuid::Uuid::new_v4().to_string());
+    let sku = json!({"id": some});
+    let forbidden = |(status, body): (StatusCode, Value), what: &str| {
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::FORBIDDEN, Some("FORBIDDEN")),
+            "{what}: {body}"
+        );
+    };
+    let bodies = [
+        ("uoms", unit(&sku, "pack", 100)),
+        ("barcodes", barcode_body(&sku, "00123", "internal")),
+        ("aliases", alias_body(&sku, "Amoxy caps")),
+    ];
+
+    // No catalogue permission at all: every route is closed.
+    for (collection, body) in &bodies {
+        let id = some.as_str().expect("id");
+        forbidden(admin.get(collection).await, collection);
+        forbidden(
+            admin.get(&format!("{collection}?parent_id={id}")).await,
+            collection,
+        );
+        forbidden(admin.get(&format!("{collection}/{id}")).await, collection);
+        forbidden(
+            admin
+                .get(&format!("{collection}/{id}/duplicate-flags"))
+                .await,
+            collection,
+        );
+        forbidden(admin.create(collection, body.clone()).await, collection);
+        let mut edit = body.clone();
+        edit["expected_version"] = json!(1);
+        forbidden(admin.replace(collection, &some, edit).await, collection);
+        for step in ["submit", "approve", "reject", "deactivate"] {
+            forbidden(
+                admin
+                    .step(collection, &some, step, json!({"comment": "no"}))
+                    .await,
+                step,
+            );
+        }
+
+        // Read-only users may not draft, submit or decide.
+        forbidden(agent.create(collection, body.clone()).await, collection);
+        for step in ["submit", "approve"] {
+            forbidden(agent.step(collection, &some, step, json!({})).await, step);
+        }
+    }
+    forbidden(admin.convert(&sku, "pack", "1", "sale").await, "convert");
+
+    // Converting is a read: the agent gets past the gate to an unknown SKU.
+    let (status, body) = agent.convert(&sku, "pack", "1", "sale").await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("INVALID_UOM")),
+        "{body}"
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn another_organization_finds_none_of_our_packaging(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
+    let other = [w.other_branch.id];
+    let (om, oc) = (
+        w.user_in(
+            &w.other_org,
+            "outsider@example.test",
+            &["catalogue_steward"],
+            &other,
+        )
+        .await,
+        w.user_in(
+            &w.other_org,
+            "outsider2@example.test",
+            &["catalogue_steward"],
+            &other,
+        )
+        .await,
+    );
+    let (outsider, outsider_checker) = (As { w: &w, user: &om }, As { w: &w, user: &oc });
+
+    let sku = approved_sku(&maker, &checker).await;
+    let pack = approved(&maker, &checker, "uoms", unit(&sku, "pack", 100)).await;
+    let gtin = barcode_body(&sku, "4006381333931", "gtin13");
+    let barcode = approved(&maker, &checker, "barcodes", gtin.clone()).await;
+    let alias = approved(&maker, &checker, "aliases", alias_body(&sku, "Amoxy caps")).await;
+
+    let not_found = |(status, body): (StatusCode, Value), what: &str| {
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::NOT_FOUND, Some("NOT_FOUND")),
+            "{what}: {body}"
+        );
+    };
+    let sku_id = sku["id"].as_str().expect("id");
+    for (collection, record, body) in [
+        ("uoms", &pack, unit(&sku, "pack", 100)),
+        ("barcodes", &barcode, gtin.clone()),
+        ("aliases", &alias, alias_body(&sku, "Amoxy caps")),
+    ] {
+        let path = format!("{collection}/{}", record["id"].as_str().expect("id"));
+        not_found(outsider.get(&path).await, collection);
+        not_found(
+            outsider.get(&format!("{path}/duplicate-flags")).await,
+            collection,
+        );
+        not_found(
+            outsider
+                .step(
+                    collection,
+                    &record["id"],
+                    "deactivate",
+                    json!({"comment": "mine now"}),
+                )
+                .await,
+            collection,
+        );
+        let mut edit = body.clone();
+        edit["expected_version"] = record["version"].clone();
+        not_found(
+            outsider.replace(collection, &record["id"], edit).await,
+            collection,
+        );
+        // Our SKU is no SKU to them.
+        not_found(outsider.create(collection, body).await, collection);
+        let (_, page) = outsider.get(collection).await;
+        assert_eq!(page["items"], json!([]), "{collection}");
+        let (_, page) = outsider
+            .get(&format!("{collection}?parent_id={sku_id}"))
+            .await;
+        assert_eq!(page["items"], json!([]), "{collection}");
+    }
+    let (status, body) = outsider.convert(&sku, "pack", "1", "sale").await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("INVALID_UOM")),
+        "{body}"
+    );
+
+    // Barcodes are unique per organization: theirs may carry the same code, approved too.
+    let their_sku = approved_sku(&outsider, &outsider_checker).await;
+    approved(
+        &outsider,
+        &outsider_checker,
+        "uoms",
+        unit(&their_sku, "pack", 100),
+    )
+    .await;
+    let theirs = approved(
+        &outsider,
+        &outsider_checker,
+        "barcodes",
+        barcode_body(&their_sku, "4006381333931", "gtin13"),
+    )
+    .await;
+    assert_eq!(
+        (&theirs["status"], &theirs["lookup_key"]),
+        (&json!("approved"), &barcode["lookup_key"]),
+        "{theirs}"
+    );
+    let (status, _) = maker
+        .get(&format!("barcodes/{}", barcode["id"].as_str().expect("id")))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn packaging_creates_and_steps_replay_by_key(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
+    let sku = approved_sku(&maker, &checker).await;
+    approved(&maker, &checker, "uoms", unit(&sku, "pack", 100)).await;
+
+    for (collection, body, changed, table) in [
+        (
+            "uoms",
+            unit(&sku, "box", 1_000),
+            unit(&sku, "box", 500),
+            "SELECT count(*) FROM sku_uoms WHERE sku_id = $1",
+        ),
+        (
+            "barcodes",
+            barcode_body(&sku, "00123", "internal"),
+            barcode_body(&sku, "00124", "internal"),
+            "SELECT count(*) FROM barcodes WHERE sku_id = $1",
+        ),
+        (
+            "aliases",
+            alias_body(&sku, "Amoxy caps"),
+            alias_body(&sku, "Amoxil caps"),
+            "SELECT count(*) FROM aliases WHERE sku_id = $1",
+        ),
+    ] {
+        let before = rows(&pool, table, &sku).await;
+        let key = format!("create-{collection}");
+        let (status, first) = create_with(&m, collection, &key, body.clone())
+            .send(&w.app)
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{first}");
+        let (status, again) = create_with(&m, collection, &key, body).send(&w.app).await;
+        assert_eq!(
+            (status, &again),
+            (StatusCode::CREATED, &first),
+            "a replay returns the stored record"
+        );
+        let (status, body) = create_with(&m, collection, &key, changed)
+            .send(&w.app)
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::CONFLICT, Some("IDEMPOTENCY_CONFLICT")),
+            "{collection}: {body}"
+        );
+        assert_eq!(rows(&pool, table, &sku).await, before + 1, "{collection}");
+
+        let submit = || {
+            Call::post(format!(
+                "/api/v1/catalogue/{collection}/{}/submit",
+                first["id"].as_str().expect("id")
+            ))
+            .token(&m.token)
+            .idempotency("submit-key")
+            .json(json!({}))
+            .send(&w.app)
+        };
+        let (status, submitted) = submit().await;
+        assert_eq!(status, StatusCode::OK, "{submitted}");
+        let (status, replayed) = submit().await;
+        assert_eq!(
+            (status, &replayed),
+            (StatusCode::OK, &submitted),
+            "{replayed}"
+        );
+        let reviews = "SELECT count(*) FROM catalogue_reviews WHERE entity_id = $1";
+        assert_eq!(rows(&pool, reviews, &first).await, 1, "{collection}");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn concurrent_packaging_creates_with_one_key_make_one_record(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
+    let sku = approved_sku(&maker, &checker).await;
+    approved(&maker, &checker, "uoms", unit(&sku, "pack", 100)).await;
+
+    for (collection, body, table) in [
+        (
+            "uoms",
+            unit(&sku, "carton", 2_000),
+            "SELECT count(*) FROM sku_uoms WHERE sku_id = $1 AND unit_code = 'carton'",
+        ),
+        (
+            "barcodes",
+            barcode_body(&sku, "4006381333931", "gtin13"),
+            "SELECT count(*) FROM barcodes WHERE sku_id = $1",
+        ),
+        (
+            "aliases",
+            alias_body(&sku, "Amoxy caps"),
+            "SELECT count(*) FROM aliases WHERE sku_id = $1",
+        ),
+    ] {
+        let calls = (0..8).map(|_| {
+            let (app, token, body) = (w.app.clone(), m.token.clone(), body.clone());
+            let path = format!("/api/v1/catalogue/{collection}");
+            async move {
+                Call::post(path)
+                    .token(&token)
+                    .idempotency("race-key")
+                    .json(body)
+                    .send(&app)
+                    .await
+            }
+        });
+        let ids: std::collections::HashSet<String> = join_all(calls)
+            .await
+            .into_iter()
+            .map(|(status, body)| {
+                assert_eq!(status, StatusCode::CREATED, "{collection}: {body}");
+                body["id"].as_str().unwrap_or_default().to_owned()
+            })
+            .collect();
+        assert_eq!(
+            ids.len(),
+            1,
+            "every retry returns the same {collection} record"
+        );
+        assert_eq!(rows(&pool, table, &sku).await, 1, "{collection}");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn stewards_racing_on_one_barcode_unit_or_alias_leave_one(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
+    let mut tokens = vec![];
+    for n in 0..4 {
+        let user = w
+            .user(
+                &format!("steward{n}@example.test"),
+                &["catalogue_steward"],
+                &[w.main.id],
+            )
+            .await;
+        user.user_id(&w.app).await;
+        tokens.push(user.token);
+    }
+    let sku = approved_sku(&maker, &checker).await;
+    approved(&maker, &checker, "uoms", unit(&sku, "pack", 100)).await;
+
+    // The same GTIN typed as UPC-A by some and as EAN-13 by others is one code.
+    let races = [
+        (
+            "barcodes",
+            [
+                barcode_body(&sku, "036000291452", "gtin12"),
+                barcode_body(&sku, "0036000291452", "gtin13"),
+            ],
+            "DUPLICATE_BARCODE",
+            "SELECT count(*) FROM barcodes WHERE sku_id = $1",
+        ),
+        (
+            "uoms",
+            [unit(&sku, "box", 1_000), unit(&sku, "box", 500)],
+            "DUPLICATE_CODE",
+            "SELECT count(*) FROM sku_uoms WHERE sku_id = $1 AND unit_code = 'box'",
+        ),
+        (
+            "aliases",
+            [
+                alias_body(&sku, "Amoxy caps"),
+                alias_body(&sku, "AMOXY-CAPS"),
+            ],
+            "DUPLICATE_CODE",
+            "SELECT count(*) FROM aliases WHERE sku_id = $1",
+        ),
+    ];
+    for (collection, bodies, loser, table) in races {
+        let calls = (0..8).map(|n| {
+            let (app, token) = (w.app.clone(), tokens[n % 4].clone());
+            let body = bodies[n % 2].clone();
+            let path = format!("/api/v1/catalogue/{collection}");
+            async move {
+                Call::post(path)
+                    .token(&token)
+                    .idempotency(&format!("race-{n}"))
+                    .json(body)
+                    .send(&app)
+                    .await
+            }
+        });
+        let results = join_all(calls).await;
+        let wins = results
+            .iter()
+            .filter(|(s, _)| *s == StatusCode::CREATED)
+            .count();
+        assert_eq!(wins, 1, "{collection}: {results:?}");
+        for (status, body) in results.iter().filter(|(s, _)| *s != StatusCode::CREATED) {
+            assert_eq!(
+                (*status, code(body)),
+                (StatusCode::CONFLICT, Some(loser)),
+                "{collection}: {body}"
+            );
+        }
+        assert_eq!(rows(&pool, table, &sku).await, 1, "{collection}");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_stale_version_is_refused_for_every_packaging_record(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
+    let sku = approved_sku(&maker, &checker).await;
+    approved(&maker, &checker, "uoms", unit(&sku, "pack", 100)).await;
+
+    let mut box_rules = unit(&sku, "box", 1_000);
+    box_rules["can_sell"] = json!(false);
+    for (collection, body, edited) in [
+        ("uoms", unit(&sku, "box", 1_000), box_rules),
+        (
+            "barcodes",
+            barcode_body(&sku, "00123", "internal"),
+            barcode_body(&sku, "00124", "internal"),
+        ),
+        (
+            "aliases",
+            alias_body(&sku, "Amoxy caps"),
+            alias_body(&sku, "Amoxil caps"),
+        ),
+    ] {
+        let (_, draft) = maker.create(collection, body).await;
+        let mut edit = edited.clone();
+        edit["expected_version"] = draft["version"].clone();
+        let (status, fixed) = maker.replace(collection, &draft["id"], edit.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{collection}: {fixed}");
+        // A second editor working from the first copy.
+        let (status, body) = checker.replace(collection, &draft["id"], edit).await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::CONFLICT, Some("VERSION_CONFLICT")),
+            "{collection}: {body}"
+        );
+        let (_, now) = maker
+            .get(&format!(
+                "{collection}/{}",
+                draft["id"].as_str().expect("id")
+            ))
+            .await;
+        assert_eq!(now["version"], fixed["version"], "{collection}: {now}");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn every_packaging_command_leaves_one_audit_event(pool: PgPool) {
+    let w = World::new(pool.clone()).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
+    let sku = approved_sku(&maker, &checker).await;
+    let by = |action: &str, who: &str| (action.to_owned(), format!("{who}@example.test"));
+
+    // A unit version, replaced by the next: the approval also writes the retirement.
+    let v1 = approved(&maker, &checker, "uoms", unit(&sku, "pack", 100)).await;
+    let (_, v2) = maker.create("uoms", unit(&sku, "pack", 50)).await;
+    let mut edit = unit(&sku, "pack", 60);
+    edit["expected_version"] = v2["version"].clone();
+    maker.replace("uoms", &v2["id"], edit).await;
+    maker.step("uoms", &v2["id"], "submit", json!({})).await;
+    let (status, body) = maker.step("uoms", &v2["id"], "approve", json!({})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    checker.step("uoms", &v2["id"], "approve", json!({})).await;
+    assert_eq!(
+        audit_trail(&pool, &v1).await,
+        vec![
+            by("catalogue.sku_uom.created", "maker"),
+            by("catalogue.sku_uom.submitted", "maker"),
+            by("catalogue.sku_uom.approved", "checker"),
+            by("catalogue.sku_uom.deactivated", "checker"),
+        ]
+    );
+    assert_eq!(
+        audit_trail(&pool, &v2).await,
+        vec![
+            by("catalogue.sku_uom.created", "maker"),
+            by("catalogue.sku_uom.updated", "maker"),
+            by("catalogue.sku_uom.submitted", "maker"),
+            by("catalogue.sku_uom.approved", "checker"),
+        ]
+    );
+
+    // A barcode and an alias: a refused self-approval writes nothing.
+    let (_, barcode) = maker
+        .create("barcodes", barcode_body(&sku, "00123", "internal"))
+        .await;
+    maker
+        .step("barcodes", &barcode["id"], "submit", json!({}))
+        .await;
+    let (status, body) = maker
+        .step("barcodes", &barcode["id"], "approve", json!({}))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::FORBIDDEN, Some("SELF_APPROVAL")),
+        "{body}"
+    );
+    checker
+        .step("barcodes", &barcode["id"], "approve", json!({}))
+        .await;
+    checker
+        .step(
+            "barcodes",
+            &barcode["id"],
+            "deactivate",
+            json!({"comment": "relabelled"}),
+        )
+        .await;
+    assert_eq!(
+        audit_trail(&pool, &barcode).await,
+        vec![
+            by("catalogue.barcode.created", "maker"),
+            by("catalogue.barcode.submitted", "maker"),
+            by("catalogue.barcode.approved", "checker"),
+            by("catalogue.barcode.deactivated", "checker"),
+        ]
+    );
+
+    let (_, alias) = maker
+        .create("aliases", alias_body(&sku, "Amoxy caps"))
+        .await;
+    maker
+        .step("aliases", &alias["id"], "submit", json!({}))
+        .await;
+    let (status, body) = maker
+        .step("aliases", &alias["id"], "approve", json!({}))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::FORBIDDEN, Some("SELF_APPROVAL")),
+        "{body}"
+    );
+    let (status, rejected) = checker
+        .step(
+            "aliases",
+            &alias["id"],
+            "reject",
+            json!({"comment": "too vague"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{rejected}");
+    assert_eq!(
+        audit_trail(&pool, &alias).await,
+        vec![
+            by("catalogue.alias.created", "maker"),
+            by("catalogue.alias.submitted", "maker"),
+            by("catalogue.alias.rejected", "checker"),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn packaging_lists_page_within_one_parent(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
+    let sku = approved_sku(&maker, &checker).await;
+    let other_sku = approved(
+        &maker,
+        &checker,
+        "skus",
+        json!({"product_id": sku["product_id"], "base_unit": "capsule", "presentation": "pack of 30"}),
+    )
+    .await;
+    let codes = ["capsule", "strip", "pack", "box", "carton"];
+    for (unit_code, numerator) in codes.into_iter().zip([1, 10, 100, 1_000, 2_000]) {
+        let (status, body) = maker.create("uoms", unit(&sku, unit_code, numerator)).await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    maker.create("uoms", unit(&other_sku, "pack", 30)).await;
+
+    let parent = sku["id"].as_str().expect("id");
+    let (mut seen, mut pages, mut after) = (vec![], 0, String::new());
+    loop {
+        let (status, page) = maker
+            .get(&format!(
+                "uoms?parent_id={parent}&status=draft&limit=2{after}"
+            ))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        pages += 1;
+        for item in page["items"].as_array().expect("items") {
+            assert_eq!(item["sku_id"], sku["id"], "{item}");
+            seen.push(item["unit_code"].as_str().unwrap_or_default().to_owned());
+        }
+        match page["next_cursor"].as_str() {
+            Some(cursor) => after = format!("&after={cursor}"),
+            None => break,
+        }
+    }
+    assert_eq!((seen, pages), (codes.map(String::from).to_vec(), 3));
+
+    // Barcodes narrow to their SKU and aliases to their owner the same way.
+    for (collection, body) in [
+        ("barcodes", barcode_body(&sku, "00123", "internal")),
+        ("aliases", alias_body(&sku, "Amoxy caps")),
+    ] {
+        maker.create(collection, body).await;
+    }
+    for collection in ["barcodes", "aliases"] {
+        let (_, mine) = maker.get(&format!("{collection}?parent_id={parent}")).await;
+        assert_eq!(mine["items"].as_array().map(Vec::len), Some(1), "{mine}");
+        let (_, theirs) = maker
+            .get(&format!(
+                "{collection}?parent_id={}",
+                other_sku["id"].as_str().expect("id")
+            ))
+            .await;
+        assert_eq!(theirs["items"], json!([]), "{theirs}");
+    }
+}

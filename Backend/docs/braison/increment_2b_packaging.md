@@ -109,5 +109,26 @@ Also fixed in passing, in 2a's code too: a name or alias of 200 characters whose
 - Unapproved alias not visible to telesales.
 - Standard set from the tracker.
 
+**Built (2026-11-20).** 2b.3 already covered the locked base unit, the readable version 1, the duplicate barcode in one organization with `00123` kept, and the hidden alias (`the_base_unit_locks_when_the_sku_leaves_draft`, `a_new_factor_is_a_new_version_and_the_old_one_stays_readable`, `a_barcode_belongs_to_one_active_unit_in_the_organization`, `an_alias_is_searchable_by_operational_users_only_once_approved`). The race, the other organization and the rest of the standard set are added here: eight API tests, each over units, barcodes and aliases:
+
+| Category | Test | What it shows |
+| --- | --- | --- |
+| Permission gates | `every_packaging_route_checks_its_permission` | No catalogue permission: 403 on list (with and without `parent_id`), get, duplicate flags, create, replace, the four steps and conversions. Telesales (read only): 403 on create, submit and approve; conversions open to it. |
+| Organization isolation | `another_organization_finds_none_of_our_packaging` | Another organization's steward gets 404 on get, flags, replace and deactivate, and on creating against our SKU; empty lists, also by our SKU; `INVALID_UOM` converting our SKU. Its own SKU may carry the same GTIN, approved in both organizations. |
+| Idempotency | `packaging_creates_and_steps_replay_by_key` | A replayed create returns the stored record, a changed payload is `IDEMPOTENCY_CONFLICT` and writes nothing; a replayed submit writes one review row. |
+| Idempotency, concurrent | `concurrent_packaging_creates_with_one_key_make_one_record` | Eight overlapping creates with one key make one record. |
+| Concurrency | `stewards_racing_on_one_barcode_unit_or_alias_leave_one` | Eight stewards' creates, half typing the GTIN as UPC-A and half as EAN-13: one 201, the rest `DUPLICATE_BARCODE`. The same for a unit (`DUPLICATE_CODE`, one pending version) and an alias written two ways (`DUPLICATE_CODE`). |
+| Versioning | `a_stale_version_is_refused_for_every_packaging_record` | A second editor with the first copy's `expected_version` gets `VERSION_CONFLICT`; the record keeps the first edit. |
+| Audit, separation of duties | `every_packaging_command_leaves_one_audit_event` | Exactly one event per command with its actor; approving a new unit version also writes the old version's `deactivated` event; a refused self-approval (`SELF_APPROVAL`) writes none. |
+| Pagination | `packaging_lists_page_within_one_parent` | Five units of one SKU page 2 + 2 + 1 in creation order; another SKU's unit is never listed; barcodes and aliases narrow by `parent_id` too. |
+
+Domain and application unit tests, schema tests (`packaging_schema.rs`, 13) and the three race tests from the 2b.3 review cover the other categories. Migration: every database test migrates an empty database; each of 2b's four migrations was applied to the existing dev database (the upgrade path) when it landed, and 2b.4 adds none.
+
+Mutation checks on the new tests: seven, six fail a test: the barcode advisory lock (racing barcodes), the retirement's audit event (audit), the `parent_id` filter (paging and the gate flow), the permission on conversions and on submit (permission gates), and the organization filter on conversions (other organization). The seventh, dropping the organization filter where a unit's SKU is locked, passes because the composite foreign key `(organization_id, sku_id)` refuses the row and the store answers 404 all the same; the database is the backstop there.
+
 ## Gate for 2b
 The synthetic amoxicillin SKU has base unit capsule, pack (100) and carton (2,000) units, a barcode on the pack unit and an approved alias. All of it is reviewed and approved by a second steward; no conversion was rounded.
+
+**Met (2026-11-20)** by `amoxicillin_is_counted_in_capsules_packs_and_cartons`: the four units, the GTIN on the pack and the alias are each approved by the checker, not the maker; 10 packs convert to exactly 1,000 capsules and 12 cartons to 24,000, and 2.5 packs is refused (`QUANTITY_PRECISION`) rather than rounded.
+
+**Left for later (scope notes, not defects):** deactivating a SKU leaves its units and barcodes approved (a barcode on it can no longer be approved, and stock and sales will refuse an inactive SKU); superseded unit versions are readable by stewards only, as other inactive records are.

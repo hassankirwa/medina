@@ -18,3 +18,6 @@
 - **`/health/ready` returns 503 with `schema: N pending migration(s)`:** run `cargo run -p medina-cli -- migrate run`.
 - **`/health/ready` returns 503 with `database: unreachable`:** the DB is down or `DATABASE_URL` is wrong. The API keeps running and recovers once the DB comes back.
 - **Inspect dead-lettered jobs:** `SELECT id, kind, attempts, last_error FROM jobs WHERE status = 'dead';`
+- **Windows: `aws-lc-sys` build fails with "NASM command not found":** NASM is installed but not on the shell's `PATH` (Git Bash/UCRT64 does not always inherit it). Add it for the session with `export PATH="$PATH:/c/Program Files/NASM"`, or set `AWS_LC_SYS_PREBUILT_NASM=1` to use aws-lc's prebuilt objects.
+- **Windows: `check.sh` says `docs/api/openapi.json is stale` with no API change:** Git checked the file out with CRLF line endings (`core.autocrlf=true`) and the generator writes LF. Confirm with `diff <(tr -d '\r' < docs/api/openapi.json) <(tr -d '\r' < /tmp/medina-openapi.json)`; empty output means no real drift.
+- **Windows: API fails to start with `os error 10013` on 127.0.0.1:8080:** the port is reserved by Windows. Set `API_BIND_ADDR=127.0.0.1:8081`, or check `netsh int ipv4 show excludedportrange protocol=tcp`.

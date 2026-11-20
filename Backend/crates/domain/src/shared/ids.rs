@@ -65,6 +65,35 @@ typed_id!(
     AuditEventId
 );
 
+typed_id!(
+    /// Active ingredient (e.g. amoxicillin). Shared by many formulations.
+    IngredientId
+);
+typed_id!(
+    /// Company that makes a product. Not the same as a supplier.
+    ManufacturerId
+);
+typed_id!(
+    /// Commercial brand name. A brand alone never identifies stock.
+    BrandId
+);
+typed_id!(
+    /// Ingredients with exact strengths, dosage form, route and release type.
+    FormulationId
+);
+typed_id!(
+    /// A specific manufacturer's product (branded or generic-labelled).
+    ProductId
+);
+typed_id!(
+    /// Stock-keeping unit: one stocked presentation of a product.
+    SkuId
+);
+typed_id!(
+    /// Possible-duplicate flag between two catalogue records.
+    DuplicateFlagId
+);
+
 #[cfg(test)]
 mod tests {
     use super::*;

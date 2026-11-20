@@ -1,5 +1,7 @@
 //! HTTP request/response shapes. Kept separate from application and database types.
 
+pub mod catalogue;
+
 use medina_application::identity::{BranchAccess, Workspace};
 use medina_application::ports::store::{
     AuditEvent, Branch, Location, Member, MembershipStatus, Organization, Role, UserStatus,

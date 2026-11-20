@@ -2,6 +2,7 @@
 //! Depends on `medina-domain`; infrastructure implements the ports defined here.
 
 pub mod audit;
+pub mod catalogue;
 pub mod context;
 pub mod error;
 pub mod health;

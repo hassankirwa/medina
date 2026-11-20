@@ -103,3 +103,77 @@ UPDATE, DELETE and TRUNCATE are rejected by triggers.
 | request_hash | text | SHA-256 of operation, path target and canonical JSON body |
 | actor_user_id | uuid | The key belongs to this user; another user reusing it gets a conflict |
 | response | jsonb | Stored result, replayed on retry. Null only inside the claiming transaction |
+
+## Catalogue (increment 2a)
+Migrations `20261118000001_catalogue_core.sql`, `…02_catalogue_guards.sql`, `…03_catalogue_store.sql`. Store: `crates/infrastructure/src/postgres/catalogue.rs`. Rules: [ADR 0009](adr/0009-catalogue-identity-and-approval.md). Domain types: `medina_domain::catalogue`.
+
+### Review columns (on ingredients, manufacturers, brands, formulations, products, skus)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| status | catalogue_status | `draft` → `in_review` → `approved` → `inactive`; reject returns to `draft` |
+| version | int | Optimistic-concurrency version |
+| created_by / updated_by | uuid | Drafter and last editor. Makers (who cannot approve) are created_by, submitted_by and every actor of the record's `catalogue.<entity>.created/updated/submitted` audit events |
+| submitted_by / submitted_at | uuid / timestamptz | Required unless `draft`; cleared by reject (earlier submitters stay makers through the audit trail) |
+| approved_by / approved_at | uuid / timestamptz | Required when `approved` or `inactive`; `approved_by <> submitted_by` (CHECK) |
+
+Guards (triggers): every record is inserted as `draft` and status moves only along the lifecycle (`catalogue_transition_allowed`, migration `catalogue_guards`), so an approved record cannot be moved back to draft to unfreeze it; identity columns cannot change once a record leaves `draft`; a record can be approved (by update or insert) only when its parents are approved; a formulation needs at least one ingredient to be approved.
+
+### ingredients, manufacturers
+| Column | Type | Meaning |
+| --- | --- | --- |
+| name | text | Display name, 1–200 characters |
+| normalized_name | text | `normalize_name(name)`; unique per organization; frozen after draft |
+| country_code | text | Manufacturers only: optional ISO 3166-1 alpha-2 |
+
+### brands
+| Column | Type | Meaning |
+| --- | --- | --- |
+| name / normalized_name | text | As above |
+| manufacturer_id | uuid, nullable | Brand owner when known. Unique (organization, normalized_name, manufacturer_id), NULLs equal |
+
+### formulations
+| Column | Type | Meaning |
+| --- | --- | --- |
+| dosage_form / route / release_type | enums | `dosage_form`, `administration_route`, `release_type` |
+| display_label | text | Generated, e.g. "Amoxicillin 500 mg + Clavulanic acid 125 mg tablet" |
+| identity_key | text | `FormulationIdentity::key()`. Not unique: equal keys raise a duplicate flag |
+
+### formulation_ingredients
+One row per active ingredient (PK formulation_id, ingredient_id). Editable only while the formulation is a draft; the guard locks the formulation row (`FOR SHARE`), so a row cannot be added while a submit is committing.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| amount, unit | exact_amount, measurement_unit | Strength, e.g. 250 mg |
+| per_amount, per_unit | exact_amount, measurement_unit | Optional denominator, e.g. per 5 ml. Both or neither; mcg/mg/g/ml only; none for percent |
+| position | smallint | Entered order, 1–20, unique per formulation; labels print in this order. Defaults to last when omitted |
+
+`exact_amount` is a domain over unbounded `numeric`: > 0, < 10^12, at most 6 decimals. Excess precision is refused rather than rounded (a `numeric(18,6)` column would round silently).
+
+### products
+| Column | Type | Meaning |
+| --- | --- | --- |
+| product_kind | product_kind | `medicine` ⇔ formulation_id set; `device` ⇔ device_attributes set; `other` has neither |
+| formulation_id / manufacturer_id / brand_id | uuid | Composite FKs inside the organization; manufacturer required, brand optional. A brand with a manufacturer must have the product's (trigger `products_brand_manufacturer`, and on brands) |
+| device_attributes | jsonb object | `DeviceAttributes` (capacity, size, gauge, sterile, needle_included) |
+| name | text | Devices and other goods only (`products_name_by_kind`); a medicine is named by its formulation |
+| original_label | text | Source wording kept verbatim (≤ 500) |
+| display_label / identity_key | text | As for formulations. Labels are rebuilt at approval, when parent names are final. A device's key includes its normalized name, since attributes alone do not tell a syringe from gloves |
+
+### skus
+| Column | Type | Meaning |
+| --- | --- | --- |
+| stock_code | bigint | From `sku_stock_code_seq`, unique per organization, shown as `SKU-000123`; never reused |
+| base_unit | text | Base stock unit code (`tablet`, `bottle`…). Becomes a FK to `inventory_units` in 2b |
+| presentation | text | e.g. "Blister of 10" |
+| contents_amount / contents_unit | exact_amount / measurement_unit | Pack contents, information only (60 ml bottle = 1 bottle) |
+| display_label / identity_key | text | As above |
+
+### catalogue_reviews (append-only)
+Every submit, approve, reject and deactivate: entity, entity_id, action, from/to status, actor, comment. Action, from and to must match a lifecycle transition. `reject` and `deactivate` require a comment. UPDATE, DELETE and TRUNCATE are rejected by triggers.
+
+### catalogue_duplicate_flags
+| Column | Type | Meaning |
+| --- | --- | --- |
+| entity, entity_id, candidate_id | | The record and the existing record it may duplicate (unique per pair, never itself) |
+| reason | text | `same_identity`: raised on the new or edited record against existing records with the same identity key. Only flags on a record (open or `duplicate`) block its approval; flags whose keys no longer match are removed when a draft is edited. Any writer raising flags must first take `pg_advisory_xact_lock(hashtextextended('catalogue-identity:<org>:<entity>:<identity_key>', 0))`, so concurrent twins see each other |
+| resolution | duplicate_resolution | `open`, `not_duplicate` or `duplicate`; resolver and time set iff not `open`. Answered once: a trigger (`20261119000001`) refuses any update to an answered flag. A wrong `duplicate` is undone by drafting the record again, which raises a fresh flag. Editing a draft's identity away and back also drops an answered flag and raises a fresh `open` one; the earlier answer stays in the audit trail |

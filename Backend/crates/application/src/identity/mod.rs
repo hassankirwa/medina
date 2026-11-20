@@ -54,6 +54,29 @@ impl Principal {
         Ok(self.access.require_at(permission, branch)?)
     }
 
+    /// A principal with the given access, for use-case unit tests.
+    #[cfg(test)]
+    pub(crate) fn for_tests(access: Access) -> Self {
+        Self {
+            user_id: UserId::new(),
+            email: "tester@example.test".into(),
+            display_name: "Tester".into(),
+            organization: Organization {
+                id: OrganizationId::new(),
+                code: "TEST".into(),
+                name: "Test".into(),
+                active: true,
+            },
+            membership_id: MembershipId::new(),
+            roles: Vec::new(),
+            access,
+            issuer: "https://idp.example.test".into(),
+            session_id: None,
+            token_expires_at: OffsetDateTime::UNIX_EPOCH,
+            stored_working_branch: None,
+        }
+    }
+
     /// Command metadata for a write by this principal.
     pub fn command(
         &self,

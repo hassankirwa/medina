@@ -1,0 +1,253 @@
+//! Synthetic personas for mock mode and tests. Names, emails and branches are
+//! invented; permissions follow Backend/docs/access_model.md.
+
+import type { Branch, Me } from "../api/client";
+
+const ORG = {
+  id: "00000000-0000-4000-8000-000000000001",
+  code: "MEDINA",
+  name: "Medina Remedies (synthetic)",
+};
+const T = "2026-11-01T08:00:00Z";
+
+export const branches: Record<"main" | "mombasa" | "kisumu", Branch> = {
+  main: {
+    id: "00000000-0000-4000-8000-0000000000b1",
+    code: "MAIN",
+    name: "Nairobi HQ",
+    kind: "main_warehouse",
+    timezone: "Africa/Nairobi",
+    active: true,
+    version: 1,
+    created_at: T,
+    updated_at: T,
+  },
+  mombasa: {
+    id: "00000000-0000-4000-8000-0000000000b2",
+    code: "MSA",
+    name: "Mombasa branch",
+    kind: "branch",
+    timezone: "Africa/Nairobi",
+    active: true,
+    version: 1,
+    created_at: T,
+    updated_at: T,
+  },
+  kisumu: {
+    id: "00000000-0000-4000-8000-0000000000b3",
+    code: "KSM",
+    name: "Kisumu branch",
+    kind: "branch",
+    timezone: "Africa/Nairobi",
+    active: true,
+    version: 1,
+    created_at: T,
+    updated_at: T,
+  },
+};
+
+const telesales = [
+  "customers.read",
+  "inventory.reserve",
+  "inventory.stock.read",
+  "pricing.quote",
+  "sales.callback.manage",
+  "sales.order.confirm",
+  "sales.order.create",
+];
+const warehouse = [
+  "inventory.batch.read",
+  "inventory.count.post",
+  "inventory.dispatch.post",
+  "inventory.issue.post",
+  "inventory.pick",
+  "inventory.receive.post",
+  "inventory.stock.read",
+  "transfers.dispatch",
+];
+const branchHead = [
+  "customers.manage",
+  "customers.read",
+  "inventory.adjust.post",
+  "inventory.batch.read",
+  "inventory.count.approve",
+  "inventory.count.post",
+  "inventory.stock.read",
+  "inventory.writeoff.post",
+  "pricing.override",
+  "pricing.quote",
+  "sales.callback.manage",
+  "sales.order.approve_exception",
+  "sales.order.confirm",
+  "sales.order.create",
+  "transfers.approve",
+];
+const directorBranch = [
+  "customers.read",
+  "inventory.batch.read",
+  "inventory.count.approve",
+  "inventory.stock.read",
+  "transfers.approve",
+];
+
+export interface Persona {
+  id: string;
+  name: string;
+  email: string;
+  roleLabel: string;
+  /** What the mock `GET /me` answers. */
+  me: Me | { error: "ACCOUNT_NOT_PROVISIONED" | "ACCOUNT_DISABLED" };
+}
+
+function me(
+  id: string,
+  name: string,
+  email: string,
+  roles: string[],
+  orgPerms: string[],
+  access: Array<[Branch, string[]]>,
+  working: Branch | null,
+  allBranches = false,
+): Me {
+  return {
+    user_id: `00000000-0000-4000-8000-0000000000${id}`,
+    email,
+    display_name: name,
+    organization: ORG,
+    roles,
+    organization_permissions: orgPerms,
+    all_branches: allBranches,
+    branches: access.map(([branch, permissions]) => ({ branch, permissions })),
+    working_branch_id: working?.id ?? null,
+  };
+}
+
+export const personas: Persona[] = [
+  {
+    id: "agent",
+    name: "Amina Yusuf",
+    email: "agent.a@medina.test",
+    roleLabel: "Telesales agent · 2 branches, none chosen yet",
+    me: me(
+      "a1",
+      "Amina Yusuf",
+      "agent.a@medina.test",
+      ["telesales_agent"],
+      ["catalogue.read"],
+      [
+        [branches.main, telesales],
+        [branches.mombasa, telesales],
+      ],
+      null,
+    ),
+  },
+  {
+    id: "director",
+    name: "Grace Wanjiku",
+    email: "director@medina.test",
+    roleLabel: "Director · every branch",
+    me: me(
+      "a2",
+      "Grace Wanjiku",
+      "director@medina.test",
+      ["director"],
+      [
+        "accounts.read",
+        "audit.read",
+        "catalogue.read",
+        "identity.user.read",
+        "imports.commit",
+        "planning.suggestion.approve",
+        "procurement.po.approve",
+        "procurement.po.read",
+      ],
+      [
+        [branches.main, directorBranch],
+        [branches.mombasa, directorBranch],
+        [branches.kisumu, directorBranch],
+      ],
+      branches.main,
+      true,
+    ),
+  },
+  {
+    id: "admin",
+    name: "Hassan Kirwa",
+    email: "admin@medina.test",
+    roleLabel: "System administrator · organization only",
+    me: me(
+      "a3",
+      "Hassan Kirwa",
+      "admin@medina.test",
+      ["system_admin"],
+      [
+        "audit.read",
+        "identity.session.revoke",
+        "identity.user.manage",
+        "identity.user.read",
+        "organization.branch.manage",
+      ],
+      [],
+      null,
+    ),
+  },
+  {
+    id: "warehouse",
+    name: "Peter Mwangi",
+    email: "warehouse@medina.test",
+    roleLabel: "Warehouse operator · Nairobi HQ",
+    me: me(
+      "a4",
+      "Peter Mwangi",
+      "warehouse@medina.test",
+      ["warehouse_operator"],
+      ["catalogue.read", "procurement.po.read"],
+      [[branches.main, warehouse]],
+      null,
+    ),
+  },
+  {
+    id: "head",
+    name: "Mary Achieng",
+    email: "head.a@medina.test",
+    roleLabel: "Head of branch · Mombasa",
+    me: me(
+      "a5",
+      "Mary Achieng",
+      "head.a@medina.test",
+      ["branch_manager"],
+      ["catalogue.read"],
+      [[branches.mombasa, branchHead]],
+      branches.mombasa,
+    ),
+  },
+  {
+    id: "steward",
+    name: "Fatma Ali",
+    email: "steward@medina.test",
+    roleLabel: "Catalogue steward",
+    me: me(
+      "a6",
+      "Fatma Ali",
+      "steward@medina.test",
+      ["catalogue_steward"],
+      ["catalogue.approve", "catalogue.draft", "catalogue.read", "imports.approve"],
+      [],
+      null,
+    ),
+  },
+  {
+    id: "outsider",
+    name: "Outside User",
+    email: "outsider@medina.test",
+    roleLabel: "No Medina access (not set up)",
+    me: { error: "ACCOUNT_NOT_PROVISIONED" },
+  },
+  {
+    id: "suspended",
+    name: "Suspended User",
+    email: "suspended@medina.test",
+    roleLabel: "Account suspended",
+    me: { error: "ACCOUNT_DISABLED" },
+  },
+];

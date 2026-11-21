@@ -1,0 +1,157 @@
+import { useNavigate } from "@tanstack/react-router";
+import { Search, SearchX, ShieldQuestion } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { StatusScreen } from "../../components/StatusScreen";
+import { AppShell } from "../../layout/AppShell";
+import { useCurrentMe } from "../me/MeContext";
+import { effectivePermissions } from "../me/access";
+import { ModuleTile } from "./ModuleTile";
+import { matchModules, visibleModules, type ModuleDef } from "./modules";
+
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** "Your workspace": the module grid from "Borderless Medina Workspace Dashboard". */
+export function WorkspacePage() {
+  const me = useCurrentMe();
+  const navigate = useNavigate();
+  const [query, setQuery] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+
+  const available = useMemo(() => visibleModules(effectivePermissions(me)), [me]);
+  const shown = matchModules(available, query);
+
+  // Ctrl K / ⌘ K focuses the search, as the design's hint shows.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        input.current?.focus();
+        input.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  return (
+    <AppShell crumbs={[{ label: "Medina Workspace", to: "/workspace" }]}>
+      <div className="text-center">
+        <h1 className="text-3xl font-extrabold tracking-tight sm:text-5xl">Your workspace</h1>
+        <p className="mt-2 text-lg sm:text-xl">
+          {available.length > 0
+            ? "Choose a module to get started"
+            : `Welcome, ${me.display_name.split(" ")[0]}`}
+        </p>
+      </div>
+
+      {available.length === 0 ? (
+        <div className="glass mx-auto mt-10 max-w-lg px-6 py-8">
+          <StatusScreen icon={ShieldQuestion} tone="warning" title="No modules yet">
+            <p>
+              Your account is set up, but none of your roles open a module
+              {me.working_branch_id ? " at this branch" : ""}.
+            </p>
+            <p className="text-sm text-ink-subtle">
+              Ask your administrator for the access you need.
+            </p>
+          </StatusScreen>
+        </div>
+      ) : (
+        <>
+          <form
+            role="search"
+            className="mx-auto mt-8 max-w-3xl sm:mt-10"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const first = shown[0];
+              if (first) void navigate({ to: "/m/$moduleId", params: { moduleId: first.id } });
+            }}
+          >
+            <label className="glass flex min-h-14 items-center gap-3 rounded-2xl px-4 focus-within:ring-2 focus-within:ring-brand-400">
+              <Search aria-hidden className="size-6 shrink-0 text-ink" />
+              <input
+                ref={input}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => e.key === "Escape" && setQuery("")}
+                placeholder="Search modules…"
+                aria-label="Search modules"
+                className="min-w-0 flex-1 bg-transparent text-lg text-ink outline-none placeholder:text-ink-subtle"
+              />
+              <span
+                aria-hidden
+                className="hidden gap-1 text-sm font-semibold text-ink-muted md:flex"
+              >
+                <kbd className="rounded-md border border-line bg-white px-2 py-0.5">
+                  {isMac ? "⌘" : "Ctrl"}
+                </kbd>
+                <kbd className="rounded-md border border-line bg-white px-2 py-0.5">K</kbd>
+              </span>
+            </label>
+          </form>
+
+          {shown.length === 0 ? (
+            <div className="mx-auto mt-10 max-w-md">
+              <StatusScreen icon={SearchX} title="No module matches">
+                <p>
+                  Nothing matches “{query}”.{" "}
+                  <button type="button" className="link" onClick={() => setQuery("")}>
+                    Show all modules
+                  </button>
+                </p>
+              </StatusScreen>
+            </div>
+          ) : (
+            <>
+              <ModuleGrid
+                label="Modules"
+                modules={shown.filter((m) => m.phase !== "later")}
+                highlightFirst={query.trim() !== ""}
+              />
+              {shown.some((m) => m.phase === "later") && (
+                <section aria-labelledby="later-heading" className="mx-auto mt-12 max-w-5xl">
+                  <h2
+                    id="later-heading"
+                    className="text-center text-sm font-bold tracking-wide text-ink-subtle uppercase"
+                  >
+                    Coming in a later phase
+                  </h2>
+                  <ModuleGrid
+                    label="Later modules"
+                    modules={shown.filter((m) => m.phase === "later")}
+                  />
+                </section>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </AppShell>
+  );
+}
+
+function ModuleGrid({
+  label,
+  modules,
+  highlightFirst = false,
+}: {
+  label: string;
+  modules: ModuleDef[];
+  highlightFirst?: boolean;
+}) {
+  if (modules.length === 0) return null;
+  return (
+    <ul
+      aria-label={label}
+      className="mx-auto mt-8 flex max-w-5xl flex-wrap justify-center gap-y-6 sm:mt-12 sm:gap-y-8"
+    >
+      {/* Flex, not grid: a short last row stays centred, as in the design. */}
+      {modules.map((m, i) => (
+        <li key={m.id} className="w-1/2 px-1.5 sm:w-1/3 lg:w-1/4">
+          <ModuleTile module={m} highlighted={highlightFirst && i === 0} />
+        </li>
+      ))}
+    </ul>
+  );
+}

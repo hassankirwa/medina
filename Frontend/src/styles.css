@@ -1,0 +1,104 @@
+@import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans";
+
+/*
+ * Design tokens sampled from Frontend/assets/Designs (see docs/FRONTEND_PLAN.md §2.2).
+ * Values are provisional until the brand owner confirms them (plan §8, question 1).
+ */
+@theme {
+  --font-sans: "Plus Jakarta Sans Variable", ui-sans-serif, system-ui, sans-serif;
+
+  /* Brand */
+  --color-brand-50: #eef4ff;
+  --color-brand-100: #dce8ff;
+  --color-brand-200: #bcd3fb;
+  --color-brand-300: #8fb3f5;
+  --color-brand-400: #4f86ee;
+  --color-brand-500: #1d5ee6;
+  --color-brand-600: #0b4fd1; /* primary */
+  --color-brand-700: #0a3fa8; /* primary gradient end */
+  --color-brand-800: #0c357f;
+  --color-logo: #2e4fa3;
+  --color-accent: #e53935; /* the red R: use sparingly */
+  --color-accent-50: #fdecec;
+
+  /* Text */
+  --color-ink: #0f1b3d; /* headings */
+  --color-ink-muted: #4a5675; /* body, labels */
+  --color-ink-subtle: #6b7591; /* hints, placeholders */
+
+  /* Status */
+  --color-success: #1f9d55;
+  --color-success-50: #e5f6ea;
+  --color-warning: #b26b00;
+  --color-warning-50: #fff4dc;
+  --color-danger: #d92d20;
+  --color-danger-50: #fdecea;
+  --color-info-50: #e8f0ff;
+
+  /* Surfaces */
+  --color-canvas: #eaf2fe;
+  --color-line: #d6e2f5;
+
+  --radius-card: 1.25rem;
+  --radius-control: 0.75rem;
+
+  --shadow-card: 0 10px 30px -12px rgb(15 27 61 / 0.18), 0 2px 6px -2px rgb(15 27 61 / 0.06);
+  --shadow-tile: 0 12px 24px -10px rgb(10 63 168 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.35);
+  --shadow-tile-hover:
+    0 18px 32px -10px rgb(10 63 168 / 0.65), 0 0 0 6px rgb(29 94 230 / 0.18),
+    inset 0 1px 0 rgb(255 255 255 / 0.4);
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-canvas font-sans text-ink-muted antialiased;
+    min-height: 100dvh;
+  }
+
+  h1,
+  h2,
+  h3 {
+    @apply text-ink;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-500;
+  }
+}
+
+@layer components {
+  /* Frosted card: the main surface in every design. */
+  .glass {
+    @apply rounded-card border border-white/70 bg-white/75 shadow-card backdrop-blur-xl;
+  }
+
+  .btn {
+    @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-control px-5 text-[0.95rem] font-semibold transition select-none disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-primary {
+    @apply bg-gradient-to-b from-brand-500 to-brand-700 text-white shadow-[0_8px_18px_-8px_rgb(10_63_168/0.7)] hover:brightness-110 active:brightness-95;
+  }
+  .btn-outline {
+    @apply border-[1.5px] border-brand-600 bg-white/80 text-brand-700 hover:bg-brand-50;
+  }
+  .btn-ghost {
+    @apply text-brand-700 hover:bg-brand-50;
+  }
+  .btn-danger-outline {
+    @apply border-[1.5px] border-danger bg-white/80 text-danger hover:bg-danger-50;
+  }
+
+  .link {
+    @apply font-semibold text-brand-600 underline-offset-4 hover:text-brand-800 hover:underline;
+  }
+
+  .chip {
+    @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold;
+  }
+}

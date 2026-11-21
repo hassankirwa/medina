@@ -2,6 +2,11 @@
 
 - **Start or stop Postgres and Keycloak:** `docker compose -f deploy/compose.dev.yml up -d --wait` / `down`. Add `-v` to `down` to wipe data, including Keycloak's imported realm.
 - **Keycloak admin console:** http://localhost:8180/admin (`admin` / `admin_dev_only`), realm `medina`. Realm changes made in the console are lost on `down -v`; put lasting ones in `deploy/keycloak/medina-realm.json`. The realm is imported only when it does not already exist.
+- **Medina login theme:** Keycloak serves `deploy/keycloak/themes/medina` (mounted by `compose.dev.yml`; `start-dev` disables theme caching, so edits show on reload). The realm JSON sets it as the login theme, but a Keycloak whose realm was imported before that change keeps the default theme. Set it once with:
+  ```bash
+  docker exec medina-dev-keycloak-1 sh -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password admin_dev_only && /opt/keycloak/bin/kcadm.sh update realms/medina -s loginTheme=medina'
+  ```
+  (or wipe and re-import with `down -v`). After pulling a `compose.dev.yml` change, run `up -d` again so the theme mount is added.
 - **Dev users:** `admin@`, `agent.a@`, `supervisor@`, `warehouse@`, `branch.b@`, `auditor@`, `head.a@`, `head.main@`, `director@`, `outsider@medina.test`, all with password `medina-dev-password`. `outsider` has no Medina access (shows `ACCOUNT_NOT_PROVISIONED`). Run `APP_ENV=development cargo run -p medina-cli -- dev seed` to create the matching Medina organization, branches and invitations.
 - **Get a token for curl** (dev realm only):
   ```bash

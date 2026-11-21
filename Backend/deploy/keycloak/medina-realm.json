@@ -1,6 +1,7 @@
 {
   "realm": "medina",
   "displayName": "Medina Remedies (development)",
+  "loginTheme": "medina",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,

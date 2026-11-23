@@ -2,6 +2,7 @@
 
 pub mod catalogue;
 pub mod identity;
+pub mod imports;
 pub mod jobs;
 pub mod readiness;
 pub mod store;

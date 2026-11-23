@@ -84,6 +84,7 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `identity.user.read` | organization | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `imports.approve` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |
 | `imports.commit` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| `imports.stage` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |
 | `organization.branch.manage` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | `planning.replenishment.run` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |  |
 | `planning.suggestion.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |

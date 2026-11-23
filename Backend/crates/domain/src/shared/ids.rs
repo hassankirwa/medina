@@ -105,6 +105,10 @@ typed_id!(
     /// A search alias of an ingredient, brand, product or SKU.
     AliasId
 );
+typed_id!(
+    /// One staged import file and its raw rows (increment 2d).
+    ImportRunId
+);
 
 #[cfg(test)]
 mod tests {

@@ -70,6 +70,7 @@ permissions! {
     PurchaseOrderApprove => ("procurement.po.approve", Organization),
     ReplenishmentRun => ("planning.replenishment.run", Organization),
     SuggestionApprove => ("planning.suggestion.approve", Organization),
+    ImportStage => ("imports.stage", Organization),
     ImportApprove => ("imports.approve", Organization),
     ImportCommit => ("imports.commit", Organization),
     AccountsRead => ("accounts.read", Organization),

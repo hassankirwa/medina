@@ -226,3 +226,33 @@ At most one approved version (`sku_uoms_one_approved`) and one draft or in-revie
 | source | alias_source | `staff`, `legacy_import` or `supplier` |
 
 Approval needs an approved owner.
+
+## Import staging (increment 2d.R2)
+Migration `20261123000002_import_staging.sql`. Rules: [ADR 0011](adr/0011-catalogue-list-import-and-unverified-manufacturers.md). Reading and limits: `medina_application::imports`; port `medina_application::ports::imports`. Permission `imports.stage` (granted to `catalogue_steward`) stages files and reads staged runs. Nothing here touches the catalogue or stock.
+
+### import_runs
+One uploaded file. A file is identified by its SHA-256: staging the same bytes again in the same organization and kind returns the first run (with its first file name) and writes nothing (`UNIQUE (organization_id, kind, sha256)`; a concurrent second upload waits for the first and then returns it). Audit action `imports.run.staged` (object type `import_run`) with kind, file name, hash, size and row count. Runs are never deleted (`import_runs_kept`); the file columns never change (`import_runs_file_fixed`).
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| kind | import_kind | `catalogue_list` (the client's product list). Later kinds add values |
+| file_name | text | Name as uploaded, 1–255 characters, no folder separators |
+| sha256 | text | Lower-case hex SHA-256 of the bytes as uploaded (a UTF-8 byte-order mark included) |
+| size_bytes | bigint | > 0. The application accepts at most 20 MiB |
+| header | jsonb | The first record's cells, as read (non-empty array). Blank names allowed; a name used twice (ignoring case and surrounding spaces) is refused when reading |
+| row_count | int | Records after the header (the application accepts 1–50,000) |
+| status | import_run_status | `staged` → `parsed` (2d.R3) → `drafted` (2d.R4), forward only (`import_runs_forward`) |
+| version | int | For later status changes by `expected_version` |
+| created_by | uuid | The steward who staged it. Always a user: drafts made from the rows need a maker |
+
+### import_rows (append-only)
+Every record after the header, exactly as read: cells keep their spaces, quoted commas and line breaks; rows may differ in width (at most 200 cells). Blank lines are skipped. No update or delete (`import_rows_append_only`).
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| run_id | uuid | Composite FK (organization_id, run_id) to `import_runs`. Primary key (run_id, row_number) |
+| row_number | int | 1 is the first record after the header |
+| line | int | File line the record starts on (≥ 2), so a reviewer can find it; differs from row_number after blank lines or cells spanning lines |
+| raw_cells | jsonb | Array of the record's cells as strings |
+
+Files are read as UTF-8 CSV (a leading byte-order mark is dropped before reading). Refusals: empty file or no rows after the header (field `file`), `FILE_TOO_LARGE`, `NOT_UTF8` (with the line), `MALFORMED_CSV`, `TOO_MANY_ROWS`, `TOO_MANY_COLUMNS`; a file name with folders or control characters (field `file_name`).

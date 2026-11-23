@@ -1,6 +1,6 @@
 # Implementation status
 
-Current increment: **2 (catalogue and migration staging), in progress; slice 2a merged to `main` (PR #2); slice 2b complete on `braison`, PR to `main` next; 2c next.** Increment 1 is complete locally. Increment 0 is complete with CI green on PR #1.
+Current increment: **2 (catalogue and migration staging), in progress; slice 2a merged to `main` (PR #2); slice 2b complete on `braison`, PR #3 open. Order changed 2026-11-23: inventory first, prototype due 5 Dec (see "Delivery order and first prototype").** Increment 1 is complete locally. Increment 0 is complete with CI green on PR #1.
 
 ## Work log
 One row per work session (AGENTS.md). Step IDs refer to the plan files linked below.
@@ -32,6 +32,7 @@ One row per work session (AGENTS.md). Step IDs refer to the plan files linked be
 | 2026-11-20 | Braison (`notbraison`) | review (duration not tracked) | 2b.3 review | Three findings, each confirmed with a probe first; migration `20261120000004_packaging_parent_guards`. (1) An approval that lost a race with a parent's change answered 500: the approval guards raised an unnamed check violation. `raise_parent_unapproved` (shared with 2a) now names `catalogue_parent_approved`, which the store answers with 409 `INCOMPLETE_RECORD` for 2a and 2b. (2) A barcode approval waiting on its unit version failed when that version was being superseded; the guard now reads once more and uses the new version. (3) A barcode could be approved on a deactivated SKU; the store's parent check and the guard now need an approved SKU. Also: a name or alias whose comparison form folds past 200 characters (`İ`) answered 500 at the CHECK (2a names too); now a field error. Three API tests in `packaging.rs`, one input test. | Six mutations (re-read, SKU guard, constraint name, store mapping, store SKU check, length check) each fail a test. `check.sh`: the known flaky `jobs::heartbeat_extends_lease_and_detects_takeover` failed twice under load (passes 3/3 alone; no catalogue code involved), third run fmt and clippy clean, migrations applied, **264 tests passed**, OpenAPI up to date. |
 | 2026-11-20 | Braison (`notbraison`) | session (duration not tracked) | 2b.4 | Closed slice 2b against the test standard. Eight API tests in `tests/e2e/tests/packaging.rs`, each over SKU units, barcodes and aliases: permission gates on every route and on conversions (telesales may convert, not draft or submit); another organization gets 404 on our records and on creating against our SKU, empty lists and `INVALID_UOM` on conversions, and may itself approve the same GTIN; replay by key, changed payload `IDEMPOTENCY_CONFLICT`, eight overlapping same-key creates make one record; eight stewards racing on one barcode (typed as UPC-A and EAN-13), one unit or one alias leave exactly one; stale `expected_version` is `VERSION_CONFLICT`; exactly one audit event per command with its actor, the retirement event on supersession, none for a refused self-approval; `parent_id` lists page in order. Gate met (`amoxicillin_is_counted_in_capsules_packs_and_cartons`). 2b plan, tracker and this file updated (2a marked merged, PR #2; 2b known limitations). No code, migration or OpenAPI change. | Seven mutations: six fail a test (barcode lock, retirement audit event, parent filter, conversion permission, submit permission, conversion organization filter); dropping the organization filter on the unit's SKU lock passes because the composite FK refuses the row and the store still answers 404. `check.sh`: fmt and clippy clean, migrations applied, **272 tests passed**, OpenAPI up to date (all checks passed). |
 | 2026-11-20 | Braison (`notbraison`) | review (duration not tracked) | 2b.4 review | No defects found. One gap in the test standard closed: no action had eight concurrent same-key requests; `concurrent_approvals_of_a_new_version_with_one_key_supersede_once` races eight approvals of a new unit version with one key and checks one approval, one retirement of the old version and one audit event each. Removing the SKU row lock in `write_sku_uom` passes every test: the unique indexes already refuse a racing unit with `DUPLICATE_CODE`, so the lock is redundant, not untested. Corrected two docs claims (the 2b.3 review added two race tests, not three). PR #3 description: links made absolute. | New test passes 5 of 5 runs and fails when the review's idempotency claim is bypassed. `check.sh`: first run hit the known flaky `jobs::heartbeat_extends_lease_and_detects_takeover`; rerun fmt and clippy clean, migrations applied, **273 tests passed**, OpenAPI up to date. |
+| 2026-11-23 | Braison (`notbraison`) | planning (duration not tracked) | order change | Delivery order changed to inventory first (BD-22) and the 5 Dec prototype scope recorded (BD-31), after a call with Hassan. Call notes added to BD-06 (per-customer credit limits, expanded with a reason) and BD-15 (phone orders on physical forms; email and WhatsApp orders as sale orders; transport delivers). Profiled the real product list (aggregate counts only; the file stays uncommitted). No code. | None needed (docs only) |
 
 ## Increment 2: catalogue and migration staging (in progress)
 
@@ -156,6 +157,30 @@ Migration `20261116000003_medina_roles.sql` adds Medina's team roles (BD-25): `s
 - ADR 0010 (accepted 2026-11-20): packaging units and conversions (each packaging item reviewed on its own, org unit table, integer factor to base with no rounding, barcodes unique among active ones and reusable after deactivation).
 - Increment 3 must keep daily available-stock history; increment 5 must record lost demand. Both are needed by planning.
 
+## Delivery order and first prototype (decided 2026-11-23)
+
+**Order changed** (BD-22): inventory first, then sales. Remaining work, in order:
+
+| # | Work | Plan step | Prototype (5 Dec) |
+| --- | --- | --- | --- |
+| 1 | Import the real product list into staging; clean rows become draft catalogue records, ambiguous rows stay in review; batch approval by a second steward; re-import creates no duplicates | 2d (reduced) | yes |
+| 2 | Product search by name, generic name and ATC code, showing stock status | 2c (reduced) | yes |
+| 3 | Stock ledger core: batches, postings, balances per SKU, location and batch; atomic, idempotent, never negative | Increment 3 (core) | yes |
+| 4 | Suppliers (dummy, marked synthetic), supplier-SKU mapping, purchase orders (draft → approval by a second person → issued), partial receiving with batch and expiry, quarantine and release, posting to the ledger | Increment 7 (core) | yes |
+| 5 | The rest of 2c and 2d, opening stock (needs BD-01), stock valuation (BD-07) | 2c, 2d, increment 3 | no |
+| 6 | Customers, pricing, sales orders and dispatch (telesales and normal sales; credit limits, BD-06) | Increments 4–6 | no |
+| 7 | Transfers, returns, stock counts, then planning and offline branch nodes | Increments 8–10, BD-21 | no |
+
+**Prototype goal (BD-31):** telesales or normal sales can search a product and see its stock status. Stock comes only from goods received against approved purchase orders, so no opening balance is invented. Not included: sales orders, offline branch nodes, valuation, transfers, planning.
+
+**Data:** the real product list (`KB/pharmacy_catalog_normalized.csv`, 4,996 rows; about 3,000 more to follow) is confidential. It is never committed or used in tests; tests use synthetic fixtures, and the import reads it from a local path. It holds names, generics, strength, dosage form, ATC code and class only: no stock quantities, prices, suppliers, barcodes or pack sizes (pack counts appear in about 45% of names).
+
+**Frontend:** built by Hassan in parallel (`HassanFrontend`). The backend publishes the OpenAPI shapes for search, suppliers, purchase orders and receiving first, so screens can be built against them.
+
+**Testing:** the full test standard for the stock ledger and receiving (stock correctness is not negotiable); lighter tests elsewhere until after the prototype.
+
+**From the 2026-11-23 call (for increments 4–6):** telesales take phone orders on physical forms today and search products and stock while on the phone; normal sales receive orders by email and WhatsApp and work them as sale orders; transport delivers; each customer has a credit limit that can be expanded with a recorded reason (BD-06, BD-15).
+
 ## Next increment and dependencies
 
-Increment 2 (catalogue and migration staging), now in progress (see the section above). It needs the legacy stock report file for the 2d rehearsal; BD-02 must be decided before a live catalogue, but not for development.
+Step 1 above (2d, reduced) is next, then 2c. BD-02 must be decided before a live catalogue, but not for development; BD-01 before real opening stock.

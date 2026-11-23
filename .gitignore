@@ -10,3 +10,5 @@
 .vscode/
 .idea/
 *.swp
+# Confidential client data (never commit)
+/KB/pharmacy_catalog_normalized.csv

@@ -104,7 +104,8 @@ pub struct Product {
     pub id: ProductId,
     pub kind: ProductKind,
     pub formulation_id: Option<FormulationId>,
-    pub manufacturer_id: ManufacturerId,
+    /// `None` while the manufacturer is not verified (ADR 0011).
+    pub manufacturer_id: Option<ManufacturerId>,
     pub brand_id: Option<BrandId>,
     pub device_attributes: Option<DeviceAttributes>,
     /// Devices and other goods only; a medicine is named by its formulation.
@@ -341,7 +342,8 @@ pub struct NewFormulation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewProduct {
     pub shape: ProductShape,
-    pub manufacturer_id: ManufacturerId,
+    /// `None` while the manufacturer is not verified; `original_label` is then required.
+    pub manufacturer_id: Option<ManufacturerId>,
     pub brand_id: Option<BrandId>,
     /// Required for devices and other goods; a medicine is named by its formulation.
     pub name: Option<String>,

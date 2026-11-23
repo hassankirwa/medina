@@ -3517,7 +3517,7 @@
             "required": [
               "id",
               "kind",
-              "manufacturer_id",
+              "manufacturer_verified",
               "display_label"
             ],
             "properties": {
@@ -3563,8 +3563,16 @@
                 ]
               },
               "manufacturer_id": {
-                "type": "string",
-                "format": "uuid"
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "`null` while the manufacturer is not verified."
+              },
+              "manufacturer_verified": {
+                "type": "boolean",
+                "description": "False while the manufacturer is not verified; screens should say so (ADR 0011)."
               },
               "name": {
                 "type": [
@@ -3585,8 +3593,7 @@
       "ProductRequest": {
         "type": "object",
         "required": [
-          "kind",
-          "manufacturer_id"
+          "kind"
         ],
         "properties": {
           "brand_id": {
@@ -3625,8 +3632,12 @@
             ]
           },
           "manufacturer_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Left out while the manufacturer is not verified; `original_label` is then required\nand identifies the product (ADR 0011)."
           },
           "name": {
             "type": [
@@ -3641,7 +3652,7 @@
               "string",
               "null"
             ],
-            "description": "Source wording kept verbatim, e.g. a supplier's description."
+            "description": "Source wording kept verbatim, e.g. a supplier's description. Required without a\nmanufacturer."
           }
         },
         "additionalProperties": false
@@ -3826,7 +3837,6 @@
             "type": "object",
             "required": [
               "kind",
-              "manufacturer_id",
               "expected_version"
             ],
             "properties": {
@@ -3871,8 +3881,12 @@
                 ]
               },
               "manufacturer_id": {
-                "type": "string",
-                "format": "uuid"
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Left out while the manufacturer is not verified; `original_label` is then required\nand identifies the product (ADR 0011)."
               },
               "name": {
                 "type": [
@@ -3887,7 +3901,7 @@
                   "string",
                   "null"
                 ],
-                "description": "Source wording kept verbatim, e.g. a supplier's description."
+                "description": "Source wording kept verbatim, e.g. a supplier's description. Required without a\nmanufacturer."
               }
             },
             "additionalProperties": false

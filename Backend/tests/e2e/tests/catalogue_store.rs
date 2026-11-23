@@ -226,7 +226,7 @@ fn medicine(
     ProductInput {
         kind: "medicine".into(),
         formulation_id: Some(formulation),
-        manufacturer_id: manufacturer,
+        manufacturer_id: Some(manufacturer),
         brand_id: brand,
         device_attributes: None,
         name: None,

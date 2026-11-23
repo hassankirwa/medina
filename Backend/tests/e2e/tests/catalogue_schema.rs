@@ -762,3 +762,72 @@ async fn ingredient_row_waits_for_a_concurrent_submit(pool: PgPool) {
         "ingredient added to a formulation that was submitted meanwhile",
     );
 }
+
+/// The constraint a refused statement names.
+fn refused_by(result: Result<(), sqlx::Error>) -> String {
+    match result {
+        Ok(()) => panic!("database must refuse"),
+        Err(e) => e
+            .as_database_error()
+            .and_then(|d| d.constraint().map(str::to_owned))
+            .unwrap_or_else(|| panic!("refused without a constraint name: {e}")),
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_unverified_product_keeps_its_source_and_any_brand_owner(pool: PgPool) {
+    let db = Db::new(pool).await;
+    let owner = db
+        .named("manufacturers", db.org, "Synthetic Owner Ltd")
+        .await;
+    let brand = |manufacturer: String| {
+        let id = Uuid::now_v7();
+        let sql = format!(
+            "INSERT INTO brands (id, organization_id, name, normalized_name, manufacturer_id, created_by, updated_by)
+             VALUES ('{id}', '{}', 'B{id}', 'b{id}', {manufacturer}, '{m}', '{m}')",
+            db.org,
+            m = db.maker
+        );
+        (id, sql)
+    };
+    let (owned, sql) = brand(format!("'{owner}'"));
+    db.exec(&sql).await.unwrap();
+    let (free, sql) = brand("NULL".into());
+    db.exec(&sql).await.unwrap();
+    // An "other" product: no formulation needed. No manufacturer in every case.
+    let product = |brand: Option<Uuid>, label: &str| {
+        let brand = brand.map_or("NULL".into(), |b| format!("'{b}'"));
+        format!(
+            "INSERT INTO products (id, organization_id, product_kind, manufacturer_id, brand_id,
+                 name, original_label, display_label, identity_key, created_by, updated_by)
+             VALUES ('{}', '{}', 'other', NULL, {brand}, 'Gloves', {label}, 'X', 'k', '{m}', '{m}')",
+            Uuid::now_v7(),
+            db.org,
+            m = db.maker
+        )
+    };
+
+    assert_eq!(
+        refused_by(db.exec(&product(None, "NULL")).await),
+        "products_unverified_keeps_source"
+    );
+    db.exec(&product(None, "'GLOVES STERILE 7.5'"))
+        .await
+        .unwrap();
+    // A brand with a known owner settles the manufacturer.
+    assert_eq!(
+        refused_by(db.exec(&product(Some(owned), "'GLOVES 7.5'")).await),
+        "products_brand_manufacturer"
+    );
+    db.exec(&product(Some(free), "'GLOVES 8'")).await.unwrap();
+    // Nor may the brand gain an owner under an unverified product.
+    assert_eq!(
+        refused_by(
+            db.exec(&format!(
+                "UPDATE brands SET manufacturer_id = '{owner}' WHERE id = '{free}'"
+            ))
+            .await
+        ),
+        "products_brand_manufacturer"
+    );
+}

@@ -44,3 +44,21 @@ Run against the real workbook (not committed to git). Reconcile 1,368 distinct c
 
 ## Gate for 2d
 Reimport creates no duplicates. Ambiguous products and units stay in review. A0119 stays blocked without an approved unit. The real-file rehearsal reconciles 1,368 codes (or the gap is recorded). No opening balance is posted.
+
+## Reduced 2d for the 5 Dec prototype (decided 2026-11-23)
+The source changed: the client sent a product list (`KB/pharmacy_catalog_normalized.csv`, CSV, confidential, never committed) instead of the legacy stock workbook. Decisions in [ADR 0011](../adr/0011-catalogue-list-import-and-unverified-manufacturers.md). The legacy stock workbook steps above (2d.2 onwards for `legacy_stock`) wait until after the prototype.
+
+| Step | Work | Status |
+| --- | --- | --- |
+| 2d.R1 | Unverified manufacturer on products: migration, domain key, input, store, API (`manufacturer_verified`) | done |
+| 2d.R2 | Staging: `import_runs` (kind `catalogue_list`, sha256, unique per org), `import_rows` (raw cells, row number, parsed candidate, review reason); permission `imports.stage` | todo |
+| 2d.R3 | Parser (pure functions): generic names, strength and unit spellings, dosage-form mapping (reviewed table), pack count from the name, device rows; synthetic test rows only | todo |
+| 2d.R4 | Draft creation through the catalogue store for clean rows; review list with reasons; batch approval by a second steward | todo |
+| 2d.R5 | CLI `medina import catalogue <file>`; API for runs, rows and batch approval; tests | todo |
+| 2d.R6 | Rehearsal on the real file (outside CI): counts of drafts and review reasons recorded here (no product data) | todo |
+
+**Gate (prototype):** importing the same file twice creates nothing new; combinations, rows with an unmapped dosage form and devices without a name stay in review; clean rows become drafts that a second steward approves in batches; nothing is invented (no manufacturer, route, strength or pack size that the source or an approved mapping does not give).
+
+**2d.R1 built (2026-11-23).** Migration `20261123000001_unverified_manufacturer`: `products.manufacturer_id` optional, `products_unverified_keeps_source` (no manufacturer needs `original_label`), and three 2a guards rewritten for NULL (brand on product, owner given to a brand, approval parents). The approval guard was found by the new API test: it read a missing manufacturer as "not approved", so no unverified product could be approved. Domain `Maker` (manufacturer or unverified source wording) feeds `product_key`. Input requires `original_label` without a manufacturer; the store refuses a brand with a known owner on an unverified product; `ProductDto.manufacturer_verified`. Tests: one domain and one input unit test, one schema test (`catalogue_schema.rs`), one API test (`catalogue.rs`). Mutations: nine, eight fail a test; the store's brand-owner check passes alone because the database guard answers the same `brand_id` field error.
+
+The client is retrieving a manufacturers list (2026-11-23). When it arrives, the import (2d.R4) can match manufacturers by name, so fewer products start unverified; products already approved as unverified need the later "verify manufacturer" action (ADR 0011, decision 3).

@@ -24,7 +24,7 @@ use medina_application::ports::catalogue::{
 use medina_application::{AppError, AppResult};
 use medina_domain::catalogue::classification::{DosageForm, ReleaseType};
 use medina_domain::catalogue::identity::{
-    Contents, DeviceAttributes, ProductShape, formulation_label, product_key, product_label,
+    Contents, DeviceAttributes, Maker, ProductShape, formulation_label, product_key, product_label,
     sku_key, sku_label,
 };
 use medina_domain::catalogue::lifecycle::{
@@ -227,9 +227,10 @@ fn record_row(entity: CatalogueEntity, row: &PgRow) -> AppResult<CatalogueRecord
                 id: ProductId::from_uuid(id),
                 kind: stored_enum(row, "product_kind")?,
                 formulation_id: formulation.map(FormulationId::from_uuid),
-                manufacturer_id: ManufacturerId::from_uuid(
-                    row.try_get("manufacturer_id").map_err(db)?,
-                ),
+                manufacturer_id: row
+                    .try_get::<Option<Uuid>, _>("manufacturer_id")
+                    .map_err(db)?
+                    .map(ManufacturerId::from_uuid),
                 brand_id: brand.map(BrandId::from_uuid),
                 device_attributes: device
                     .map(serde_json::from_value::<DeviceAttributes>)
@@ -443,18 +444,21 @@ async fn product_text(
     conn: &mut PgConnection,
     org: OrganizationId,
     shape: &ProductShape,
-    manufacturer: ManufacturerId,
+    manufacturer: Option<ManufacturerId>,
     brand: Option<BrandId>,
     name: Option<&str>,
 ) -> AppResult<String> {
-    let known: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM manufacturers WHERE organization_id = $1 AND id = $2")
-            .bind(org.as_uuid())
-            .bind(manufacturer.as_uuid())
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(db)?;
-    known.ok_or(AppError::NotFound("manufacturer"))?;
+    if let Some(manufacturer) = manufacturer {
+        let known: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM manufacturers WHERE organization_id = $1 AND id = $2",
+        )
+        .bind(org.as_uuid())
+        .bind(manufacturer.as_uuid())
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        known.ok_or(AppError::NotFound("manufacturer"))?;
+    }
     let generic = match (shape, name) {
         (ProductShape::Medicine { formulation }, _) => sqlx::query_scalar::<_, String>(
             "SELECT display_label FROM formulations WHERE organization_id = $1 AND id = $2",
@@ -480,11 +484,21 @@ async fn product_text(
             .await
             .map_err(db)?
             .ok_or(AppError::NotFound("brand"))?;
-            if owner.is_some_and(|m| m != manufacturer.as_uuid()) {
-                return Err(AppError::field(
-                    "brand_id",
-                    "the brand belongs to a different manufacturer",
-                ));
+            match (owner, manufacturer) {
+                // A brand with a known owner settles the manufacturer (ADR 0011).
+                (Some(_), None) => {
+                    return Err(AppError::field(
+                        "brand_id",
+                        "the brand has a known manufacturer; give it as manufacturer_id",
+                    ));
+                }
+                (Some(owner), Some(m)) if owner != m.as_uuid() => {
+                    return Err(AppError::field(
+                        "brand_id",
+                        "the brand belongs to a different manufacturer",
+                    ));
+                }
+                _ => {}
             }
             Some(brand_name)
         }
@@ -624,6 +638,12 @@ fn write_error(entity: CatalogueEntity) -> impl Fn(sqlx::Error) -> AppError {
         }
         Some((c, name)) if c == CHECK_VIOLATION && name == "products_brand_manufacturer" => {
             AppError::field("brand_id", "the brand belongs to a different manufacturer")
+        }
+        Some((c, name)) if c == CHECK_VIOLATION && name == "products_unverified_keeps_source" => {
+            AppError::field(
+                "original_label",
+                "is required while the manufacturer is not verified; give the source wording",
+            )
         }
         _ => db(e),
     }
@@ -816,9 +836,19 @@ async fn write_product(
         new.name.as_deref(),
     )
     .await?;
+    let maker = match (new.manufacturer_id, new.original_label.as_ref()) {
+        (Some(m), _) => Maker::Manufacturer(m),
+        (None, Some(label)) => Maker::Unverified(label),
+        (None, None) => {
+            return Err(AppError::field(
+                "original_label",
+                "is required while the manufacturer is not verified; give the source wording",
+            ));
+        }
+    };
     let key = product_key(
         &new.shape,
-        new.manufacturer_id,
+        maker,
         new.brand_id,
         new.name.as_deref().unwrap_or_default(),
     );
@@ -848,7 +878,7 @@ async fn write_product(
         .bind(org.as_uuid())
         .bind(new.shape.kind().as_str())
         .bind(formulation)
-        .bind(new.manufacturer_id.as_uuid())
+        .bind(new.manufacturer_id.map(|m| m.as_uuid()))
         .bind(new.brand_id.map(|b| b.as_uuid()))
         .bind(device)
         .bind(new.name.as_deref())

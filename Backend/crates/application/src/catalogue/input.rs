@@ -91,7 +91,8 @@ pub struct DeviceAttributesInput {
 pub struct ProductInput {
     pub kind: String,
     pub formulation_id: Option<FormulationId>,
-    pub manufacturer_id: ManufacturerId,
+    /// Left out while the manufacturer is not verified (ADR 0011).
+    pub manufacturer_id: Option<ManufacturerId>,
     pub brand_id: Option<BrandId>,
     pub device_attributes: Option<DeviceAttributesInput>,
     pub name: Option<String>,
@@ -393,16 +394,24 @@ fn product(p: &ProductInput) -> AppResult<NewProduct> {
             ));
         }
     };
+    let original_label = p
+        .original_label
+        .as_deref()
+        .map(OriginalLabel::parse)
+        .transpose()?;
+    // Without a manufacturer, the source wording is what identifies the product (ADR 0011).
+    if p.manufacturer_id.is_none() && original_label.is_none() {
+        return Err(AppError::field(
+            "original_label",
+            "is required while the manufacturer is not verified; give the source wording",
+        ));
+    }
     Ok(NewProduct {
         shape,
         manufacturer_id: p.manufacturer_id,
         brand_id: p.brand_id,
         name,
-        original_label: p
-            .original_label
-            .as_deref()
-            .map(OriginalLabel::parse)
-            .transpose()?,
+        original_label,
     })
 }
 
@@ -446,7 +455,7 @@ mod tests {
         ProductInput {
             kind: kind.into(),
             formulation_id: None,
-            manufacturer_id: ManufacturerId::new(),
+            manufacturer_id: Some(ManufacturerId::new()),
             brand_id: None,
             device_attributes: None,
             name: None,
@@ -596,6 +605,22 @@ mod tests {
             field_of(CatalogueInput::Product(product("device")).validate()),
             "device_attributes"
         );
+    }
+
+    #[test]
+    fn an_unverified_manufacturer_needs_the_source_wording() {
+        let mut gloves = product("other");
+        gloves.name = Some("Surgical gloves".into());
+        gloves.manufacturer_id = None;
+        assert_eq!(
+            field_of(CatalogueInput::Product(gloves.clone()).validate()),
+            "original_label"
+        );
+        gloves.original_label = Some("SURGICAL GLOVES STERILE 7.5".into());
+        let Ok(CatalogueDraft::Product(draft)) = CatalogueInput::Product(gloves).validate() else {
+            panic!("an unverified product with its source wording is a valid draft");
+        };
+        assert_eq!(draft.manufacturer_id, None);
     }
 
     #[test]

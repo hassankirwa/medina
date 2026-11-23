@@ -1559,3 +1559,100 @@ async fn a_base_unit_must_be_a_listed_discrete_unit(pool: PgPool) {
     let (status, body) = maker.create("skus", sku("capsule")).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
 }
+
+// ---------------------------------------------------------------------------
+// Unverified manufacturers (2d.R1, ADR 0011)
+// ---------------------------------------------------------------------------
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_unverified_product_is_known_by_its_source_wording(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+    let verified = approved_product(&maker, &checker).await;
+    let unverified = |label: &str| json!({"kind": "medicine", "formulation_id": verified["formulation_id"], "original_label": label});
+    let flags = |record: &Value| format!("products/{}/duplicate-flags", id(record));
+
+    // Without a manufacturer, the source wording is required: it is what identifies it.
+    let mut bare = unverified("x");
+    bare.as_object_mut()
+        .expect("object")
+        .remove("original_label");
+    let (status, body) = maker.create("products", bare).await;
+    assert_eq!(
+        (status, body["details"]["fields"][0]["field"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("original_label")),
+        "{body}"
+    );
+
+    let (status, first) = maker
+        .create("products", unverified("SYNTH AMOXY 500MG CAPS 100S"))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    assert_eq!(
+        (&first["manufacturer_id"], &first["manufacturer_verified"]),
+        (&Value::Null, &json!(false)),
+        "{first}"
+    );
+    assert_eq!(verified["manufacturer_verified"], true, "{verified}");
+    // Not a duplicate of the verified product of the same formulation.
+    assert_eq!(maker.get(&flags(&first)).await.1, json!([]));
+
+    // The same wording, typed differently, is a possible duplicate; other wording is not.
+    let (_, again) = maker
+        .create("products", unverified("Synth Amoxy 500mg caps, 100s"))
+        .await;
+    let (_, found) = maker.get(&flags(&again)).await;
+    assert_eq!(found[0]["candidate_id"], first["id"], "{found}");
+    let (_, other) = maker
+        .create("products", unverified("SYNTH AMOXICILLIN 500MG CAPSULES"))
+        .await;
+    assert_eq!(maker.get(&flags(&other)).await.1, json!([]));
+
+    // A brand with a known owner settles the manufacturer; an ownerless brand is fine.
+    let owned = approved(
+        &maker,
+        &checker,
+        "brands",
+        json!({"name": "Synthetic Amoxil", "manufacturer_id": verified["manufacturer_id"]}),
+    )
+    .await;
+    let mut branded = unverified("SYNTH AMOXIL 500MG CAPS");
+    branded["brand_id"] = owned["id"].clone();
+    let (status, body) = maker.create("products", branded.clone()).await;
+    assert_eq!(
+        (status, body["details"]["fields"][0]["field"].as_str()),
+        (StatusCode::UNPROCESSABLE_ENTITY, Some("brand_id")),
+        "{body}"
+    );
+    let free = approved(
+        &maker,
+        &checker,
+        "brands",
+        json!({"name": "Synthetic Moxy"}),
+    )
+    .await;
+    branded["brand_id"] = free["id"].clone();
+    let (status, body) = maker.create("products", branded).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // Approved by a second steward like any product, still marked unverified, and it can
+    // carry SKUs.
+    maker.step("products", &other["id"], "submit").await;
+    let (status, approved_other) = checker.step("products", &other["id"], "approve").await;
+    assert_eq!(status, StatusCode::OK, "{approved_other}");
+    assert_eq!(
+        (
+            &approved_other["status"],
+            &approved_other["manufacturer_verified"]
+        ),
+        (&json!("approved"), &json!(false))
+    );
+    let (status, sku) = maker
+        .create(
+            "skus",
+            json!({"product_id": other["id"], "base_unit": "capsule", "presentation": "pack of 100"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{sku}");
+}

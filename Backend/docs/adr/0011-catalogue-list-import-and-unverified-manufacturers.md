@@ -1,0 +1,22 @@
+# ADR 0011: Catalogue list import and unverified manufacturers
+
+Status: accepted (2026-11-23, Braison). Plan: [increment 2d](../braison/increment_2d_import_staging.md), reduced for the 5 Dec prototype (BD-31). Amends [ADR 0009](0009-catalogue-identity-and-approval.md) for products only.
+
+## Context
+The client's product list (`KB/pharmacy_catalog_normalized.csv`, confidential, not committed) has 4,996 rows, with about 3,000 more to come. Each row gives a product name, generic name, one strength, a dosage form, an ATC code and a drug class. It has no manufacturer, route, release type, per-ingredient strength for combinations (about 46% of rows), stock, price or pack size. 2a requires a manufacturer on every product, and the PRD forbids inventing one.
+
+## Decision
+1. **A product may have no manufacturer yet ("unverified").** `products.manufacturer_id` becomes optional. An unverified product must keep its source wording (`original_label`), and that wording stands in for manufacturer and brand in the duplicate key: two unverified products with the same shape and the same normalized wording are flagged as possible duplicates; different wording is not. An unverified product can be approved by a second steward like any other, and every response says `manufacturer_verified: false`, so screens can show it.
+2. **A brand with a known owner settles the manufacturer.** An unverified product may use a brand only if the brand has no manufacturer; otherwise the product must name the brand's manufacturer (`brand_id` field error), and the database checks the same.
+3. **The manufacturer is part of approved identity.** As for every identity field, it is frozen once the product leaves draft. Adding a manufacturer to an approved unverified product is a later, reviewed action (to be built after the prototype); until then a corrected product is a new record.
+4. **Route and release type come from one reviewed mapping, not per row.** A small table from dosage-form wording to dosage form, route and release type (for example "tablet" → tablet, oral, immediate; names with SR/XR/MR/ER → modified release) is approved once by a second steward. Rows whose wording is not in the approved mapping stay in review.
+5. **Combinations stay in review** until the strength of each ingredient is given; the single strength column is never split by guesswork.
+6. **Clean rows become drafts; approval is in batches.** The import stages every raw row (file hash, row number, cells), creates draft records for clean rows through the same store as the API, and leaves the rest in a review list with a reason. A second steward approves a reviewed batch in one command; the four-eyes rule applies to the batch.
+
+## Why
+Without decision 1, no product from the real list could be approved before manufacturers are collected, so the prototype could not order or receive real products. Keeping the source wording mandatory and in the duplicate key means an unverified product is still identified by what the client calls it, not by a placeholder, and nothing is invented.
+
+## Consequences
+- Two products of the same formulation from different unknown manufacturers stay apart only if their source wording differs; identical wording is flagged for a person.
+- Stock and sales screens must show "manufacturer unverified" (from `manufacturer_verified`).
+- The client is asked for a manufacturer (or supplier/brand owner) column for this list and the next one; verifying manufacturers later needs its own reviewed action.

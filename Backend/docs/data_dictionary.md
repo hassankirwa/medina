@@ -153,11 +153,11 @@ One row per active ingredient (PK formulation_id, ingredient_id). Editable only 
 | Column | Type | Meaning |
 | --- | --- | --- |
 | product_kind | product_kind | `medicine` ⇔ formulation_id set; `device` ⇔ device_attributes set; `other` has neither |
-| formulation_id / manufacturer_id / brand_id | uuid | Composite FKs inside the organization; manufacturer required, brand optional. A brand with a manufacturer must have the product's (trigger `products_brand_manufacturer`, and on brands) |
+| formulation_id / manufacturer_id / brand_id | uuid | Composite FKs inside the organization; brand optional. Manufacturer optional from `20261123000001_unverified_manufacturer` (ADR 0011): `NULL` means not verified yet, which needs `original_label` (`products_unverified_keeps_source`); the API reports it as `manufacturer_verified: false`. Approval needs an approved manufacturer only when there is one. A brand with a manufacturer must have the product's, and an unverified product may only use a brand without one (trigger `products_brand_manufacturer`, and on brands) |
 | device_attributes | jsonb object | `DeviceAttributes` (capacity, size, gauge, sterile, needle_included) |
 | name | text | Devices and other goods only (`products_name_by_kind`); a medicine is named by its formulation |
-| original_label | text | Source wording kept verbatim (≤ 500) |
-| display_label / identity_key | text | As for formulations. Labels are rebuilt at approval, when parent names are final. A device's key includes its normalized name, since attributes alone do not tell a syringe from gloves |
+| original_label | text | Source wording kept verbatim (≤ 500). Required while the manufacturer is not verified |
+| display_label / identity_key | text | As for formulations. Labels are rebuilt at approval, when parent names are final. A device's key includes its normalized name, since attributes alone do not tell a syringe from gloves. An unverified product's key uses its normalized `original_label` in place of the manufacturer |
 
 ### skus
 | Column | Type | Meaning |

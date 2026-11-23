@@ -218,14 +218,18 @@ pub struct ProductRequest {
     pub kind: String,
     /// Medicines only.
     pub formulation_id: Option<Uuid>,
-    pub manufacturer_id: Uuid,
+    /// Left out while the manufacturer is not verified; `original_label` is then required
+    /// and identifies the product (ADR 0011).
+    #[serde(default)]
+    pub manufacturer_id: Option<Uuid>,
     pub brand_id: Option<Uuid>,
     /// Devices only.
     pub device_attributes: Option<DeviceAttributesDto>,
     /// Devices and other goods only; a medicine is named by its formulation.
     #[schema(example = "Disposable syringe 5 ml")]
     pub name: Option<String>,
-    /// Source wording kept verbatim, e.g. a supplier's description.
+    /// Source wording kept verbatim, e.g. a supplier's description. Required without a
+    /// manufacturer.
     pub original_label: Option<String>,
 }
 
@@ -460,7 +464,7 @@ impl From<DraftRequest> for CatalogueInput {
             DraftRequest::Product(r) => CatalogueInput::Product(ProductInput {
                 kind: r.kind,
                 formulation_id: r.formulation_id.map(FormulationId::from_uuid),
-                manufacturer_id: ManufacturerId::from_uuid(r.manufacturer_id),
+                manufacturer_id: r.manufacturer_id.map(ManufacturerId::from_uuid),
                 brand_id: r.brand_id.map(BrandId::from_uuid),
                 device_attributes: r.device_attributes.map(|d| DeviceAttributesInput {
                     capacity: d.capacity.map(contents),
@@ -601,7 +605,10 @@ pub struct ProductDto {
     #[schema(schema_with = product_kind_schema)]
     pub kind: String,
     pub formulation_id: Option<Uuid>,
-    pub manufacturer_id: Uuid,
+    /// `null` while the manufacturer is not verified.
+    pub manufacturer_id: Option<Uuid>,
+    /// False while the manufacturer is not verified; screens should say so (ADR 0011).
+    pub manufacturer_verified: bool,
     pub brand_id: Option<Uuid>,
     pub device_attributes: Option<DeviceAttributesDto>,
     pub name: Option<String>,
@@ -761,7 +768,8 @@ impl From<CatalogueRecord> for CatalogueRecordDto {
                 id: r.id.as_uuid(),
                 kind: r.kind.as_str().to_owned(),
                 formulation_id: r.formulation_id.map(|f| f.as_uuid()),
-                manufacturer_id: r.manufacturer_id.as_uuid(),
+                manufacturer_id: r.manufacturer_id.map(|m| m.as_uuid()),
+                manufacturer_verified: r.manufacturer_id.is_some(),
                 brand_id: r.brand_id.map(|b| b.as_uuid()),
                 device_attributes: r.device_attributes.map(device_dto),
                 name: r.name,

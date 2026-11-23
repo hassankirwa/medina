@@ -20,3 +20,8 @@ Without decision 1, no product from the real list could be approved before manuf
 - Two products of the same formulation from different unknown manufacturers stay apart only if their source wording differs; identical wording is flagged for a person.
 - Stock and sales screens must show "manufacturer unverified" (from `manufacturer_verified`).
 - The client is asked for a manufacturer (or supplier/brand owner) column for this list and the next one; verifying manufacturers later needs its own reviewed action.
+
+## Notes from 2d.R3 (2026-11-23)
+- Decision 4 as built: mappings are kept per organization in `import_form_mappings`, keyed by the normalized wording; outcomes are a medicine (form, route, release type), a device, other goods, or "review" for wordings too vague to map. A release word in a product name never changes the release type: under an immediate-release mapping the row goes to review.
+- Decision 5 as built: a combination row is parsed when it gives one strength per ingredient ("500 / 125" MG for two ingredients). One strength for several ingredients, or units that could be read two ways, stays in review.
+- Devices are told apart by the size written in the strength cells; without one they stay in review.

@@ -256,3 +256,32 @@ Every record after the header, exactly as read: cells keep their spaces, quoted 
 | raw_cells | jsonb | Array of the record's cells as strings |
 
 Files are read as UTF-8 CSV (a leading byte-order mark is dropped before reading). Refusals: empty file or no rows after the header (field `file`), `FILE_TOO_LARGE`, `NOT_UTF8` (with the line), `MALFORMED_CSV`, `TOO_MANY_ROWS`, `TOO_MANY_COLUMNS`; a file name with folders or control characters (field `file_name`).
+
+## Import parsing (increment 2d.R3)
+Migration `20261123000003_import_parsing.sql`. Rules: [ADR 0011](adr/0011-catalogue-list-import-and-unverified-manufacturers.md) decisions 4–5 and its 2d.R3 notes. Parser (pure): `medina_domain::catalogue::list_import`; rules and use cases: `medina_application::imports`.
+
+### import_form_mappings
+What one dosage-form wording in imported lists means, proposed by one steward (`imports.stage`) and approved by another (`imports.approve`). Parsing uses approved mappings only. Audit actions `imports.form_mapping.proposed`, `.approved`, `.retired` (object type `import_form_mapping`). Never deleted (`import_form_mappings_kept`); what a mapping says never changes (`import_form_mappings_fixed`): a different meaning is a new mapping, after retiring the old one.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| wording_key | text | `normalize_name(wording)`, so "TABLET", "Tablet." and "tablet" are one wording. One mapping per key that is not retired (`import_form_mappings_one_live`; API code `FORM_MAPPING_EXISTS`) |
+| wording | text | As the steward entered it, trimmed (1–200) |
+| outcome | form_mapping_outcome | `medicine`, `device`, `other` (goods that are neither) or `review` (too vague to map, such as "Tablet / Capsule": every such row goes to a person) |
+| dosage_form / route / release_type | dosage_form, administration_route, release_type | All three for a medicine, none otherwise (`import_form_mappings_medicine_fields`) |
+| status | form_mapping_status | `proposed` → `approved` → `retired`, or `proposed` → `retired` (`import_form_mappings_transition`) |
+| created_by / approved_by / retired_by | uuid | The approver is never the proposer (`import_form_mappings_four_eyes`); approval and retirement record who and when (`import_form_mappings_approval`). Anyone with `imports.approve` may retire, the proposer included |
+
+### import_row_results
+The latest parse of each staged row. Parsing again (after more mappings are approved) replaces them, until the run is `drafted` (`import_row_results_drafted`).
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| run_id, row_number | uuid, int | Primary key; FK to `import_rows` |
+| candidate | jsonb, nullable | `Candidate` (`kind`: `medicine` with label, ingredients and strengths, dosage form, route, release type; `device` with label and size; `other` with label) |
+| reasons | text[] | Review reason codes, each once. Exactly one of candidate and reasons is set (`import_row_results_one_outcome`). GIN-indexed for filtering |
+
+Review reasons: `blank_row`, `name_missing`, `name_too_long`, `form_unmapped`, `form_needs_review`, `generic_missing`, `ingredient_unreadable` (blank or repeated part, or too long), `strength_missing`, `strength_unreadable`, `unit_unknown`, `unit_ambiguous`, `strength_count_mismatch`, `release_type_in_name`, `device_attributes_missing`.
+
+### import_runs.parse_summary
+Added by `20261123000003`: jsonb from the latest parse, `{candidates, in_review, reasons: {code: rows}, unmapped_forms: [{wording, rows}]}`, unmapped wordings most rows first. A parse sets status `parsed`, bumps `version` (parsing takes `expected_version`) and writes audit event `imports.run.parsed` with the counts and how many approved mappings were used.

@@ -5,7 +5,10 @@
 
 use std::fmt;
 
-use medina_domain::shared::ids::{ImportRunId, OrganizationId, UserId};
+use std::collections::BTreeMap;
+
+use medina_domain::catalogue::list_import::{Candidate, MappedForm, ReviewReason};
+use medina_domain::shared::ids::{FormMappingId, ImportRunId, OrganizationId, UserId};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -87,6 +90,42 @@ pub struct ImportRun {
     pub created_by: UserId,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
+    /// Counts from the latest parse; absent until parsed.
+    pub parse_summary: Option<ParseSummary>,
+}
+
+/// What the latest parse of a run found.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParseSummary {
+    pub candidates: i64,
+    pub in_review: i64,
+    /// Rows per review reason code (a row may have several reasons).
+    pub reasons: BTreeMap<String, i64>,
+    /// Dosage-form wordings with no approved mapping, most rows first: what to map next.
+    pub unmapped_forms: Vec<UnmappedForm>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnmappedForm {
+    /// As first seen in the file.
+    pub wording: String,
+    pub rows: i64,
+}
+
+/// One row's parse: a candidate, or the reasons a person must look at it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RowResult {
+    pub candidate: Option<Candidate>,
+    pub reasons: Vec<ReviewReason>,
+}
+
+/// A staged row with its latest parse, if any.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StagedRow {
+    pub row_number: i32,
+    pub line: i32,
+    pub cells: Vec<String>,
+    pub result: Option<RowResult>,
 }
 
 /// One record of the file after the header, as read.
@@ -118,18 +157,85 @@ pub struct Staged {
     pub created: bool,
 }
 
-/// Rows of one run in file order, after `after` (a row number).
+/// Rows of one run in file order, after `after` (a row number); with `reason`, only rows
+/// whose latest parse gave that reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RowPage {
     pub limit: u32,
     pub after: Option<i32>,
+    pub reason: Option<ReviewReason>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImportRows {
-    pub items: Vec<ImportRow>,
+    pub items: Vec<StagedRow>,
     /// Row number to pass as `after` for the next page; absent on the last page.
     pub next_after: Option<i32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FormMappingStatus {
+    Proposed,
+    Approved,
+    Retired,
+}
+
+impl FormMappingStatus {
+    pub const ALL: &'static [FormMappingStatus] = &[
+        FormMappingStatus::Proposed,
+        FormMappingStatus::Approved,
+        FormMappingStatus::Retired,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FormMappingStatus::Proposed => "proposed",
+            FormMappingStatus::Approved => "approved",
+            FormMappingStatus::Retired => "retired",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|s| s.as_str() == value)
+    }
+}
+
+impl fmt::Display for FormMappingStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// What one dosage-form wording means, as proposed by one steward and approved by another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FormMapping {
+    pub id: FormMappingId,
+    pub wording: String,
+    pub wording_key: String,
+    pub form: MappedForm,
+    pub status: FormMappingStatus,
+    pub version: i32,
+    pub created_by: UserId,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    pub approved_by: Option<UserId>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub approved_at: Option<OffsetDateTime>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewFormMapping {
+    pub wording: String,
+    pub wording_key: String,
+    pub form: MappedForm,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FormMappingAction {
+    Approve,
+    Retire,
 }
 
 pub trait ImportStore: Send + Sync {
@@ -155,6 +261,43 @@ pub trait ImportStore: Send + Sync {
         organization: OrganizationId,
         page: Page,
     ) -> impl Future<Output = AppResult<Paged<ImportRun>>> + Send;
+
+    /// Proposes a mapping (idempotent by `meta.idempotency`). A wording with a mapping that
+    /// is not retired is `Duplicate` (`FORM_MAPPING_EXISTS`).
+    fn propose_form_mapping(
+        &self,
+        meta: &CommandMeta,
+        mapping: &NewFormMapping,
+    ) -> impl Future<Output = AppResult<FormMapping>> + Send;
+
+    /// Locks the mapping (`NotFound`, `VersionConflict`) and applies
+    /// `imports::decide_mapping_review` before writing.
+    fn review_form_mapping(
+        &self,
+        meta: &CommandMeta,
+        mapping: FormMappingId,
+        expected_version: i32,
+        action: FormMappingAction,
+    ) -> impl Future<Output = AppResult<FormMapping>> + Send;
+
+    /// Mappings with a status in `statuses`, oldest first.
+    fn list_form_mappings(
+        &self,
+        organization: OrganizationId,
+        statuses: &[FormMappingStatus],
+        page: Page,
+    ) -> impl Future<Output = AppResult<Paged<FormMapping>>> + Send;
+
+    /// Locks the run (`NotFound`, `VersionConflict`), applies `imports::decide_parse`, reads
+    /// the approved mappings and every row, and applies `imports::parse_rows`. Replaces the
+    /// run's row results, stores the summary, sets status `parsed` and writes audit event
+    /// `imports.run.parsed`, in one transaction.
+    fn parse_run(
+        &self,
+        meta: &CommandMeta,
+        run: ImportRunId,
+        expected_version: i32,
+    ) -> impl Future<Output = AppResult<ImportRun>> + Send;
 
     /// `None` when the run is not in the organization.
     fn list_rows(

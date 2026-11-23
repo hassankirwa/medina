@@ -109,6 +109,10 @@ typed_id!(
     /// One staged import file and its raw rows (increment 2d).
     ImportRunId
 );
+typed_id!(
+    /// A reviewed meaning of one dosage-form wording in imported lists (increment 2d).
+    FormMappingId
+);
 
 #[cfg(test)]
 mod tests {

@@ -104,6 +104,7 @@ async fn a_staged_file_keeps_its_rows_and_one_audit_event(pool: PgPool) {
             RowPage {
                 limit: 10,
                 after: None,
+                reason: None,
             },
         )
         .await
@@ -207,7 +208,8 @@ async fn another_organization_finds_none_of_our_runs(pool: PgPool) {
                 ours.id,
                 RowPage {
                     limit: 10,
-                    after: None
+                    after: None,
+                    reason: None,
                 }
             )
             .await
@@ -242,7 +244,15 @@ async fn runs_and_rows_page_in_order(pool: PgPool) {
     loop {
         let page = t
             .store
-            .list_rows(t.org, run.id, RowPage { limit: 2, after })
+            .list_rows(
+                t.org,
+                run.id,
+                RowPage {
+                    limit: 2,
+                    after,
+                    reason: None,
+                },
+            )
             .await
             .expect("rows")
             .expect("run");

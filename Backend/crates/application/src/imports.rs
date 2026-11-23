@@ -4,19 +4,30 @@
 //! (parsing in 2d.R3, drafts in 2d.R4) can point back at the row it came from. Staging the
 //! same file again returns the first run: its SHA-256 identifies it.
 //!
-//! Permission: `imports.stage` to stage files and read staged runs.
+//! Parsing (2d.R3) reads each row into a catalogue candidate or review reasons, using only
+//! dosage-form mappings a second steward approved (ADR 0011 decision 4).
+//!
+//! Permissions: `imports.stage` to stage and parse files, propose mappings and read;
+//! `imports.approve` to approve or retire a mapping (never one you proposed).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use medina_domain::catalogue::classification::{DosageForm, ReleaseType, Route};
+use medina_domain::catalogue::list_import::{
+    ListColumns, MappedForm, Parsed, ReviewReason, form_wording_key, parse_row,
+};
+use medina_domain::catalogue::naming::catalogue_text;
 use medina_domain::identity::Permission;
-use medina_domain::shared::ids::ImportRunId;
+use medina_domain::shared::ids::{FormMappingId, ImportRunId, UserId};
 use sha2::{Digest, Sha256};
 
-use crate::context::{Page, Paged};
-use crate::error::{AppError, AppResult};
+use crate::context::{IdempotencyKey, Page, Paged};
+use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
 use crate::ports::imports::{
-    ImportKind, ImportRow, ImportRows, ImportRun, ImportStore, NewImportRun, RowPage, Staged,
+    FormMapping, FormMappingAction, FormMappingStatus, ImportKind, ImportRow, ImportRows,
+    ImportRun, ImportRunStatus, ImportStore, NewFormMapping, NewImportRun, ParseSummary, RowPage,
+    RowResult, Staged, UnmappedForm,
 };
 
 /// Largest file accepted. The client's list is a few hundred kilobytes.
@@ -258,23 +269,286 @@ pub async fn list_runs<S: ImportStore>(
     store.list_runs(principal.organization_id(), page).await
 }
 
-/// A run's raw rows in file order. `after` is the last row number already seen.
+/// A run's rows in file order with their latest parse. `after` is the last row number
+/// already seen; `reason` (a review reason code) keeps only rows with that reason.
 pub async fn list_rows<S: ImportStore>(
     store: &S,
     principal: &Principal,
     run: ImportRunId,
     limit: Option<u32>,
     after: Option<i32>,
+    reason: Option<&str>,
 ) -> AppResult<ImportRows> {
     principal.require(Permission::ImportStage)?;
     let limit = Page::new(limit, None)?.limit;
     if after.is_some_and(|a| a < 0) {
         return Err(AppError::field("after", "must be a row number"));
     }
+    let reason = reason
+        .map(|r| {
+            r.parse::<ReviewReason>()
+                .map_err(|_| AppError::field("reason", "is not a review reason code"))
+        })
+        .transpose()?;
+    let page = RowPage {
+        limit,
+        after,
+        reason,
+    };
     store
-        .list_rows(principal.organization_id(), run, RowPage { limit, after })
+        .list_rows(principal.organization_id(), run, page)
         .await?
         .ok_or(AppError::NotFound("import run"))
+}
+
+// ---------------------------------------------------------------------------
+// Dosage-form mappings (ADR 0011 decision 4)
+// ---------------------------------------------------------------------------
+
+/// Longest mapped wording, in characters (`import_form_mappings.wording`).
+pub const MAX_WORDING_CHARS: usize = 200;
+
+/// A proposed meaning for one wording, as received.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormMappingInput {
+    pub wording: String,
+    /// `medicine`, `device`, `other` or `review`.
+    pub outcome: String,
+    pub dosage_form: Option<String>,
+    pub route: Option<String>,
+    pub release_type: Option<String>,
+}
+
+impl FormMappingInput {
+    /// A medicine needs form, route and release type; other outcomes take none of them.
+    pub fn validate(&self) -> AppResult<NewFormMapping> {
+        let wording = catalogue_text("wording", &self.wording, MAX_WORDING_CHARS)?;
+        let wording_key = form_wording_key(&wording);
+        if wording_key.is_empty() {
+            return Err(AppError::field("wording", "must contain a letter or digit"));
+        }
+        let medicine_fields = [
+            ("dosage_form", &self.dosage_form),
+            ("route", &self.route),
+            ("release_type", &self.release_type),
+        ];
+        let form = match self.outcome.as_str() {
+            "medicine" => {
+                let missing: Vec<FieldError> = medicine_fields
+                    .iter()
+                    .filter(|(_, v)| v.is_none())
+                    .map(|(field, _)| FieldError {
+                        field: (*field).into(),
+                        message: "is required for a medicine".into(),
+                    })
+                    .collect();
+                if !missing.is_empty() {
+                    return Err(AppError::Validation(missing));
+                }
+                let text = |v: &Option<String>| v.as_deref().unwrap_or_default().to_owned();
+                MappedForm::Medicine {
+                    dosage_form: text(&self.dosage_form).parse::<DosageForm>()?,
+                    route: text(&self.route).parse::<Route>()?,
+                    release_type: text(&self.release_type).parse::<ReleaseType>()?,
+                }
+            }
+            "device" | "other" | "review" => {
+                if let Some((field, _)) = medicine_fields.iter().find(|(_, v)| v.is_some()) {
+                    return Err(AppError::field(*field, "is only given for a medicine"));
+                }
+                match self.outcome.as_str() {
+                    "device" => MappedForm::Device,
+                    "other" => MappedForm::Other,
+                    _ => MappedForm::Review,
+                }
+            }
+            _ => {
+                return Err(AppError::field(
+                    "outcome",
+                    "must be medicine, device, other or review",
+                ));
+            }
+        };
+        Ok(NewFormMapping {
+            wording,
+            wording_key,
+            form,
+        })
+    }
+}
+
+/// Approving is a second steward's call; retiring takes a mapping out of use (it is kept).
+pub fn decide_mapping_review(
+    current: &FormMapping,
+    actor: UserId,
+    action: FormMappingAction,
+) -> AppResult<()> {
+    match (action, current.status) {
+        (FormMappingAction::Approve, FormMappingStatus::Proposed) => {
+            if current.created_by == actor {
+                Err(AppError::SelfApproval)
+            } else {
+                Ok(())
+            }
+        }
+        (FormMappingAction::Retire, FormMappingStatus::Proposed | FormMappingStatus::Approved) => {
+            Ok(())
+        }
+        (_, status) => Err(AppError::InvalidState(format!("this mapping is {status}"))),
+    }
+}
+
+pub async fn propose_form_mapping<S: ImportStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    idempotency: IdempotencyKey,
+    input: &FormMappingInput,
+) -> AppResult<FormMapping> {
+    principal.require(Permission::ImportStage)?;
+    let mapping = input.validate()?;
+    store
+        .propose_form_mapping(&principal.command(request_id, Some(idempotency)), &mapping)
+        .await
+}
+
+pub async fn review_form_mapping<S: ImportStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    mapping: FormMappingId,
+    expected_version: i32,
+    action: FormMappingAction,
+) -> AppResult<FormMapping> {
+    principal.require(Permission::ImportApprove)?;
+    store
+        .review_form_mapping(
+            &principal.command(request_id, None),
+            mapping,
+            expected_version,
+            action,
+        )
+        .await
+}
+
+/// Mappings with any of `statuses` (all when empty).
+pub async fn list_form_mappings<S: ImportStore>(
+    store: &S,
+    principal: &Principal,
+    statuses: &[FormMappingStatus],
+    page: Page,
+) -> AppResult<Paged<FormMapping>> {
+    principal.require(Permission::ImportStage)?;
+    let statuses = if statuses.is_empty() {
+        FormMappingStatus::ALL
+    } else {
+        statuses
+    };
+    store
+        .list_form_mappings(principal.organization_id(), statuses, page)
+        .await
+}
+
+// ---------------------------------------------------------------------------
+// Parsing
+// ---------------------------------------------------------------------------
+
+/// A run can be parsed again (after more mappings are approved) until drafts are made.
+pub fn decide_parse(run: &ImportRun) -> AppResult<()> {
+    if run.kind != ImportKind::CatalogueList {
+        return Err(AppError::InvalidState(format!(
+            "a {} run has no parser yet",
+            run.kind
+        )));
+    }
+    if run.status == ImportRunStatus::Drafted {
+        return Err(AppError::InvalidState(
+            "drafts were made from this run; stage the file again to parse anew".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// Reads every row with the approved mappings (any others are ignored). Results are in
+/// the order of `rows`.
+pub fn parse_rows(
+    header: &[String],
+    rows: &[ImportRow],
+    mappings: &[FormMapping],
+) -> AppResult<(Vec<RowResult>, ParseSummary)> {
+    let columns = ListColumns::find(header).map_err(|missing| AppError::Precondition {
+        code: "MISSING_COLUMNS",
+        message: format!("the header has no column for: {}", missing.join(", ")),
+    })?;
+    let forms: HashMap<String, MappedForm> = mappings
+        .iter()
+        .filter(|m| m.status == FormMappingStatus::Approved)
+        .map(|m| (m.wording_key.clone(), m.form))
+        .collect();
+    let mut summary = ParseSummary::default();
+    // Unmapped wordings in the order first seen, found by key.
+    let mut unmapped: Vec<UnmappedForm> = Vec::new();
+    let mut unmapped_at: HashMap<String, usize> = HashMap::new();
+    let mut results = Vec::with_capacity(rows.len());
+    for row in rows {
+        match parse_row(&columns, &row.cells, &forms) {
+            Parsed::Candidate(candidate) => {
+                summary.candidates += 1;
+                results.push(RowResult {
+                    candidate: Some(candidate),
+                    reasons: Vec::new(),
+                });
+            }
+            Parsed::Review(reasons) => {
+                summary.in_review += 1;
+                for reason in &reasons {
+                    *summary
+                        .reasons
+                        .entry(reason.as_str().to_owned())
+                        .or_default() += 1;
+                }
+                if reasons.contains(&ReviewReason::FormUnmapped) {
+                    let wording = row
+                        .cells
+                        .get(columns.dosage_form)
+                        .map_or("", String::as_str)
+                        .trim();
+                    let at = *unmapped_at
+                        .entry(form_wording_key(wording))
+                        .or_insert_with(|| {
+                            unmapped.push(UnmappedForm {
+                                wording: wording.to_owned(),
+                                rows: 0,
+                            });
+                            unmapped.len() - 1
+                        });
+                    unmapped[at].rows += 1;
+                }
+                results.push(RowResult {
+                    candidate: None,
+                    reasons,
+                });
+            }
+        }
+    }
+    // Stable sort: ties keep file order.
+    unmapped.sort_by_key(|form| std::cmp::Reverse(form.rows));
+    summary.unmapped_forms = unmapped;
+    Ok((results, summary))
+}
+
+/// Parses a staged product list with the mappings approved now.
+pub async fn parse_catalogue_list<S: ImportStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    run: ImportRunId,
+    expected_version: i32,
+) -> AppResult<ImportRun> {
+    principal.require(Permission::ImportStage)?;
+    store
+        .parse_run(&principal.command(request_id, None), run, expected_version)
+        .await
 }
 
 #[cfg(test)]
@@ -288,7 +562,6 @@ mod tests {
 
     use super::*;
     use crate::context::CommandMeta;
-    use crate::ports::imports::ImportRunStatus;
 
     fn read(bytes: &[u8]) -> AppResult<NewImportRun> {
         read_csv(ImportKind::CatalogueList, "list.csv", bytes)
@@ -439,27 +712,299 @@ mod tests {
         }
     }
 
+    // -- mappings and parsing ---------------------------------------------------------
+
+    fn input(
+        wording: &str,
+        outcome: &str,
+        medicine: Option<(&str, &str, &str)>,
+    ) -> FormMappingInput {
+        FormMappingInput {
+            wording: wording.into(),
+            outcome: outcome.into(),
+            dosage_form: medicine.map(|m| m.0.into()),
+            route: medicine.map(|m| m.1.into()),
+            release_type: medicine.map(|m| m.2.into()),
+        }
+    }
+
+    fn fields(result: AppResult<NewFormMapping>) -> Vec<String> {
+        match result {
+            Err(AppError::Validation(errors)) => errors.into_iter().map(|e| e.field).collect(),
+            other => panic!("expected field errors, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_mapping_says_exactly_what_its_outcome_needs() {
+        let tablet = input(
+            "  TABLET (Oral) ",
+            "medicine",
+            Some(("tablet", "oral", "immediate")),
+        )
+        .validate()
+        .expect("valid");
+        assert_eq!(tablet.wording, "TABLET (Oral)", "trimmed for display");
+        assert_eq!(tablet.wording_key, "tablet oral");
+        assert_eq!(
+            tablet.form,
+            MappedForm::Medicine {
+                dosage_form: DosageForm::Tablet,
+                route: Route::Oral,
+                release_type: ReleaseType::Immediate
+            }
+        );
+        assert_eq!(
+            input("Gloves", "device", None)
+                .validate()
+                .expect("valid")
+                .form,
+            MappedForm::Device
+        );
+        assert_eq!(
+            input("Tablet / Capsule", "review", None)
+                .validate()
+                .expect("valid")
+                .form,
+            MappedForm::Review
+        );
+
+        let mut half = input("Tablet", "medicine", Some(("tablet", "oral", "immediate")));
+        half.route = None;
+        half.release_type = None;
+        assert_eq!(fields(half.validate()), ["route", "release_type"]);
+        assert_eq!(
+            fields(input("Gloves", "device", Some(("tablet", "oral", "immediate"))).validate()),
+            ["dosage_form"]
+        );
+        assert_eq!(
+            fields(input("Gloves", "gadget", None).validate()),
+            ["outcome"]
+        );
+        assert_eq!(fields(input("  ", "device", None).validate()), ["wording"]);
+        assert_eq!(
+            fields(input("( / )", "device", None).validate()),
+            ["wording"]
+        );
+        assert!(
+            input("Tablet", "medicine", Some(("caplet", "oral", "immediate")))
+                .validate()
+                .is_err()
+        );
+    }
+
+    fn mapping(status: FormMappingStatus, created_by: UserId) -> FormMapping {
+        FormMapping {
+            id: FormMappingId::new(),
+            wording: "Tablet".into(),
+            wording_key: "tablet".into(),
+            form: MappedForm::Device,
+            status,
+            version: 1,
+            created_by,
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            approved_by: None,
+            approved_at: None,
+        }
+    }
+
+    #[test]
+    fn a_second_steward_approves_and_anyone_may_retire() {
+        let maker = UserId::new();
+        let checker = UserId::new();
+        let proposed = mapping(FormMappingStatus::Proposed, maker);
+        assert_eq!(
+            decide_mapping_review(&proposed, maker, FormMappingAction::Approve),
+            Err(AppError::SelfApproval)
+        );
+        assert_eq!(
+            decide_mapping_review(&proposed, checker, FormMappingAction::Approve),
+            Ok(())
+        );
+        assert_eq!(
+            decide_mapping_review(&proposed, maker, FormMappingAction::Retire),
+            Ok(())
+        );
+        let approved = mapping(FormMappingStatus::Approved, maker);
+        assert!(matches!(
+            decide_mapping_review(&approved, checker, FormMappingAction::Approve),
+            Err(AppError::InvalidState(_))
+        ));
+        assert_eq!(
+            decide_mapping_review(&approved, checker, FormMappingAction::Retire),
+            Ok(())
+        );
+        let retired = mapping(FormMappingStatus::Retired, maker);
+        for action in [FormMappingAction::Approve, FormMappingAction::Retire] {
+            assert!(matches!(
+                decide_mapping_review(&retired, checker, action),
+                Err(AppError::InvalidState(_))
+            ));
+        }
+    }
+
+    fn staged_run(status: ImportRunStatus) -> ImportRun {
+        ImportRun {
+            id: ImportRunId::new(),
+            kind: ImportKind::CatalogueList,
+            file_name: "list.csv".into(),
+            sha256: "a".repeat(64),
+            size_bytes: 10,
+            header: vec!["Name".into()],
+            row_count: 1,
+            status,
+            version: 1,
+            created_by: UserId::new(),
+            created_at: OffsetDateTime::UNIX_EPOCH,
+            parse_summary: None,
+        }
+    }
+
+    #[test]
+    fn a_run_is_parsed_again_until_drafts_are_made() {
+        assert_eq!(decide_parse(&staged_run(ImportRunStatus::Staged)), Ok(()));
+        assert_eq!(decide_parse(&staged_run(ImportRunStatus::Parsed)), Ok(()));
+        assert!(matches!(
+            decide_parse(&staged_run(ImportRunStatus::Drafted)),
+            Err(AppError::InvalidState(_))
+        ));
+    }
+
+    fn approved(wording: &str, form: MappedForm) -> FormMapping {
+        FormMapping {
+            wording: wording.into(),
+            wording_key: form_wording_key(wording),
+            form,
+            status: FormMappingStatus::Approved,
+            ..mapping(FormMappingStatus::Approved, UserId::new())
+        }
+    }
+
+    fn rows(cells: &[[&str; 5]]) -> Vec<ImportRow> {
+        cells
+            .iter()
+            .enumerate()
+            .map(|(i, row)| ImportRow {
+                row_number: i32::try_from(i + 1).expect("small"),
+                line: i32::try_from(i + 2).expect("small"),
+                cells: row.map(String::from).to_vec(),
+            })
+            .collect()
+    }
+
+    fn list_header() -> Vec<String> {
+        [
+            "Product / SKU",
+            "Generic Name",
+            "Strength Value",
+            "Strength Unit",
+            "Dosage Form",
+        ]
+        .map(String::from)
+        .to_vec()
+    }
+
+    #[test]
+    fn parsing_uses_approved_mappings_and_counts_what_needs_review() {
+        let tablet = MappedForm::Medicine {
+            dosage_form: DosageForm::Tablet,
+            route: Route::Oral,
+            release_type: ReleaseType::Immediate,
+        };
+        let mut proposed_only = approved("Capsule", MappedForm::Device);
+        proposed_only.status = FormMappingStatus::Proposed;
+        let mut retired = approved("Gel", MappedForm::Other);
+        retired.status = FormMappingStatus::Retired;
+        let mappings = [approved("Tablet", tablet), proposed_only, retired];
+        let synthetic = rows(&[
+            ["Synthol 10", "Synthol", "10", "MG", "TABLET"],
+            ["Synthol Gel", "Synthol", "1", "%", "Gel"],
+            ["Synthol Caps", "Synthol", "10", "MG", "Capsule"],
+            ["Other Caps", "Testine", "5", "MG", "capsule"],
+            ["Combo", "Synthol + Testine", "10", "MG", "Tablet"],
+            ["", "", "", "", ""],
+            ["Synthol Spray", "Synthol", "1", "MG", "Spray"],
+        ]);
+        let (results, summary) = parse_rows(&list_header(), &synthetic, &mappings).expect("parsed");
+        assert_eq!(results.len(), 7);
+        assert!(results[0].candidate.is_some() && results[0].reasons.is_empty());
+        assert_eq!(
+            results[1].reasons,
+            [ReviewReason::FormUnmapped],
+            "retired is not used"
+        );
+        assert_eq!(
+            results[2].reasons,
+            [ReviewReason::FormUnmapped],
+            "proposed is not used"
+        );
+        assert_eq!(results[4].reasons, [ReviewReason::StrengthCountMismatch]);
+        assert_eq!(results[5].reasons, [ReviewReason::BlankRow]);
+        assert_eq!(summary.candidates, 1);
+        assert_eq!(summary.in_review, 6);
+        assert_eq!(
+            summary.reasons,
+            [
+                ("blank_row".to_owned(), 1),
+                ("form_unmapped".to_owned(), 4),
+                ("strength_count_mismatch".to_owned(), 1),
+            ]
+            .into_iter()
+            .collect()
+        );
+        assert_eq!(
+            summary.unmapped_forms,
+            [
+                UnmappedForm {
+                    wording: "Capsule".into(),
+                    rows: 2
+                },
+                UnmappedForm {
+                    wording: "Gel".into(),
+                    rows: 1
+                },
+                UnmappedForm {
+                    wording: "Spray".into(),
+                    rows: 1
+                },
+            ],
+            "most rows first, ties in file order; spellings of one wording counted together"
+        );
+    }
+
+    #[test]
+    fn a_list_without_the_needed_columns_is_refused() {
+        match parse_rows(&["Name".to_owned(), "Generic".to_owned()], &[], &[]) {
+            Err(AppError::Precondition { code, message }) => {
+                assert_eq!(code, "MISSING_COLUMNS");
+                assert!(message.contains("product"), "{message}");
+                assert!(message.contains("dosage form"), "{message}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
     // -- use cases ------------------------------------------------------------------
 
     #[derive(Default)]
     struct FakeStore {
         staged: Mutex<Option<(CommandMeta, NewImportRun)>>,
         rows_asked: Mutex<Option<RowPage>>,
+        proposed: Mutex<Option<(CommandMeta, NewFormMapping)>>,
+        reviewed: Mutex<Option<(CommandMeta, i32, FormMappingAction)>>,
+        listed: Mutex<Option<Vec<FormMappingStatus>>>,
+        parsed: Mutex<Option<(CommandMeta, i32)>>,
     }
 
     fn run_from(meta: &CommandMeta, new: &NewImportRun) -> ImportRun {
         ImportRun {
-            id: ImportRunId::new(),
             kind: new.kind,
             file_name: new.file_name.clone(),
             sha256: new.sha256.clone(),
             size_bytes: new.size_bytes,
             header: new.header.clone(),
-            row_count: 1,
-            status: ImportRunStatus::Staged,
-            version: 1,
             created_by: meta.actor.user_id().expect("a user stages"),
-            created_at: OffsetDateTime::UNIX_EPOCH,
+            ..staged_run(ImportRunStatus::Staged)
         }
     }
 
@@ -481,6 +1026,49 @@ mod tests {
                 items: Vec::new(),
                 next_cursor: None,
             })
+        }
+
+        async fn propose_form_mapping(
+            &self,
+            meta: &CommandMeta,
+            new: &NewFormMapping,
+        ) -> AppResult<FormMapping> {
+            *self.proposed.lock().expect("lock") = Some((meta.clone(), new.clone()));
+            Ok(mapping(FormMappingStatus::Proposed, UserId::new()))
+        }
+
+        async fn review_form_mapping(
+            &self,
+            meta: &CommandMeta,
+            _: FormMappingId,
+            expected_version: i32,
+            action: FormMappingAction,
+        ) -> AppResult<FormMapping> {
+            *self.reviewed.lock().expect("lock") = Some((meta.clone(), expected_version, action));
+            Ok(mapping(FormMappingStatus::Approved, UserId::new()))
+        }
+
+        async fn list_form_mappings(
+            &self,
+            _: OrganizationId,
+            statuses: &[FormMappingStatus],
+            _: Page,
+        ) -> AppResult<Paged<FormMapping>> {
+            *self.listed.lock().expect("lock") = Some(statuses.to_vec());
+            Ok(Paged {
+                items: Vec::new(),
+                next_cursor: None,
+            })
+        }
+
+        async fn parse_run(
+            &self,
+            meta: &CommandMeta,
+            _: ImportRunId,
+            expected_version: i32,
+        ) -> AppResult<ImportRun> {
+            *self.parsed.lock().expect("lock") = Some((meta.clone(), expected_version));
+            Ok(staged_run(ImportRunStatus::Parsed))
         }
 
         async fn list_rows(
@@ -564,7 +1152,11 @@ mod tests {
             Err(AppError::Forbidden(_))
         ));
         assert!(matches!(
-            list_rows(&store, &reader, id, None, None).await,
+            list_rows(&store, &reader, id, None, None, None).await,
+            Err(AppError::Forbidden(_))
+        ));
+        assert!(matches!(
+            list_form_mappings(&store, &reader, &[], Page::new(None, None).expect("page")).await,
             Err(AppError::Forbidden(_))
         ));
 
@@ -581,29 +1173,116 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn row_pages_are_bounded() {
+    async fn row_pages_are_bounded_and_filter_by_reason() {
         let store = FakeStore::default();
         let steward = with(&[Permission::ImportStage]);
         let id = ImportRunId::new();
-        list_rows(&store, &steward, id, None, Some(40))
+        list_rows(&store, &steward, id, None, Some(40), Some("form_unmapped"))
             .await
             .expect("page");
         assert_eq!(
             *store.rows_asked.lock().expect("lock"),
             Some(RowPage {
                 limit: Page::DEFAULT_LIMIT,
-                after: Some(40)
+                after: Some(40),
+                reason: Some(ReviewReason::FormUnmapped),
             })
         );
         for limit in [0, Page::MAX_LIMIT + 1] {
             assert!(matches!(
-                list_rows(&store, &steward, id, Some(limit), None).await,
+                list_rows(&store, &steward, id, Some(limit), None, None).await,
                 Err(AppError::Validation(_))
             ));
         }
         assert!(matches!(
-            list_rows(&store, &steward, id, None, Some(-1)).await,
+            list_rows(&store, &steward, id, None, Some(-1), None).await,
             Err(AppError::Validation(_))
         ));
+        assert_eq!(
+            list_rows(&store, &steward, id, None, None, Some("nonsense")).await,
+            Err(AppError::field("reason", "is not a review reason code"))
+        );
+    }
+
+    fn key() -> IdempotencyKey {
+        IdempotencyKey {
+            key: "k".into(),
+            request_hash: "h".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn stewards_propose_and_approvers_review_mappings() {
+        let store = FakeStore::default();
+        let steward = with(&[Permission::ImportStage]);
+        let approver = with(&[Permission::ImportApprove]);
+        let device = input("Gloves", "device", None);
+
+        assert!(matches!(
+            propose_form_mapping(&store, &approver, None, key(), &device).await,
+            Err(AppError::Forbidden(_))
+        ));
+        assert!(matches!(
+            propose_form_mapping(&store, &steward, None, key(), &input("", "device", None)).await,
+            Err(AppError::Validation(_))
+        ));
+        assert!(store.proposed.lock().expect("lock").is_none());
+        propose_form_mapping(&store, &steward, None, key(), &device)
+            .await
+            .expect("proposed");
+        let (meta, new) = store
+            .proposed
+            .lock()
+            .expect("lock")
+            .clone()
+            .expect("stored");
+        assert_eq!(meta.idempotency, Some(key()));
+        assert_eq!(meta.actor, steward.actor());
+        assert_eq!(new.wording_key, "gloves");
+
+        let id = FormMappingId::new();
+        assert!(matches!(
+            review_form_mapping(&store, &steward, None, id, 1, FormMappingAction::Approve).await,
+            Err(AppError::Forbidden(_))
+        ));
+        review_form_mapping(&store, &approver, None, id, 3, FormMappingAction::Retire)
+            .await
+            .expect("reviewed");
+        let (meta, version, action) = store
+            .reviewed
+            .lock()
+            .expect("lock")
+            .clone()
+            .expect("stored");
+        assert_eq!(meta.actor, approver.actor());
+        assert_eq!((version, action), (3, FormMappingAction::Retire));
+
+        list_form_mappings(&store, &steward, &[], Page::new(None, None).expect("page"))
+            .await
+            .expect("listed");
+        assert_eq!(
+            store.listed.lock().expect("lock").clone(),
+            Some(FormMappingStatus::ALL.to_vec()),
+            "no filter lists every status"
+        );
+    }
+
+    #[tokio::test]
+    async fn parsing_needs_the_stage_permission() {
+        let store = FakeStore::default();
+        let approver = with(&[Permission::ImportApprove, Permission::CatalogueApprove]);
+        let id = ImportRunId::new();
+        assert!(matches!(
+            parse_catalogue_list(&store, &approver, None, id, 1).await,
+            Err(AppError::Forbidden(_))
+        ));
+        assert!(store.parsed.lock().expect("lock").is_none());
+        let steward = with(&[Permission::ImportStage]);
+        parse_catalogue_list(&store, &steward, Some("r".into()), id, 2)
+            .await
+            .expect("parsed");
+        let (meta, version) = store.parsed.lock().expect("lock").clone().expect("stored");
+        assert_eq!(version, 2);
+        assert_eq!(meta.request_id.as_deref(), Some("r"));
     }
 }

@@ -1,27 +1,38 @@
-//! Staged import files (increment 2d.R2, ADR 0011). Migration 20261123000002 keeps rows
-//! append-only and a run's file fixed.
+//! Staged import files (2d.R2), reviewed dosage-form mappings and parse results (2d.R3),
+//! ADR 0011. Migrations 20261123000002-3 keep rows append-only, a run's file fixed and a
+//! mapping's meaning fixed.
 
 use medina_application::context::{CommandMeta, Page, Paged};
+use medina_application::imports::{decide_mapping_review, decide_parse, parse_rows};
 use medina_application::ports::imports::{
-    ImportKind, ImportRow, ImportRows, ImportRun, ImportRunStatus, ImportStore, NewImportRun,
-    RowPage, Staged,
+    FormMapping, FormMappingAction, FormMappingStatus, ImportKind, ImportRow, ImportRows,
+    ImportRun, ImportRunStatus, ImportStore, NewFormMapping, NewImportRun, RowPage, RowResult,
+    Staged, StagedRow,
 };
 use medina_application::{AppError, AppResult};
-use medina_domain::shared::ids::{ImportRunId, OrganizationId, UserId};
+use medina_domain::catalogue::list_import::{MappedForm, ReviewReason};
+use medina_domain::shared::ids::{FormMappingId, ImportRunId, OrganizationId, UserId};
 use serde_json::json;
-use sqlx::Row;
 use sqlx::postgres::PgRow;
+use sqlx::{AssertSqlSafe, Row};
 
 use super::PgDirectory;
-use super::support::{AuditEntry, audit_meta, db};
+use super::support::{
+    AuditEntry, Claim, UNIQUE_VIOLATION, audit_meta, check_version, claim, complete, constraint, db,
+};
 
 const RUN_COLUMNS: &str = "id, kind::text AS kind, file_name, sha256, size_bytes, header, \
-     row_count, status::text AS status, version, created_by, created_at";
+     row_count, status::text AS status, version, created_by, created_at, parse_summary";
+
+const MAPPING_COLUMNS: &str = "id, wording, wording_key, outcome::text AS outcome, \
+     dosage_form::text AS dosage_form, route::text AS route, release_type::text AS release_type, \
+     status::text AS status, version, created_by, created_at, approved_by, approved_at";
 
 fn run_row(row: &PgRow) -> AppResult<ImportRun> {
     let kind: String = row.try_get("kind").map_err(db)?;
     let status: String = row.try_get("status").map_err(db)?;
     let header: serde_json::Value = row.try_get("header").map_err(db)?;
+    let summary: Option<serde_json::Value> = row.try_get("parse_summary").map_err(db)?;
     Ok(ImportRun {
         id: ImportRunId::from_uuid(row.try_get("id").map_err(db)?),
         kind: ImportKind::parse(&kind)
@@ -36,22 +47,89 @@ fn run_row(row: &PgRow) -> AppResult<ImportRun> {
         version: row.try_get("version").map_err(db)?,
         created_by: UserId::from_uuid(row.try_get("created_by").map_err(db)?),
         created_at: row.try_get("created_at").map_err(db)?,
+        parse_summary: summary
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(AppError::internal)?,
     })
+}
+
+fn mapping_row(row: &PgRow) -> AppResult<FormMapping> {
+    let text = |column: &str| -> AppResult<Option<String>> { row.try_get(column).map_err(db) };
+    let outcome = text("outcome")?.unwrap_or_default();
+    let form = match outcome.as_str() {
+        "medicine" => {
+            let parsed = |column: &str| -> AppResult<String> {
+                text(column)?
+                    .ok_or_else(|| AppError::internal(format!("medicine mapping without {column}")))
+            };
+            MappedForm::Medicine {
+                dosage_form: parsed("dosage_form")?.parse().map_err(AppError::internal)?,
+                route: parsed("route")?.parse().map_err(AppError::internal)?,
+                release_type: parsed("release_type")?
+                    .parse()
+                    .map_err(AppError::internal)?,
+            }
+        }
+        "device" => MappedForm::Device,
+        "other" => MappedForm::Other,
+        "review" => MappedForm::Review,
+        other => return Err(AppError::internal(format!("unknown outcome {other}"))),
+    };
+    let status = text("status")?.unwrap_or_default();
+    let approved_by: Option<uuid::Uuid> = row.try_get("approved_by").map_err(db)?;
+    Ok(FormMapping {
+        id: FormMappingId::from_uuid(row.try_get("id").map_err(db)?),
+        wording: row.try_get("wording").map_err(db)?,
+        wording_key: row.try_get("wording_key").map_err(db)?,
+        form,
+        status: FormMappingStatus::parse(&status)
+            .ok_or_else(|| AppError::internal(format!("unknown mapping status {status}")))?,
+        version: row.try_get("version").map_err(db)?,
+        created_by: UserId::from_uuid(row.try_get("created_by").map_err(db)?),
+        created_at: row.try_get("created_at").map_err(db)?,
+        approved_by: approved_by.map(UserId::from_uuid),
+        approved_at: row.try_get("approved_at").map_err(db)?,
+    })
+}
+
+/// Columns of a mapping's form, as the database stores them.
+fn form_columns(
+    form: MappedForm,
+) -> (&'static str, Option<String>, Option<String>, Option<String>) {
+    match form {
+        MappedForm::Medicine {
+            dosage_form,
+            route,
+            release_type,
+        } => (
+            "medicine",
+            Some(dosage_form.to_string()),
+            Some(route.to_string()),
+            Some(release_type.to_string()),
+        ),
+        MappedForm::Device => ("device", None, None, None),
+        MappedForm::Other => ("other", None, None, None),
+        MappedForm::Review => ("review", None, None, None),
+    }
+}
+
+fn user_of(meta: &CommandMeta, what: &str) -> AppResult<UserId> {
+    // Drafts and approvals need a person to hold to the four-eyes rule.
+    meta.actor
+        .user_id()
+        .ok_or_else(|| AppError::internal(format!("{what} needs a user")))
 }
 
 impl ImportStore for PgDirectory {
     async fn stage(&self, meta: &CommandMeta, run: &NewImportRun) -> AppResult<Staged> {
-        // Drafts made from these rows need a maker, so an import is always someone's.
-        let user = meta
-            .actor
-            .user_id()
-            .ok_or_else(|| AppError::internal("an import is staged by a user"))?;
+        let user = user_of(meta, "staging an import")?;
         let org = meta.organization_id.as_uuid();
         let row_count = i32::try_from(run.rows.len()).map_err(AppError::internal)?;
         let mut tx = self.pool.begin().await.map_err(db)?;
         // A second caller with the same file waits here for the first to commit, then finds
         // its run below.
-        let inserted = sqlx::query(sqlx::AssertSqlSafe(format!(
+        let inserted = sqlx::query(AssertSqlSafe(format!(
             "INSERT INTO import_runs
                 (id, organization_id, kind, file_name, sha256, size_bytes, header, row_count,
                  created_by)
@@ -73,7 +151,7 @@ impl ImportStore for PgDirectory {
         .map_err(db)?;
 
         let Some(inserted) = inserted else {
-            let existing = sqlx::query(sqlx::AssertSqlSafe(format!(
+            let existing = sqlx::query(AssertSqlSafe(format!(
                 "SELECT {RUN_COLUMNS} FROM import_runs
                  WHERE organization_id = $1 AND kind = $2::import_kind AND sha256 = $3"
             )))
@@ -134,7 +212,7 @@ impl ImportStore for PgDirectory {
     }
 
     async fn get_run(&self, org: OrganizationId, run: ImportRunId) -> AppResult<Option<ImportRun>> {
-        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        let row = sqlx::query(AssertSqlSafe(format!(
             "SELECT {RUN_COLUMNS} FROM import_runs WHERE organization_id = $1 AND id = $2"
         )))
         .bind(org.as_uuid())
@@ -146,7 +224,7 @@ impl ImportStore for PgDirectory {
     }
 
     async fn list_runs(&self, org: OrganizationId, page: Page) -> AppResult<Paged<ImportRun>> {
-        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        let rows = sqlx::query(AssertSqlSafe(format!(
             "SELECT {RUN_COLUMNS} FROM import_runs
              WHERE organization_id = $1 AND ($2::uuid IS NULL OR id < $2)
              ORDER BY id DESC LIMIT $3"
@@ -168,6 +246,276 @@ impl ImportStore for PgDirectory {
         Ok(Paged { items, next_cursor })
     }
 
+    async fn propose_form_mapping(
+        &self,
+        meta: &CommandMeta,
+        mapping: &NewFormMapping,
+    ) -> AppResult<FormMapping> {
+        const SCOPE: &str = "imports.form_mappings.create";
+        let user = user_of(meta, "proposing a mapping")?;
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        if let Claim::Replay(existing) = claim(&mut tx, meta, SCOPE).await? {
+            return Ok(existing);
+        }
+        let (outcome, dosage_form, route, release_type) = form_columns(mapping.form);
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "INSERT INTO import_form_mappings
+                (id, organization_id, wording_key, wording, outcome, dosage_form, route,
+                 release_type, created_by)
+             VALUES ($1, $2, $3, $4, $5::form_mapping_outcome, $6::dosage_form,
+                     $7::administration_route, $8::release_type, $9)
+             RETURNING {MAPPING_COLUMNS}"
+        )))
+        .bind(FormMappingId::new().as_uuid())
+        .bind(meta.organization_id.as_uuid())
+        .bind(&mapping.wording_key)
+        .bind(&mapping.wording)
+        .bind(outcome)
+        .bind(dosage_form)
+        .bind(route)
+        .bind(release_type)
+        .bind(user.as_uuid())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| match constraint(&e) {
+            Some((code, name))
+                if code == UNIQUE_VIOLATION && name == "import_form_mappings_one_live" =>
+            {
+                AppError::Duplicate {
+                    code: "FORM_MAPPING_EXISTS",
+                    message: format!(
+                        "\"{}\" already has a mapping; retire it before proposing another",
+                        mapping.wording
+                    ),
+                }
+            }
+            _ => db(e),
+        })?;
+        let created = mapping_row(&row)?;
+        audit_meta(
+            &mut tx,
+            meta,
+            AuditEntry {
+                action: "imports.form_mapping.proposed",
+                object_type: "import_form_mapping",
+                object_id: Some(created.id.as_uuid()),
+                reason: None,
+                changes: json!({ "wording": created.wording, "form": created.form }),
+            },
+        )
+        .await?;
+        complete(&mut tx, meta, SCOPE, &created).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(created)
+    }
+
+    async fn review_form_mapping(
+        &self,
+        meta: &CommandMeta,
+        mapping: FormMappingId,
+        expected_version: i32,
+        action: FormMappingAction,
+    ) -> AppResult<FormMapping> {
+        let user = user_of(meta, "reviewing a mapping")?;
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {MAPPING_COLUMNS} FROM import_form_mappings
+             WHERE organization_id = $1 AND id = $2 FOR UPDATE"
+        )))
+        .bind(meta.organization_id.as_uuid())
+        .bind(mapping.as_uuid())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or(AppError::NotFound("form mapping"))?;
+        let current = mapping_row(&row)?;
+        check_version(current.version, expected_version)?;
+        decide_mapping_review(&current, user, action)?;
+        let (sql, verb) = match action {
+            FormMappingAction::Approve => (
+                "status = 'approved', approved_by = $3, approved_at = now()",
+                "approved",
+            ),
+            FormMappingAction::Retire => (
+                "status = 'retired', retired_by = $3, retired_at = now()",
+                "retired",
+            ),
+        };
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "UPDATE import_form_mappings SET {sql}, version = version + 1
+             WHERE organization_id = $1 AND id = $2
+             RETURNING {MAPPING_COLUMNS}"
+        )))
+        .bind(meta.organization_id.as_uuid())
+        .bind(mapping.as_uuid())
+        .bind(user.as_uuid())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let updated = mapping_row(&row)?;
+        audit_meta(
+            &mut tx,
+            meta,
+            AuditEntry {
+                action: &format!("imports.form_mapping.{verb}"),
+                object_type: "import_form_mapping",
+                object_id: Some(updated.id.as_uuid()),
+                reason: None,
+                changes: json!({ "wording": updated.wording, "status": updated.status }),
+            },
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(updated)
+    }
+
+    async fn list_form_mappings(
+        &self,
+        org: OrganizationId,
+        statuses: &[FormMappingStatus],
+        page: Page,
+    ) -> AppResult<Paged<FormMapping>> {
+        let statuses: Vec<&str> = statuses.iter().map(|s| s.as_str()).collect();
+        let rows = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {MAPPING_COLUMNS} FROM import_form_mappings
+             WHERE organization_id = $1 AND status::text = ANY($2)
+               AND ($3::uuid IS NULL OR id > $3)
+             ORDER BY id LIMIT $4"
+        )))
+        .bind(org.as_uuid())
+        .bind(statuses)
+        .bind(page.after)
+        .bind(i64::from(page.limit) + 1)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?;
+        let mut items = rows
+            .iter()
+            .map(mapping_row)
+            .collect::<AppResult<Vec<_>>>()?;
+        let more = items.len() > page.limit as usize;
+        items.truncate(page.limit as usize);
+        let next_cursor = if more {
+            items.last().map(|m| m.id.as_uuid())
+        } else {
+            None
+        };
+        Ok(Paged { items, next_cursor })
+    }
+
+    async fn parse_run(
+        &self,
+        meta: &CommandMeta,
+        run: ImportRunId,
+        expected_version: i32,
+    ) -> AppResult<ImportRun> {
+        let org = meta.organization_id.as_uuid();
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {RUN_COLUMNS} FROM import_runs
+             WHERE organization_id = $1 AND id = $2 FOR UPDATE"
+        )))
+        .bind(org)
+        .bind(run.as_uuid())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or(AppError::NotFound("import run"))?;
+        let current = run_row(&row)?;
+        check_version(current.version, expected_version)?;
+        decide_parse(&current)?;
+
+        // Approved mappings as of this transaction; one approved later needs another parse.
+        let mappings = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {MAPPING_COLUMNS} FROM import_form_mappings
+             WHERE organization_id = $1 AND status = 'approved'"
+        )))
+        .bind(org)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(mapping_row)
+        .collect::<AppResult<Vec<_>>>()?;
+        let rows = sqlx::query(
+            "SELECT row_number, line, raw_cells FROM import_rows
+             WHERE organization_id = $1 AND run_id = $2 ORDER BY row_number",
+        )
+        .bind(org)
+        .bind(run.as_uuid())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(import_row)
+        .collect::<AppResult<Vec<_>>>()?;
+
+        let (results, summary) = parse_rows(&current.header, &rows, &mappings)?;
+
+        sqlx::query("DELETE FROM import_row_results WHERE organization_id = $1 AND run_id = $2")
+            .bind(org)
+            .bind(run.as_uuid())
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let results: Vec<serde_json::Value> = rows
+            .iter()
+            .zip(&results)
+            .map(|(row, result)| {
+                json!({
+                    "n": row.row_number,
+                    "candidate": result.candidate,
+                    "reasons": result.reasons,
+                })
+            })
+            .collect();
+        sqlx::query(
+            "INSERT INTO import_row_results (organization_id, run_id, row_number, candidate, reasons)
+             SELECT $1, $2, (r->>'n')::int, NULLIF(r->'candidate', 'null'::jsonb),
+                    ARRAY(SELECT jsonb_array_elements_text(r->'reasons'))
+             FROM jsonb_array_elements($3) AS r",
+        )
+        .bind(org)
+        .bind(run.as_uuid())
+        .bind(serde_json::Value::Array(results))
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+
+        let summary_json = serde_json::to_value(&summary).map_err(AppError::internal)?;
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "UPDATE import_runs
+             SET status = 'parsed', parse_summary = $3, version = version + 1, updated_at = now()
+             WHERE organization_id = $1 AND id = $2
+             RETURNING {RUN_COLUMNS}"
+        )))
+        .bind(org)
+        .bind(run.as_uuid())
+        .bind(&summary_json)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let parsed = run_row(&row)?;
+        audit_meta(
+            &mut tx,
+            meta,
+            AuditEntry {
+                action: "imports.run.parsed",
+                object_type: "import_run",
+                object_id: Some(parsed.id.as_uuid()),
+                reason: None,
+                changes: json!({
+                    "candidates": summary.candidates,
+                    "in_review": summary.in_review,
+                    "mappings_used": mappings.len(),
+                }),
+            },
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(parsed)
+    }
+
     async fn list_rows(
         &self,
         org: OrganizationId,
@@ -178,28 +526,24 @@ impl ImportStore for PgDirectory {
             return Ok(None);
         }
         let rows = sqlx::query(
-            "SELECT row_number, line, raw_cells FROM import_rows
-             WHERE organization_id = $1 AND run_id = $2 AND row_number > $3
-             ORDER BY row_number LIMIT $4",
+            "SELECT r.row_number, r.line, r.raw_cells,
+                    x.row_number IS NOT NULL AS parsed, x.candidate, x.reasons
+             FROM import_rows r
+             LEFT JOIN import_row_results x
+               ON x.run_id = r.run_id AND x.row_number = r.row_number
+             WHERE r.organization_id = $1 AND r.run_id = $2 AND r.row_number > $3
+               AND ($5::text IS NULL OR $5 = ANY(x.reasons))
+             ORDER BY r.row_number LIMIT $4",
         )
         .bind(org.as_uuid())
         .bind(run.as_uuid())
         .bind(page.after.unwrap_or(0))
         .bind(i64::from(page.limit) + 1)
+        .bind(page.reason.map(ReviewReason::as_str))
         .fetch_all(&self.pool)
         .await
         .map_err(db)?;
-        let mut items = rows
-            .iter()
-            .map(|row| {
-                let cells: serde_json::Value = row.try_get("raw_cells").map_err(db)?;
-                Ok(ImportRow {
-                    row_number: row.try_get("row_number").map_err(db)?,
-                    line: row.try_get("line").map_err(db)?,
-                    cells: serde_json::from_value(cells).map_err(AppError::internal)?,
-                })
-            })
-            .collect::<AppResult<Vec<_>>>()?;
+        let mut items = rows.iter().map(staged_row).collect::<AppResult<Vec<_>>>()?;
         let more = items.len() > page.limit as usize;
         items.truncate(page.limit as usize);
         let next_after = if more {
@@ -209,4 +553,40 @@ impl ImportStore for PgDirectory {
         };
         Ok(Some(ImportRows { items, next_after }))
     }
+}
+
+fn import_row(row: &PgRow) -> AppResult<ImportRow> {
+    let cells: serde_json::Value = row.try_get("raw_cells").map_err(db)?;
+    Ok(ImportRow {
+        row_number: row.try_get("row_number").map_err(db)?,
+        line: row.try_get("line").map_err(db)?,
+        cells: serde_json::from_value(cells).map_err(AppError::internal)?,
+    })
+}
+
+fn staged_row(row: &PgRow) -> AppResult<StagedRow> {
+    let raw = import_row(row)?;
+    let parsed: bool = row.try_get("parsed").map_err(db)?;
+    let result = if parsed {
+        let candidate: Option<serde_json::Value> = row.try_get("candidate").map_err(db)?;
+        let reasons: Vec<String> = row.try_get("reasons").map_err(db)?;
+        Some(RowResult {
+            candidate: candidate
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(AppError::internal)?,
+            reasons: reasons
+                .iter()
+                .map(|r| r.parse().map_err(AppError::internal))
+                .collect::<AppResult<Vec<_>>>()?,
+        })
+    } else {
+        None
+    };
+    Ok(StagedRow {
+        row_number: raw.row_number,
+        line: raw.line,
+        cells: raw.cells,
+        result,
+    })
 }

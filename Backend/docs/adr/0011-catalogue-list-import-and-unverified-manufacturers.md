@@ -31,3 +31,6 @@ Without decision 1, no product from the real list could be approved before manuf
 
 ## Notes from 2d.R4b (2026-11-24)
 - Decision 6 as built for products: an ingredient, formulation or product the catalogue already has is linked, not drafted again (by name for ingredients, by identity key otherwise, skipping inactive records). The import never edits an existing record.
+
+## Notes from 2d.R4c (2026-11-24)
+- Decision 6's batch approval keeps the four-eyes rule per record, not per batch: each record's own makers cannot approve it, so a batch approved by its drafter approves nothing. Records with open duplicate flags or unapproved parents are left out and listed rather than failing the batch.

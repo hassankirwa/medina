@@ -55,7 +55,7 @@ The source changed: the client sent a product list (`KB/pharmacy_catalog_normali
 | 2d.R3 | Parser (pure functions): generic names, strength and unit spellings, dosage-form mapping (reviewed table), device rows; synthetic test rows only. Pack count from the name is not read (see 2d.R3 notes) | done |
 | 2d.R4a | Legacy manufacturer list (decided 2026-11-24): import kind `manufacturer_list`, parser, manufacturer drafts with their legacy codes (`import_row_records`), linking codes and names already known | done |
 | 2d.R4b | Product drafts from product-list candidates: ingredients and formulations found or drafted, products with unverified manufacturer and their source wording; devices and other goods | done |
-| 2d.R4c | Batch submit and batch approval by a second steward, per run, in dependency order; records with open duplicate flags left out and listed | todo |
+| 2d.R4c | Batch submit and batch approval by a second steward, per run, in dependency order; records with open duplicate flags left out and listed | done |
 | 2d.R5 | CLI `medina import catalogue <file>`; API for runs, rows and batch approval; tests | todo |
 | 2d.R6 | Rehearsal on the real file (outside CI): counts of drafts and review reasons recorded here (no product data) | todo |
 
@@ -87,3 +87,9 @@ The client is retrieving a manufacturers list (2026-11-23). When it arrives, the
 - **Two rows with the same label and formulation are one product**, linked, not drafted twice; the same label with another strength is another formulation and product. Two labels for one formulation are two unverified products, as ADR 0011 decision 1 says.
 - **Speed:** each drafted record costs about eight queries (insert, flags, load, audit), all in one transaction. 2d.R6 records how long the real list takes.
 - **Concurrency:** two runs drafting the same new formulation at once may both draft it; the duplicate flag catches that. Two runs drafting the same new ingredient name: the second fails on the unique name and can be retried.
+
+**2d.R4c built (2026-11-24).** No migration. Store `review_run` (one transaction, run locked, replayed per idempotency key) takes the step on each record the run drafted, parents first, through the catalogue's review, now extracted as `apply_review` and shared with the API's review. Each record gets a savepoint: a refusal about that record alone (`left_out_code`: duplicate flag, parent not approved, self-approval, wrong status) undoes it and lists it; anything else undoes the batch. Records already past the step are counted, so a batch can be run again after a steward settles what was left out. Application: `decide_batch` (drafted runs only), `submit_run` (`imports.stage` + `catalogue.draft`), `approve_run` (`imports.approve` + `catalogue.approve`). Tests: 3 more application, 3 Postgres (`import_drafting.rs`), synthetic rows only. Mutations: 12 mutations, all fail a test.
+
+2d.R4c notes:
+- **Left-out records wait, they are not lost:** settling them (approving a parent, answering a duplicate flag) and running the batch again finishes the run.
+- **Rejecting in batch** is not built: a steward rejects one record at a time through the catalogue API.

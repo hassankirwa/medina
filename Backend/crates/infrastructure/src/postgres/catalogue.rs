@@ -1188,6 +1188,94 @@ pub(super) async fn insert_draft(
     Ok(record)
 }
 
+/// Applies one review step inside the caller's transaction: the record locked, the
+/// application's `decide_review`, the status change, the review row and the audit event,
+/// as the API's review does. `actor` must be `meta`'s user and `request.actor`.
+pub(super) async fn apply_review(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    actor: UserId,
+    target: RecordRef,
+    request: &ReviewRequest,
+) -> AppResult<CatalogueRecord> {
+    let entity = target.entity();
+    let org = meta.organization_id;
+    let before = load_locked(conn, org, target).await?;
+    let context = review_context(conn, org, &before).await?;
+    let outcome = decide_review(&context, request)?;
+    if let (CatalogueRecord::SkuUom(unit), ReviewAction::Approve) = (&before, request.action) {
+        retire_superseded_unit(conn, meta, actor, unit).await?;
+    }
+    let refreshed = if request.action == ReviewAction::Approve {
+        current_label(conn, org, &before).await?
+    } else {
+        None
+    };
+    let label_column = if has_identity_key(entity) {
+        ", display_label = COALESCE($6, display_label)"
+    } else {
+        ""
+    };
+    // Reject clears the submitter: the next submit names whoever sends it again. Every
+    // earlier submitter stays a maker through the audit trail.
+    sqlx::query(AssertSqlSafe(format!(
+        "UPDATE {} SET status = $3::catalogue_status, version = version + 1,
+                updated_at = now(),
+                submitted_by = CASE $4 WHEN 'submit' THEN $5
+                                       WHEN 'reject' THEN NULL ELSE submitted_by END,
+                submitted_at = CASE $4 WHEN 'submit' THEN now()
+                                       WHEN 'reject' THEN NULL ELSE submitted_at END,
+                approved_by = CASE $4 WHEN 'approve' THEN $5 ELSE approved_by END,
+                approved_at = CASE $4 WHEN 'approve' THEN now() ELSE approved_at END{label_column}
+         WHERE organization_id = $1 AND id = $2",
+        table(entity)
+    )))
+    .bind(org.as_uuid())
+    .bind(target.uuid())
+    .bind(outcome.status.as_str())
+    .bind(request.action.as_str())
+    .bind(actor.as_uuid())
+    .bind(refreshed)
+    .execute(&mut *conn)
+    .await
+    .map_err(review_error)?;
+    sqlx::query(
+        "INSERT INTO catalogue_reviews (id, organization_id, entity, entity_id, action,
+                                        from_status, to_status, actor_user_id, comment)
+         VALUES ($1, $2, $3::catalogue_entity, $4, $5::review_action,
+                 $6::catalogue_status, $7::catalogue_status, $8, $9)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(org.as_uuid())
+    .bind(entity.as_str())
+    .bind(target.uuid())
+    .bind(request.action.as_str())
+    .bind(context.status.as_str())
+    .bind(outcome.status.as_str())
+    .bind(actor.as_uuid())
+    .bind(outcome.comment.as_deref())
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    let after = load_locked(conn, org, target).await?;
+    audit_meta(
+        conn,
+        meta,
+        AuditEntry {
+            action: &format!("catalogue.{entity}.{}", past_tense(request.action)),
+            object_type: entity.as_str(),
+            object_id: Some(target.uuid()),
+            reason: outcome.comment.as_deref(),
+            changes: json!({
+                "before": {"status": context.status},
+                "after": {"status": outcome.status},
+            }),
+        },
+    )
+    .await?;
+    Ok(after)
+}
+
 // ---------------------------------------------------------------------------
 // Duplicate flags
 // ---------------------------------------------------------------------------
@@ -1602,84 +1690,11 @@ impl CatalogueStore for PgDirectory {
         }
         let entity = target.entity();
         let scope = format!("catalogue.{entity}.review");
-        let org = meta.organization_id;
         let mut tx = self.pool.begin().await.map_err(db)?;
         if let Claim::Replay(record) = claim(&mut tx, meta, &scope).await? {
             return Ok(record);
         }
-        let before = load_locked(&mut tx, org, target).await?;
-        let context = review_context(&mut tx, org, &before).await?;
-        let outcome = decide_review(&context, request)?;
-        if let (CatalogueRecord::SkuUom(unit), ReviewAction::Approve) = (&before, request.action) {
-            retire_superseded_unit(&mut tx, meta, actor, unit).await?;
-        }
-        let refreshed = if request.action == ReviewAction::Approve {
-            current_label(&mut tx, org, &before).await?
-        } else {
-            None
-        };
-        let label_column = if has_identity_key(entity) {
-            ", display_label = COALESCE($6, display_label)"
-        } else {
-            ""
-        };
-        // Reject clears the submitter: the next submit names whoever sends it again. Every
-        // earlier submitter stays a maker through the audit trail.
-        sqlx::query(AssertSqlSafe(format!(
-            "UPDATE {} SET status = $3::catalogue_status, version = version + 1,
-                    updated_at = now(),
-                    submitted_by = CASE $4 WHEN 'submit' THEN $5
-                                           WHEN 'reject' THEN NULL ELSE submitted_by END,
-                    submitted_at = CASE $4 WHEN 'submit' THEN now()
-                                           WHEN 'reject' THEN NULL ELSE submitted_at END,
-                    approved_by = CASE $4 WHEN 'approve' THEN $5 ELSE approved_by END,
-                    approved_at = CASE $4 WHEN 'approve' THEN now() ELSE approved_at END{label_column}
-             WHERE organization_id = $1 AND id = $2",
-            table(entity)
-        )))
-        .bind(org.as_uuid())
-        .bind(target.uuid())
-        .bind(outcome.status.as_str())
-        .bind(request.action.as_str())
-        .bind(actor.as_uuid())
-        .bind(refreshed)
-        .execute(&mut *tx)
-        .await
-        .map_err(review_error)?;
-        sqlx::query(
-            "INSERT INTO catalogue_reviews (id, organization_id, entity, entity_id, action,
-                                            from_status, to_status, actor_user_id, comment)
-             VALUES ($1, $2, $3::catalogue_entity, $4, $5::review_action,
-                     $6::catalogue_status, $7::catalogue_status, $8, $9)",
-        )
-        .bind(Uuid::now_v7())
-        .bind(org.as_uuid())
-        .bind(entity.as_str())
-        .bind(target.uuid())
-        .bind(request.action.as_str())
-        .bind(context.status.as_str())
-        .bind(outcome.status.as_str())
-        .bind(actor.as_uuid())
-        .bind(outcome.comment.as_deref())
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        let after = load_locked(&mut tx, org, target).await?;
-        audit_meta(
-            &mut tx,
-            meta,
-            AuditEntry {
-                action: &format!("catalogue.{entity}.{}", past_tense(request.action)),
-                object_type: entity.as_str(),
-                object_id: Some(target.uuid()),
-                reason: outcome.comment.as_deref(),
-                changes: json!({
-                    "before": {"status": context.status},
-                    "after": {"status": outcome.status},
-                }),
-            },
-        )
-        .await?;
+        let after = apply_review(&mut tx, meta, actor, target, request).await?;
         complete(&mut tx, meta, &scope, &after).await?;
         tx.commit().await.map_err(review_error)?;
         Ok(after)

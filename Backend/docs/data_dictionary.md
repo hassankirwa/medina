@@ -314,3 +314,13 @@ Migration `20261124000002_import_product_drafts.sql` (the `position` column abov
 | Other goods | product | identity key: name, label | product, kind `other`, `name` = label |
 
 A formulation or product is found only among records not `inactive`, approved ones first, else the oldest; a new draft next to an inactive twin is flagged as a possible duplicate. Drafts go through the catalogue store's own insert, so they get duplicate flags and `catalogue.<kind>.created` audit events like any other. No SKU, pack size, manufacturer or brand is drafted.
+
+## Batch review of an import (increment 2d.R4c)
+No migration. Two batch steps over the records a drafted run created (`import_row_records` with `linked_existing = false`; linked records keep their own review):
+
+| Step | Who | Permissions | Each record |
+| --- | --- | --- | --- |
+| submit | the maker | `imports.stage` and `catalogue.draft` | `draft` → `in_review` |
+| approve | a second steward | `imports.approve` and `catalogue.approve` | `in_review` → `approved`, never by one of its makers |
+
+Records are tried one at a time through the catalogue's own review (the same rules, `catalogue_reviews` row and `catalogue.<kind>.submitted/approved` audit event as the API), parents first: manufacturers, ingredients, formulations, products, each in file order. Records already past the step are left alone and counted (`already`). A record the review refuses for itself alone is left as it was (its savepoint undone) and listed with a code: `DUPLICATE_UNRESOLVED` (an open or confirmed duplicate flag on it), `INCOMPLETE_RECORD` (a parent not approved, so a product waits for its formulation), `SELF_APPROVAL` or `INVALID_STATE` (e.g. approving a record not yet submitted). Any other error undoes the whole batch. The run is locked while a batch runs. Audit: `imports.run.submitted` or `imports.run.approved` with `{reviewed: {kind: n}, already, left_out}`; with an idempotency key the first result is replayed.

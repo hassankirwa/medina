@@ -1,5 +1,5 @@
-//! Drafting catalogue records from an import against Postgres (increments 2d.R4a-b,
-//! ADR 0011).
+//! Drafting catalogue records from an import and reviewing them in batches, against
+//! Postgres (increments 2d.R4a-c, ADR 0011).
 //! Synthetic files only: the client's lists are confidential and never used in tests.
 
 use medina_application::AppError;
@@ -15,7 +15,8 @@ use medina_application::ports::catalogue::{
     CatalogueRecord, CatalogueStore, FlagResolution, RecordRef, ReviewRequest,
 };
 use medina_application::ports::imports::{
-    DraftSummary, FormMappingAction, ImportKind, ImportRun, ImportRunStatus, ImportStore,
+    BatchAction, BatchReview, DraftSummary, FormMappingAction, ImportKind, ImportRun,
+    ImportRunStatus, ImportStore,
 };
 use medina_domain::catalogue::lifecycle::{
     CatalogueEntity, CatalogueStatus, DuplicateResolution, ReviewAction,
@@ -817,4 +818,243 @@ Test Syringe,,20,ML,Medical Supply / Device
     assert_eq!(ids(&after[&3]), ids(&before[&5]));
     assert_eq!(after[&2][0].2, before[&1][0].2, "the same ingredient");
     assert_ne!(after[&2][1].2, before[&1][1].2);
+}
+
+impl Drafting {
+    async fn batch(
+        &self,
+        user: UserId,
+        run: &ImportRun,
+        action: BatchAction,
+    ) -> Result<BatchReview, AppError> {
+        self.store
+            .review_run(&self.meta_of(user, None), run.id, action)
+            .await
+    }
+
+    async fn status(&self, table: &str, id: Uuid) -> String {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT status::text FROM {table} WHERE id = $1"
+        )))
+        .bind(id)
+        .fetch_one(&self.pool)
+        .await
+        .expect("status")
+    }
+}
+
+/// (kind, code) of what a batch left out, in the order tried.
+fn left_out(review: &BatchReview) -> Vec<(&str, &str)> {
+    review
+        .left_out
+        .iter()
+        .map(|l| (l.entity.as_str(), l.code.as_str()))
+        .collect()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_second_steward_approves_a_run_parents_first(pool: PgPool) {
+    let t = Drafting::new(pool).await;
+    t.mappings().await;
+    // Made by hand and still a draft: the import links it but does not review it.
+    let existine = t.ingredient("Existine").await;
+    let run = t.parsed(ImportKind::CatalogueList, PRODUCTS).await;
+    let run = t.draft(&run).await.expect("drafted");
+    let links = t.row_links(&run).await;
+
+    // Nothing is approved before it is submitted.
+    let early = t
+        .batch(t.checker, &run, BatchAction::Approve)
+        .await
+        .expect("tried");
+    assert!(early.reviewed.is_empty());
+    assert_eq!(early.left_out.len(), 11);
+    assert!(early.left_out.iter().all(|l| l.code == "INVALID_STATE"));
+
+    let submitted = t
+        .batch(t.maker, &run, BatchAction::Submit)
+        .await
+        .expect("submitted");
+    assert_eq!(
+        submitted.reviewed,
+        counts(&[("formulation", 3), ("ingredient", 2), ("product", 6)])
+    );
+    assert_eq!((submitted.already, submitted.left_out.len()), (0, 0));
+    assert_eq!(
+        t.status("ingredients", existine).await,
+        "draft",
+        "a linked record is not the run's to submit"
+    );
+
+    // The maker cannot approve what they drafted and submitted.
+    let own = t
+        .batch(t.maker, &run, BatchAction::Approve)
+        .await
+        .expect("tried");
+    assert!(own.reviewed.is_empty());
+    assert!(own.left_out.iter().all(|l| l.code == "SELF_APPROVAL"));
+
+    let approved = t
+        .batch(t.checker, &run, BatchAction::Approve)
+        .await
+        .expect("approved");
+    assert_eq!(
+        approved.reviewed,
+        counts(&[("formulation", 2), ("ingredient", 2), ("product", 5)]),
+        "ingredients, then formulations, then products in one batch"
+    );
+    assert_eq!(
+        left_out(&approved),
+        [
+            ("formulation", "INCOMPLETE_RECORD"),
+            ("product", "INCOMPLETE_RECORD")
+        ],
+        "Existine is not approved, so its formulation waits, and so does its product"
+    );
+    assert_eq!(approved.left_out[0].record_id, links[&8][1].2);
+    assert_eq!(approved.left_out[1].record_id, links[&8][2].2);
+    let (status, approver): (String, Option<Uuid>) =
+        sqlx::query_as("SELECT status::text, approved_by FROM products WHERE id = $1")
+            .bind(links[&3][3].2)
+            .fetch_one(&t.pool)
+            .await
+            .expect("product");
+    assert_eq!(
+        (status.as_str(), approver),
+        ("approved", Some(t.checker.as_uuid()))
+    );
+    assert_eq!(t.status("formulations", links[&8][1].2).await, "in_review");
+
+    // Once Existine is approved by hand, the next batch finishes the run.
+    t.step(
+        t.maker,
+        CatalogueEntity::Ingredient,
+        existine,
+        ReviewAction::Submit,
+    )
+    .await;
+    t.step(
+        t.checker,
+        CatalogueEntity::Ingredient,
+        existine,
+        ReviewAction::Approve,
+    )
+    .await;
+    let rest = t
+        .batch(t.checker, &run, BatchAction::Approve)
+        .await
+        .expect("approved");
+    assert_eq!(rest.reviewed, counts(&[("formulation", 1), ("product", 1)]));
+    assert_eq!((rest.already, rest.left_out.len()), (9, 0));
+
+    for (action, expected) in [
+        ("catalogue.product.submitted", 6),
+        ("catalogue.product.approved", 6),
+        ("catalogue.formulation.approved", 3),
+        ("imports.run.submitted", 1),
+        ("imports.run.approved", 4),
+    ] {
+        assert_eq!(
+            t.count(&format!(
+                "SELECT count(*) FROM audit_events WHERE organization_id = $1 AND action = '{action}'"
+            ))
+            .await,
+            expected,
+            "{action}"
+        );
+    }
+    let again = t
+        .batch(t.maker, &run, BatchAction::Submit)
+        .await
+        .expect("submitted");
+    assert_eq!((again.reviewed.len(), again.already), (0, 11));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_record_with_an_open_duplicate_flag_is_left_out(pool: PgPool) {
+    let t = Drafting::new(pool).await;
+    t.mappings().await;
+    let testine = t.ingredient("Testine").await;
+    t.approve(CatalogueEntity::Ingredient, testine).await;
+    let withdrawn = t.formulation(testine, "5").await;
+    t.approve(CatalogueEntity::Formulation, withdrawn).await;
+    t.step(
+        t.checker,
+        CatalogueEntity::Formulation,
+        withdrawn,
+        ReviewAction::Deactivate,
+    )
+    .await;
+    let run = t
+        .parsed(
+            ImportKind::CatalogueList,
+            b"Product,Generic Name,Strength Value,Strength Unit,Dosage Form\n\
+Testine 5mg Tabs,Testine,5,MG,Tablet\n\
+Test Toothpaste,,,,Toothpaste\n",
+        )
+        .await;
+    let run = t.draft(&run).await.expect("drafted");
+    t.batch(t.maker, &run, BatchAction::Submit)
+        .await
+        .expect("submitted");
+    let approved = t
+        .batch(t.checker, &run, BatchAction::Approve)
+        .await
+        .expect("approved");
+    assert_eq!(approved.reviewed, counts(&[("product", 1)]));
+    assert_eq!(
+        left_out(&approved),
+        [
+            ("formulation", "DUPLICATE_UNRESOLVED"),
+            ("product", "INCOMPLETE_RECORD")
+        ],
+        "the flagged formulation waits for a person, and its product with it"
+    );
+    assert!(approved.left_out[0].message.contains("duplicate"));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn only_a_drafted_run_in_the_organization_is_reviewed_once_per_key(pool: PgPool) {
+    let t = Drafting::new(pool).await;
+    let run = t.parsed(ImportKind::ManufacturerList, MAKERS).await;
+    assert!(matches!(
+        t.batch(t.maker, &run, BatchAction::Submit).await,
+        Err(AppError::InvalidState(_))
+    ));
+    let run = t.draft(&run).await.expect("drafted");
+    let foreign = CommandMeta {
+        organization_id: t.other_org,
+        ..t.meta()
+    };
+    assert_eq!(
+        t.store
+            .review_run(&foreign, run.id, BatchAction::Submit)
+            .await,
+        Err(AppError::NotFound("import run"))
+    );
+
+    let keyed = t.meta_of(t.maker, Some("submit-1".into()));
+    let first = t
+        .store
+        .review_run(&keyed, run.id, BatchAction::Submit)
+        .await
+        .expect("submitted");
+    assert_eq!(
+        first.reviewed,
+        counts(&[("manufacturer", 3)]),
+        "M001 to M003; the rows in review drafted nothing"
+    );
+    let replay = t
+        .store
+        .review_run(&keyed, run.id, BatchAction::Submit)
+        .await
+        .expect("replayed");
+    assert_eq!(replay, first, "the same key returns the first result");
+    assert_eq!(
+        t.count(
+            "SELECT count(*) FROM audit_events WHERE organization_id = $1 AND action = 'imports.run.submitted'"
+        )
+        .await,
+        1
+    );
 }

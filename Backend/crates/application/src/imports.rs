@@ -29,9 +29,9 @@ use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
 use crate::ports::catalogue::{CatalogueDraft, NewFormulation, NewProduct};
 use crate::ports::imports::{
-    FormMapping, FormMappingAction, FormMappingStatus, ImportKind, ImportRow, ImportRows,
-    ImportRun, ImportRunStatus, ImportStore, NewFormMapping, NewImportRun, ParseSummary, RowPage,
-    RowResult, Staged, UnmappedForm,
+    BatchAction, BatchReview, FormMapping, FormMappingAction, FormMappingStatus, ImportKind,
+    ImportRow, ImportRows, ImportRun, ImportRunStatus, ImportStore, NewFormMapping, NewImportRun,
+    ParseSummary, RowPage, RowResult, Staged, UnmappedForm,
 };
 
 /// Largest file accepted. The client's list is a few hundred kilobytes.
@@ -735,6 +735,69 @@ pub async fn draft_from_run<S: ImportStore>(
         .await
 }
 
+/// Batch steps follow drafting (2d.R4c).
+pub fn decide_batch(run: &ImportRun) -> AppResult<()> {
+    match run.status {
+        ImportRunStatus::Drafted => Ok(()),
+        ImportRunStatus::Staged | ImportRunStatus::Parsed => Err(AppError::InvalidState(
+            "draft records from the run before submitting or approving them".into(),
+        )),
+    }
+}
+
+/// The code a batch step lists a record under when the catalogue's review refuses it for
+/// that record alone: open or confirmed duplicate flags, a parent not approved, the caller
+/// among its makers, or a status the step does not apply to. Any other error (`None`)
+/// stops the batch.
+pub fn left_out_code(error: &AppError) -> Option<&'static str> {
+    match error {
+        AppError::Precondition { code, .. } => Some(code),
+        AppError::SelfApproval => Some("SELF_APPROVAL"),
+        AppError::InvalidState(_) => Some("INVALID_STATE"),
+        _ => None,
+    }
+}
+
+/// Submits every draft a run made, as their maker. Needs `imports.stage` and
+/// `catalogue.draft` (the permission to submit a single record).
+pub async fn submit_run<S: ImportStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    idempotency: Option<IdempotencyKey>,
+    run: ImportRunId,
+) -> AppResult<BatchReview> {
+    principal.require(Permission::ImportStage)?;
+    principal.require(Permission::CatalogueDraft)?;
+    store
+        .review_run(
+            &principal.command(request_id, idempotency),
+            run,
+            BatchAction::Submit,
+        )
+        .await
+}
+
+/// Approves every record a run drafted that is under review, as a second steward: each
+/// record keeps the four-eyes rule. Needs `imports.approve` and `catalogue.approve`.
+pub async fn approve_run<S: ImportStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    idempotency: Option<IdempotencyKey>,
+    run: ImportRunId,
+) -> AppResult<BatchReview> {
+    principal.require(Permission::ImportApprove)?;
+    principal.require(Permission::CatalogueApprove)?;
+    store
+        .review_run(
+            &principal.command(request_id, idempotency),
+            run,
+            BatchAction::Approve,
+        )
+        .await
+}
+
 /// Parses a staged run (product or manufacturer list) with the mappings approved now.
 pub async fn parse_catalogue_list<S: ImportStore>(
     store: &S,
@@ -788,6 +851,42 @@ mod tests {
             dosage_form: DosageForm::Tablet,
             route: Route::Oral,
             release_type: ReleaseType::Immediate,
+        }
+    }
+
+    #[test]
+    fn batch_steps_follow_drafting() {
+        assert_eq!(decide_batch(&staged_run(ImportRunStatus::Drafted)), Ok(()));
+        for status in [ImportRunStatus::Staged, ImportRunStatus::Parsed] {
+            assert!(matches!(
+                decide_batch(&staged_run(status)),
+                Err(AppError::InvalidState(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn only_refusals_about_one_record_leave_it_out() {
+        let precondition = AppError::Precondition {
+            code: "DUPLICATE_UNRESOLVED",
+            message: "x".into(),
+        };
+        assert_eq!(left_out_code(&precondition), Some("DUPLICATE_UNRESOLVED"));
+        assert_eq!(
+            left_out_code(&AppError::SelfApproval),
+            Some("SELF_APPROVAL")
+        );
+        assert_eq!(
+            left_out_code(&AppError::InvalidState("x".into())),
+            Some("INVALID_STATE")
+        );
+        for stop in [
+            AppError::internal("x"),
+            AppError::VersionConflict,
+            AppError::NotFound("record"),
+            AppError::Forbidden("x".into()),
+        ] {
+            assert_eq!(left_out_code(&stop), None, "{stop:?}");
         }
     }
 
@@ -1411,6 +1510,7 @@ mod tests {
         listed: Mutex<Option<Vec<FormMappingStatus>>>,
         parsed: Mutex<Option<(CommandMeta, i32)>>,
         drafted: Mutex<Option<(CommandMeta, i32)>>,
+        batches: Mutex<Vec<(CommandMeta, BatchAction)>>,
     }
 
     fn run_from(meta: &CommandMeta, new: &NewImportRun) -> ImportRun {
@@ -1475,6 +1575,25 @@ mod tests {
             Ok(Paged {
                 items: Vec::new(),
                 next_cursor: None,
+            })
+        }
+
+        async fn review_run(
+            &self,
+            meta: &CommandMeta,
+            run: ImportRunId,
+            action: BatchAction,
+        ) -> AppResult<BatchReview> {
+            self.batches
+                .lock()
+                .expect("lock")
+                .push((meta.clone(), action));
+            Ok(BatchReview {
+                run_id: run,
+                action,
+                reviewed: Default::default(),
+                already: 0,
+                left_out: Vec::new(),
             })
         }
 
@@ -1747,5 +1866,43 @@ mod tests {
         let (meta, version) = store.drafted.lock().expect("lock").clone().expect("stored");
         assert_eq!(version, 4);
         assert_eq!(meta.actor, steward.actor());
+    }
+
+    #[tokio::test]
+    async fn the_maker_submits_and_a_second_steward_approves_a_run() {
+        let store = FakeStore::default();
+        let id = ImportRunId::new();
+        for only in [Permission::ImportStage, Permission::CatalogueDraft] {
+            assert!(matches!(
+                submit_run(&store, &with(&[only]), None, None, id).await,
+                Err(AppError::Forbidden(_))
+            ));
+        }
+        for only in [Permission::ImportApprove, Permission::CatalogueApprove] {
+            assert!(matches!(
+                approve_run(&store, &with(&[only]), None, None, id).await,
+                Err(AppError::Forbidden(_))
+            ));
+        }
+        assert!(store.batches.lock().expect("lock").is_empty());
+
+        let maker = with(&[Permission::ImportStage, Permission::CatalogueDraft]);
+        let submitted = submit_run(&store, &maker, None, None, id)
+            .await
+            .expect("submitted");
+        assert_eq!(
+            (submitted.run_id, submitted.action),
+            (id, BatchAction::Submit)
+        );
+        let checker = with(&[Permission::ImportApprove, Permission::CatalogueApprove]);
+        approve_run(&store, &checker, None, None, id)
+            .await
+            .expect("approved");
+        let batches = store.batches.lock().expect("lock").clone();
+        assert_eq!(
+            batches.iter().map(|b| b.1).collect::<Vec<_>>(),
+            [BatchAction::Submit, BatchAction::Approve]
+        );
+        assert_eq!(batches[1].0.actor, checker.actor());
     }
 }

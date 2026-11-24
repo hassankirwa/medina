@@ -7,6 +7,7 @@ use std::fmt;
 
 use std::collections::BTreeMap;
 
+use medina_domain::catalogue::lifecycle::{CatalogueEntity, ReviewAction};
 use medina_domain::catalogue::list_import::{Candidate, MappedForm, ReviewReason};
 use medina_domain::shared::ids::{FormMappingId, ImportRunId, OrganizationId, UserId};
 use serde::{Deserialize, Serialize};
@@ -98,6 +99,65 @@ pub struct ImportRun {
     pub parse_summary: Option<ParseSummary>,
     /// Counts from drafting; absent until drafted.
     pub draft_summary: Option<DraftSummary>,
+}
+
+/// A step taken at once over every record a run drafted (2d.R4c).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BatchAction {
+    /// The maker sends the run's drafts for review.
+    Submit,
+    /// A second steward approves the run's records under review.
+    Approve,
+}
+
+impl BatchAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BatchAction::Submit => "submit",
+            BatchAction::Approve => "approve",
+        }
+    }
+
+    /// The review step taken on each record.
+    pub fn review_action(self) -> ReviewAction {
+        match self {
+            BatchAction::Submit => ReviewAction::Submit,
+            BatchAction::Approve => ReviewAction::Approve,
+        }
+    }
+}
+
+impl fmt::Display for BatchAction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// A record a batch step left as it was, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftOut {
+    pub entity: CatalogueEntity,
+    pub record_id: uuid::Uuid,
+    /// Stable code: `DUPLICATE_UNRESOLVED`, `INCOMPLETE_RECORD` (a record it depends on
+    /// is not approved), `SELF_APPROVAL` or `INVALID_STATE` (not in the status the step
+    /// needs).
+    pub code: String,
+    pub message: String,
+}
+
+/// What a batch step did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BatchReview {
+    pub run_id: ImportRunId,
+    pub action: BatchAction,
+    /// Records the step was taken on, by kind.
+    pub reviewed: BTreeMap<String, i64>,
+    /// Records already past the step (submitted or approved by an earlier batch or by
+    /// hand), left alone.
+    pub already: i64,
+    /// Records left as they were, in the order they were tried.
+    pub left_out: Vec<LeftOut>,
 }
 
 /// What drafting a run did.
@@ -334,6 +394,21 @@ pub trait ImportStore: Send + Sync {
         run: ImportRunId,
         expected_version: i32,
     ) -> impl Future<Output = AppResult<ImportRun>> + Send;
+
+    /// Takes `action` on every record the run drafted (not those it linked) and not already
+    /// past it (`already`), one at a time
+    /// through the catalogue's own review (rules, review row and audit event per record),
+    /// in dependency order: manufacturers, ingredients, formulations, products. A record
+    /// the step cannot be taken on (see [`left_out_code`](crate::imports::left_out_code))
+    /// is left as it was and listed; any other failure undoes the whole batch. Needs a
+    /// drafted run (`decide_batch`); writes audit event `imports.run.<action>ed` with the
+    /// counts, in one transaction, replayed for a repeated idempotency key.
+    fn review_run(
+        &self,
+        meta: &CommandMeta,
+        run: ImportRunId,
+        action: BatchAction,
+    ) -> impl Future<Output = AppResult<BatchReview>> + Send;
 
     /// `None` when the run is not in the organization.
     fn list_rows(

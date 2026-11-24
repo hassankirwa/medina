@@ -1,5 +1,6 @@
 //! Staged import files (2d.R2), reviewed dosage-form mappings and parse results (2d.R3),
-//! and drafting catalogue records from a parsed run (2d.R4a-b), ADR 0011. Migrations 20261123000002-3 keep rows append-only, a run's file fixed and a
+//! drafting catalogue records from a parsed run (2d.R4a-b) and reviewing them in batches
+//! (2d.R4c), ADR 0011. Migrations 20261123000002-3 keep rows append-only, a run's file fixed and a
 //! mapping's meaning fixed.
 
 use std::collections::BTreeMap;
@@ -7,14 +8,14 @@ use std::collections::BTreeMap;
 use medina_application::catalogue::{CatalogueInput, ManufacturerInput};
 use medina_application::context::{CommandMeta, Page, Paged};
 use medina_application::imports::{
-    decide_draft, decide_mapping_review, decide_parse, formulation_draft, ingredient_draft,
-    parse_rows, product_draft,
+    decide_batch, decide_draft, decide_mapping_review, decide_parse, formulation_draft,
+    ingredient_draft, left_out_code, parse_rows, product_draft,
 };
-use medina_application::ports::catalogue::CatalogueDraft;
+use medina_application::ports::catalogue::{CatalogueDraft, RecordRef, ReviewRequest};
 use medina_application::ports::imports::{
-    DraftSummary, FormMapping, FormMappingAction, FormMappingStatus, ImportKind, ImportRow,
-    ImportRows, ImportRun, ImportRunStatus, ImportStore, NewFormMapping, NewImportRun, RowPage,
-    RowResult, Staged, StagedRow,
+    BatchAction, BatchReview, DraftSummary, FormMapping, FormMappingAction, FormMappingStatus,
+    ImportKind, ImportRow, ImportRows, ImportRun, ImportRunStatus, ImportStore, LeftOut,
+    NewFormMapping, NewImportRun, RowPage, RowResult, Staged, StagedRow,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::catalogue::lifecycle::CatalogueEntity;
@@ -25,11 +26,11 @@ use medina_domain::shared::ids::{
 };
 use serde_json::json;
 use sqlx::postgres::PgRow;
-use sqlx::{AssertSqlSafe, PgConnection, Row};
+use sqlx::{Acquire, AssertSqlSafe, PgConnection, Row};
 use uuid::Uuid;
 
 use super::PgDirectory;
-use super::catalogue::insert_draft;
+use super::catalogue::{apply_review, insert_draft};
 use super::support::{
     AuditEntry, Claim, UNIQUE_VIOLATION, audit_meta, check_version, claim, complete, constraint, db,
 };
@@ -812,6 +813,133 @@ impl ImportStore for PgDirectory {
         .await?;
         tx.commit().await.map_err(db)?;
         Ok(drafted)
+    }
+
+    async fn review_run(
+        &self,
+        meta: &CommandMeta,
+        run: ImportRunId,
+        action: BatchAction,
+    ) -> AppResult<BatchReview> {
+        let user = user_of(meta, "reviewing an import's records")?;
+        let org = meta.organization_id.as_uuid();
+        let scope = format!("imports.run.{action}");
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        if let Claim::Replay(done) = claim(&mut tx, meta, &scope).await? {
+            return Ok(done);
+        }
+        // Locked, so two batches over one run take turns.
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {RUN_COLUMNS} FROM import_runs
+             WHERE organization_id = $1 AND id = $2 FOR UPDATE"
+        )))
+        .bind(org)
+        .bind(run.as_uuid())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or(AppError::NotFound("import run"))?;
+        decide_batch(&run_row(&row)?)?;
+
+        // Only what this run drafted: linked records have their own makers and review.
+        // Parents first, so a record's parents are approved before it is tried.
+        let records: Vec<(String, Uuid)> = sqlx::query_as(
+            "SELECT entity::text, record_id FROM import_row_records
+             WHERE organization_id = $1 AND run_id = $2 AND NOT linked_existing
+             ORDER BY CASE entity WHEN 'manufacturer' THEN 1 WHEN 'ingredient' THEN 2
+                                  WHEN 'formulation' THEN 3 ELSE 4 END,
+                      row_number, position",
+        )
+        .bind(org)
+        .bind(run.as_uuid())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let request = ReviewRequest {
+            actor: user,
+            action: action.review_action(),
+            comment: None,
+        };
+        let mut done = BatchReview {
+            run_id: run,
+            action,
+            reviewed: BTreeMap::new(),
+            already: 0,
+            left_out: Vec::new(),
+        };
+        for (entity, id) in records {
+            let entity: CatalogueEntity = entity.parse().map_err(AppError::internal)?;
+            let table = match entity {
+                CatalogueEntity::Manufacturer => "manufacturers",
+                CatalogueEntity::Ingredient => "ingredients",
+                CatalogueEntity::Formulation => "formulations",
+                CatalogueEntity::Product => "products",
+                other => {
+                    return Err(AppError::internal(format!(
+                        "an import does not draft {other}"
+                    )));
+                }
+            };
+            let status: String = sqlx::query_scalar(AssertSqlSafe(format!(
+                "SELECT status::text FROM {table} WHERE organization_id = $1 AND id = $2"
+            )))
+            .bind(org)
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            let past = match action {
+                BatchAction::Submit => status == "in_review" || status == "approved",
+                BatchAction::Approve => status == "approved",
+            };
+            if past {
+                done.already += 1;
+                continue;
+            }
+            // A savepoint per record: one refused record is undone alone.
+            let mut step = (&mut *tx).begin().await.map_err(db)?;
+            match apply_review(&mut step, meta, user, RecordRef::new(entity, id), &request).await {
+                Ok(_) => {
+                    step.commit().await.map_err(db)?;
+                    *done.reviewed.entry(entity.to_string()).or_default() += 1;
+                }
+                Err(error) => {
+                    let Some(code) = left_out_code(&error) else {
+                        return Err(error);
+                    };
+                    step.rollback().await.map_err(db)?;
+                    done.left_out.push(LeftOut {
+                        entity,
+                        record_id: id,
+                        code: code.to_owned(),
+                        message: error.to_string(),
+                    });
+                }
+            }
+        }
+
+        audit_meta(
+            &mut tx,
+            meta,
+            AuditEntry {
+                action: match action {
+                    BatchAction::Submit => "imports.run.submitted",
+                    BatchAction::Approve => "imports.run.approved",
+                },
+                object_type: "import_run",
+                object_id: Some(run.as_uuid()),
+                reason: None,
+                changes: json!({
+                    "reviewed": done.reviewed,
+                    "already": done.already,
+                    "left_out": done.left_out.len(),
+                }),
+            },
+        )
+        .await?;
+        complete(&mut tx, meta, &scope, &done).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(done)
     }
 
     async fn list_rows(

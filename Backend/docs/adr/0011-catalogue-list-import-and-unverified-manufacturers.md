@@ -34,3 +34,6 @@ Without decision 1, no product from the real list could be approved before manuf
 
 ## Notes from 2d.R4c (2026-11-24)
 - Decision 6's batch approval keeps the four-eyes rule per record, not per batch: each record's own makers cannot approve it, so a batch approved by its drafter approves nothing. Records with open duplicate flags or unapproved parents are left out and listed rather than failing the batch.
+
+## Notes from 2d.R5 (2026-11-24)
+- Imports are done through the API only, by named stewards; there is no import command in the operator CLI. Every import step needs a person to hold to the four-eyes rule, and the CLI acts as an unnamed operator. Acting as a named steward from the CLI was rejected because the audit trail would then name the steward, not the operator who ran it.

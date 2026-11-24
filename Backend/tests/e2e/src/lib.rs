@@ -52,13 +52,18 @@ pub fn verifier() -> JwtVerifier {
 }
 
 pub fn app(pool: PgPool) -> Router {
+    app_with_timeout(pool, Duration::from_secs(10))
+}
+
+/// The app with another request timeout (the rehearsal uses the production default).
+pub fn app_with_timeout(pool: PgPool, request_timeout: Duration) -> Router {
     router(
         AppState {
             readiness: PgReadiness::new(pool.clone()),
             verifier: verifier(),
             directory: PgDirectory::new(pool),
         },
-        Duration::from_secs(10),
+        request_timeout,
     )
 }
 

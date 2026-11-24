@@ -57,7 +57,7 @@ The source changed: the client sent a product list (`KB/pharmacy_catalog_normali
 | 2d.R4b | Product drafts from product-list candidates: ingredients and formulations found or drafted, products with unverified manufacturer and their source wording; devices and other goods | done |
 | 2d.R4c | Batch submit and batch approval by a second steward, per run, in dependency order; records with open duplicate flags left out and listed | done |
 | 2d.R5 | API for runs, rows, mappings, parsing, drafting and batch approval; tests. No CLI (decided 2026-11-24) | done |
-| 2d.R6 | Rehearsal on the real file (outside CI), through the API against a local database with development logins: counts of drafts and review reasons recorded here (no product data) | todo |
+| 2d.R6 | Rehearsal on the real file (outside CI), through the API against a throwaway local database with test stewards: counts of drafts and review reasons recorded here (no product data) | done |
 
 **Gate (prototype):** importing the same file twice creates nothing new; combinations, rows with an unmapped dosage form and devices without a name stay in review; clean rows become drafts that a second steward approves in batches; nothing is invented (no manufacturer, route, strength or pack size that the source or an approved mapping does not give).
 
@@ -111,3 +111,21 @@ The upload route has its own body limit (20 MiB, the file limit) instead of the 
 
 2d.R5 notes:
 - **No import CLI (decided by Braison, 2026-11-24).** Staging, drafting and approving need a person (`created_by`, the four-eyes rule), and the CLI acts as `operator_cli`, which is no person. Letting the CLI act as a named steward would make the audit trail name that steward instead of the operator. Imports go through the API only; the rehearsal (2d.R6) uses it too, against a local database with development logins. The legacy-stock CLI in step 2d.4 above, for after the prototype, has the same question.
+
+**2d.R6 rehearsal (2026-11-24).** `tests/e2e/tests/rehearsal.rs` is an ignored test: run by hand with `MEDINA_REHEARSAL_FILE` and `MEDINA_REHEARSAL_MAPPINGS` set to files outside the repository, it drives the import API end to end on the throwaway database `sqlx::test` creates, with two test stewards, and prints counts and timings only. The test router gained `app_with_timeout` so the rehearsal runs under the production request timeout (30 s) instead of the tests' 10 s. The mapping proposals were drafted by Claude from the file's wordings and approved by the second test steward without a person checking them: they are proposals for a steward, kept outside git, not decisions. Release build, local Postgres 17 in Docker:
+
+| Step | Result | Time |
+| --- | --- | --- |
+| Mappings | 214 wordings proposed and approved: 83 medicine, 51 device, 17 other, 63 review | 2.7 s |
+| Stage | 4,996 rows | 0.2 s |
+| Parse | 1,928 candidates, 3,068 rows in review, no unmapped wording | 0.4 s |
+| Draft | 1,870 rows drafted, 58 linked to a record drafted earlier in the run; new drafts: 1,870 products, 1,064 formulations, 567 ingredients | 18.9 s |
+| Submit | all 3,501 drafts submitted, none left out | 20.0 s |
+| Approve (second steward) | all 3,501 approved, none left out | 21.8 s |
+
+Review reasons (a row may have several): form needs review 1,179; strength missing 890; device attributes missing 499; strength count mismatch 422; release type in name 54; unit unknown 22; strength unreadable 21; ingredient unreadable 3; unit ambiguous 1.
+
+2d.R6 findings:
+- **The prototype gate holds on the real file.** Combinations without one strength per ingredient, vague dosage-form wordings and devices without a written size stay in review; clean rows become drafts, approved in two batches.
+- **61% of rows stay in review.** The largest groups are the 63 wordings proposed as review (1,179 rows: combined wordings such as "tablet / capsule", injections with no route, "other") and rows with no strength (890). Mapping injections by route, and the client filling in strengths, would move the most rows.
+- **Drafting and batch review are slow for a request.** Each takes about 20 s for 5,000 rows, against a production request timeout of 30 s; under the tests' 10 s timeout the draft step failed with `408`. A list near the 50,000-row limit would time out. Before a larger list, these steps should run as background jobs (the job runner from increment 1 exists), or the timeout be raised for these routes; not needed for the prototype's file.

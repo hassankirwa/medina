@@ -1,10 +1,16 @@
 //! Staged import files (2d.R2), reviewed dosage-form mappings and parse results (2d.R3),
-//! ADR 0011. Migrations 20261123000002-3 keep rows append-only, a run's file fixed and a
+//! and drafting catalogue records from a parsed run (2d.R4a-b), ADR 0011. Migrations 20261123000002-3 keep rows append-only, a run's file fixed and a
 //! mapping's meaning fixed.
+
+use std::collections::BTreeMap;
 
 use medina_application::catalogue::{CatalogueInput, ManufacturerInput};
 use medina_application::context::{CommandMeta, Page, Paged};
-use medina_application::imports::{decide_draft, decide_mapping_review, decide_parse, parse_rows};
+use medina_application::imports::{
+    decide_draft, decide_mapping_review, decide_parse, formulation_draft, ingredient_draft,
+    parse_rows, product_draft,
+};
+use medina_application::ports::catalogue::CatalogueDraft;
 use medina_application::ports::imports::{
     DraftSummary, FormMapping, FormMappingAction, FormMappingStatus, ImportKind, ImportRow,
     ImportRows, ImportRun, ImportRunStatus, ImportStore, NewFormMapping, NewImportRun, RowPage,
@@ -14,10 +20,13 @@ use medina_application::{AppError, AppResult};
 use medina_domain::catalogue::lifecycle::CatalogueEntity;
 use medina_domain::catalogue::list_import::{Candidate, MappedForm, ReviewReason};
 use medina_domain::catalogue::naming::normalize_name;
-use medina_domain::shared::ids::{FormMappingId, ImportRunId, OrganizationId, UserId};
+use medina_domain::shared::ids::{
+    FormMappingId, FormulationId, ImportRunId, IngredientId, OrganizationId, UserId,
+};
 use serde_json::json;
 use sqlx::postgres::PgRow;
-use sqlx::{AssertSqlSafe, Row};
+use sqlx::{AssertSqlSafe, PgConnection, Row};
+use uuid::Uuid;
 
 use super::PgDirectory;
 use super::catalogue::insert_draft;
@@ -129,6 +138,164 @@ fn user_of(meta: &CommandMeta, what: &str) -> AppResult<UserId> {
     meta.actor
         .user_id()
         .ok_or_else(|| AppError::internal(format!("{what} needs a user")))
+}
+
+/// One catalogue record an imported row became (`import_row_records`).
+struct RowRecord {
+    entity: CatalogueEntity,
+    /// The ingredient's place in the row; 1 for every other kind.
+    position: i16,
+    id: Uuid,
+    legacy_code: Option<String>,
+    /// The record was already there; nothing was drafted for it.
+    linked: bool,
+}
+
+/// Finds or drafts the records for a run's rows, inside the drafting transaction.
+struct Drafter<'a> {
+    conn: &'a mut PgConnection,
+    meta: &'a CommandMeta,
+    user: UserId,
+    created: &'a mut BTreeMap<String, i64>,
+}
+
+impl Drafter<'_> {
+    fn org(&self) -> Uuid {
+        self.meta.organization_id.as_uuid()
+    }
+
+    /// Links `known` if there is one, else inserts `draft` through the catalogue store, so
+    /// duplicate flags and audit are those of any other draft.
+    async fn link_or_draft(
+        &mut self,
+        known: Option<Uuid>,
+        draft: &CatalogueDraft,
+        position: i16,
+        legacy_code: Option<String>,
+    ) -> AppResult<RowRecord> {
+        let entity = draft.entity();
+        let (id, linked) = match known {
+            Some(id) => (id, true),
+            None => {
+                let record = insert_draft(self.conn, self.meta, self.user, draft).await?;
+                *self.created.entry(entity.to_string()).or_default() += 1;
+                (record.record_ref().uuid(), false)
+            }
+        };
+        Ok(RowRecord {
+            entity,
+            position,
+            id,
+            legacy_code,
+            linked,
+        })
+    }
+
+    /// The record with this identity key that is still in use, approved ones first, else
+    /// the oldest. Other matches are left to the duplicate flags.
+    async fn by_identity(&mut self, entity: CatalogueEntity, key: &str) -> AppResult<Option<Uuid>> {
+        let table = match entity {
+            CatalogueEntity::Formulation => "formulations",
+            CatalogueEntity::Product => "products",
+            other => {
+                return Err(AppError::internal(format!(
+                    "no identity lookup for {other}"
+                )));
+            }
+        };
+        sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT id FROM {table}
+             WHERE organization_id = $1 AND identity_key = $2 AND status <> 'inactive'
+             ORDER BY status = 'approved' DESC, id LIMIT 1"
+        )))
+        .bind(self.org())
+        .bind(key)
+        .fetch_optional(&mut *self.conn)
+        .await
+        .map_err(db)
+    }
+
+    /// A manufacturer row: the record its code became before, else the manufacturer with
+    /// the same name, else a new draft (2d.R4a).
+    async fn manufacturer(&mut self, code: &str, name: &str) -> AppResult<RowRecord> {
+        let entity = CatalogueEntity::Manufacturer;
+        let known: Option<Uuid> = sqlx::query_scalar(
+            "SELECT record_id FROM import_row_records
+             WHERE organization_id = $1 AND entity = $2::catalogue_entity
+               AND lower(legacy_code) = lower($3)
+             ORDER BY created_at, run_id, row_number LIMIT 1",
+        )
+        .bind(self.org())
+        .bind(entity.as_str())
+        .bind(code)
+        .fetch_optional(&mut *self.conn)
+        .await
+        .map_err(db)?;
+        let known = match known {
+            Some(id) => Some(id),
+            None => sqlx::query_scalar(
+                "SELECT id FROM manufacturers
+                 WHERE organization_id = $1 AND normalized_name = $2",
+            )
+            .bind(self.org())
+            .bind(normalize_name(name))
+            .fetch_optional(&mut *self.conn)
+            .await
+            .map_err(db)?,
+        };
+        let draft = CatalogueInput::Manufacturer(ManufacturerInput {
+            name: name.to_owned(),
+            country_code: None,
+        })
+        .validate()?;
+        self.link_or_draft(known, &draft, 1, Some(code.to_owned()))
+            .await
+    }
+
+    /// A product-list row: for a medicine its ingredients (by name) and formulation (by
+    /// identity), then the product (by identity: shape plus source wording), each found or
+    /// drafted. Returned in that order, the product last.
+    async fn product(&mut self, candidate: &Candidate) -> AppResult<Vec<RowRecord>> {
+        let mut records = Vec::new();
+        let mut formulation = None;
+        if let Candidate::Medicine { ingredients, .. } = candidate {
+            let mut ids = Vec::with_capacity(ingredients.len());
+            for (position, part) in (1_i16..).zip(ingredients) {
+                let draft = ingredient_draft(&part.name)?;
+                let CatalogueDraft::Ingredient(new) = &draft else {
+                    return Err(AppError::internal("an ingredient input made another kind"));
+                };
+                // Names are unique per organization, so the same name is the same record.
+                let known: Option<Uuid> = sqlx::query_scalar(
+                    "SELECT id FROM ingredients WHERE organization_id = $1 AND normalized_name = $2",
+                )
+                .bind(self.org())
+                .bind(&new.normalized_name)
+                .fetch_optional(&mut *self.conn)
+                .await
+                .map_err(db)?;
+                let record = self.link_or_draft(known, &draft, position, None).await?;
+                ids.push(IngredientId::from_uuid(record.id));
+                records.push(record);
+            }
+            let new = formulation_draft(candidate, &ids)?;
+            let known = self
+                .by_identity(CatalogueEntity::Formulation, &new.identity.key())
+                .await?;
+            let record = self
+                .link_or_draft(known, &CatalogueDraft::Formulation(new), 1, None)
+                .await?;
+            formulation = Some(FormulationId::from_uuid(record.id));
+            records.push(record);
+        }
+        let (new, key) = product_draft(candidate, formulation)?;
+        let known = self.by_identity(CatalogueEntity::Product, &key).await?;
+        records.push(
+            self.link_or_draft(known, &CatalogueDraft::Product(new), 1, None)
+                .await?,
+        );
+        Ok(records)
+    }
 }
 
 impl ImportStore for PgDirectory {
@@ -564,74 +731,57 @@ impl ImportStore for PgDirectory {
                 - i64::try_from(candidates.len()).map_err(AppError::internal)?,
             ..DraftSummary::default()
         };
+        let mut drafter = Drafter {
+            conn: &mut tx,
+            meta,
+            user,
+            created: &mut summary.created,
+        };
         for row in &candidates {
             let row_number: i32 = row.try_get("row_number").map_err(db)?;
             let candidate: serde_json::Value = row.try_get("candidate").map_err(db)?;
             let candidate: Candidate =
                 serde_json::from_value(candidate).map_err(AppError::internal)?;
-            let Candidate::Manufacturer { code, name } = candidate else {
-                return Err(AppError::internal(
-                    "a manufacturer run holds manufacturers only",
-                ));
+            let records = match (&candidate, current.kind) {
+                (Candidate::Manufacturer { code, name }, ImportKind::ManufacturerList) => {
+                    vec![drafter.manufacturer(code, name).await?]
+                }
+                (Candidate::Manufacturer { .. }, _) | (_, ImportKind::ManufacturerList) => {
+                    return Err(AppError::internal(format!(
+                        "row {row_number} does not fit a {} run",
+                        current.kind
+                    )));
+                }
+                _ => drafter.product(&candidate).await?,
             };
-            let entity = CatalogueEntity::Manufacturer;
-            // The record this code became before, if any; else one with the same name.
-            let known: Option<uuid::Uuid> = sqlx::query_scalar(
-                "SELECT record_id FROM import_row_records
-                 WHERE organization_id = $1 AND entity = $2::catalogue_entity
-                   AND lower(legacy_code) = lower($3)
-                 ORDER BY created_at, run_id, row_number LIMIT 1",
-            )
-            .bind(org)
-            .bind(entity.as_str())
-            .bind(&code)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(db)?;
-            let known = match known {
-                Some(id) => Some(id),
-                None => sqlx::query_scalar(
-                    "SELECT id FROM manufacturers
-                     WHERE organization_id = $1 AND normalized_name = $2",
+            // The row's own record (manufacturer or product) comes last.
+            let main = records
+                .last()
+                .ok_or_else(|| AppError::internal("a drafted row with no record"))?;
+            if main.linked {
+                summary.linked += 1;
+            } else {
+                summary.drafted += 1;
+            }
+            for record in &records {
+                sqlx::query(
+                    "INSERT INTO import_row_records
+                        (organization_id, run_id, row_number, entity, position, record_id,
+                         legacy_code, linked_existing)
+                     VALUES ($1, $2, $3, $4::catalogue_entity, $5, $6, $7, $8)",
                 )
                 .bind(org)
-                .bind(normalize_name(&name))
-                .fetch_optional(&mut *tx)
+                .bind(run.as_uuid())
+                .bind(row_number)
+                .bind(record.entity.as_str())
+                .bind(record.position)
+                .bind(record.id)
+                .bind(record.legacy_code.as_deref())
+                .bind(record.linked)
+                .execute(&mut *drafter.conn)
                 .await
-                .map_err(db)?,
-            };
-            let (record_id, linked) = match known {
-                Some(id) => {
-                    summary.linked += 1;
-                    (id, true)
-                }
-                None => {
-                    let draft = CatalogueInput::Manufacturer(ManufacturerInput {
-                        name,
-                        country_code: None,
-                    })
-                    .validate()?;
-                    let record = insert_draft(&mut tx, meta, user, &draft).await?;
-                    summary.drafted += 1;
-                    (record.record_ref().uuid(), false)
-                }
-            };
-            sqlx::query(
-                "INSERT INTO import_row_records
-                    (organization_id, run_id, row_number, entity, record_id, legacy_code,
-                     linked_existing)
-                 VALUES ($1, $2, $3, $4::catalogue_entity, $5, $6, $7)",
-            )
-            .bind(org)
-            .bind(run.as_uuid())
-            .bind(row_number)
-            .bind(entity.as_str())
-            .bind(record_id)
-            .bind(&code)
-            .bind(linked)
-            .execute(&mut *tx)
-            .await
-            .map_err(db)?;
+                .map_err(db)?;
+            }
         }
 
         let summary_json = serde_json::to_value(&summary).map_err(AppError::internal)?;

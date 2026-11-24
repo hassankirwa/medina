@@ -13,18 +13,21 @@
 use std::collections::{HashMap, HashSet};
 
 use medina_domain::catalogue::classification::{DosageForm, ReleaseType, Route};
+use medina_domain::catalogue::identity::{FormulationIdentity, Maker, product_key};
 use medina_domain::catalogue::list_import::{
-    ListColumns, MappedForm, Parsed, ReviewReason, form_wording_key, parse_row,
+    Candidate, ListColumns, MappedForm, Parsed, ReviewReason, form_wording_key, parse_row,
 };
 use medina_domain::catalogue::manufacturer_import::{ManufacturerColumns, parse_manufacturer_rows};
 use medina_domain::catalogue::naming::catalogue_text;
 use medina_domain::identity::Permission;
-use medina_domain::shared::ids::{FormMappingId, ImportRunId, UserId};
+use medina_domain::shared::ids::{FormMappingId, FormulationId, ImportRunId, IngredientId, UserId};
 use sha2::{Digest, Sha256};
 
+use crate::catalogue::{CatalogueInput, DeviceAttributesInput, IngredientInput, ProductInput};
 use crate::context::{IdempotencyKey, Page, Paged};
 use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
+use crate::ports::catalogue::{CatalogueDraft, NewFormulation, NewProduct};
 use crate::ports::imports::{
     FormMapping, FormMappingAction, FormMappingStatus, ImportKind, ImportRow, ImportRows,
     ImportRun, ImportRunStatus, ImportStore, NewFormMapping, NewImportRun, ParseSummary, RowPage,
@@ -598,8 +601,7 @@ fn parse_catalogue_rows(
     Ok((results, summary))
 }
 
-/// Drafting follows a parse; drafts are made once per run. Products from a product list
-/// come in 2d.R4b, so only manufacturer lists can be drafted yet.
+/// Drafting follows a parse; drafts are made once per run.
 pub fn decide_draft(run: &ImportRun) -> AppResult<()> {
     match run.status {
         ImportRunStatus::Parsed => {}
@@ -614,13 +616,106 @@ pub fn decide_draft(run: &ImportRun) -> AppResult<()> {
             ));
         }
     }
-    if run.kind != ImportKind::ManufacturerList {
-        return Err(AppError::InvalidState(format!(
-            "drafting from a {} run is not built yet",
-            run.kind
-        )));
-    }
     Ok(())
+}
+
+// Drafts from one product-list row (2d.R4b). The store finds or drafts each in turn: the
+// ingredients, the formulation over their IDs, then the product. Nothing is added that
+// the row or an approved mapping does not say: no manufacturer, brand, SKU or pack size.
+
+/// A draft ingredient named as the row writes it.
+pub fn ingredient_draft(name: &str) -> AppResult<CatalogueDraft> {
+    CatalogueInput::Ingredient(IngredientInput {
+        name: name.to_owned(),
+    })
+    .validate()
+}
+
+/// The formulation a medicine row describes, over its ingredients' IDs in the row's order
+/// (which the formulation keeps for its label).
+pub fn formulation_draft(
+    candidate: &Candidate,
+    ingredients: &[IngredientId],
+) -> AppResult<NewFormulation> {
+    let Candidate::Medicine {
+        ingredients: parts,
+        dosage_form,
+        route,
+        release_type,
+        ..
+    } = candidate
+    else {
+        return Err(AppError::internal("only a medicine row has a formulation"));
+    };
+    if parts.len() != ingredients.len() {
+        return Err(AppError::internal(
+            "one ingredient ID is needed per ingredient of the row",
+        ));
+    }
+    let identity = FormulationIdentity::new(
+        ingredients
+            .iter()
+            .zip(parts)
+            .map(|(id, part)| (*id, part.strength.clone()))
+            .collect(),
+        *dosage_form,
+        *route,
+        *release_type,
+    )?;
+    Ok(NewFormulation {
+        identity,
+        label_order: ingredients.to_vec(),
+    })
+}
+
+/// The product a row describes, with no manufacturer: the row's label is kept as the
+/// source wording that identifies it until one is verified (ADR 0011). A device is named
+/// by its label and told apart by its size; other goods by their label. `formulation` is
+/// the medicine's. Returns the identity key too, to find the same product already there.
+pub fn product_draft(
+    candidate: &Candidate,
+    formulation: Option<FormulationId>,
+) -> AppResult<(NewProduct, String)> {
+    let (kind, label, device_attributes, name) = match candidate {
+        Candidate::Medicine { label, .. } => ("medicine", label, None, None),
+        Candidate::Device { label, size } => (
+            "device",
+            label,
+            Some(DeviceAttributesInput {
+                size: Some(size.clone()),
+                ..DeviceAttributesInput::default()
+            }),
+            Some(label.clone()),
+        ),
+        Candidate::Other { label } => ("other", label, None, Some(label.clone())),
+        Candidate::Manufacturer { .. } => {
+            return Err(AppError::internal("a manufacturer row has no product"));
+        }
+    };
+    let draft = CatalogueInput::Product(ProductInput {
+        kind: kind.to_owned(),
+        formulation_id: formulation,
+        manufacturer_id: None,
+        brand_id: None,
+        device_attributes,
+        name,
+        original_label: Some(label.clone()),
+    })
+    .validate()?;
+    let CatalogueDraft::Product(product) = draft else {
+        return Err(AppError::internal("a product input made another kind"));
+    };
+    let source = product
+        .original_label
+        .as_ref()
+        .ok_or_else(|| AppError::internal("an unverified product without its source wording"))?;
+    let key = product_key(
+        &product.shape,
+        Maker::Unverified(source),
+        None,
+        product.name.as_deref().unwrap_or_default(),
+    );
+    Ok((product, key))
 }
 
 /// Makes catalogue drafts from a parsed run's candidates (or links rows to records the
@@ -668,6 +763,151 @@ mod tests {
 
     fn read(bytes: &[u8]) -> AppResult<NewImportRun> {
         read_csv(ImportKind::CatalogueList, "list.csv", bytes)
+    }
+
+    /// A synthetic medicine row: `parts` are (name, mg).
+    fn medicine(label: &str, parts: &[(&str, &str)]) -> Candidate {
+        use medina_domain::catalogue::list_import::CandidateIngredient;
+        use medina_domain::catalogue::strength::{MeasurementUnit, Strength};
+        use medina_domain::shared::amount::PositiveAmount;
+        Candidate::Medicine {
+            label: label.into(),
+            ingredients: parts
+                .iter()
+                .map(|(name, mg)| CandidateIngredient {
+                    name: (*name).into(),
+                    strength: Strength::new(
+                        PositiveAmount::parse("a", mg).expect("amount"),
+                        MeasurementUnit::Mg,
+                        None,
+                        None,
+                    )
+                    .expect("strength"),
+                })
+                .collect(),
+            dosage_form: DosageForm::Tablet,
+            route: Route::Oral,
+            release_type: ReleaseType::Immediate,
+        }
+    }
+
+    #[test]
+    fn a_medicine_row_gives_its_ingredients_and_formulation() {
+        let CatalogueDraft::Ingredient(ingredient) = ingredient_draft(" Synthol ").expect("valid")
+        else {
+            panic!("an ingredient");
+        };
+        assert_eq!(ingredient.normalized_name, "synthol");
+
+        let row = medicine("Mix 500/125", &[("Bmol", "500"), ("Asid", "125")]);
+        let (b, a) = (IngredientId::new(), IngredientId::new());
+        let formulation = formulation_draft(&row, &[b, a]).expect("valid");
+        assert_eq!(
+            formulation.label_order,
+            [b, a],
+            "the row's order, for the label"
+        );
+        let mut strengths: Vec<_> = formulation
+            .identity
+            .ingredients()
+            .iter()
+            .map(|(id, s)| (*id, s.key()))
+            .collect();
+        strengths.sort();
+        let mut expected = vec![(b, "500mg".to_owned()), (a, "125mg".to_owned())];
+        expected.sort();
+        assert_eq!(
+            strengths, expected,
+            "each ingredient keeps its own strength"
+        );
+        assert_eq!(formulation.identity.form(), DosageForm::Tablet);
+        assert_eq!(formulation.identity.route(), Route::Oral);
+        assert_eq!(formulation.identity.release(), ReleaseType::Immediate);
+
+        assert!(matches!(
+            formulation_draft(&row, &[b]),
+            Err(AppError::Internal(_))
+        ));
+        assert!(matches!(
+            formulation_draft(&Candidate::Other { label: "X".into() }, &[]),
+            Err(AppError::Internal(_))
+        ));
+    }
+
+    #[test]
+    fn products_are_drafted_unverified_with_their_source_wording() {
+        use medina_domain::catalogue::identity::ProductShape;
+
+        let row = medicine("Synthol 10mg Tabs", &[("Synthol", "10")]);
+        let formulation = FormulationId::new();
+        let (product, key) = product_draft(&row, Some(formulation)).expect("valid");
+        assert_eq!(product.shape, ProductShape::Medicine { formulation });
+        assert_eq!((product.manufacturer_id, product.brand_id), (None, None));
+        assert_eq!(product.name, None, "a medicine is named by its formulation");
+        assert_eq!(
+            product.original_label.as_ref().map(|l| l.as_str()),
+            Some("Synthol 10mg Tabs")
+        );
+        assert!(key.contains("|mfr=unverified:synthol 10mg tabs|"), "{key}");
+        assert!(
+            product_draft(&row, None).is_err(),
+            "a medicine needs its formulation"
+        );
+        let renamed = medicine("Synthol Tablets", &[("Synthol", "10")]);
+        assert_ne!(
+            product_draft(&renamed, Some(formulation)).expect("valid").1,
+            key,
+            "different wording is a different unverified product"
+        );
+
+        let device = Candidate::Device {
+            label: "Test Syringe".into(),
+            size: "10 ML".into(),
+        };
+        let (product, device_key) = product_draft(&device, None).expect("valid");
+        match &product.shape {
+            ProductShape::Device { attributes } => {
+                assert_eq!(attributes.size.as_deref(), Some("10 ML"));
+                assert_eq!(
+                    (
+                        attributes.capacity.as_ref(),
+                        attributes.gauge,
+                        attributes.sterile
+                    ),
+                    (None, None, None),
+                    "only the size the row gives"
+                );
+            }
+            other => panic!("expected a device, got {other:?}"),
+        }
+        assert_eq!(product.name.as_deref(), Some("Test Syringe"));
+        let bigger = Candidate::Device {
+            label: "Test Syringe".into(),
+            size: "20 ML".into(),
+        };
+        assert_ne!(product_draft(&bigger, None).expect("valid").1, device_key);
+
+        let other = Candidate::Other {
+            label: "Test Toothpaste".into(),
+        };
+        let (product, _) = product_draft(&other, None).expect("valid");
+        assert_eq!(product.shape, ProductShape::Other);
+        assert_eq!(product.name.as_deref(), Some("Test Toothpaste"));
+        assert_eq!(
+            product.original_label.as_ref().map(|l| l.as_str()),
+            Some("Test Toothpaste")
+        );
+
+        assert!(matches!(
+            product_draft(
+                &Candidate::Manufacturer {
+                    code: "M1".into(),
+                    name: "X".into()
+                },
+                None
+            ),
+            Err(AppError::Internal(_))
+        ));
     }
 
     fn code(result: AppResult<NewImportRun>) -> &'static str {
@@ -965,7 +1205,7 @@ mod tests {
     }
 
     #[test]
-    fn drafts_follow_a_parse_once_and_only_for_manufacturer_lists_yet() {
+    fn drafts_follow_a_parse_once() {
         let manufacturers = |status| ImportRun {
             kind: ImportKind::ManufacturerList,
             ..staged_run(status)
@@ -980,12 +1220,10 @@ mod tests {
                 Err(AppError::InvalidState(_))
             ));
         }
-        assert!(
-            matches!(
-                decide_draft(&staged_run(ImportRunStatus::Parsed)),
-                Err(AppError::InvalidState(_))
-            ),
-            "products are drafted in 2d.R4b"
+        assert_eq!(
+            decide_draft(&staged_run(ImportRunStatus::Parsed)),
+            Ok(()),
+            "product lists too, since 2d.R4b"
         );
     }
 

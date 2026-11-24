@@ -103,13 +103,18 @@ pub struct ImportRun {
 /// What drafting a run did.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DraftSummary {
-    /// New catalogue drafts, waiting for submission and a second steward's approval.
+    /// Rows whose record (the manufacturer, or the product) is a new draft, waiting for
+    /// submission and a second steward's approval.
     pub drafted: i64,
-    /// Rows that matched a record already in the catalogue (same legacy code imported
-    /// before, or same name), linked instead of drafted again.
+    /// Rows whose record was already in the catalogue (same legacy code imported before,
+    /// same name, or same identity), linked instead of drafted again.
     pub linked: i64,
     /// Rows left in review: no candidate.
     pub in_review: i64,
+    /// New drafts by kind (`ingredient`, `formulation`, `product`, `manufacturer`),
+    /// counting the ingredients and formulations a product row needed.
+    #[serde(default)]
+    pub created: BTreeMap<String, i64>,
 }
 
 /// What the latest parse of a run found.

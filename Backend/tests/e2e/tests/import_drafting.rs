@@ -1,15 +1,26 @@
-//! Drafting catalogue records from an import against Postgres (increment 2d.R4a, ADR 0011).
+//! Drafting catalogue records from an import against Postgres (increments 2d.R4a-b,
+//! ADR 0011).
 //! Synthetic files only: the client's lists are confidential and never used in tests.
 
 use medina_application::AppError;
-use medina_application::catalogue::{CatalogueInput, ManufacturerInput};
-use medina_application::context::{Actor, CommandMeta};
-use medina_application::imports::read_csv;
-use medina_application::ports::catalogue::{CatalogueRecord, CatalogueStore};
-use medina_application::ports::imports::{
-    DraftSummary, ImportKind, ImportRun, ImportRunStatus, ImportStore,
+use std::collections::BTreeMap;
+
+use medina_application::catalogue::{
+    CatalogueInput, FormulationIngredientInput, FormulationInput, IngredientInput,
+    ManufacturerInput, StrengthInput,
 };
-use medina_domain::catalogue::lifecycle::CatalogueStatus;
+use medina_application::context::{Actor, CommandMeta, IdempotencyKey};
+use medina_application::imports::{FormMappingInput, read_csv};
+use medina_application::ports::catalogue::{
+    CatalogueRecord, CatalogueStore, FlagResolution, RecordRef, ReviewRequest,
+};
+use medina_application::ports::imports::{
+    DraftSummary, FormMappingAction, ImportKind, ImportRun, ImportRunStatus, ImportStore,
+};
+use medina_domain::catalogue::lifecycle::{
+    CatalogueEntity, CatalogueStatus, DuplicateResolution, ReviewAction,
+};
+use medina_domain::shared::ids::IngredientId;
 use medina_domain::shared::ids::{OrganizationId, UserId};
 use medina_e2e::World;
 use medina_infrastructure::postgres::PgDirectory;
@@ -31,36 +42,49 @@ struct Drafting {
     org: OrganizationId,
     other_org: OrganizationId,
     maker: UserId,
+    checker: UserId,
 }
 
 impl Drafting {
     async fn new(pool: PgPool) -> Self {
         let world = World::new(pool.clone()).await;
-        let id = Uuid::now_v7();
-        sqlx::query("INSERT INTO users (id, email, display_name) VALUES ($1, $2, $2)")
-            .bind(id)
-            .bind("maker@example.test")
-            .execute(&pool)
-            .await
-            .expect("test setup query");
+        let mut users = Vec::new();
+        for email in ["maker@example.test", "checker@example.test"] {
+            let id = Uuid::now_v7();
+            sqlx::query("INSERT INTO users (id, email, display_name) VALUES ($1, $2, $2)")
+                .bind(id)
+                .bind(email)
+                .execute(&pool)
+                .await
+                .expect("test setup query");
+            users.push(UserId::from_uuid(id));
+        }
         Self {
             pool,
             store: world.directory.clone(),
             org: world.org.id,
             other_org: world.other_org.id,
-            maker: UserId::from_uuid(id),
+            maker: users[0],
+            checker: users[1],
         }
     }
 
     fn meta(&self) -> CommandMeta {
+        self.meta_of(self.maker, None)
+    }
+
+    fn meta_of(&self, user: UserId, key: Option<String>) -> CommandMeta {
         CommandMeta {
             organization_id: self.org,
             actor: Actor::User {
-                user_id: self.maker,
+                user_id: user,
                 session_id: None,
             },
             request_id: None,
-            idempotency: None,
+            idempotency: key.map(|key| IdempotencyKey {
+                key,
+                request_hash: "a".repeat(64),
+            }),
         }
     }
 
@@ -139,7 +163,8 @@ async fn a_manufacturer_list_becomes_drafts_with_their_legacy_codes(pool: PgPool
         Some(DraftSummary {
             drafted: 2,
             linked: 1,
-            in_review: 3
+            in_review: 3,
+            created: counts(&[("manufacturer", 2)]),
         })
     );
 
@@ -227,7 +252,8 @@ async fn a_later_file_links_codes_it_already_knows(pool: PgPool) {
         DraftSummary {
             drafted: 1,
             linked: 2,
-            in_review: 0
+            in_review: 0,
+            created: counts(&[("manufacturer", 1)]),
         }
     );
     let after = t.links(&next).await;
@@ -272,12 +298,23 @@ async fn only_a_parsed_manufacturer_list_in_the_organization_is_drafted(pool: Pg
             b"Product,Generic Name,Strength Value,Strength Unit,Dosage Form\nX,Y,1,MG,Tablet\n",
         )
         .await;
-    assert!(
-        matches!(t.draft(&products).await, Err(AppError::InvalidState(_))),
-        "products are drafted in 2d.R4b"
+    assert_eq!(
+        t.draft(&products)
+            .await
+            .expect("drafted")
+            .draft_summary
+            .expect("summary")
+            .in_review,
+        1,
+        "a product list without approved mappings drafts nothing"
     );
     assert_eq!(
         t.count("SELECT count(*) FROM manufacturers WHERE organization_id = $1")
+            .await,
+        0
+    );
+    assert_eq!(
+        t.count("SELECT count(*) FROM import_row_records WHERE organization_id = $1")
             .await,
         0
     );
@@ -327,4 +364,457 @@ async fn row_records_are_kept_and_a_code_names_one_record(pool: PgPool) {
     .await
     .map(|_| ());
     assert_eq!(refused_by(refused), "import_row_records_legacy_code");
+}
+
+fn counts(pairs: &[(&str, i64)]) -> BTreeMap<String, i64> {
+    pairs.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect()
+}
+
+/// Same columns as the client's product list; every value made up.
+const PRODUCTS: &[u8] =
+    b"Product / SKU,generic_name (INN),strength_value,strength_unit,dosage_form,who_atc_code\r\n\
+Synthol 10mg Tabs,Synthol,10,MG,Tablet,X01XX01\r\n\
+Synthol Tablets 10mg,SYNTHOL,10,MG,TABLET,X01XX01\r\n\
+Combo Tabs,Synthol + Testine,500 / 125,MG,Tablet,X01XX02\r\n\
+Synthol 10mg Tabs,Synthol,10,MG,Tablet,X01XX01\r\n\
+Test Syringe,N/A,10,ML,Medical Supply / Device,N/A\r\n\
+Test Toothpaste,N/A,,,Toothpaste,N/A\r\n\
+Testine Drops,Testine,1,MG,Drops,X02XX01\r\n\
+Existine 5mg,Existine,5,MG,Tablet,X03XX01\r\n";
+
+/// Record links of one row: (kind, position, record, linked).
+type RowLinks = Vec<(String, i16, Uuid, bool)>;
+
+impl Drafting {
+    /// Approved mappings for the synthetic wordings: tablets, devices, other goods.
+    async fn mappings(&self) {
+        for (wording, outcome, medicine) in [
+            ("Tablet", "medicine", Some(["tablet", "oral", "immediate"])),
+            ("Medical Supply / Device", "device", None),
+            ("Toothpaste", "other", None),
+        ] {
+            let input = FormMappingInput {
+                wording: wording.into(),
+                outcome: outcome.into(),
+                dosage_form: medicine.map(|m| m[0].into()),
+                route: medicine.map(|m| m[1].into()),
+                release_type: medicine.map(|m| m[2].into()),
+            };
+            let proposed = self
+                .store
+                .propose_form_mapping(&self.meta(), &input.validate().expect("valid"))
+                .await
+                .expect("proposed");
+            self.store
+                .review_form_mapping(
+                    &self.meta_of(self.checker, None),
+                    proposed.id,
+                    proposed.version,
+                    FormMappingAction::Approve,
+                )
+                .await
+                .expect("approved");
+        }
+    }
+
+    async fn ingredient(&self, name: &str) -> Uuid {
+        let draft = CatalogueInput::Ingredient(IngredientInput { name: name.into() })
+            .validate()
+            .expect("valid");
+        self.created(&draft).await
+    }
+
+    async fn formulation(&self, ingredient: Uuid, mg: &str) -> Uuid {
+        let draft = CatalogueInput::Formulation(FormulationInput {
+            ingredients: vec![FormulationIngredientInput {
+                ingredient_id: IngredientId::from_uuid(ingredient),
+                strength: StrengthInput {
+                    amount: mg.into(),
+                    unit: "mg".into(),
+                    per_amount: None,
+                    per_unit: None,
+                },
+            }],
+            dosage_form: "tablet".into(),
+            route: "oral".into(),
+            release_type: "immediate".into(),
+        })
+        .validate()
+        .expect("valid");
+        self.created(&draft).await
+    }
+
+    async fn created(&self, draft: &medina_application::ports::catalogue::CatalogueDraft) -> Uuid {
+        self.store
+            .create_draft(&self.meta(), draft)
+            .await
+            .expect("created")
+            .record_ref()
+            .uuid()
+    }
+
+    async fn step(&self, user: UserId, entity: CatalogueEntity, id: Uuid, action: ReviewAction) {
+        let request = ReviewRequest {
+            actor: user,
+            action,
+            comment: (action == ReviewAction::Deactivate).then(|| "withdrawn".to_owned()),
+        };
+        self.store
+            .review(
+                &self.meta_of(user, Some(Uuid::now_v7().to_string())),
+                RecordRef::new(entity, id),
+                &request,
+            )
+            .await
+            .expect("reviewed");
+    }
+
+    async fn approve(&self, entity: CatalogueEntity, id: Uuid) {
+        self.step(self.maker, entity, id, ReviewAction::Submit)
+            .await;
+        self.step(self.checker, entity, id, ReviewAction::Approve)
+            .await;
+    }
+
+    /// The records each row became, by row number.
+    async fn row_links(&self, run: &ImportRun) -> BTreeMap<i32, RowLinks> {
+        let rows: Vec<(i32, String, i16, Uuid, bool)> = sqlx::query_as(
+            "SELECT row_number, entity::text, position, record_id, linked_existing
+             FROM import_row_records WHERE run_id = $1
+             ORDER BY row_number, CASE entity WHEN 'ingredient' THEN 1
+                 WHEN 'formulation' THEN 2 ELSE 3 END, position",
+        )
+        .bind(run.id.as_uuid())
+        .fetch_all(&self.pool)
+        .await
+        .expect("links");
+        let mut by_row: BTreeMap<i32, RowLinks> = BTreeMap::new();
+        for (row, entity, position, id, linked) in rows {
+            by_row
+                .entry(row)
+                .or_default()
+                .push((entity, position, id, linked));
+        }
+        by_row
+    }
+}
+
+fn ids(links: &RowLinks) -> Vec<Uuid> {
+    links.iter().map(|l| l.2).collect()
+}
+
+/// (kind, position, linked) of a row's records, without their IDs.
+fn shape(links: &RowLinks) -> Vec<(&str, i16, bool)> {
+    links
+        .iter()
+        .map(|(entity, position, _, linked)| (entity.as_str(), *position, *linked))
+        .collect()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_product_list_becomes_unverified_product_drafts(pool: PgPool) {
+    let t = Drafting::new(pool).await;
+    t.mappings().await;
+    let existine = t.ingredient("Existine").await;
+    let run = t.parsed(ImportKind::CatalogueList, PRODUCTS).await;
+    let parsed = run.parse_summary.clone().expect("summary");
+    assert_eq!((parsed.candidates, parsed.in_review), (7, 1));
+
+    let drafted = t.draft(&run).await.expect("drafted");
+    assert_eq!(drafted.status, ImportRunStatus::Drafted);
+    assert_eq!(
+        drafted.draft_summary,
+        Some(DraftSummary {
+            drafted: 6,
+            linked: 1,
+            in_review: 1,
+            created: counts(&[("formulation", 3), ("ingredient", 2), ("product", 6)]),
+        })
+    );
+
+    let links = t.row_links(&run).await;
+    assert_eq!(
+        links.keys().copied().collect::<Vec<_>>(),
+        [1, 2, 3, 4, 5, 6, 8],
+        "the row in review (unmapped form) becomes nothing"
+    );
+    let ing = "ingredient";
+    let form = "formulation";
+    let prod = "product";
+    assert_eq!(
+        shape(&links[&1]),
+        [(ing, 1, false), (form, 1, false), (prod, 1, false)]
+    );
+    assert_eq!(
+        shape(&links[&2]),
+        [(ing, 1, true), (form, 1, true), (prod, 1, false)],
+        "same ingredient (any case) and formulation; other wording, so another product"
+    );
+    assert_eq!(
+        shape(&links[&3]),
+        [
+            (ing, 1, true),
+            (ing, 2, false),
+            (form, 1, false),
+            (prod, 1, false)
+        ],
+        "a combination: Synthol known, Testine new, at their places in the row"
+    );
+    assert_eq!(
+        shape(&links[&4]),
+        [(ing, 1, true), (form, 1, true), (prod, 1, true)],
+        "the same row again links all three"
+    );
+    assert_eq!(ids(&links[&4]), ids(&links[&1]));
+    assert_eq!(links[&2][1].2, links[&1][1].2);
+    assert_eq!(shape(&links[&5]), [(prod, 1, false)]);
+    assert_eq!(shape(&links[&6]), [(prod, 1, false)]);
+    assert_eq!(
+        shape(&links[&8]),
+        [(ing, 1, true), (form, 1, false), (prod, 1, false)]
+    );
+    assert_eq!(
+        links[&8][0].2, existine,
+        "an ingredient already there by name"
+    );
+
+    // Products: drafts of the caller's, manufacturer unverified, the label kept verbatim.
+    let (kind, status, manufacturer, label, formulation, created_by): (
+        String,
+        String,
+        Option<Uuid>,
+        Option<String>,
+        Option<Uuid>,
+        Uuid,
+    ) = sqlx::query_as(
+        "SELECT product_kind::text, status::text, manufacturer_id, original_label,
+                formulation_id, created_by
+         FROM products WHERE id = $1",
+    )
+    .bind(links[&1][2].2)
+    .fetch_one(&t.pool)
+    .await
+    .expect("product");
+    assert_eq!(
+        (
+            kind.as_str(),
+            status.as_str(),
+            manufacturer,
+            label.as_deref()
+        ),
+        (
+            "medicine",
+            CatalogueStatus::Draft.as_str(),
+            None,
+            Some("Synthol 10mg Tabs")
+        )
+    );
+    assert_eq!(formulation, Some(links[&1][1].2));
+    assert_eq!(created_by, t.maker.as_uuid());
+
+    // The combination keeps each ingredient's own strength, in the row's order.
+    let parts: Vec<(Uuid, String, String, i16)> = sqlx::query_as(
+        "SELECT ingredient_id, trim_scale(amount)::text, unit::text, position
+         FROM formulation_ingredients WHERE formulation_id = $1 ORDER BY position",
+    )
+    .bind(links[&3][2].2)
+    .fetch_all(&t.pool)
+    .await
+    .expect("parts");
+    assert_eq!(
+        parts
+            .iter()
+            .map(|p| (p.0, p.1.as_str(), p.2.as_str(), p.3))
+            .collect::<Vec<_>>(),
+        [
+            (links[&3][0].2, "500", "mg", 1),
+            (links[&3][1].2, "125", "mg", 2)
+        ]
+    );
+    let (route, release): (String, String) =
+        sqlx::query_as("SELECT route::text, release_type::text FROM formulations WHERE id = $1")
+            .bind(links[&3][2].2)
+            .fetch_one(&t.pool)
+            .await
+            .expect("formulation");
+    assert_eq!((route.as_str(), release.as_str()), ("oral", "immediate"));
+
+    let (kind, name, size, label): (String, Option<String>, Option<String>, Option<String>) =
+        sqlx::query_as(
+            "SELECT product_kind::text, name, device_attributes->>'size', original_label
+             FROM products WHERE id = $1",
+        )
+        .bind(links[&5][0].2)
+        .fetch_one(&t.pool)
+        .await
+        .expect("device");
+    assert_eq!(
+        (
+            kind.as_str(),
+            name.as_deref(),
+            size.as_deref(),
+            label.as_deref()
+        ),
+        (
+            "device",
+            Some("Test Syringe"),
+            Some("10 ML"),
+            Some("Test Syringe")
+        )
+    );
+    let (kind, name): (String, Option<String>) =
+        sqlx::query_as("SELECT product_kind::text, name FROM products WHERE id = $1")
+            .bind(links[&6][0].2)
+            .fetch_one(&t.pool)
+            .await
+            .expect("other");
+    assert_eq!(
+        (kind.as_str(), name.as_deref()),
+        ("other", Some("Test Toothpaste"))
+    );
+
+    for (action, expected) in [
+        ("catalogue.ingredient.created", 3),
+        ("catalogue.formulation.created", 3),
+        ("catalogue.product.created", 6),
+        ("imports.run.drafted", 1),
+    ] {
+        assert_eq!(
+            t.count(&format!(
+                "SELECT count(*) FROM audit_events WHERE organization_id = $1 AND action = '{action}'"
+            ))
+            .await,
+            expected,
+            "{action}"
+        );
+    }
+    assert_eq!(
+        t.count("SELECT count(*) FROM catalogue_duplicate_flags WHERE organization_id = $1")
+            .await,
+        0,
+        "linked rows are not drafted twice, so nothing is flagged"
+    );
+    assert!(
+        matches!(t.draft(&drafted).await, Err(AppError::InvalidState(_))),
+        "drafts are made once per run"
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_approved_record_is_linked_and_an_inactive_one_is_not(pool: PgPool) {
+    let t = Drafting::new(pool).await;
+    t.mappings().await;
+    let synthol = t.ingredient("Synthol").await;
+    let testine = t.ingredient("Testine").await;
+    t.approve(CatalogueEntity::Ingredient, synthol).await;
+    t.approve(CatalogueEntity::Ingredient, testine).await;
+    // Two formulations of one identity (flagged as duplicates): the newer one approved.
+    let older = t.formulation(synthol, "10").await;
+    let approved = t.formulation(synthol, "10").await;
+    let flags = t
+        .store
+        .list_duplicate_flags(
+            t.org,
+            RecordRef::new(CatalogueEntity::Formulation, approved),
+        )
+        .await
+        .expect("flags");
+    assert_eq!(flags.len(), 1);
+    t.store
+        .resolve_duplicate_flag(
+            &t.meta_of(t.checker, None),
+            flags[0].id,
+            flags[0].version,
+            &FlagResolution {
+                actor: t.checker,
+                resolution: DuplicateResolution::NotDuplicate,
+                note: None,
+            },
+        )
+        .await
+        .expect("resolved");
+    t.approve(CatalogueEntity::Formulation, approved).await;
+    // Testine 5 mg was approved, then withdrawn.
+    let withdrawn = t.formulation(testine, "5").await;
+    t.approve(CatalogueEntity::Formulation, withdrawn).await;
+    t.step(
+        t.checker,
+        CatalogueEntity::Formulation,
+        withdrawn,
+        ReviewAction::Deactivate,
+    )
+    .await;
+
+    let run = t
+        .parsed(
+            ImportKind::CatalogueList,
+            b"Product,Generic Name,Strength Value,Strength Unit,Dosage Form
+Synthol 10mg Tabs,Synthol,10,MG,Tablet
+Testine 5mg Tabs,Testine,5,MG,Tablet
+",
+        )
+        .await;
+    t.draft(&run).await.expect("drafted");
+    let links = t.row_links(&run).await;
+    assert_ne!(older, approved);
+    assert_eq!(
+        (links[&1][1].2, links[&1][1].3),
+        (approved, true),
+        "the approved twin, not the older draft"
+    );
+    let fresh = links[&2][1].2;
+    assert!(
+        !links[&2][1].3 && fresh != withdrawn,
+        "a withdrawn formulation is not reused"
+    );
+    let flagged: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM catalogue_duplicate_flags
+         WHERE entity_id = $1 AND candidate_id = $2",
+    )
+    .bind(fresh)
+    .bind(withdrawn)
+    .fetch_one(&t.pool)
+    .await
+    .expect("flags");
+    assert_eq!(
+        flagged, 1,
+        "the new draft is flagged against the withdrawn one"
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_later_product_list_drafts_only_what_is_new(pool: PgPool) {
+    let t = Drafting::new(pool).await;
+    t.mappings().await;
+    let first = t.parsed(ImportKind::CatalogueList, PRODUCTS).await;
+    t.draft(&first).await.expect("drafted");
+    let before = t.row_links(&first).await;
+
+    let next = t
+        .parsed(
+            ImportKind::CatalogueList,
+            b"Product,Generic Name,Strength Value,Strength Unit,Dosage Form
+Synthol 10mg Tabs,Synthol,10,MG,Tablet
+Synthol 10mg Tabs,Synthol,20,MG,Tablet
+Test Syringe,,10,ML,Medical Supply / Device
+Test Syringe,,20,ML,Medical Supply / Device
+",
+        )
+        .await;
+    let drafted = t.draft(&next).await.expect("drafted");
+    assert_eq!(
+        drafted.draft_summary.expect("summary"),
+        DraftSummary {
+            drafted: 2,
+            linked: 2,
+            in_review: 0,
+            created: counts(&[("formulation", 1), ("product", 2)]),
+        },
+        "a new strength is a new formulation and product; a new size a new device"
+    );
+    let after = t.row_links(&next).await;
+    assert_eq!(ids(&after[&1]), ids(&before[&1]));
+    assert_eq!(ids(&after[&3]), ids(&before[&5]));
+    assert_eq!(after[&2][0].2, before[&1][0].2, "the same ingredient");
+    assert_ne!(after[&2][1].2, before[&1][1].2);
 }

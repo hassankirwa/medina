@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::catalogue_enum;
 use super::classification::{DosageForm, ReleaseType, Route};
+use super::identity::MAX_INGREDIENTS;
 use super::naming::{MAX_NAME_CHARS, OriginalLabel, catalogue_text, normalize_name};
 use super::strength::{MeasurementUnit, Strength};
 use crate::shared::amount::PositiveAmount;
@@ -204,8 +205,11 @@ pub fn parse_row(
             reasons.add(ReviewReason::FormNeedsReview);
             None
         }
-        Some(MappedForm::Other) => label.map(|label| Candidate::Other { label }),
+        Some(MappedForm::Other) => {
+            named(label, &mut reasons).map(|label| Candidate::Other { label })
+        }
         Some(MappedForm::Device) => {
+            let label = named(label, &mut reasons);
             let size = device_size(cell(columns.strength_value), cell(columns.strength_unit));
             if size.is_none() {
                 reasons.add(ReviewReason::DeviceAttributesMissing);
@@ -273,6 +277,27 @@ fn names_a_release(label: &str) -> bool {
         .any(|word| RELEASE_WORDS.contains(&word))
 }
 
+/// A device or other good is named by its label, which must fit a catalogue name
+/// (200 characters) as well as a source label (500).
+fn named(label: Option<String>, reasons: &mut Reasons) -> Option<String> {
+    let label = label?;
+    if fits_name(&label) {
+        Some(label)
+    } else {
+        reasons.add(ReviewReason::NameTooLong);
+        None
+    }
+}
+
+/// What the catalogue accepts as a name: printable text of at most 200 characters with a
+/// letter or digit, still within 200 once case and punctuation are folded.
+fn fits_name(text: &str) -> bool {
+    let normalized = normalize_name(text);
+    catalogue_text("name", text, MAX_NAME_CHARS).is_ok()
+        && !normalized.is_empty()
+        && normalized.chars().count() <= MAX_NAME_CHARS
+}
+
 /// A device is told apart by its size, taken verbatim from the strength cells.
 fn device_size(value: &str, unit: &str) -> Option<String> {
     if is_blank(value) || is_blank(unit) {
@@ -305,9 +330,10 @@ fn medicine_ingredients(
     } else {
         let names = split_generic(generic);
         let mut seen = HashSet::new();
-        let readable = names.iter().all(|n| {
-            catalogue_text("name", n, MAX_NAME_CHARS).is_ok() && seen.insert(normalize_name(n))
-        });
+        let readable = names.len() <= MAX_INGREDIENTS
+            && names
+                .iter()
+                .all(|n| fits_name(n) && seen.insert(normalize_name(n)));
         if readable {
             Some(names)
         } else {
@@ -788,6 +814,65 @@ mod tests {
         assert_eq!(
             reasons([&long, "Synthol", "10", "MG", "Tablet"]),
             [ReviewReason::NameTooLong]
+        );
+    }
+
+    #[test]
+    fn candidates_fit_the_catalogue_limits() {
+        // A label up to 500 characters names a medicine (it is kept as source wording), but
+        // a device or other good is named by its label, which must fit 200.
+        let long = "a".repeat(201);
+        assert!(matches!(
+            parse([&long, "Synthol", "10", "MG", "Tablet"]),
+            Parsed::Candidate(Candidate::Medicine { .. })
+        ));
+        assert_eq!(
+            reasons([&long, "N/A", "10", "ML", "Medical Supply / Device"]),
+            [ReviewReason::NameTooLong]
+        );
+        assert_eq!(
+            reasons([&long, "N/A", "", "", "Toothpaste"]),
+            [ReviewReason::NameTooLong]
+        );
+        // 150 characters, but lower-casing "İ" adds a combining dot: over 200 once folded.
+        let grows = "İ".repeat(150);
+        assert_eq!(
+            reasons([&grows, "N/A", "", "", "Toothpaste"]),
+            [ReviewReason::NameTooLong]
+        );
+        let fits = "a".repeat(200);
+        assert!(matches!(
+            parse([&fits, "N/A", "", "", "Toothpaste"]),
+            Parsed::Candidate(Candidate::Other { .. })
+        ));
+
+        // Ingredient names need a letter or digit, and at most 20 of them.
+        assert_eq!(
+            reasons(["Mix", "Synthol + --", "1 / 2", "MG", "Tablet"]),
+            [ReviewReason::IngredientUnreadable]
+        );
+        let names = |n: usize| (1..=n).map(|i| format!("I{i}")).collect::<Vec<_>>();
+        let values = |n: usize| (1..=n).map(|i| i.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            medicine([
+                "Mix",
+                &names(20).join(" + "),
+                &values(20).join(" / "),
+                "MG",
+                "Tablet"
+            ])
+            .len(),
+            20
+        );
+        assert_eq!(
+            reasons([
+                "Mix",
+                &names(21).join(" + "),
+                &values(21).join(" / "),
+                "MG",
+                "Tablet"
+            ]),
+            [ReviewReason::IngredientUnreadable]
         );
     }
 

@@ -28,3 +28,6 @@ Without decision 1, no product from the real list could be approved before manuf
 
 ## Notes from 2d.R4a (2026-11-24)
 - The client's manufacturer list (legacy code and name) is imported as manufacturer drafts, reviewed like any other. Each draft keeps its legacy code, so the legacy items export can later attach manufacturers by code. Until that export arrives, products stay unverified: the list alone does not say who makes what, and names in product labels are not used to guess.
+
+## Notes from 2d.R4b (2026-11-24)
+- Decision 6 as built for products: an ingredient, formulation or product the catalogue already has is linked, not drafted again (by name for ingredients, by identity key otherwise, skipping inactive records). The import never edits an existing record.

@@ -281,7 +281,7 @@ The latest parse of each staged row. Parsing again (after more mappings are appr
 | candidate | jsonb, nullable | `Candidate` (`kind`: `medicine` with label, ingredients and strengths, dosage form, route, release type; `device` with label and size; `other` with label) |
 | reasons | text[] | Review reason codes, each once. Exactly one of candidate and reasons is set (`import_row_results_one_outcome`). GIN-indexed for filtering |
 
-Review reasons: `blank_row`, `name_missing`, `name_too_long`, `form_unmapped`, `form_needs_review`, `generic_missing`, `ingredient_unreadable` (blank or repeated part, or too long), `strength_missing`, `strength_unreadable`, `unit_unknown`, `unit_ambiguous`, `strength_count_mismatch`, `release_type_in_name`, `device_attributes_missing`; for manufacturer lists also `code_missing`, `code_repeated` and `name_repeated` (every row sharing a code, ignoring case, or a normalized name goes to review).
+Review reasons: `blank_row`, `name_missing`, `name_too_long` (over 500 characters; over 200 for a device or other good, which is named by its label), `form_unmapped`, `form_needs_review`, `generic_missing`, `ingredient_unreadable` (blank or repeated part, too long, no letter or digit, or over 20 ingredients), `strength_missing`, `strength_unreadable`, `unit_unknown`, `unit_ambiguous`, `strength_count_mismatch`, `release_type_in_name`, `device_attributes_missing`; for manufacturer lists also `code_missing`, `code_repeated` and `name_repeated` (every row sharing a code, ignoring case, or a normalized name goes to review).
 
 ### import_runs.parse_summary
 Added by `20261123000003`: jsonb from the latest parse, `{candidates, in_review, reasons: {code: rows}, unmapped_forms: [{wording, rows}]}`, unmapped wordings most rows first. A parse sets status `parsed`, bumps `version` (parsing takes `expected_version`) and writes audit event `imports.run.parsed` with the counts and how many approved mappings were used.
@@ -290,14 +290,27 @@ Added by `20261123000003`: jsonb from the latest parse, `{candidates, in_review,
 Migration `20261124000001_import_drafts.sql`. Adds import kind `manufacturer_list` (columns found by header name: `MANUFACTURER_CODE` or `Code`, and `DESCRIPTION` or `Name`; the free-text country column is not read, since `manufacturers.country_code` takes ISO codes only). Drafting needs `imports.stage` and `catalogue.draft`; the drafts belong to the caller and a second steward approves them as usual. Audit: `catalogue.manufacturer.created` per draft and `imports.run.drafted` with the counts.
 
 ### import_runs.draft_summary
-jsonb `{drafted, linked, in_review}` from drafting. A run is drafted once (status `drafted`); its parse results are then fixed.
+jsonb `{drafted, linked, in_review, created}` from drafting: rows whose own record (manufacturer or product) is a new draft, rows linked to a record already there, rows left in review, and `created` = new drafts by kind (`{"ingredient": n, "formulation": n, "product": n}`), counting the ingredients and formulations product rows needed. A run is drafted once (status `drafted`); its parse results are then fixed.
 
 ### import_row_records (append-only)
 Which catalogue record each imported row became. `record_id` has no foreign key, since `entity` says which table it is in.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
-| run_id, row_number, entity | uuid, int, catalogue_entity | Primary key; FK to `import_rows` |
+| run_id, row_number, entity, position | uuid, int, catalogue_entity, smallint | Primary key; FK to `import_rows`. `position` (1–20, added by `20261124000002`) is the ingredient's place in the row's generic name, 1 for every other kind, since a combination row names several ingredients |
 | record_id | uuid | The record drafted from the row, or the existing record it was linked to |
 | legacy_code | text, nullable | The source's code (1–64). A code names one drafted record per kind and organization, ignoring case (`import_row_records_legacy_code`), so a later file links the same code to the same record even if renamed |
-| linked_existing | boolean | true when the row matched a record already there: first by legacy code from an earlier import, then by normalized name |
+| linked_existing | boolean | true when the row matched a record already there: a manufacturer by legacy code from an earlier import, then by normalized name; an ingredient by normalized name; a formulation or product by identity key (see below) |
+
+## Product drafts (increment 2d.R4b)
+Migration `20261124000002_import_product_drafts.sql` (the `position` column above). Drafting a parsed `catalogue_list` run takes each candidate row in file order, in one transaction:
+
+| Row | Records, in order | Found by | Else drafted as |
+| --- | --- | --- | --- |
+| Medicine | each ingredient | normalized name (unique per organization, any status) | ingredient named as the row writes it |
+| | formulation | identity key: ingredient IDs with their strengths, dosage form, route, release type | formulation over those ingredients, in the row's order, with form, route and release type from the approved mapping |
+| | product | identity key: formulation plus the normalized label as unverified maker | product, kind `medicine`, no manufacturer or brand, `original_label` = the row's label |
+| Device | product | identity key: name, size, label | product, kind `device`, `name` = label, `device_attributes.size` = the strength cells as written |
+| Other goods | product | identity key: name, label | product, kind `other`, `name` = label |
+
+A formulation or product is found only among records not `inactive`, approved ones first, else the oldest; a new draft next to an inactive twin is flagged as a possible duplicate. Drafts go through the catalogue store's own insert, so they get duplicate flags and `catalogue.<kind>.created` audit events like any other. No SKU, pack size, manufacturer or brand is drafted.

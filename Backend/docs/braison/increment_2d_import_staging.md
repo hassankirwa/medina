@@ -56,7 +56,7 @@ The source changed: the client sent a product list (`KB/pharmacy_catalog_normali
 | 2d.R4a | Legacy manufacturer list (decided 2026-11-24): import kind `manufacturer_list`, parser, manufacturer drafts with their legacy codes (`import_row_records`), linking codes and names already known | done |
 | 2d.R4b | Product drafts from product-list candidates: ingredients and formulations found or drafted, products with unverified manufacturer and their source wording; devices and other goods | done |
 | 2d.R4c | Batch submit and batch approval by a second steward, per run, in dependency order; records with open duplicate flags left out and listed | done |
-| 2d.R5 | CLI `medina import catalogue <file>`; API for runs, rows and batch approval; tests | todo |
+| 2d.R5 | CLI `medina import catalogue <file>`; API for runs, rows and batch approval; tests | API done; CLI waits for a decision on who it acts as |
 | 2d.R6 | Rehearsal on the real file (outside CI): counts of drafts and review reasons recorded here (no product data) | todo |
 
 **Gate (prototype):** importing the same file twice creates nothing new; combinations, rows with an unmapped dosage form and devices without a name stay in review; clean rows become drafts that a second steward approves in batches; nothing is invented (no manufacturer, route, strength or pack size that the source or an approved mapping does not give).
@@ -93,3 +93,21 @@ The client is retrieving a manufacturers list (2026-11-23). When it arrives, the
 2d.R4c notes:
 - **Left-out records wait, they are not lost:** settling them (approving a parent, answering a duplicate flag) and running the batch again finishes the run.
 - **Rejecting in batch** is not built: a steward rejects one record at a time through the catalogue API.
+
+**2d.R5 API built (2026-11-24).** Routes in `crates/api/src/routes/imports.rs`, DTOs in `crates/api/src/dto/imports.rs`, OpenAPI tag `imports`:
+
+| Method and path | Does | Permission |
+| --- | --- | --- |
+| `POST /api/v1/imports?kind=…&file_name=…` | Stage a CSV file (body `text/csv`, up to 20 MiB); `201`, or `200` with the first run for a file staged before | `imports.stage` |
+| `GET /api/v1/imports`, `GET /api/v1/imports/{run_id}` | Runs, newest first; one run with its parse and draft summaries | `imports.stage` |
+| `GET /api/v1/imports/{run_id}/rows?reason=…` | Rows in file order with their latest parse: the review list | `imports.stage` |
+| `GET`/`POST /api/v1/imports/form-mappings` | List mappings (`?status=`); propose one (`Idempotency-Key`) | `imports.stage` |
+| `POST /api/v1/imports/form-mappings/{id}/approve` or `/retire` | Second steward's review of a mapping (`expected_version`) | `imports.approve` |
+| `POST /api/v1/imports/{run_id}/parse` | Parse with the approved mappings (`expected_version`) | `imports.stage` |
+| `POST /api/v1/imports/{run_id}/draft` | Draft catalogue records (`expected_version`) | `imports.stage`, `catalogue.draft` |
+| `POST /api/v1/imports/{run_id}/submit` or `/approve` | Batch review (`Idempotency-Key`) | submit: `imports.stage`, `catalogue.draft`; approve: `imports.approve`, `catalogue.approve` |
+
+The upload route has its own body limit (20 MiB, the file limit) instead of the 256 KiB JSON limit, and answers `PAYLOAD_TOO_LARGE` in the usual error envelope. Tests: 3 API tests (`tests/e2e/tests/imports_api.rs`), synthetic files only; the test client gained `Call::csv`. Mutations: 7 mutations, all fail a test.
+
+2d.R5 notes:
+- **CLI not built yet.** Staging, drafting and approving need a person (`created_by`, the four-eyes rule), and the CLI acts as `operator_cli`, which is no person. Whether the CLI should act as a named steward, or the rehearsal (2d.R6) should go through the API, is open.

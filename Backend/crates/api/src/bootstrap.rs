@@ -25,11 +25,11 @@ pub struct AppState {
     pub directory: PgDirectory,
 }
 
-/// JSON bodies above this size are rejected (413).
+/// JSON bodies above this size are rejected (413). Import files have their own limit.
 const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
-    use routes::{audit, branches, catalogue, me, users};
+    use routes::{audit, branches, catalogue, imports, me, users};
     Router::new()
         .route("/me", get(me::me))
         .route("/me/branches", get(me::my_branches))
@@ -77,6 +77,28 @@ fn api_v1() -> Router<AppState> {
             "/catalogue/{collection}/{id}/{step}",
             post(catalogue::review),
         )
+        .route(
+            "/imports",
+            get(imports::list)
+                .post(imports::stage)
+                .layer(DefaultBodyLimit::max(
+                    medina_application::imports::MAX_FILE_BYTES,
+                )),
+        )
+        // Static segments win over `{run_id}`.
+        .route(
+            "/imports/form-mappings",
+            get(imports::list_mappings).post(imports::propose_mapping),
+        )
+        .route(
+            "/imports/form-mappings/{mapping_id}/{step}",
+            post(imports::review_mapping),
+        )
+        .route("/imports/{run_id}", get(imports::get))
+        .route("/imports/{run_id}/rows", get(imports::rows))
+        .route("/imports/{run_id}/parse", post(imports::parse))
+        .route("/imports/{run_id}/draft", post(imports::draft))
+        .route("/imports/{run_id}/{step}", post(imports::batch))
 }
 
 pub fn router(state: AppState, request_timeout: Duration) -> Router {

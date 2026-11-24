@@ -1168,6 +1168,791 @@
         ]
       }
     },
+    "/api/v1/imports": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Runs of the organization, newest first. Requires `imports.stage`.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_cursor` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRunPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Stage a CSV file: every row kept as read, nothing parsed yet. Requires `imports.stage`.\nThe body is the file itself (UTF-8 CSV with a header row, up to 20 MiB and 50,000\nrows); Excel files must be saved as \"CSV UTF-8\" first. The same file again returns the\nrun it made the first time (200) and writes nothing.",
+        "operationId": "stage",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ImportKindDto"
+            }
+          },
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "The file's name, kept with the run (1-255 characters).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "catalogue.csv"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "This file was staged before",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRunDto"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Staged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 20 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "MALFORMED_CSV, TOO_MANY_ROWS or TOO_MANY_COLUMNS, or VALIDATION_FAILED for the file name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/form-mappings": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Dosage-form mappings of the organization. Requires `imports.stage`.",
+        "operationId": "list_mappings",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only mappings in this status; all by default.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FormMappingStatusDto"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_cursor` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormMappingPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Propose what rows with one dosage-form wording are. Requires `imports.stage` and an\n`Idempotency-Key`. A second steward approves it before parsing uses it.",
+        "operationId": "propose_mapping",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FormMappingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormMappingDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "FORM_MAPPING_EXISTS (a live mapping for this wording) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED, naming the field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/form-mappings/{mapping_id}/{step}": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Approve or retire a mapping. Requires `imports.approve`.",
+        "operationId": "review_mapping",
+        "parameters": [
+          {
+            "name": "mapping_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/MappingStep"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedVersion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormMappingDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{run_id}": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "One run, with its parse and draft summaries. Requires `imports.stage`.",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{run_id}/draft": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Make catalogue drafts from a parsed run's clean rows, linking records the catalogue\nalready has. Requires `imports.stage` and `catalogue.draft`; the drafts are the caller's.\nDone once per run.",
+        "operationId": "draft",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedVersion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE (not parsed, or already drafted)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{run_id}/parse": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Parse a staged or parsed run with the dosage-form mappings approved now. Requires\n`imports.stage`. A run can be parsed again until drafts are made from it.",
+        "operationId": "parse",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedVersion"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE (already drafted)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "MISSING_COLUMNS: the header lacks a needed column",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{run_id}/rows": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "A run's rows in file order, each with its latest parse: the review list. Requires\n`imports.stage`.",
+        "operationId": "rows",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_after` from the previous page (a row number).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "description": "Only rows with this review reason, e.g. `form_unmapped`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRowPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown reason, or a bad page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{run_id}/{step}": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Submit or approve every record a drafted run created, parents first, each through the\ncatalogue's own review. Requires an `Idempotency-Key`. A record refused for itself alone\n(an open duplicate flag, a parent not approved, its own maker approving, the wrong\nstatus) is left as it was and listed in `left_out`; settle it and send the step again.\nRecords already past the step are counted in `already`.",
+        "operationId": "batch",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BatchStep"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchReviewDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (the run is not drafted) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -2203,6 +2988,61 @@
         },
         "additionalProperties": false
       },
+      "BatchReviewDto": {
+        "type": "object",
+        "required": [
+          "run_id",
+          "action",
+          "reviewed",
+          "already",
+          "left_out"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "`submit` or `approve`."
+          },
+          "already": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Records already past the step, left alone."
+          },
+          "left_out": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeftOutDto"
+            },
+            "description": "Records left as they were, in the order tried; settle them and run the step again."
+          },
+          "reviewed": {
+            "type": "object",
+            "description": "Records the step was taken on, by kind.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "BatchStep": {
+        "type": "string",
+        "description": "A batch step over a drafted run's records.",
+        "enum": [
+          "submit",
+          "approve"
+        ]
+      },
+      "BatchStepRequest": {
+        "type": "object",
+        "additionalProperties": false
+      },
       "BranchAccessDto": {
         "type": "object",
         "required": [
@@ -2812,6 +3652,43 @@
         ],
         "description": "Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`."
       },
+      "DraftSummaryDto": {
+        "type": "object",
+        "required": [
+          "drafted",
+          "linked",
+          "in_review",
+          "created"
+        ],
+        "properties": {
+          "created": {
+            "type": "object",
+            "description": "New drafts by kind, ingredients and formulations included.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "drafted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows whose own record (manufacturer or product) is a new draft."
+          },
+          "in_review": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows left in review."
+          },
+          "linked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rows whose record was already in the catalogue, linked instead."
+          }
+        }
+      },
       "DuplicateFlagDto": {
         "type": "object",
         "required": [
@@ -2924,12 +3801,176 @@
           }
         }
       },
+      "ExpectedVersion": {
+        "type": "object",
+        "description": "The version you last read, for a step that changes a run or a mapping.",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "FlagAnswer": {
         "type": "string",
         "description": "How a duplicate flag was answered.",
         "enum": [
           "not_duplicate",
           "duplicate"
+        ]
+      },
+      "FormMappingDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "wording",
+          "wording_key",
+          "outcome",
+          "status",
+          "version",
+          "created_by",
+          "created_at"
+        ],
+        "properties": {
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "approved_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dosage_form": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": "string",
+            "description": "`medicine`, `device`, `other` or `review`."
+          },
+          "release_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/FormMappingStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send back as `expected_version` to approve or retire."
+          },
+          "wording": {
+            "type": "string"
+          },
+          "wording_key": {
+            "type": "string",
+            "description": "The wording as compared: case, spaces and punctuation ignored."
+          }
+        }
+      },
+      "FormMappingPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormMappingDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Pass as `after` for the next page; absent on the last page."
+          }
+        }
+      },
+      "FormMappingRequest": {
+        "type": "object",
+        "description": "What rows with one dosage-form wording are.",
+        "required": [
+          "wording",
+          "outcome"
+        ],
+        "properties": {
+          "dosage_form": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Medicines only, e.g. `tablet`."
+          },
+          "outcome": {
+            "type": "string",
+            "description": "`medicine`, `device`, `other` or `review` (too vague: every such row needs a person).",
+            "example": "medicine"
+          },
+          "release_type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Medicines only: `immediate`, `modified`, `extended`, `delayed`…"
+          },
+          "route": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Medicines only, e.g. `oral`."
+          },
+          "wording": {
+            "type": "string",
+            "description": "The wording as it appears in the file; case, spaces and punctuation are ignored.",
+            "example": "TABLET"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FormMappingStatusDto": {
+        "type": "string",
+        "enum": [
+          "proposed",
+          "approved",
+          "retired"
         ]
       },
       "FormulationDto": {
@@ -3135,6 +4176,197 @@
         },
         "additionalProperties": false
       },
+      "ImportKindDto": {
+        "type": "string",
+        "description": "What a file holds.",
+        "enum": [
+          "catalogue_list",
+          "manufacturer_list"
+        ]
+      },
+      "ImportRowDto": {
+        "type": "object",
+        "required": [
+          "row_number",
+          "line",
+          "cells",
+          "parsed",
+          "reasons"
+        ],
+        "properties": {
+          "candidate": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "What the row was read as (`kind`: `medicine`, `device`, `other` or\n`manufacturer`), when it was read completely."
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Cells as read, in header order."
+          },
+          "line": {
+            "type": "integer",
+            "format": "int32",
+            "description": "File line the record starts on."
+          },
+          "parsed": {
+            "type": "boolean",
+            "description": "false until the run is parsed."
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Why a person must look at the row, when it was not."
+          },
+          "row_number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 is the first record after the header."
+          }
+        }
+      },
+      "ImportRowPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportRowDto"
+            }
+          },
+          "next_after": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Row number to pass as `after` for the next page; absent on the last page."
+          }
+        }
+      },
+      "ImportRunDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "file_name",
+          "sha256",
+          "size_bytes",
+          "header",
+          "row_count",
+          "status",
+          "version",
+          "created_by",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "draft_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DraftSummaryDto",
+                "description": "Counts from drafting; absent until drafted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "header": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ImportKindDto"
+          },
+          "parse_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ParseSummaryDto",
+                "description": "Counts from the latest parse; absent until parsed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "row_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "SHA-256 of the file as uploaded (hex). One run per file, kind and organization."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImportRunStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send back as `expected_version` to parse or draft."
+          }
+        }
+      },
+      "ImportRunPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportRunDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Pass as `after` for the next page; absent on the last page."
+          }
+        }
+      },
+      "ImportRunStatusDto": {
+        "type": "string",
+        "enum": [
+          "staged",
+          "parsed",
+          "drafted"
+        ]
+      },
       "IngredientDto": {
         "allOf": [
           {
@@ -3207,6 +4439,33 @@
             "example": [
               "telesales_agent"
             ]
+          }
+        }
+      },
+      "LeftOutDto": {
+        "type": "object",
+        "description": "A record a batch step left as it was.",
+        "required": [
+          "entity",
+          "record_id",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "`DUPLICATE_UNRESOLVED`, `INCOMPLETE_RECORD` (a record it depends on is not\napproved), `SELF_APPROVAL` or `INVALID_STATE`."
+          },
+          "entity": {
+            "type": "string",
+            "description": "`manufacturer`, `ingredient`, `formulation` or `product`."
+          },
+          "message": {
+            "type": "string"
+          },
+          "record_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -3331,6 +4590,14 @@
           }
         },
         "additionalProperties": false
+      },
+      "MappingStep": {
+        "type": "string",
+        "description": "A review step on a mapping.",
+        "enum": [
+          "approve",
+          "retire"
+        ]
       },
       "MeResponse": {
         "type": "object",
@@ -3504,6 +4771,43 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "ParseSummaryDto": {
+        "type": "object",
+        "required": [
+          "candidates",
+          "in_review",
+          "reasons",
+          "unmapped_forms"
+        ],
+        "properties": {
+          "candidates": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "in_review": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reasons": {
+            "type": "object",
+            "description": "Rows per review reason code (a row may have several).",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "unmapped_forms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnmappedFormDto"
+            },
+            "description": "Dosage-form wordings with no approved mapping, most rows first: what to map next."
           }
         }
       },
@@ -4585,6 +5889,23 @@
         },
         "additionalProperties": false
       },
+      "UnmappedFormDto": {
+        "type": "object",
+        "required": [
+          "wording",
+          "rows"
+        ],
+        "properties": {
+          "rows": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "wording": {
+            "type": "string",
+            "description": "As first seen in the file."
+          }
+        }
+      },
       "UpdateBranchRequest": {
         "type": "object",
         "required": [
@@ -4659,6 +5980,10 @@
     {
       "name": "catalogue",
       "description": "Medicines and products, their units, barcodes and aliases: drafts, maker-checker review, duplicate flags"
+    },
+    {
+      "name": "imports",
+      "description": "Import files: staging, dosage-form mappings, parsing, drafting and batch review"
     }
   ]
 }

@@ -5,7 +5,7 @@ use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
-use crate::routes::{audit, branches, catalogue, health, me, users};
+use crate::routes::{audit, branches, catalogue, health, imports, me, users};
 
 struct BearerAuth;
 
@@ -37,8 +37,14 @@ impl Modify for BearerAuth {
         catalogue::list, catalogue::create, catalogue::get, catalogue::replace,
         catalogue::review, catalogue::duplicate_flags, catalogue::resolve_flag,
         catalogue::convert,
+        imports::stage, imports::list, imports::get, imports::rows, imports::parse,
+        imports::draft, imports::batch, imports::list_mappings, imports::propose_mapping,
+        imports::review_mapping,
     ),
-    components(schemas(ErrorBody, catalogue::Collection, catalogue::ReviewStep)),
+    components(schemas(
+        ErrorBody, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
+        imports::MappingStep,
+    )),
     modifiers(&BearerAuth),
     tags(
         (name = "health", description = "Liveness and readiness"),
@@ -47,6 +53,7 @@ impl Modify for BearerAuth {
         (name = "users", description = "Roles, user invitations, access and sessions"),
         (name = "audit", description = "Audit evidence"),
         (name = "catalogue", description = "Medicines and products, their units, barcodes and aliases: drafts, maker-checker review, duplicate flags"),
+        (name = "imports", description = "Import files: staging, dosage-form mappings, parsing, drafting and batch review"),
     )
 )]
 pub struct ApiDoc;

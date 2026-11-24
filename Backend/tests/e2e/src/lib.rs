@@ -131,6 +131,8 @@ pub struct Call<'a> {
     path: String,
     token: Option<&'a str>,
     body: Option<Value>,
+    /// A non-JSON body with its content type (a CSV upload).
+    raw: Option<(&'static str, Vec<u8>)>,
     headers: Vec<(String, String)>,
 }
 
@@ -141,6 +143,7 @@ impl<'a> Call<'a> {
             path: path.into(),
             token: None,
             body: None,
+            raw: None,
             headers: vec![],
         }
     }
@@ -164,6 +167,11 @@ impl<'a> Call<'a> {
         self.body = Some(body);
         self
     }
+    /// A CSV file as the body (`text/csv`).
+    pub fn csv(mut self, bytes: &[u8]) -> Self {
+        self.raw = Some(("text/csv", bytes.to_vec()));
+        self
+    }
     pub fn header(mut self, name: &str, value: &str) -> Self {
         self.headers.push((name.into(), value.into()));
         self
@@ -180,11 +188,14 @@ impl<'a> Call<'a> {
         for (name, value) in &self.headers {
             builder = builder.header(name.as_str(), value.as_str());
         }
-        let request = match self.body {
-            Some(body) => builder
+        let request = match (self.body, self.raw) {
+            (Some(body), _) => builder
                 .header("content-type", "application/json")
                 .body(Body::from(body.to_string())),
-            None => builder.body(Body::empty()),
+            (None, Some((content_type, bytes))) => builder
+                .header("content-type", content_type)
+                .body(Body::from(bytes)),
+            (None, None) => builder.body(Body::empty()),
         }
         .expect("request");
         let response = send(app.clone(), request).await;

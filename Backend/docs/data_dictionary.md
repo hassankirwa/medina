@@ -324,3 +324,17 @@ No migration. Two batch steps over the records a drafted run created (`import_ro
 | approve | a second steward | `imports.approve` and `catalogue.approve` | `in_review` → `approved`, never by one of its makers |
 
 Records are tried one at a time through the catalogue's own review (the same rules, `catalogue_reviews` row and `catalogue.<kind>.submitted/approved` audit event as the API), parents first: manufacturers, ingredients, formulations, products, each in file order. Records already past the step are left alone and counted (`already`). A record the review refuses for itself alone is left as it was (its savepoint undone) and listed with a code: `DUPLICATE_UNRESOLVED` (an open or confirmed duplicate flag on it), `INCOMPLETE_RECORD` (a parent not approved, so a product waits for its formulation), `SELF_APPROVAL` or `INVALID_STATE` (e.g. approving a record not yet submitted). Any other error undoes the whole batch. The run is locked while a batch runs. Audit: `imports.run.submitted` or `imports.run.approved` with `{reviewed: {kind: n}, already, left_out}`; with an idempotency key the first result is replayed.
+
+## Import API (increment 2d.R5)
+No migration. The import steps over HTTP, documented in `docs/api/openapi.json` (tag `imports`):
+
+| Method and path | Does | Permission |
+| --- | --- | --- |
+| `POST /api/v1/imports?kind=…&file_name=…` | Stage a CSV file (body `text/csv`, up to 20 MiB); `201`, or `200` with the first run for a file staged before | `imports.stage` |
+| `GET /api/v1/imports`, `GET /api/v1/imports/{run_id}` | Runs, newest first; one run with its parse and draft summaries | `imports.stage` |
+| `GET /api/v1/imports/{run_id}/rows?reason=…` | Rows in file order with their latest parse: the review list | `imports.stage` |
+| `GET`/`POST /api/v1/imports/form-mappings` | List mappings (`?status=`); propose one (`Idempotency-Key`) | `imports.stage` |
+| `POST /api/v1/imports/form-mappings/{id}/approve` or `/retire` | Second steward's review of a mapping (`expected_version`) | `imports.approve` |
+| `POST /api/v1/imports/{run_id}/parse` | Parse with the approved mappings (`expected_version`) | `imports.stage` |
+| `POST /api/v1/imports/{run_id}/draft` | Draft catalogue records (`expected_version`) | `imports.stage`, `catalogue.draft` |
+| `POST /api/v1/imports/{run_id}/submit` or `/approve` | Batch review (`Idempotency-Key`) | submit: `imports.stage`, `catalogue.draft`; approve: `imports.approve`, `catalogue.approve` |

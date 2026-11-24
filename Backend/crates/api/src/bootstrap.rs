@@ -98,6 +98,8 @@ fn api_v1() -> Router<AppState> {
         .route("/imports/{run_id}/rows", get(imports::rows))
         .route("/imports/{run_id}/parse", post(imports::parse))
         .route("/imports/{run_id}/draft", post(imports::draft))
+        .route("/imports/{run_id}/steps", get(imports::list_steps))
+        .route("/imports/{run_id}/steps/{step_id}", get(imports::get_step))
         .route("/imports/{run_id}/{step}", post(imports::batch))
 }
 

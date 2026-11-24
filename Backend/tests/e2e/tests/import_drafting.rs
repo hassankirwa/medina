@@ -1,5 +1,5 @@
 //! Drafting catalogue records from an import and reviewing them in batches, against
-//! Postgres (increments 2d.R4a-c, ADR 0011).
+//! Postgres (increments 2d.R4a-c, ADR 0011), as queued steps the worker runs (2d.R7).
 //! Synthetic files only: the client's lists are confidential and never used in tests.
 
 use medina_application::AppError;
@@ -16,7 +16,7 @@ use medina_application::ports::catalogue::{
 };
 use medina_application::ports::imports::{
     BatchAction, BatchReview, DraftSummary, FormMappingAction, ImportKind, ImportRun,
-    ImportRunStatus, ImportStore,
+    ImportRunStatus, ImportStep, ImportStepKind, ImportStepStatus, ImportStore, StepError,
 };
 use medina_domain::catalogue::lifecycle::{
     CatalogueEntity, CatalogueStatus, DuplicateResolution, ReviewAction,
@@ -103,10 +103,30 @@ impl Drafting {
             .expect("parsed")
     }
 
+    /// Asks for a step and runs it as the worker would; the step must end done.
+    async fn run_import_step(
+        &self,
+        meta: &CommandMeta,
+        run: &ImportRun,
+        kind: ImportStepKind,
+    ) -> Result<ImportStep, AppError> {
+        let version = (kind == ImportStepKind::Draft).then_some(run.version);
+        let asked = self.store.request_step(meta, run.id, kind, version).await?;
+        assert_eq!(asked.status, ImportStepStatus::Queued);
+        let done = self.store.run_step(asked.id).await.expect("ran");
+        assert_eq!(done.status, ImportStepStatus::Done, "{:?}", done.error);
+        Ok(done)
+    }
+
     async fn draft(&self, run: &ImportRun) -> Result<ImportRun, AppError> {
-        self.store
-            .draft_run(&self.meta(), run.id, run.version)
+        self.run_import_step(&self.meta(), run, ImportStepKind::Draft)
+            .await?;
+        Ok(self
+            .store
+            .get_run(self.org, run.id)
             .await
+            .expect("read")
+            .expect("run"))
     }
 
     async fn manufacturer(&self, name: &str) -> Uuid {
@@ -289,7 +309,14 @@ async fn only_a_parsed_manufacturer_list_in_the_organization_is_drafted(pool: Pg
         ..t.meta()
     };
     assert_eq!(
-        t.store.draft_run(&foreign, parsed.id, parsed.version).await,
+        t.store
+            .request_step(
+                &foreign,
+                parsed.id,
+                ImportStepKind::Draft,
+                Some(parsed.version)
+            )
+            .await,
         Err(AppError::NotFound("import run"))
     );
 
@@ -827,9 +854,14 @@ impl Drafting {
         run: &ImportRun,
         action: BatchAction,
     ) -> Result<BatchReview, AppError> {
-        self.store
-            .review_run(&self.meta_of(user, None), run.id, action)
-            .await
+        let kind = match action {
+            BatchAction::Submit => ImportStepKind::Submit,
+            BatchAction::Approve => ImportStepKind::Approve,
+        };
+        let done = self
+            .run_import_step(&self.meta_of(user, None), run, kind)
+            .await?;
+        Ok(serde_json::from_value(done.result.expect("result")).expect("a batch review"))
     }
 
     async fn status(&self, table: &str, id: Uuid) -> String {
@@ -1028,33 +1060,251 @@ async fn only_a_drafted_run_in_the_organization_is_reviewed_once_per_key(pool: P
     };
     assert_eq!(
         t.store
-            .review_run(&foreign, run.id, BatchAction::Submit)
+            .request_step(&foreign, run.id, ImportStepKind::Submit, None)
             .await,
         Err(AppError::NotFound("import run"))
     );
 
     let keyed = t.meta_of(t.maker, Some("submit-1".into()));
-    let first = t
+    let asked = t
         .store
-        .review_run(&keyed, run.id, BatchAction::Submit)
+        .request_step(&keyed, run.id, ImportStepKind::Submit, None)
         .await
-        .expect("submitted");
+        .expect("asked");
+    let again = t
+        .store
+        .request_step(&keyed, run.id, ImportStepKind::Submit, None)
+        .await
+        .expect("replayed");
+    assert_eq!(again, asked, "the same key returns the same step");
+    let first = t.store.run_step(asked.id).await.expect("ran");
+    let review: BatchReview =
+        serde_json::from_value(first.result.clone().expect("done")).expect("a batch review");
     assert_eq!(
-        first.reviewed,
+        review.reviewed,
         counts(&[("manufacturer", 3)]),
         "M001 to M003; the rows in review drafted nothing"
     );
     let replay = t
         .store
-        .review_run(&keyed, run.id, BatchAction::Submit)
+        .request_step(&keyed, run.id, ImportStepKind::Submit, None)
         .await
         .expect("replayed");
-    assert_eq!(replay, first, "the same key returns the first result");
+    assert_eq!(replay, first, "a replay shows the step as it is now");
     assert_eq!(
-        t.count(
-            "SELECT count(*) FROM audit_events WHERE organization_id = $1 AND action = 'imports.run.submitted'"
-        )
-        .await,
-        1
+        t.store.run_step(asked.id).await.expect("ran again"),
+        first,
+        "a job delivered twice runs the step once"
     );
+    for action in ["imports.run.submit_requested", "imports.run.submitted"] {
+        assert_eq!(
+            t.count(&format!(
+                "SELECT count(*) FROM audit_events WHERE organization_id = $1 AND action = '{action}'"
+            ))
+            .await,
+            1,
+            "{action}"
+        );
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_step_is_queued_as_a_job_and_runs_as_the_steward_who_asked(pool: PgPool) {
+    let t = Drafting::new(pool).await;
+    let run = t.parsed(ImportKind::ManufacturerList, MAKERS).await;
+    let asked = t
+        .store
+        .request_step(
+            &CommandMeta {
+                request_id: Some("req-7".into()),
+                actor: Actor::User {
+                    user_id: t.maker,
+                    session_id: Some("sess-1".into()),
+                },
+                ..t.meta()
+            },
+            run.id,
+            ImportStepKind::Draft,
+            Some(run.version),
+        )
+        .await
+        .expect("asked");
+    assert_eq!(
+        (asked.step, asked.status, asked.requested_by),
+        (ImportStepKind::Draft, ImportStepStatus::Queued, t.maker)
+    );
+    assert_eq!((asked.result.clone(), asked.error.clone()), (None, None));
+    let (kind, payload, dedupe): (String, serde_json::Value, Option<String>) =
+        sqlx::query_as("SELECT kind, payload, dedupe_key FROM jobs")
+            .fetch_one(&t.pool)
+            .await
+            .expect("one job");
+    assert_eq!(kind, "imports.run_step");
+    assert_eq!(payload, serde_json::json!({"step_id": asked.id}));
+    assert_eq!(dedupe, Some(format!("import_step:{}", asked.id)));
+    assert_eq!(
+        t.store
+            .get_run(t.org, run.id)
+            .await
+            .expect("read")
+            .expect("run")
+            .status,
+        ImportRunStatus::Parsed,
+        "nothing drafted until the worker runs the step"
+    );
+
+    // One step at a time per run.
+    let checker = t.meta_of(t.checker, None);
+    match t
+        .store
+        .request_step(&checker, run.id, ImportStepKind::Draft, Some(run.version))
+        .await
+    {
+        Err(AppError::Precondition { code, .. }) => assert_eq!(code, "STEP_IN_PROGRESS"),
+        other => panic!("{other:?}"),
+    }
+
+    let done = t.store.run_step(asked.id).await.expect("ran");
+    assert_eq!(done.status, ImportStepStatus::Done);
+    assert!(done.finished_at.is_some());
+    let summary: DraftSummary =
+        serde_json::from_value(done.result.clone().expect("result")).expect("a draft summary");
+    assert_eq!(summary.drafted, 3);
+    // The drafts, and the audit, are the steward's: the worker acted as them.
+    let makers: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT created_by FROM manufacturers WHERE organization_id = $1",
+    )
+    .bind(t.org.as_uuid())
+    .fetch_all(&t.pool)
+    .await
+    .expect("makers");
+    assert_eq!(makers, vec![t.maker.as_uuid()]);
+    let (actor, session, request): (Option<Uuid>, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT actor_user_id, session_id, request_id FROM audit_events
+             WHERE organization_id = $1 AND action = 'imports.run.drafted'",
+    )
+    .bind(t.org.as_uuid())
+    .fetch_one(&t.pool)
+    .await
+    .expect("audit");
+    assert_eq!(
+        (actor, session.as_deref(), request.as_deref()),
+        (Some(t.maker.as_uuid()), Some("sess-1"), Some("req-7"))
+    );
+    assert_eq!(
+        t.store
+            .get_step(t.org, run.id, asked.id)
+            .await
+            .expect("read"),
+        Some(done.clone())
+    );
+    assert_eq!(
+        t.store
+            .get_step(t.other_org, run.id, asked.id)
+            .await
+            .expect("read"),
+        None,
+        "another organization's step is not found"
+    );
+    let steps = t
+        .store
+        .list_steps(
+            t.org,
+            run.id,
+            medina_application::context::Page::new(None, None).expect("page"),
+        )
+        .await
+        .expect("listed");
+    assert_eq!(steps.items, vec![done]);
+    assert_eq!(
+        t.store
+            .list_steps(
+                t.other_org,
+                run.id,
+                medina_application::context::Page::new(None, None).expect("page")
+            )
+            .await,
+        Err(AppError::NotFound("import run"))
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_step_refused_when_it_runs_is_kept_failed_and_frees_the_run(pool: PgPool) {
+    let t = Drafting::new(pool).await;
+    let run = t.parsed(ImportKind::ManufacturerList, MAKERS).await;
+    let asked = t
+        .store
+        .request_step(&t.meta(), run.id, ImportStepKind::Draft, Some(run.version))
+        .await
+        .expect("asked");
+    // The run changes between the request and the worker.
+    let reparsed = t.parse_again(&run).await.expect("parsed again");
+    let failed = t.store.run_step(asked.id).await.expect("ran");
+    assert_eq!(failed.status, ImportStepStatus::Failed);
+    assert_eq!(
+        failed.error.as_ref().map(|e| e.code.as_str()),
+        Some("VERSION_CONFLICT")
+    );
+    assert!(failed.finished_at.is_some() && failed.result.is_none());
+    assert_eq!(
+        t.count("SELECT count(*) FROM manufacturers WHERE organization_id = $1")
+            .await,
+        0,
+        "nothing drafted"
+    );
+    assert_eq!(
+        t.store
+            .fail_step(
+                asked.id,
+                &StepError {
+                    code: "INTERNAL".into(),
+                    message: "late".into(),
+                }
+            )
+            .await
+            .expect("read"),
+        failed,
+        "a finished step is not failed again"
+    );
+
+    // The run is free: a new request with the current version is drafted.
+    t.draft(&reparsed).await.expect("drafted");
+
+    // A step the job gave up on is failed, freeing the run too.
+    let drafted = t
+        .store
+        .get_run(t.org, run.id)
+        .await
+        .expect("read")
+        .expect("run");
+    let asked = t
+        .store
+        .request_step(&t.meta(), drafted.id, ImportStepKind::Submit, None)
+        .await
+        .expect("asked");
+    let error = StepError {
+        code: "INTERNAL".into(),
+        message: "the step could not be run".into(),
+    };
+    let gave_up = t.store.fail_step(asked.id, &error).await.expect("failed");
+    assert_eq!(
+        (gave_up.status, gave_up.error),
+        (ImportStepStatus::Failed, Some(error))
+    );
+    assert_eq!(
+        t.store.run_step(asked.id).await.expect("read").status,
+        ImportStepStatus::Failed,
+        "a failed step is not run"
+    );
+    t.batch(t.maker, &drafted, BatchAction::Submit)
+        .await
+        .expect("asked again");
+
+    // Steps are evidence: kept, and fixed once finished.
+    for sql in [
+        "UPDATE import_steps SET error_message = 'changed' WHERE status = 'failed'",
+        "DELETE FROM import_steps",
+    ] {
+        assert!(sqlx::query(sql).execute(&t.pool).await.is_err(), "{sql}");
+    }
 }

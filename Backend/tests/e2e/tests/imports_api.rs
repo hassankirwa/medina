@@ -1,5 +1,6 @@
 //! Imports over HTTP (increment 2d.R5, ADR 0011): upload, mappings, parse, draft and
-//! batch review. Synthetic files only: the client's lists are confidential.
+//! batch review, the last two queued for the worker (2d.R7). Synthetic files only: the
+//! client's lists are confidential.
 
 use axum::http::StatusCode;
 use medina_e2e::*;
@@ -50,6 +51,21 @@ impl Steward<'_> {
             .json(body)
             .send(&self.w.app)
             .await
+    }
+
+    /// Runs the queued step as the worker would, then reads it back.
+    async fn finished(&self, step: &Value) -> Value {
+        assert_eq!(step["status"], "queued", "{step}");
+        assert_eq!(self.w.run_jobs().await, 1, "one job per step");
+        let (status, done) = self
+            .get(&format!(
+                "/api/v1/imports/{}/steps/{}",
+                step["run_id"].as_str().expect("run_id"),
+                id(step)
+            ))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{done}");
+        done
     }
 
     async fn step(&self, run: &Value, step: &str) -> (StatusCode, Value) {
@@ -179,29 +195,69 @@ async fn a_product_list_goes_from_upload_to_approved_drafts(pool: PgPool) {
     assert_eq!(rows["items"][0]["parsed"], true);
     assert_eq!(rows["next_after"], 1);
 
-    let (status, drafted) = maker.step(&parsed, "draft").await;
-    assert_eq!(status, StatusCode::OK, "{drafted}");
-    assert_eq!(drafted["status"], "drafted");
+    // Drafting is queued: the request answers at once, the worker drafts.
+    let (status, asked) = maker.step(&parsed, "draft").await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{asked}");
+    assert_eq!(
+        (&asked["step"], &asked["run_id"], &asked["requested_by"]),
+        (&json!("draft"), &run["id"], &run["created_by"])
+    );
+    let (_, still) = maker.get(&format!("/api/v1/imports/{}", id(&run))).await;
+    assert_eq!(
+        still["status"], "parsed",
+        "nothing drafted before the worker runs"
+    );
+    let (status, busy) = maker.step(&parsed, "draft").await;
+    assert_eq!(
+        (status, busy["code"].as_str()),
+        (StatusCode::CONFLICT, Some("STEP_IN_PROGRESS"))
+    );
+    let drafted = maker.finished(&asked).await;
+    assert_eq!(drafted["status"], "done", "{drafted}");
+    assert!(drafted["finished_at"].is_string());
     assert_eq!(
         drafted["draft_summary"],
         json!({"drafted": 3, "linked": 0, "in_review": 1,
                "created": {"formulation": 2, "ingredient": 2, "product": 3}})
     );
+    assert_eq!(
+        (&drafted["batch"], &drafted["error"]),
+        (&Value::Null, &Value::Null)
+    );
+    let (_, now) = maker.get(&format!("/api/v1/imports/{}", id(&run))).await;
+    assert_eq!(now["status"], "drafted");
 
     let batch = |step: &str| format!("/api/v1/imports/{}/{step}", id(&run));
-    let (status, submitted) = maker.keyed(&batch("submit"), json!({})).await;
-    assert_eq!(status, StatusCode::OK, "{submitted}");
-    assert_eq!(submitted["reviewed"]["product"], 3);
-    let (status, own) = maker.keyed(&batch("approve"), json!({})).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(own["left_out"][0]["code"], "SELF_APPROVAL");
-    let (status, approved) = checker.keyed(&batch("approve"), json!({})).await;
-    assert_eq!(status, StatusCode::OK, "{approved}");
+    let (status, asked) = maker.keyed(&batch("submit"), json!({})).await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{asked}");
+    let submitted = maker.finished(&asked).await;
+    assert_eq!(submitted["batch"]["reviewed"]["product"], 3, "{submitted}");
+    let (status, asked) = maker.keyed(&batch("approve"), json!({})).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let own = maker.finished(&asked).await;
+    assert_eq!(own["batch"]["left_out"][0]["code"], "SELF_APPROVAL");
+    let (_, asked) = checker.keyed(&batch("approve"), json!({})).await;
+    let approved = checker.finished(&asked).await;
     assert_eq!(
-        approved["reviewed"],
+        approved["batch"]["reviewed"],
         json!({"formulation": 2, "ingredient": 2, "product": 3})
     );
-    assert_eq!(approved["left_out"], json!([]));
+    assert_eq!(approved["batch"]["left_out"], json!([]));
+    let (status, steps) = maker
+        .get(&format!("/api/v1/imports/{}/steps?limit=2", id(&run)))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        steps["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|s| s["id"].clone())
+            .collect::<Vec<_>>(),
+        [approved["id"].clone(), own["id"].clone()],
+        "newest first"
+    );
+    assert!(steps["next_cursor"].is_string());
 
     // The approved products are ordinary catalogue records, manufacturer unverified.
     let (_, products) = maker
@@ -276,6 +332,25 @@ async fn imports_are_for_stewards_of_the_organization(pool: PgPool) {
         (status, body["code"].as_str()),
         (StatusCode::CONFLICT, Some("INVALID_STATE"))
     );
+    let (status, body) = stranger
+        .get(&format!("/api/v1/imports/{}/steps", id(&run)))
+        .await;
+    assert_eq!(
+        (status, body["code"].as_str()),
+        (StatusCode::NOT_FOUND, Some("NOT_FOUND"))
+    );
+    let (status, _) = maker
+        .get(&format!(
+            "/api/v1/imports/{}/steps/{}",
+            id(&run),
+            Uuid::new_v4()
+        ))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = agent
+        .get(&format!("/api/v1/imports/{}/steps", id(&run)))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, _) = maker
         .keyed(&format!("/api/v1/imports/{}/publish", id(&run)), json!({}))
         .await;

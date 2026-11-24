@@ -1616,7 +1616,7 @@
         "tags": [
           "imports"
         ],
-        "summary": "Make catalogue drafts from a parsed run's clean rows, linking records the catalogue\nalready has. Requires `imports.stage` and `catalogue.draft`; the drafts are the caller's.\nDone once per run.",
+        "summary": "Ask for catalogue drafts from a parsed run's clean rows, linking records the catalogue\nalready has. Requires `imports.stage` and `catalogue.draft`; the drafts are the caller's.\nDone once per run. Answers `202` with the queued step: the worker drafts, as the caller,\nand the step's `draft_summary` has the counts once `done`. When the step runs it checks\nthe version again: a run changed meanwhile fails the step with `VERSION_CONFLICT`.",
         "operationId": "draft",
         "parameters": [
           {
@@ -1640,11 +1640,11 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ImportRunDto"
+                  "$ref": "#/components/schemas/ImportStepDto"
                 }
               }
             }
@@ -1668,7 +1668,7 @@
             }
           },
           "409": {
-            "description": "VERSION_CONFLICT or INVALID_STATE (not parsed, or already drafted)",
+            "description": "VERSION_CONFLICT, INVALID_STATE (not parsed, or already drafted) or STEP_IN_PROGRESS",
             "content": {
               "application/json": {
                 "schema": {
@@ -1863,12 +1863,150 @@
         ]
       }
     },
+    "/api/v1/imports/{run_id}/steps": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "A run's draft, submit and approve steps, newest first: a client that lost track of a\nstep finds it here. Requires `imports.stage`.",
+        "operationId": "list_steps",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_cursor` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportStepPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/imports/{run_id}/steps/{step_id}": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "One step of a run: poll it until it is `done` or `failed`. Requires `imports.stage`.",
+        "operationId": "get_step",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportStepDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/imports/{run_id}/{step}": {
       "post": {
         "tags": [
           "imports"
         ],
-        "summary": "Submit or approve every record a drafted run created, parents first, each through the\ncatalogue's own review. Requires an `Idempotency-Key`. A record refused for itself alone\n(an open duplicate flag, a parent not approved, its own maker approving, the wrong\nstatus) is left as it was and listed in `left_out`; settle it and send the step again.\nRecords already past the step are counted in `already`.",
+        "summary": "Ask to submit or approve every record a drafted run created, parents first, each\nthrough the catalogue's own review. Requires an `Idempotency-Key`; the same key returns\nthe same step, as it is now. Answers `202` with the queued step; once `done`, its\n`batch` says what was reviewed. A record refused for itself alone (an open duplicate\nflag, a parent not approved, its own maker approving, the wrong status) is left as it\nwas and listed in `left_out`; settle it and ask for the step again. Records already\npast the step are counted in `already`.",
         "operationId": "batch",
         "parameters": [
           {
@@ -1908,11 +2046,11 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BatchReviewDto"
+                  "$ref": "#/components/schemas/ImportStepDto"
                 }
               }
             }
@@ -1936,7 +2074,7 @@
             }
           },
           "409": {
-            "description": "INVALID_STATE (the run is not drafted) or IDEMPOTENCY_CONFLICT",
+            "description": "INVALID_STATE (the run is not drafted), STEP_IN_PROGRESS or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -4367,6 +4505,123 @@
           "drafted"
         ]
       },
+      "ImportStepDto": {
+        "type": "object",
+        "description": "A draft, submit or approve step: poll `GET /api/v1/imports/{run_id}/steps/{id}` until\nit is no longer `queued`.",
+        "required": [
+          "id",
+          "run_id",
+          "step",
+          "status",
+          "requested_by",
+          "requested_at"
+        ],
+        "properties": {
+          "batch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BatchReviewDto",
+                "description": "A done submit or approve step's review."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "draft_summary": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DraftSummaryDto",
+                "description": "A done draft step's counts."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StepErrorDto",
+                "description": "A failed step's error."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requested_by": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The steward who asked; the worker acted as them."
+          },
+          "run_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImportStepStatusDto"
+          },
+          "step": {
+            "$ref": "#/components/schemas/ImportStepKindDto"
+          }
+        }
+      },
+      "ImportStepKindDto": {
+        "type": "string",
+        "description": "A long step over a run, run in the background.",
+        "enum": [
+          "draft",
+          "submit",
+          "approve"
+        ]
+      },
+      "ImportStepPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportStepDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Pass as `after` for the next page; absent on the last page."
+          }
+        }
+      },
+      "ImportStepStatusDto": {
+        "type": "string",
+        "description": "`queued` until the worker has run the step; then `done` or `failed`, for good.",
+        "enum": [
+          "queued",
+          "done",
+          "failed"
+        ]
+      },
       "IngredientDto": {
         "allOf": [
           {
@@ -5841,6 +6096,23 @@
               "null"
             ],
             "description": "Recorded on the audit event."
+          }
+        }
+      },
+      "StepErrorDto": {
+        "type": "object",
+        "description": "Why a step failed: the code and message the request would have had, had it run then.",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "As for any request: `VERSION_CONFLICT`, `INVALID_STATE`, `INTERNAL`…"
+          },
+          "message": {
+            "type": "string"
           }
         }
       },

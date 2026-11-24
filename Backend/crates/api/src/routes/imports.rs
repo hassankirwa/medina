@@ -1,25 +1,27 @@
 //! Imports (increment 2d, ADR 0011): stage a CSV file, map its dosage-form wordings, parse
 //! it, draft catalogue records from its clean rows, then submit and approve those drafts in
 //! batches. Each step after staging is taken by a person, and the drafts keep the
-//! catalogue's four-eyes rule.
+//! catalogue's four-eyes rule. Drafting and batch review are queued (`202`) and run by the
+//! worker as the steward who asked; the step is polled until done (2d.R7).
 
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::extract::rejection::BytesRejection;
 use axum::http::{HeaderMap, StatusCode};
+use medina_application::AppError;
 use medina_application::context::Page;
 use medina_application::imports::{self, FormMappingInput};
-use medina_application::ports::imports::{FormMappingAction, ImportKind};
-use medina_domain::shared::ids::{FormMappingId, ImportRunId};
+use medina_application::ports::imports::{BatchAction, FormMappingAction, ImportKind, ImportStep};
+use medina_domain::shared::ids::{FormMappingId, ImportRunId, ImportStepId};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::bootstrap::AppState;
 use crate::dto::imports::{
-    BatchReviewDto, ExpectedVersion, FormMappingDto, FormMappingPage, FormMappingRequest,
-    FormMappingStatusDto, ImportKindDto, ImportRowPage, ImportRunDto, ImportRunPage,
+    ExpectedVersion, FormMappingDto, FormMappingPage, FormMappingRequest, FormMappingStatusDto,
+    ImportKindDto, ImportRowPage, ImportRunDto, ImportRunPage, ImportStepDto, ImportStepPage,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
@@ -209,17 +211,23 @@ pub async fn parse(
     Ok(Json(run.into()))
 }
 
-/// Make catalogue drafts from a parsed run's clean rows, linking records the catalogue
+fn step_dto(ctx: &RequestContext, step: ImportStep) -> Result<ImportStepDto, ApiError> {
+    ImportStepDto::from_step(step).map_err(|e| ctx.err(AppError::internal(e)))
+}
+
+/// Ask for catalogue drafts from a parsed run's clean rows, linking records the catalogue
 /// already has. Requires `imports.stage` and `catalogue.draft`; the drafts are the caller's.
-/// Done once per run.
+/// Done once per run. Answers `202` with the queued step: the worker drafts, as the caller,
+/// and the step's `draft_summary` has the counts once `done`. When the step runs it checks
+/// the version again: a run changed meanwhile fails the step with `VERSION_CONFLICT`.
 #[utoipa::path(post, path = "/api/v1/imports/{run_id}/draft", tag = "imports", security(("bearer" = [])),
     params(("run_id" = Uuid, Path)),
     request_body = ExpectedVersion,
     responses(
-        (status = 200, body = ImportRunDto),
+        (status = 202, body = ImportStepDto),
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT or INVALID_STATE (not parsed, or already drafted)"),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT, INVALID_STATE (not parsed, or already drafted) or STEP_IN_PROGRESS"),
     ))]
 pub async fn draft(
     State(state): State<AppState>,
@@ -227,8 +235,8 @@ pub async fn draft(
     Auth(p): Auth,
     ApiPath(run_id): ApiPath<Uuid>,
     ApiJson(req): ApiJson<ExpectedVersion>,
-) -> Result<Json<ImportRunDto>, ApiError> {
-    let run = imports::draft_from_run(
+) -> Result<(StatusCode, Json<ImportStepDto>), ApiError> {
+    let step = imports::request_draft(
         &state.directory,
         &p,
         ctx.request_id.clone(),
@@ -237,7 +245,7 @@ pub async fn draft(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    Ok(Json(run.into()))
+    Ok((StatusCode::ACCEPTED, Json(step_dto(&ctx, step)?)))
 }
 
 /// A batch step over a drafted run's records.
@@ -254,19 +262,21 @@ pub enum BatchStep {
 #[serde(deny_unknown_fields)]
 pub struct BatchStepRequest {}
 
-/// Submit or approve every record a drafted run created, parents first, each through the
-/// catalogue's own review. Requires an `Idempotency-Key`. A record refused for itself alone
-/// (an open duplicate flag, a parent not approved, its own maker approving, the wrong
-/// status) is left as it was and listed in `left_out`; settle it and send the step again.
-/// Records already past the step are counted in `already`.
+/// Ask to submit or approve every record a drafted run created, parents first, each
+/// through the catalogue's own review. Requires an `Idempotency-Key`; the same key returns
+/// the same step, as it is now. Answers `202` with the queued step; once `done`, its
+/// `batch` says what was reviewed. A record refused for itself alone (an open duplicate
+/// flag, a parent not approved, its own maker approving, the wrong status) is left as it
+/// was and listed in `left_out`; settle it and ask for the step again. Records already
+/// past the step are counted in `already`.
 #[utoipa::path(post, path = "/api/v1/imports/{run_id}/{step}", tag = "imports", security(("bearer" = [])),
     params(("run_id" = Uuid, Path), ("step" = BatchStep, Path), ("Idempotency-Key" = String, Header)),
     request_body = BatchStepRequest,
     responses(
-        (status = 200, body = BatchReviewDto),
+        (status = 202, body = ImportStepDto),
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody, description = "INVALID_STATE (the run is not drafted) or IDEMPOTENCY_CONFLICT"),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE (the run is not drafted), STEP_IN_PROGRESS or IDEMPOTENCY_CONFLICT"),
     ))]
 pub async fn batch(
     State(state): State<AppState>,
@@ -275,24 +285,87 @@ pub async fn batch(
     headers: HeaderMap,
     ApiPath((run_id, step)): ApiPath<(Uuid, BatchStep)>,
     ApiJson(req): ApiJson<BatchStepRequest>,
-) -> Result<Json<BatchReviewDto>, ApiError> {
-    let operation = match step {
-        BatchStep::Submit => "imports.run.submit",
-        BatchStep::Approve => "imports.run.approve",
+) -> Result<(StatusCode, Json<ImportStepDto>), ApiError> {
+    let (operation, action) = match step {
+        BatchStep::Submit => ("imports.run.submit", BatchAction::Submit),
+        BatchStep::Approve => ("imports.run.approve", BatchAction::Approve),
     };
     let key = idempotency_key(&headers, &ctx, operation, &run_id.to_string(), &req)?;
-    let run = ImportRunId::from_uuid(run_id);
-    let request_id = ctx.request_id.clone();
-    let done = match step {
-        BatchStep::Submit => {
-            imports::submit_run(&state.directory, &p, request_id, Some(key), run).await
-        }
-        BatchStep::Approve => {
-            imports::approve_run(&state.directory, &p, request_id, Some(key), run).await
-        }
-    }
+    let step = imports::request_batch(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        Some(key),
+        ImportRunId::from_uuid(run_id),
+        action,
+    )
+    .await
     .map_err(|e| ctx.err(e))?;
-    Ok(Json(done.into()))
+    Ok((StatusCode::ACCEPTED, Json(step_dto(&ctx, step)?)))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct StepQuery {
+    /// 1-200, default 50.
+    pub limit: Option<u32>,
+    /// `next_cursor` from the previous page.
+    pub after: Option<Uuid>,
+}
+
+/// A run's draft, submit and approve steps, newest first: a client that lost track of a
+/// step finds it here. Requires `imports.stage`.
+#[utoipa::path(get, path = "/api/v1/imports/{run_id}/steps", tag = "imports", security(("bearer" = [])),
+    params(("run_id" = Uuid, Path), StepQuery),
+    responses(
+        (status = 200, body = ImportStepPage),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+    ))]
+pub async fn list_steps(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(run_id): ApiPath<Uuid>,
+    ApiQuery(q): ApiQuery<StepQuery>,
+) -> Result<Json<ImportStepPage>, ApiError> {
+    let page = Page::new(q.limit, q.after).map_err(|e| ctx.err(e))?;
+    let steps = imports::list_steps(&state.directory, &p, ImportRunId::from_uuid(run_id), page)
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(ImportStepPage {
+        items: steps
+            .items
+            .into_iter()
+            .map(|s| step_dto(&ctx, s))
+            .collect::<Result<_, _>>()?,
+        next_cursor: steps.next_cursor,
+    }))
+}
+
+/// One step of a run: poll it until it is `done` or `failed`. Requires `imports.stage`.
+#[utoipa::path(get, path = "/api/v1/imports/{run_id}/steps/{step_id}", tag = "imports", security(("bearer" = [])),
+    params(("run_id" = Uuid, Path), ("step_id" = Uuid, Path)),
+    responses(
+        (status = 200, body = ImportStepDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+    ))]
+pub async fn get_step(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath((run_id, step_id)): ApiPath<(Uuid, Uuid)>,
+) -> Result<Json<ImportStepDto>, ApiError> {
+    let step = imports::get_step(
+        &state.directory,
+        &p,
+        ImportRunId::from_uuid(run_id),
+        ImportStepId::from_uuid(step_id),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(step_dto(&ctx, step)?))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

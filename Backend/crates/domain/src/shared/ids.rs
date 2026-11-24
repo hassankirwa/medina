@@ -113,6 +113,10 @@ typed_id!(
     /// A reviewed meaning of one dosage-form wording in imported lists (increment 2d).
     FormMappingId
 );
+typed_id!(
+    /// One long import step (draft, submit, approve) queued for the worker (increment 2d).
+    ImportStepId
+);
 
 #[cfg(test)]
 mod tests {

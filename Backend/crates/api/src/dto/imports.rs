@@ -1,10 +1,12 @@
-//! Import runs, their rows, dosage-form mappings and batch review (increment 2d, ADR 0011).
+//! Import runs, their rows, dosage-form mappings, batch review and the queued steps that
+//! draft and review (increment 2d, ADR 0011).
 
 use std::collections::BTreeMap;
 
 use medina_application::ports::imports::{
     BatchAction, BatchReview, DraftSummary, FormMapping, FormMappingStatus, ImportKind, ImportRows,
-    ImportRun, ImportRunStatus, LeftOut, ParseSummary, StagedRow, UnmappedForm,
+    ImportRun, ImportRunStatus, ImportStep, ImportStepKind, ImportStepStatus, LeftOut,
+    ParseSummary, StagedRow, StepError, UnmappedForm,
 };
 use medina_domain::catalogue::list_import::MappedForm;
 use serde::{Deserialize, Serialize};
@@ -393,4 +395,117 @@ impl From<BatchReview> for BatchReviewDto {
             left_out: b.left_out.into_iter().map(Into::into).collect(),
         }
     }
+}
+
+/// A long step over a run, run in the background.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportStepKindDto {
+    Draft,
+    Submit,
+    Approve,
+}
+
+impl From<ImportStepKind> for ImportStepKindDto {
+    fn from(k: ImportStepKind) -> Self {
+        match k {
+            ImportStepKind::Draft => Self::Draft,
+            ImportStepKind::Submit => Self::Submit,
+            ImportStepKind::Approve => Self::Approve,
+        }
+    }
+}
+
+/// `queued` until the worker has run the step; then `done` or `failed`, for good.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportStepStatusDto {
+    Queued,
+    Done,
+    Failed,
+}
+
+impl From<ImportStepStatus> for ImportStepStatusDto {
+    fn from(s: ImportStepStatus) -> Self {
+        match s {
+            ImportStepStatus::Queued => Self::Queued,
+            ImportStepStatus::Done => Self::Done,
+            ImportStepStatus::Failed => Self::Failed,
+        }
+    }
+}
+
+/// Why a step failed: the code and message the request would have had, had it run then.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StepErrorDto {
+    /// As for any request: `VERSION_CONFLICT`, `INVALID_STATE`, `INTERNAL`…
+    pub code: String,
+    pub message: String,
+}
+
+impl From<StepError> for StepErrorDto {
+    fn from(e: StepError) -> Self {
+        Self {
+            code: e.code,
+            message: e.message,
+        }
+    }
+}
+
+/// A draft, submit or approve step: poll `GET /api/v1/imports/{run_id}/steps/{id}` until
+/// it is no longer `queued`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ImportStepDto {
+    pub id: Uuid,
+    pub run_id: Uuid,
+    pub step: ImportStepKindDto,
+    pub status: ImportStepStatusDto,
+    /// The steward who asked; the worker acted as them.
+    pub requested_by: Uuid,
+    #[serde(with = "time::serde::rfc3339")]
+    pub requested_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub finished_at: Option<OffsetDateTime>,
+    /// A done draft step's counts.
+    pub draft_summary: Option<DraftSummaryDto>,
+    /// A done submit or approve step's review.
+    pub batch: Option<BatchReviewDto>,
+    /// A failed step's error.
+    pub error: Option<StepErrorDto>,
+}
+
+impl ImportStepDto {
+    /// Fails only if a stored result does not read back as its step's result.
+    pub fn from_step(s: ImportStep) -> Result<Self, serde_json::Error> {
+        let (draft_summary, batch) = match (s.step, s.result) {
+            (_, None) => (None, None),
+            (ImportStepKind::Draft, Some(result)) => (
+                Some(serde_json::from_value::<DraftSummary>(result)?.into()),
+                None,
+            ),
+            (_, Some(result)) => (
+                None,
+                Some(serde_json::from_value::<BatchReview>(result)?.into()),
+            ),
+        };
+        Ok(Self {
+            id: s.id.as_uuid(),
+            run_id: s.run_id.as_uuid(),
+            step: s.step.into(),
+            status: s.status.into(),
+            requested_by: s.requested_by.as_uuid(),
+            requested_at: s.requested_at,
+            finished_at: s.finished_at,
+            draft_summary,
+            batch,
+            error: s.error.map(Into::into),
+        })
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ImportStepPage {
+    pub items: Vec<ImportStepDto>,
+    /// Pass as `after` for the next page; absent on the last page.
+    pub next_cursor: Option<Uuid>,
 }

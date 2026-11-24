@@ -9,8 +9,13 @@
 //!
 //! Permissions: `imports.stage` to stage and parse files, propose mappings and read;
 //! `imports.approve` to approve or retire a mapping (never one you proposed).
+//!
+//! Drafting and batch review are long (about 20 s for 5,000 rows, 2d.R6), so a request
+//! only asks for them: the step is kept and queued as a job, and the worker runs it as the
+//! steward who asked (2d.R7, ADR 0003).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use medina_domain::catalogue::classification::{DosageForm, ReleaseType, Route};
 use medina_domain::catalogue::identity::{FormulationIdentity, Maker, product_key};
@@ -20,19 +25,24 @@ use medina_domain::catalogue::list_import::{
 use medina_domain::catalogue::manufacturer_import::{ManufacturerColumns, parse_manufacturer_rows};
 use medina_domain::catalogue::naming::catalogue_text;
 use medina_domain::identity::Permission;
-use medina_domain::shared::ids::{FormMappingId, FormulationId, ImportRunId, IngredientId, UserId};
+use medina_domain::shared::ids::{
+    FormMappingId, FormulationId, ImportRunId, ImportStepId, IngredientId, UserId,
+};
 use sha2::{Digest, Sha256};
 
 use crate::catalogue::{CatalogueInput, DeviceAttributesInput, IngredientInput, ProductInput};
 use crate::context::{IdempotencyKey, Page, Paged};
 use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
+use crate::jobs::{HandlerFuture, JobFailure, JobHandler};
 use crate::ports::catalogue::{CatalogueDraft, NewFormulation, NewProduct};
 use crate::ports::imports::{
-    BatchAction, BatchReview, FormMapping, FormMappingAction, FormMappingStatus, ImportKind,
-    ImportRow, ImportRows, ImportRun, ImportRunStatus, ImportStore, NewFormMapping, NewImportRun,
-    ParseSummary, RowPage, RowResult, Staged, UnmappedForm,
+    BatchAction, FormMapping, FormMappingAction, FormMappingStatus, ImportKind, ImportRow,
+    ImportRows, ImportRun, ImportRunStatus, ImportStep, ImportStepKind, ImportStore,
+    NewFormMapping, NewImportRun, ParseSummary, RowPage, RowResult, Staged, StepError,
+    UnmappedForm,
 };
+use crate::ports::jobs::ClaimedJob;
 
 /// Largest file accepted. The client's list is a few hundred kilobytes.
 pub const MAX_FILE_BYTES: usize = 20 * 1024 * 1024;
@@ -718,20 +728,25 @@ pub fn product_draft(
     Ok((product, key))
 }
 
-/// Makes catalogue drafts from a parsed run's candidates (or links rows to records the
-/// catalogue already has). Needs `imports.stage` and `catalogue.draft`: the drafts are
-/// the caller's, and a second steward approves them.
-pub async fn draft_from_run<S: ImportStore>(
+/// Asks for catalogue drafts from a parsed run's candidates (or links rows to records the
+/// catalogue already has); the worker makes them. Needs `imports.stage` and
+/// `catalogue.draft`: the drafts are the caller's, and a second steward approves them.
+pub async fn request_draft<S: ImportStore>(
     store: &S,
     principal: &Principal,
     request_id: Option<String>,
     run: ImportRunId,
     expected_version: i32,
-) -> AppResult<ImportRun> {
+) -> AppResult<ImportStep> {
     principal.require(Permission::ImportStage)?;
     principal.require(Permission::CatalogueDraft)?;
     store
-        .draft_run(&principal.command(request_id, None), run, expected_version)
+        .request_step(
+            &principal.command(request_id, None),
+            run,
+            ImportStepKind::Draft,
+            Some(expected_version),
+        )
         .await
 }
 
@@ -758,44 +773,143 @@ pub fn left_out_code(error: &AppError) -> Option<&'static str> {
     }
 }
 
-/// Submits every draft a run made, as their maker. Needs `imports.stage` and
-/// `catalogue.draft` (the permission to submit a single record).
-pub async fn submit_run<S: ImportStore>(
+/// Asks for a batch step over a run's drafts; the worker takes it. Submitting sends every
+/// draft the run made for review, as their maker: it needs `imports.stage` and
+/// `catalogue.draft` (the permission to submit a single record). Approving approves every
+/// record the run drafted that is under review, as a second steward, each record keeping
+/// the four-eyes rule: it needs `imports.approve` and `catalogue.approve`.
+pub async fn request_batch<S: ImportStore>(
     store: &S,
     principal: &Principal,
     request_id: Option<String>,
     idempotency: Option<IdempotencyKey>,
     run: ImportRunId,
-) -> AppResult<BatchReview> {
-    principal.require(Permission::ImportStage)?;
-    principal.require(Permission::CatalogueDraft)?;
+    action: BatchAction,
+) -> AppResult<ImportStep> {
+    let (step, needs) = match action {
+        BatchAction::Submit => (
+            ImportStepKind::Submit,
+            [Permission::ImportStage, Permission::CatalogueDraft],
+        ),
+        BatchAction::Approve => (
+            ImportStepKind::Approve,
+            [Permission::ImportApprove, Permission::CatalogueApprove],
+        ),
+    };
+    for permission in needs {
+        principal.require(permission)?;
+    }
     store
-        .review_run(
-            &principal.command(request_id, idempotency),
-            run,
-            BatchAction::Submit,
-        )
+        .request_step(&principal.command(request_id, idempotency), run, step, None)
         .await
 }
 
-/// Approves every record a run drafted that is under review, as a second steward: each
-/// record keeps the four-eyes rule. Needs `imports.approve` and `catalogue.approve`.
-pub async fn approve_run<S: ImportStore>(
+/// One step of a run, to follow it until it is done. Needs `imports.stage`.
+pub async fn get_step<S: ImportStore>(
     store: &S,
     principal: &Principal,
-    request_id: Option<String>,
-    idempotency: Option<IdempotencyKey>,
     run: ImportRunId,
-) -> AppResult<BatchReview> {
-    principal.require(Permission::ImportApprove)?;
-    principal.require(Permission::CatalogueApprove)?;
+    step: ImportStepId,
+) -> AppResult<ImportStep> {
+    principal.require(Permission::ImportStage)?;
     store
-        .review_run(
-            &principal.command(request_id, idempotency),
-            run,
-            BatchAction::Approve,
-        )
+        .get_step(principal.organization_id(), run, step)
+        .await?
+        .ok_or(AppError::NotFound("import step"))
+}
+
+/// A run's steps, newest first. Needs `imports.stage`.
+pub async fn list_steps<S: ImportStore>(
+    store: &S,
+    principal: &Principal,
+    run: ImportRunId,
+    page: Page,
+) -> AppResult<Paged<ImportStep>> {
+    principal.require(Permission::ImportStage)?;
+    store
+        .list_steps(principal.organization_id(), run, page)
         .await
+}
+
+/// How a step that was refused when it ran is recorded: the code and message the request
+/// would have answered with. `None` for an internal failure, which the job retries.
+pub fn step_error(error: &AppError) -> Option<StepError> {
+    let code = match error {
+        AppError::Internal(_) => return None,
+        AppError::Unauthenticated(_) => "UNAUTHENTICATED",
+        AppError::NotProvisioned => "NOT_PROVISIONED",
+        AppError::AccountDisabled => "ACCOUNT_DISABLED",
+        AppError::Forbidden(_) => "FORBIDDEN",
+        AppError::NotFound(_) => "NOT_FOUND",
+        AppError::Validation(_) => "VALIDATION_FAILED",
+        AppError::InvalidValue { code, .. }
+        | AppError::Duplicate { code, .. }
+        | AppError::Precondition { code, .. } => code,
+        AppError::VersionConflict => "VERSION_CONFLICT",
+        AppError::IdempotencyConflict => "IDEMPOTENCY_CONFLICT",
+        AppError::InvalidState(_) => "INVALID_STATE",
+        AppError::SelfApproval => "SELF_APPROVAL",
+    };
+    Some(StepError {
+        code: code.to_owned(),
+        message: error.to_string(),
+    })
+}
+
+/// Job kind of a queued import step; the payload is `{"step_id": "<uuid>"}`.
+pub const IMPORT_STEP_JOB: &str = "imports.run_step";
+
+/// Runs queued import steps for the worker. A refused step is recorded on the step and the
+/// job succeeds; an internal failure is retried, and once the job's last attempt fails the
+/// step is marked failed (`INTERNAL`) so the run is free for another step.
+pub struct ImportStepHandler<S> {
+    store: S,
+}
+
+impl<S> ImportStepHandler<S> {
+    pub fn new(store: S) -> Arc<Self> {
+        Arc::new(Self { store })
+    }
+}
+
+impl<S: ImportStore + 'static> ImportStepHandler<S> {
+    async fn run(&self, job: &ClaimedJob) -> Result<(), JobFailure> {
+        let step = job
+            .payload
+            .get("step_id")
+            .and_then(|v| v.as_str())
+            .and_then(|v| uuid::Uuid::parse_str(v).ok())
+            .map(ImportStepId::from_uuid)
+            .ok_or_else(|| JobFailure::permanent("payload without a step_id"))?;
+        match self.store.run_step(step).await {
+            Ok(_) => Ok(()),
+            Err(AppError::Internal(detail)) => {
+                if job.attempts >= job.max_attempts {
+                    let error = StepError {
+                        code: "INTERNAL".into(),
+                        message: "the step could not be run; ask an operator".into(),
+                    };
+                    self.store
+                        .fail_step(step, &error)
+                        .await
+                        .map_err(|e| JobFailure::transient(e.to_string()))?;
+                }
+                Err(JobFailure::transient(detail))
+            }
+            // The step itself is missing: nothing to run, ever.
+            Err(other) => Err(JobFailure::permanent(other.to_string())),
+        }
+    }
+}
+
+impl<S: ImportStore + 'static> JobHandler for ImportStepHandler<S> {
+    fn kind(&self) -> &'static str {
+        IMPORT_STEP_JOB
+    }
+
+    fn handle<'a>(&'a self, job: &'a ClaimedJob) -> HandlerFuture<'a> {
+        Box::pin(self.run(job))
+    }
 }
 
 /// Parses a staged run (product or manufacturer list) with the mappings approved now.
@@ -823,6 +937,7 @@ mod tests {
 
     use super::*;
     use crate::context::CommandMeta;
+    use crate::ports::imports::ImportStepStatus;
 
     fn read(bytes: &[u8]) -> AppResult<NewImportRun> {
         read_csv(ImportKind::CatalogueList, "list.csv", bytes)
@@ -1509,8 +1624,25 @@ mod tests {
         reviewed: Mutex<Option<(CommandMeta, i32, FormMappingAction)>>,
         listed: Mutex<Option<Vec<FormMappingStatus>>>,
         parsed: Mutex<Option<(CommandMeta, i32)>>,
-        drafted: Mutex<Option<(CommandMeta, i32)>>,
-        batches: Mutex<Vec<(CommandMeta, BatchAction)>>,
+        steps: Mutex<Vec<(CommandMeta, ImportStepKind, Option<i32>)>>,
+        /// What `run_step` answers; `Ok` by default.
+        run_error: Mutex<Option<AppError>>,
+        failed: Mutex<Option<StepError>>,
+        asked: Mutex<Option<(OrganizationId, ImportRunId, Option<ImportStepId>)>>,
+    }
+
+    fn step(kind: ImportStepKind) -> ImportStep {
+        ImportStep {
+            id: ImportStepId::new(),
+            run_id: ImportRunId::new(),
+            step: kind,
+            status: ImportStepStatus::Queued,
+            requested_by: UserId::new(),
+            requested_at: OffsetDateTime::UNIX_EPOCH,
+            finished_at: None,
+            result: None,
+            error: None,
+        }
     }
 
     fn run_from(meta: &CommandMeta, new: &NewImportRun) -> ImportRun {
@@ -1578,33 +1710,53 @@ mod tests {
             })
         }
 
-        async fn review_run(
-            &self,
-            meta: &CommandMeta,
-            run: ImportRunId,
-            action: BatchAction,
-        ) -> AppResult<BatchReview> {
-            self.batches
-                .lock()
-                .expect("lock")
-                .push((meta.clone(), action));
-            Ok(BatchReview {
-                run_id: run,
-                action,
-                reviewed: Default::default(),
-                already: 0,
-                left_out: Vec::new(),
-            })
-        }
-
-        async fn draft_run(
+        async fn request_step(
             &self,
             meta: &CommandMeta,
             _: ImportRunId,
-            expected_version: i32,
-        ) -> AppResult<ImportRun> {
-            *self.drafted.lock().expect("lock") = Some((meta.clone(), expected_version));
-            Ok(staged_run(ImportRunStatus::Drafted))
+            kind: ImportStepKind,
+            expected_version: Option<i32>,
+        ) -> AppResult<ImportStep> {
+            self.steps
+                .lock()
+                .expect("lock")
+                .push((meta.clone(), kind, expected_version));
+            Ok(step(kind))
+        }
+
+        async fn run_step(&self, _: ImportStepId) -> AppResult<ImportStep> {
+            match self.run_error.lock().expect("lock").take() {
+                Some(error) => Err(error),
+                None => Ok(step(ImportStepKind::Draft)),
+            }
+        }
+
+        async fn fail_step(&self, _: ImportStepId, error: &StepError) -> AppResult<ImportStep> {
+            *self.failed.lock().expect("lock") = Some(error.clone());
+            Ok(step(ImportStepKind::Draft))
+        }
+
+        async fn get_step(
+            &self,
+            org: OrganizationId,
+            run: ImportRunId,
+            id: ImportStepId,
+        ) -> AppResult<Option<ImportStep>> {
+            *self.asked.lock().expect("lock") = Some((org, run, Some(id)));
+            Ok(None)
+        }
+
+        async fn list_steps(
+            &self,
+            org: OrganizationId,
+            run: ImportRunId,
+            _: Page,
+        ) -> AppResult<Paged<ImportStep>> {
+            *self.asked.lock().expect("lock") = Some((org, run, None));
+            Ok(Paged {
+                items: Vec::new(),
+                next_cursor: None,
+            })
         }
 
         async fn parse_run(
@@ -1849,60 +2001,211 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn drafting_needs_the_stage_and_draft_permissions() {
+    async fn drafting_is_asked_for_with_the_stage_and_draft_permissions() {
         let store = FakeStore::default();
         let id = ImportRunId::new();
         for only in [Permission::ImportStage, Permission::CatalogueDraft] {
             assert!(matches!(
-                draft_from_run(&store, &with(&[only]), None, id, 1).await,
+                request_draft(&store, &with(&[only]), None, id, 1).await,
                 Err(AppError::Forbidden(_))
             ));
         }
-        assert!(store.drafted.lock().expect("lock").is_none());
+        assert!(store.steps.lock().expect("lock").is_empty());
         let steward = with(&[Permission::ImportStage, Permission::CatalogueDraft]);
-        draft_from_run(&store, &steward, Some("r".into()), id, 4)
+        let asked = request_draft(&store, &steward, Some("r".into()), id, 4)
             .await
-            .expect("drafted");
-        let (meta, version) = store.drafted.lock().expect("lock").clone().expect("stored");
-        assert_eq!(version, 4);
+            .expect("asked");
+        assert_eq!(asked.step, ImportStepKind::Draft);
+        let steps = store.steps.lock().expect("lock").clone();
+        let (meta, kind, version) = &steps[0];
+        assert_eq!((*kind, *version), (ImportStepKind::Draft, Some(4)));
         assert_eq!(meta.actor, steward.actor());
+        assert_eq!(meta.request_id.as_deref(), Some("r"));
     }
 
     #[tokio::test]
-    async fn the_maker_submits_and_a_second_steward_approves_a_run() {
+    async fn the_maker_asks_to_submit_and_a_second_steward_to_approve() {
         let store = FakeStore::default();
         let id = ImportRunId::new();
         for only in [Permission::ImportStage, Permission::CatalogueDraft] {
             assert!(matches!(
-                submit_run(&store, &with(&[only]), None, None, id).await,
+                request_batch(&store, &with(&[only]), None, None, id, BatchAction::Submit).await,
                 Err(AppError::Forbidden(_))
             ));
         }
         for only in [Permission::ImportApprove, Permission::CatalogueApprove] {
             assert!(matches!(
-                approve_run(&store, &with(&[only]), None, None, id).await,
+                request_batch(&store, &with(&[only]), None, None, id, BatchAction::Approve).await,
                 Err(AppError::Forbidden(_))
             ));
         }
-        assert!(store.batches.lock().expect("lock").is_empty());
+        assert!(store.steps.lock().expect("lock").is_empty());
 
         let maker = with(&[Permission::ImportStage, Permission::CatalogueDraft]);
-        let submitted = submit_run(&store, &maker, None, None, id)
+        request_batch(&store, &maker, None, Some(key()), id, BatchAction::Submit)
             .await
-            .expect("submitted");
-        assert_eq!(
-            (submitted.run_id, submitted.action),
-            (id, BatchAction::Submit)
-        );
+            .expect("submit asked");
         let checker = with(&[Permission::ImportApprove, Permission::CatalogueApprove]);
-        approve_run(&store, &checker, None, None, id)
+        request_batch(&store, &checker, None, None, id, BatchAction::Approve)
             .await
-            .expect("approved");
-        let batches = store.batches.lock().expect("lock").clone();
+            .expect("approve asked");
+        let steps = store.steps.lock().expect("lock").clone();
         assert_eq!(
-            batches.iter().map(|b| b.1).collect::<Vec<_>>(),
-            [BatchAction::Submit, BatchAction::Approve]
+            steps.iter().map(|s| (s.1, s.2)).collect::<Vec<_>>(),
+            [
+                (ImportStepKind::Submit, None),
+                (ImportStepKind::Approve, None)
+            ]
         );
-        assert_eq!(batches[1].0.actor, checker.actor());
+        assert_eq!(steps[0].0.idempotency, Some(key()));
+        assert_eq!(steps[1].0.actor, checker.actor());
+    }
+
+    #[tokio::test]
+    async fn steps_are_read_by_stewards_of_the_organization() {
+        let store = FakeStore::default();
+        let (run, id) = (ImportRunId::new(), ImportStepId::new());
+        let page = Page::new(None, None).expect("page");
+        let approver = with(&[Permission::ImportApprove, Permission::CatalogueApprove]);
+        assert!(matches!(
+            get_step(&store, &approver, run, id).await,
+            Err(AppError::Forbidden(_))
+        ));
+        assert!(matches!(
+            list_steps(&store, &approver, run, page).await,
+            Err(AppError::Forbidden(_))
+        ));
+        let steward = with(&[Permission::ImportStage]);
+        assert_eq!(
+            get_step(&store, &steward, run, id).await,
+            Err(AppError::NotFound("import step"))
+        );
+        assert_eq!(
+            *store.asked.lock().expect("lock"),
+            Some((steward.organization_id(), run, Some(id)))
+        );
+        list_steps(&store, &steward, run, page)
+            .await
+            .expect("listed");
+        assert_eq!(
+            *store.asked.lock().expect("lock"),
+            Some((steward.organization_id(), run, None))
+        );
+    }
+
+    #[test]
+    fn a_refused_step_keeps_the_code_a_request_would_have_had() {
+        let code = |e: AppError| step_error(&e).map(|s| s.code);
+        assert_eq!(code(AppError::internal("db")), None, "retried, not kept");
+        assert_eq!(
+            code(AppError::VersionConflict).as_deref(),
+            Some("VERSION_CONFLICT")
+        );
+        assert_eq!(
+            code(AppError::InvalidState("x".into())).as_deref(),
+            Some("INVALID_STATE")
+        );
+        assert_eq!(
+            code(AppError::SelfApproval).as_deref(),
+            Some("SELF_APPROVAL")
+        );
+        assert_eq!(
+            code(AppError::Precondition {
+                code: "DUPLICATE_UNRESOLVED",
+                message: "m".into()
+            })
+            .as_deref(),
+            Some("DUPLICATE_UNRESOLVED")
+        );
+        assert_eq!(
+            code(AppError::NotFound("import run")).as_deref(),
+            Some("NOT_FOUND")
+        );
+        assert_eq!(
+            code(AppError::Forbidden("f".into())).as_deref(),
+            Some("FORBIDDEN")
+        );
+        assert_eq!(
+            code(AppError::field("f", "m")).as_deref(),
+            Some("VALIDATION_FAILED")
+        );
+        assert_eq!(
+            code(AppError::IdempotencyConflict).as_deref(),
+            Some("IDEMPOTENCY_CONFLICT")
+        );
+        assert_eq!(
+            code(AppError::Duplicate {
+                code: "DUPLICATE_CODE",
+                message: "m".into()
+            })
+            .as_deref(),
+            Some("DUPLICATE_CODE")
+        );
+        let refused =
+            step_error(&AppError::InvalidState("drafts were already made".into())).expect("kept");
+        assert_eq!(refused.message, "drafts were already made");
+    }
+
+    fn job(payload: serde_json::Value, attempts: u32) -> ClaimedJob {
+        ClaimedJob {
+            id: medina_domain::shared::ids::JobId::new(),
+            kind: IMPORT_STEP_JOB.into(),
+            payload,
+            payload_version: 1,
+            attempts,
+            max_attempts: 3,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_handler_runs_the_step_and_retries_only_internal_failures() {
+        use medina_domain::platform::jobs::FailureKind;
+
+        let handler = ImportStepHandler::new(FakeStore::default());
+        assert_eq!(handler.kind(), "imports.run_step");
+        let payload = serde_json::json!({"step_id": ImportStepId::new()});
+        assert_eq!(handler.handle(&job(payload.clone(), 1)).await, Ok(()));
+
+        let failure = handler
+            .handle(&job(serde_json::json!({}), 1))
+            .await
+            .expect_err("no step");
+        assert_eq!(failure.kind, FailureKind::Permanent);
+
+        *handler.store.run_error.lock().expect("lock") = Some(AppError::NotFound("import step"));
+        let failure = handler
+            .handle(&job(payload.clone(), 1))
+            .await
+            .expect_err("missing");
+        assert_eq!(failure.kind, FailureKind::Permanent);
+
+        *handler.store.run_error.lock().expect("lock") = Some(AppError::internal("db down"));
+        let failure = handler
+            .handle(&job(payload.clone(), 2))
+            .await
+            .expect_err("retried");
+        assert_eq!(failure.kind, FailureKind::Transient);
+        assert!(
+            handler.store.failed.lock().expect("lock").is_none(),
+            "attempts left: the step stays queued"
+        );
+
+        *handler.store.run_error.lock().expect("lock") = Some(AppError::internal("db down"));
+        let failure = handler
+            .handle(&job(payload, 3))
+            .await
+            .expect_err("last attempt");
+        assert_eq!(failure.kind, FailureKind::Transient);
+        assert_eq!(
+            handler
+                .store
+                .failed
+                .lock()
+                .expect("lock")
+                .as_ref()
+                .map(|e| e.code.as_str()),
+            Some("INTERNAL"),
+            "the last attempt frees the run"
+        );
     }
 }

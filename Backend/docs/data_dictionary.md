@@ -336,5 +336,30 @@ No migration. The import steps over HTTP, documented in `docs/api/openapi.json` 
 | `GET`/`POST /api/v1/imports/form-mappings` | List mappings (`?status=`); propose one (`Idempotency-Key`) | `imports.stage` |
 | `POST /api/v1/imports/form-mappings/{id}/approve` or `/retire` | Second steward's review of a mapping (`expected_version`) | `imports.approve` |
 | `POST /api/v1/imports/{run_id}/parse` | Parse with the approved mappings (`expected_version`) | `imports.stage` |
-| `POST /api/v1/imports/{run_id}/draft` | Draft catalogue records (`expected_version`) | `imports.stage`, `catalogue.draft` |
-| `POST /api/v1/imports/{run_id}/submit` or `/approve` | Batch review (`Idempotency-Key`) | submit: `imports.stage`, `catalogue.draft`; approve: `imports.approve`, `catalogue.approve` |
+| `POST /api/v1/imports/{run_id}/draft` | Ask for drafts (`expected_version`); queued since 2d.R7, see below | `imports.stage`, `catalogue.draft` |
+| `POST /api/v1/imports/{run_id}/submit` or `/approve` | Ask for a batch review (`Idempotency-Key`); queued since 2d.R7, see below | submit: `imports.stage`, `catalogue.draft`; approve: `imports.approve`, `catalogue.approve` |
+
+## Import steps (increment 2d.R7)
+Migration `20261124000003_import_steps.sql`. Drafting and batch review take about 20 s for the client's 5,000-row list (2d.R6), so a request only asks for them: table `import_steps` keeps the step, and the worker (`medina-worker`, ADR 0003) runs it.
+
+| Column | Meaning |
+| --- | --- |
+| `id`, `organization_id`, `run_id` | The step, of one run of the organization |
+| `step` | `draft`, `submit` or `approve` (`import_step_kind`) |
+| `status` | `queued` until the worker has run it, then `done` or `failed` for good (`import_step_status`) |
+| `expected_version` | The run version the steward saw; drafting checks it again when it runs. Drafts only |
+| `requested_by`, `session_id`, `request_id` | Who asked, in which session and request: the worker acts as them, so the drafts, reviews and audit events are theirs |
+| `requested_at`, `finished_at` | When asked; when done or failed |
+| `result` | When done: the draft summary, or the batch review |
+| `error_code`, `error_message` | When failed: the code and message the request would have answered with (`VERSION_CONFLICT`, `INVALID_STATE`…), or `INTERNAL` when the job gave up |
+
+Rules: one queued step per run (index `import_steps_one_queued`; a second request gets `STEP_IN_PROGRESS`); steps are never deleted, and a finished step never changes (trigger `import_steps_guard`). Each step is enqueued as job `imports.run_step` with payload `{"step_id": …}` and dedupe key `import_step:<id>`, in the request's transaction. Audit events `imports.run.draft_requested`, `submit_requested` and `approve_requested` on the request; `imports.run.drafted`, `submitted` and `approved` when the worker runs it, as before.
+
+API changes (tag `imports`):
+
+| Method and path | Does | Permission |
+| --- | --- | --- |
+| `POST /api/v1/imports/{run_id}/draft` | Ask for drafts (`expected_version`); `202` with the queued step | `imports.stage`, `catalogue.draft` |
+| `POST /api/v1/imports/{run_id}/submit` or `/approve` | Ask for a batch review (`Idempotency-Key`; the same key returns the same step as it is now); `202` with the queued step | submit: `imports.stage`, `catalogue.draft`; approve: `imports.approve`, `catalogue.approve` |
+| `GET /api/v1/imports/{run_id}/steps` | The run's steps, newest first (to find a step again) | `imports.stage` |
+| `GET /api/v1/imports/{run_id}/steps/{step_id}` | One step: poll until `done` (with `draft_summary` or `batch`) or `failed` (with `error`) | `imports.stage` |

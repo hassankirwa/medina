@@ -40,3 +40,6 @@ Without decision 1, no product from the real list could be approved before manuf
 
 ## Notes from 2d.R6 (2026-11-24)
 - The rehearsal on the real list (counts in `docs/braison/increment_2d_import_staging.md`) confirmed the approach: rows that cannot be read safely stay in review, the rest are drafted and approved in batches with none left out. Drafting and batch review run inside one request each and take about 20 s for 5,000 rows; for lists much larger than the client's, they should move to background jobs.
+
+## Notes from 2d.R7 (2026-11-24)
+- Drafting and batch review run as queued steps (`import_steps`, job `imports.run_step`): the request checks and queues, the worker acts as the steward who asked. A step refused when it runs is kept failed with the error the request would have had. Permissions are checked when the step is asked for.

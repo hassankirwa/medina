@@ -58,6 +58,7 @@ The source changed: the client sent a product list (`KB/pharmacy_catalog_normali
 | 2d.R4c | Batch submit and batch approval by a second steward, per run, in dependency order; records with open duplicate flags left out and listed | done |
 | 2d.R5 | API for runs, rows, mappings, parsing, drafting and batch approval; tests. No CLI (decided 2026-11-24) | done |
 | 2d.R6 | Rehearsal on the real file (outside CI), through the API against a throwaway local database with test stewards: counts of drafts and review reasons recorded here (no product data) | done |
+| 2d.R7 | Drafting and batch review run in the background: a request queues the step (`202`), the worker runs it as the steward who asked, the client polls the step | done |
 
 **Gate (prototype):** importing the same file twice creates nothing new; combinations, rows with an unmapped dosage form and devices without a name stay in review; clean rows become drafts that a second steward approves in batches; nothing is invented (no manufacturer, route, strength or pack size that the source or an approved mapping does not give).
 
@@ -128,4 +129,20 @@ Review reasons (a row may have several): form needs review 1,179; strength missi
 2d.R6 findings:
 - **The prototype gate holds on the real file.** Combinations without one strength per ingredient, vague dosage-form wordings and devices without a written size stay in review; clean rows become drafts, approved in two batches.
 - **61% of rows stay in review.** The largest groups are the 63 wordings proposed as review (1,179 rows: combined wordings such as "tablet / capsule", injections with no route, "other") and rows with no strength (890). Mapping injections by route, and the client filling in strengths, would move the most rows.
-- **Drafting and batch review are slow for a request.** Each takes about 20 s for 5,000 rows, against a production request timeout of 30 s; under the tests' 10 s timeout the draft step failed with `408`. A list near the 50,000-row limit would time out. Before a larger list, these steps should run as background jobs (the job runner from increment 1 exists), or the timeout be raised for these routes; not needed for the prototype's file.
+- **Drafting and batch review are slow for a request.** Each takes about 20 s for 5,000 rows, against a production request timeout of 30 s; under the tests' 10 s timeout the draft step failed with `408`. A list near the 50,000-row limit would time out. Done in 2d.R7: these steps now run in the background.
+
+**2d.R7 built (2026-11-24): drafting and batch review in the background.** Asked for by Braison after the 2d.R6 rehearsal. A request to draft, submit or approve now checks what it can at once (permissions, run status, version, one step at a time), keeps the step in `import_steps` and enqueues job `imports.run_step` in the same transaction, and answers `202` with the step. The worker runs the step as the steward who asked (same person, session and request ID, so the drafts, reviews and audit events are theirs) in one transaction with its outcome. A step refused when it runs (for example the run was parsed again meanwhile: `VERSION_CONFLICT`) is kept `failed` with the error, its work undone; an internal failure is retried, and once the job's last attempt fails the step is failed with `INTERNAL`, freeing the run. Details in `docs/data_dictionary.md` ("Import steps").
+
+| Method and path | Does | Permission |
+| --- | --- | --- |
+| `POST /api/v1/imports/{run_id}/draft` | Ask for drafts (`expected_version`); `202` with the queued step | `imports.stage`, `catalogue.draft` |
+| `POST /api/v1/imports/{run_id}/submit` or `/approve` | Ask for a batch review (`Idempotency-Key`; the same key returns the same step as it is now); `202` with the queued step | submit: `imports.stage`, `catalogue.draft`; approve: `imports.approve`, `catalogue.approve` |
+| `GET /api/v1/imports/{run_id}/steps` | The run's steps, newest first (to find a step again) | `imports.stage` |
+| `GET /api/v1/imports/{run_id}/steps/{step_id}` | One step: poll until `done` (with `draft_summary` or `batch`) or `failed` (with `error`) | `imports.stage` |
+
+The rehearsal on the real file again: same counts as 2d.R6; the requests answer in 11 to 25 ms, and the worker takes 19.8 s (draft), 22.1 s (submit) and 23.3 s (approve), well inside its lease, which a heartbeat extends while the step runs. Tests: 2 new store tests and 5 new application tests (replacing 2), the API and drafting tests moved to the queued steps (`World::run_jobs` runs the worker in tests). Mutations: 14 mutations, all fail a test.
+
+2d.R7 notes:
+- **API change for the frontend.** `POST …/draft`, `…/submit` and `…/approve` answer `202` with a step instead of `200` with the result; poll `GET /api/v1/imports/{run_id}/steps/{step_id}` until `done` or `failed`.
+- **Permissions are checked when the step is asked for,** not again when the worker runs it seconds later. A steward suspended in between still has their step run.
+- **The worker must run** for drafting and batch review to happen (`medina-worker`).

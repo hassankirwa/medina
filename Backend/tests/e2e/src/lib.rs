@@ -16,6 +16,8 @@ use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header};
 use medina_api::{AppState, router};
 use medina_application::context::{Actor, CommandMeta};
 use medina_application::identity::members::{self, AccessInput};
+use medina_application::imports::ImportStepHandler;
+use medina_application::jobs::{JobRunner, RunnerConfig, TickOutcome};
 use medina_application::organization;
 use medina_application::ports::store::{Branch, Organization, OrganizationStore};
 use medina_domain::organization::{BranchKind, Code};
@@ -23,6 +25,7 @@ use medina_domain::shared::ids::{BranchId, UserId};
 use medina_infrastructure::config::AuthConfig;
 use medina_infrastructure::oidc::JwtVerifier;
 use medina_infrastructure::postgres::PgDirectory;
+use medina_infrastructure::postgres::jobs::PgJobQueue;
 use medina_infrastructure::postgres::readiness::PgReadiness;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -212,6 +215,7 @@ impl<'a> Call<'a> {
 /// Two organizations with branches and users, created through application services.
 pub struct World {
     pub app: Router,
+    pub pool: PgPool,
     pub directory: PgDirectory,
     pub org: Organization,
     pub main: Branch,
@@ -322,7 +326,8 @@ impl World {
         let br_a = b.pop().expect("BR-A");
         let main = b.pop().expect("MAIN");
         Self {
-            app: app(pool),
+            app: app(pool.clone()),
+            pool,
             directory,
             org,
             main,
@@ -330,6 +335,28 @@ impl World {
             br_b,
             other_branch: ob.pop().expect("O-MAIN"),
             other_org,
+        }
+    }
+
+    /// Runs queued jobs as the worker does, until none is left; returns how many ran.
+    pub async fn run_jobs(&self) -> usize {
+        let runner = JobRunner::new(
+            PgJobQueue::new(self.pool.clone()),
+            RunnerConfig {
+                worker_id: "e2e-worker".into(),
+                lease: Duration::from_secs(60),
+                heartbeat: Duration::from_secs(20),
+                retry: Default::default(),
+            },
+        )
+        .register(ImportStepHandler::new(self.directory.clone()));
+        let mut ran = 0;
+        loop {
+            match runner.tick().await.expect("job queue") {
+                TickOutcome::Idle => return ran,
+                TickOutcome::Succeeded(_) => ran += 1,
+                other => panic!("a job did not succeed: {other:?}"),
+            }
         }
     }
 

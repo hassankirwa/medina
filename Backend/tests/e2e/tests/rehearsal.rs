@@ -40,6 +40,18 @@ impl Steward<'_> {
         self.send(Call::post(path).json(body)).await
     }
 
+    /// The step, once the worker has run it; it must be done.
+    async fn done(&self, run_path: &str, step: &Value) -> Value {
+        let done = self
+            .send(Call::get(format!(
+                "{run_path}/steps/{}",
+                step["id"].as_str().expect("id")
+            )))
+            .await;
+        assert_eq!(done["status"], "done", "{}", done["error"]["code"]);
+        done
+    }
+
     async fn keyed(&self, path: &str, body: Value) -> Value {
         self.send(
             Call::post(path)
@@ -162,23 +174,37 @@ async fn rehearse_a_catalogue_list(pool: PgPool) {
         .await;
     lap("parse", t);
 
+    // Each long step: the request only queues it; the worker (run here) takes it.
     let t = Instant::now();
-    let drafted = maker
+    let asked = maker
         .post(
             &format!("{run_path}/draft"),
             json!({"expected_version": parsed["version"]}),
         )
         .await;
-    lap("draft", t);
+    lap("draft request", t);
+    let t = Instant::now();
+    w.run_jobs().await;
+    lap("draft worker", t);
+    let drafted = maker.done(&run_path, &asked).await;
 
     let t = Instant::now();
-    let submitted = maker.keyed(&format!("{run_path}/submit"), json!({})).await;
-    lap("submit", t);
+    let asked = maker.keyed(&format!("{run_path}/submit"), json!({})).await;
+    lap("submit request", t);
     let t = Instant::now();
-    let approved = checker
+    w.run_jobs().await;
+    lap("submit worker", t);
+    let submitted = maker.done(&run_path, &asked).await["batch"].clone();
+
+    let t = Instant::now();
+    let asked = checker
         .keyed(&format!("{run_path}/approve"), json!({}))
         .await;
-    lap("approve", t);
+    lap("approve request", t);
+    let t = Instant::now();
+    w.run_jobs().await;
+    lap("approve worker", t);
+    let approved = checker.done(&run_path, &asked).await["batch"].clone();
 
     let summary = &parsed["parse_summary"];
     let unmapped = summary["unmapped_forms"].as_array().map_or(0, Vec::len);

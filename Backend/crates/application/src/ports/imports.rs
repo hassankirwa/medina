@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 
 use medina_domain::catalogue::lifecycle::{CatalogueEntity, ReviewAction};
 use medina_domain::catalogue::list_import::{Candidate, MappedForm, ReviewReason};
-use medina_domain::shared::ids::{FormMappingId, ImportRunId, OrganizationId, UserId};
+use medina_domain::shared::ids::{
+    FormMappingId, ImportRunId, ImportStepId, OrganizationId, UserId,
+};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
@@ -132,6 +134,98 @@ impl fmt::Display for BatchAction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
+}
+
+/// A long step over a run, run in the background by the worker (2d.R7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportStepKind {
+    /// Draft catalogue records from a parsed run.
+    Draft,
+    /// Submit every draft the run made ([`BatchAction::Submit`]).
+    Submit,
+    /// Approve every record the run drafted that is under review ([`BatchAction::Approve`]).
+    Approve,
+}
+
+impl ImportStepKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ImportStepKind::Draft => "draft",
+            ImportStepKind::Submit => "submit",
+            ImportStepKind::Approve => "approve",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Draft, Self::Submit, Self::Approve]
+            .into_iter()
+            .find(|k| k.as_str() == value)
+    }
+
+    /// The batch action a review step takes; `None` for drafting.
+    pub fn batch(self) -> Option<BatchAction> {
+        match self {
+            ImportStepKind::Draft => None,
+            ImportStepKind::Submit => Some(BatchAction::Submit),
+            ImportStepKind::Approve => Some(BatchAction::Approve),
+        }
+    }
+}
+
+impl fmt::Display for ImportStepKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Queued until the worker has run it; then done or failed, for good.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportStepStatus {
+    Queued,
+    Done,
+    Failed,
+}
+
+impl ImportStepStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ImportStepStatus::Queued => "queued",
+            ImportStepStatus::Done => "done",
+            ImportStepStatus::Failed => "failed",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Queued, Self::Done, Self::Failed]
+            .into_iter()
+            .find(|k| k.as_str() == value)
+    }
+}
+
+/// Why a step failed: the error the request would have answered with, had it run then.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepError {
+    pub code: String,
+    pub message: String,
+}
+
+/// A long step a steward asked for, and what came of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ImportStep {
+    pub id: ImportStepId,
+    pub run_id: ImportRunId,
+    pub step: ImportStepKind,
+    pub status: ImportStepStatus,
+    pub requested_by: UserId,
+    #[serde(with = "time::serde::rfc3339")]
+    pub requested_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub finished_at: Option<OffsetDateTime>,
+    /// When done: the [`DraftSummary`] of a draft step, the [`BatchReview`] of a batch.
+    pub result: Option<serde_json::Value>,
+    pub error: Option<StepError>,
 }
 
 /// A record a batch step left as it was, and why.
@@ -382,33 +476,66 @@ pub trait ImportStore: Send + Sync {
         expected_version: i32,
     ) -> impl Future<Output = AppResult<ImportRun>> + Send;
 
-    /// Locks the run (`NotFound`, `VersionConflict`) and applies `imports::decide_draft`.
-    /// For each candidate row, in file order: links the record already known by the row's
-    /// legacy code, else the record with the same name, else drafts a new record through the
-    /// catalogue's own rules (duplicate flags and audit included), and records which record
-    /// the row became. Sets status `drafted`, stores the summary and writes audit event
-    /// `imports.run.drafted`, in one transaction.
-    fn draft_run(
+    /// Asks for a long step over a run, in one transaction: claims `meta.idempotency` (a
+    /// repeat returns the same step, as it is now), locks the run (`NotFound`), checks it
+    /// is ready (a draft needs `expected_version` and `imports::decide_draft`; a batch
+    /// `imports::decide_batch`), refuses while another step of the run is queued
+    /// (`STEP_IN_PROGRESS`), keeps the step with `meta`'s person, session and request ID,
+    /// enqueues job [`IMPORT_STEP_JOB`](crate::imports::IMPORT_STEP_JOB) for it and writes
+    /// audit event `imports.run.<step>_requested`.
+    fn request_step(
         &self,
         meta: &CommandMeta,
         run: ImportRunId,
-        expected_version: i32,
-    ) -> impl Future<Output = AppResult<ImportRun>> + Send;
+        step: ImportStepKind,
+        expected_version: Option<i32>,
+    ) -> impl Future<Output = AppResult<ImportStep>> + Send;
 
-    /// Takes `action` on every record the run drafted (not those it linked) and not already
-    /// past it (`already`), one at a time
-    /// through the catalogue's own review (rules, review row and audit event per record),
-    /// in dependency order: manufacturers, ingredients, formulations, products. A record
-    /// the step cannot be taken on (see [`left_out_code`](crate::imports::left_out_code))
-    /// is left as it was and listed; any other failure undoes the whole batch. Needs a
-    /// drafted run (`decide_batch`); writes audit event `imports.run.<action>ed` with the
-    /// counts, in one transaction, replayed for a repeated idempotency key.
-    fn review_run(
+    /// Runs a queued step as the person who asked for it, and records the outcome with it,
+    /// in one transaction; a step already finished is returned as it is (jobs run at least
+    /// once).
+    ///
+    /// Drafting locks the run, checks the version and `decide_draft` again, then for each
+    /// candidate row, in file order: links the record already known by the row's legacy
+    /// code, else the record with the same name, else drafts a new record through the
+    /// catalogue's own rules (duplicate flags and audit included), and records which record
+    /// the row became. It sets the run `drafted` with its summary and writes audit event
+    /// `imports.run.drafted`.
+    ///
+    /// A batch takes its action on every record the run drafted (not those it linked) and
+    /// not already past it (`already`), one at a time through the catalogue's own review
+    /// (rules, review row and audit event per record), in dependency order: manufacturers,
+    /// ingredients, formulations, products. A record the step cannot be taken on (see
+    /// [`left_out_code`](crate::imports::left_out_code)) is left as it was and listed. It
+    /// writes audit event `imports.run.<action>ed` with the counts.
+    ///
+    /// When the step is refused (any error but `Internal`), its work is undone and the step
+    /// is kept `failed` with the error; an `Internal` error undoes everything and is
+    /// returned, for the job to retry.
+    fn run_step(&self, step: ImportStepId) -> impl Future<Output = AppResult<ImportStep>> + Send;
+
+    /// Marks a step that is still queued `failed` with `error` (the job gave up on it).
+    fn fail_step(
         &self,
-        meta: &CommandMeta,
+        step: ImportStepId,
+        error: &StepError,
+    ) -> impl Future<Output = AppResult<ImportStep>> + Send;
+
+    /// `None` when the step is not of this run in the organization.
+    fn get_step(
+        &self,
+        organization: OrganizationId,
         run: ImportRunId,
-        action: BatchAction,
-    ) -> impl Future<Output = AppResult<BatchReview>> + Send;
+        step: ImportStepId,
+    ) -> impl Future<Output = AppResult<Option<ImportStep>>> + Send;
+
+    /// The run's steps, newest first (`NotFound` when the run is not in the organization).
+    fn list_steps(
+        &self,
+        organization: OrganizationId,
+        run: ImportRunId,
+        page: Page,
+    ) -> impl Future<Output = AppResult<Paged<ImportStep>>> + Send;
 
     /// `None` when the run is not in the organization.
     fn list_rows(

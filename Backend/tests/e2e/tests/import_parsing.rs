@@ -321,6 +321,7 @@ async fn parsing_reads_rows_with_approved_mappings_only(pool: PgPool) {
             Some(Candidate::Medicine { .. }) => "medicine",
             Some(Candidate::Device { .. }) => "device",
             Some(Candidate::Other { .. }) => "other",
+            Some(Candidate::Manufacturer { .. }) => "manufacturer",
             None => "review",
         })
         .collect();

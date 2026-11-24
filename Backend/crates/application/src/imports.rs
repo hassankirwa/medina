@@ -16,6 +16,7 @@ use medina_domain::catalogue::classification::{DosageForm, ReleaseType, Route};
 use medina_domain::catalogue::list_import::{
     ListColumns, MappedForm, Parsed, ReviewReason, form_wording_key, parse_row,
 };
+use medina_domain::catalogue::manufacturer_import::{ManufacturerColumns, parse_manufacturer_rows};
 use medina_domain::catalogue::naming::catalogue_text;
 use medina_domain::identity::Permission;
 use medina_domain::shared::ids::{FormMappingId, ImportRunId, UserId};
@@ -248,6 +249,21 @@ pub async fn stage_catalogue_list<S: ImportStore>(
         .await
 }
 
+/// Stages the legacy manufacturer list (a CSV saved from the legacy export).
+pub async fn stage_manufacturer_list<S: ImportStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    file_name: &str,
+    bytes: &[u8],
+) -> AppResult<Staged> {
+    principal.require(Permission::ImportStage)?;
+    let run = read_csv(ImportKind::ManufacturerList, file_name, bytes)?;
+    store
+        .stage(&principal.command(request_id, None), &run)
+        .await
+}
+
 pub async fn get_run<S: ImportStore>(
     store: &S,
     principal: &Principal,
@@ -455,12 +471,6 @@ pub async fn list_form_mappings<S: ImportStore>(
 
 /// A run can be parsed again (after more mappings are approved) until drafts are made.
 pub fn decide_parse(run: &ImportRun) -> AppResult<()> {
-    if run.kind != ImportKind::CatalogueList {
-        return Err(AppError::InvalidState(format!(
-            "a {} run has no parser yet",
-            run.kind
-        )));
-    }
     if run.status == ImportRunStatus::Drafted {
         return Err(AppError::InvalidState(
             "drafts were made from this run; stage the file again to parse anew".into(),
@@ -469,17 +479,68 @@ pub fn decide_parse(run: &ImportRun) -> AppResult<()> {
     Ok(())
 }
 
-/// Reads every row with the approved mappings (any others are ignored). Results are in
-/// the order of `rows`.
+fn missing_columns(missing: &[&str]) -> AppError {
+    AppError::Precondition {
+        code: "MISSING_COLUMNS",
+        message: format!("the header has no column for: {}", missing.join(", ")),
+    }
+}
+
+/// Reads every row of a run of `kind`. A product list uses the approved mappings (any
+/// others are ignored); a manufacturer list needs none. Results are in the order of `rows`.
 pub fn parse_rows(
+    kind: ImportKind,
     header: &[String],
     rows: &[ImportRow],
     mappings: &[FormMapping],
 ) -> AppResult<(Vec<RowResult>, ParseSummary)> {
-    let columns = ListColumns::find(header).map_err(|missing| AppError::Precondition {
-        code: "MISSING_COLUMNS",
-        message: format!("the header has no column for: {}", missing.join(", ")),
-    })?;
+    match kind {
+        ImportKind::CatalogueList => parse_catalogue_rows(header, rows, mappings),
+        ImportKind::ManufacturerList => {
+            let columns = ManufacturerColumns::find(header).map_err(|m| missing_columns(&m))?;
+            let cells: Vec<Vec<String>> = rows.iter().map(|r| r.cells.clone()).collect();
+            Ok(summarize(parse_manufacturer_rows(&columns, &cells)))
+        }
+    }
+}
+
+/// Results and counts for rows that need no unmapped-wording tally.
+fn summarize(parsed: Vec<Parsed>) -> (Vec<RowResult>, ParseSummary) {
+    let mut summary = ParseSummary::default();
+    let results = parsed
+        .into_iter()
+        .map(|p| match p {
+            Parsed::Candidate(candidate) => {
+                summary.candidates += 1;
+                RowResult {
+                    candidate: Some(candidate),
+                    reasons: Vec::new(),
+                }
+            }
+            Parsed::Review(reasons) => {
+                summary.in_review += 1;
+                for reason in &reasons {
+                    *summary
+                        .reasons
+                        .entry(reason.as_str().to_owned())
+                        .or_default() += 1;
+                }
+                RowResult {
+                    candidate: None,
+                    reasons,
+                }
+            }
+        })
+        .collect();
+    (results, summary)
+}
+
+fn parse_catalogue_rows(
+    header: &[String],
+    rows: &[ImportRow],
+    mappings: &[FormMapping],
+) -> AppResult<(Vec<RowResult>, ParseSummary)> {
+    let columns = ListColumns::find(header).map_err(|m| missing_columns(&m))?;
     let forms: HashMap<String, MappedForm> = mappings
         .iter()
         .filter(|m| m.status == FormMappingStatus::Approved)
@@ -537,7 +598,49 @@ pub fn parse_rows(
     Ok((results, summary))
 }
 
-/// Parses a staged product list with the mappings approved now.
+/// Drafting follows a parse; drafts are made once per run. Products from a product list
+/// come in 2d.R4b, so only manufacturer lists can be drafted yet.
+pub fn decide_draft(run: &ImportRun) -> AppResult<()> {
+    match run.status {
+        ImportRunStatus::Parsed => {}
+        ImportRunStatus::Staged => {
+            return Err(AppError::InvalidState(
+                "parse the run before drafting from it".into(),
+            ));
+        }
+        ImportRunStatus::Drafted => {
+            return Err(AppError::InvalidState(
+                "drafts were already made from this run".into(),
+            ));
+        }
+    }
+    if run.kind != ImportKind::ManufacturerList {
+        return Err(AppError::InvalidState(format!(
+            "drafting from a {} run is not built yet",
+            run.kind
+        )));
+    }
+    Ok(())
+}
+
+/// Makes catalogue drafts from a parsed run's candidates (or links rows to records the
+/// catalogue already has). Needs `imports.stage` and `catalogue.draft`: the drafts are
+/// the caller's, and a second steward approves them.
+pub async fn draft_from_run<S: ImportStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    run: ImportRunId,
+    expected_version: i32,
+) -> AppResult<ImportRun> {
+    principal.require(Permission::ImportStage)?;
+    principal.require(Permission::CatalogueDraft)?;
+    store
+        .draft_run(&principal.command(request_id, None), run, expected_version)
+        .await
+}
+
+/// Parses a staged run (product or manufacturer list) with the mappings approved now.
 pub async fn parse_catalogue_list<S: ImportStore>(
     store: &S,
     principal: &Principal,
@@ -857,7 +960,71 @@ mod tests {
             created_by: UserId::new(),
             created_at: OffsetDateTime::UNIX_EPOCH,
             parse_summary: None,
+            draft_summary: None,
         }
+    }
+
+    #[test]
+    fn drafts_follow_a_parse_once_and_only_for_manufacturer_lists_yet() {
+        let manufacturers = |status| ImportRun {
+            kind: ImportKind::ManufacturerList,
+            ..staged_run(status)
+        };
+        assert_eq!(
+            decide_draft(&manufacturers(ImportRunStatus::Parsed)),
+            Ok(())
+        );
+        for status in [ImportRunStatus::Staged, ImportRunStatus::Drafted] {
+            assert!(matches!(
+                decide_draft(&manufacturers(status)),
+                Err(AppError::InvalidState(_))
+            ));
+        }
+        assert!(
+            matches!(
+                decide_draft(&staged_run(ImportRunStatus::Parsed)),
+                Err(AppError::InvalidState(_))
+            ),
+            "products are drafted in 2d.R4b"
+        );
+    }
+
+    #[test]
+    fn a_manufacturer_list_parses_without_mappings() {
+        let header: Vec<String> = ["MANUFACTURER_CODE", "DESCRIPTION", "COUNTRY"]
+            .map(String::from)
+            .to_vec();
+        let rows: Vec<ImportRow> = [["M1", "Synthetic Labs", ""], ["M2", "", ""]]
+            .iter()
+            .enumerate()
+            .map(|(i, cells)| ImportRow {
+                row_number: i32::try_from(i + 1).expect("small"),
+                line: i32::try_from(i + 2).expect("small"),
+                cells: cells.map(String::from).to_vec(),
+            })
+            .collect();
+        let (results, summary) =
+            parse_rows(ImportKind::ManufacturerList, &header, &rows, &[]).expect("parsed");
+        assert!(matches!(
+            &results[0].candidate,
+            Some(medina_domain::catalogue::list_import::Candidate::Manufacturer { code, .. }) if code == "M1"
+        ));
+        assert_eq!(results[1].reasons, [ReviewReason::NameMissing]);
+        assert_eq!((summary.candidates, summary.in_review), (1, 1));
+        assert_eq!(summary.reasons.get("name_missing"), Some(&1));
+        assert!(summary.unmapped_forms.is_empty());
+        assert!(matches!(
+            parse_rows(
+                ImportKind::ManufacturerList,
+                &["Name".to_owned()],
+                &rows,
+                &[]
+            ),
+            Err(AppError::Precondition {
+                code: "MISSING_COLUMNS",
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -925,7 +1092,13 @@ mod tests {
             ["", "", "", "", ""],
             ["Synthol Spray", "Synthol", "1", "MG", "Spray"],
         ]);
-        let (results, summary) = parse_rows(&list_header(), &synthetic, &mappings).expect("parsed");
+        let (results, summary) = parse_rows(
+            ImportKind::CatalogueList,
+            &list_header(),
+            &synthetic,
+            &mappings,
+        )
+        .expect("parsed");
         assert_eq!(results.len(), 7);
         assert!(results[0].candidate.is_some() && results[0].reasons.is_empty());
         assert_eq!(
@@ -974,7 +1147,12 @@ mod tests {
 
     #[test]
     fn a_list_without_the_needed_columns_is_refused() {
-        match parse_rows(&["Name".to_owned(), "Generic".to_owned()], &[], &[]) {
+        match parse_rows(
+            ImportKind::CatalogueList,
+            &["Name".to_owned(), "Generic".to_owned()],
+            &[],
+            &[],
+        ) {
             Err(AppError::Precondition { code, message }) => {
                 assert_eq!(code, "MISSING_COLUMNS");
                 assert!(message.contains("product"), "{message}");
@@ -994,6 +1172,7 @@ mod tests {
         reviewed: Mutex<Option<(CommandMeta, i32, FormMappingAction)>>,
         listed: Mutex<Option<Vec<FormMappingStatus>>>,
         parsed: Mutex<Option<(CommandMeta, i32)>>,
+        drafted: Mutex<Option<(CommandMeta, i32)>>,
     }
 
     fn run_from(meta: &CommandMeta, new: &NewImportRun) -> ImportRun {
@@ -1059,6 +1238,16 @@ mod tests {
                 items: Vec::new(),
                 next_cursor: None,
             })
+        }
+
+        async fn draft_run(
+            &self,
+            meta: &CommandMeta,
+            _: ImportRunId,
+            expected_version: i32,
+        ) -> AppResult<ImportRun> {
+            *self.drafted.lock().expect("lock") = Some((meta.clone(), expected_version));
+            Ok(staged_run(ImportRunStatus::Drafted))
         }
 
         async fn parse_run(
@@ -1284,5 +1473,41 @@ mod tests {
         let (meta, version) = store.parsed.lock().expect("lock").clone().expect("stored");
         assert_eq!(version, 2);
         assert_eq!(meta.request_id.as_deref(), Some("r"));
+    }
+
+    #[tokio::test]
+    async fn manufacturer_lists_are_staged_like_product_lists() {
+        let store = FakeStore::default();
+        let reader = with(&[Permission::CatalogueDraft]);
+        assert!(matches!(
+            stage_manufacturer_list(&store, &reader, None, "m.csv", b"Code,Name\nM1,X\n").await,
+            Err(AppError::Forbidden(_))
+        ));
+        let steward = with(&[Permission::ImportStage]);
+        stage_manufacturer_list(&store, &steward, None, "m.csv", b"Code,Name\nM1,X\n")
+            .await
+            .expect("staged");
+        let (_, run) = store.staged.lock().expect("lock").clone().expect("stored");
+        assert_eq!(run.kind, ImportKind::ManufacturerList);
+    }
+
+    #[tokio::test]
+    async fn drafting_needs_the_stage_and_draft_permissions() {
+        let store = FakeStore::default();
+        let id = ImportRunId::new();
+        for only in [Permission::ImportStage, Permission::CatalogueDraft] {
+            assert!(matches!(
+                draft_from_run(&store, &with(&[only]), None, id, 1).await,
+                Err(AppError::Forbidden(_))
+            ));
+        }
+        assert!(store.drafted.lock().expect("lock").is_none());
+        let steward = with(&[Permission::ImportStage, Permission::CatalogueDraft]);
+        draft_from_run(&store, &steward, Some("r".into()), id, 4)
+            .await
+            .expect("drafted");
+        let (meta, version) = store.drafted.lock().expect("lock").clone().expect("stored");
+        assert_eq!(version, 4);
+        assert_eq!(meta.actor, steward.actor());
     }
 }

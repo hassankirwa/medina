@@ -2,27 +2,32 @@
 //! ADR 0011. Migrations 20261123000002-3 keep rows append-only, a run's file fixed and a
 //! mapping's meaning fixed.
 
+use medina_application::catalogue::{CatalogueInput, ManufacturerInput};
 use medina_application::context::{CommandMeta, Page, Paged};
-use medina_application::imports::{decide_mapping_review, decide_parse, parse_rows};
+use medina_application::imports::{decide_draft, decide_mapping_review, decide_parse, parse_rows};
 use medina_application::ports::imports::{
-    FormMapping, FormMappingAction, FormMappingStatus, ImportKind, ImportRow, ImportRows,
-    ImportRun, ImportRunStatus, ImportStore, NewFormMapping, NewImportRun, RowPage, RowResult,
-    Staged, StagedRow,
+    DraftSummary, FormMapping, FormMappingAction, FormMappingStatus, ImportKind, ImportRow,
+    ImportRows, ImportRun, ImportRunStatus, ImportStore, NewFormMapping, NewImportRun, RowPage,
+    RowResult, Staged, StagedRow,
 };
 use medina_application::{AppError, AppResult};
-use medina_domain::catalogue::list_import::{MappedForm, ReviewReason};
+use medina_domain::catalogue::lifecycle::CatalogueEntity;
+use medina_domain::catalogue::list_import::{Candidate, MappedForm, ReviewReason};
+use medina_domain::catalogue::naming::normalize_name;
 use medina_domain::shared::ids::{FormMappingId, ImportRunId, OrganizationId, UserId};
 use serde_json::json;
 use sqlx::postgres::PgRow;
 use sqlx::{AssertSqlSafe, Row};
 
 use super::PgDirectory;
+use super::catalogue::insert_draft;
 use super::support::{
     AuditEntry, Claim, UNIQUE_VIOLATION, audit_meta, check_version, claim, complete, constraint, db,
 };
 
 const RUN_COLUMNS: &str = "id, kind::text AS kind, file_name, sha256, size_bytes, header, \
-     row_count, status::text AS status, version, created_by, created_at, parse_summary";
+     row_count, status::text AS status, version, created_by, created_at, parse_summary, \
+     draft_summary";
 
 const MAPPING_COLUMNS: &str = "id, wording, wording_key, outcome::text AS outcome, \
      dosage_form::text AS dosage_form, route::text AS route, release_type::text AS release_type, \
@@ -33,6 +38,7 @@ fn run_row(row: &PgRow) -> AppResult<ImportRun> {
     let status: String = row.try_get("status").map_err(db)?;
     let header: serde_json::Value = row.try_get("header").map_err(db)?;
     let summary: Option<serde_json::Value> = row.try_get("parse_summary").map_err(db)?;
+    let drafts: Option<serde_json::Value> = row.try_get("draft_summary").map_err(db)?;
     Ok(ImportRun {
         id: ImportRunId::from_uuid(row.try_get("id").map_err(db)?),
         kind: ImportKind::parse(&kind)
@@ -48,6 +54,10 @@ fn run_row(row: &PgRow) -> AppResult<ImportRun> {
         created_by: UserId::from_uuid(row.try_get("created_by").map_err(db)?),
         created_at: row.try_get("created_at").map_err(db)?,
         parse_summary: summary
+            .map(serde_json::from_value)
+            .transpose()
+            .map_err(AppError::internal)?,
+        draft_summary: drafts
             .map(serde_json::from_value)
             .transpose()
             .map_err(AppError::internal)?,
@@ -450,7 +460,7 @@ impl ImportStore for PgDirectory {
         .map(import_row)
         .collect::<AppResult<Vec<_>>>()?;
 
-        let (results, summary) = parse_rows(&current.header, &rows, &mappings)?;
+        let (results, summary) = parse_rows(current.kind, &current.header, &rows, &mappings)?;
 
         sqlx::query("DELETE FROM import_row_results WHERE organization_id = $1 AND run_id = $2")
             .bind(org)
@@ -514,6 +524,144 @@ impl ImportStore for PgDirectory {
         .await?;
         tx.commit().await.map_err(db)?;
         Ok(parsed)
+    }
+
+    async fn draft_run(
+        &self,
+        meta: &CommandMeta,
+        run: ImportRunId,
+        expected_version: i32,
+    ) -> AppResult<ImportRun> {
+        let user = user_of(meta, "drafting from an import")?;
+        let org = meta.organization_id.as_uuid();
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {RUN_COLUMNS} FROM import_runs
+             WHERE organization_id = $1 AND id = $2 FOR UPDATE"
+        )))
+        .bind(org)
+        .bind(run.as_uuid())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or(AppError::NotFound("import run"))?;
+        let current = run_row(&row)?;
+        check_version(current.version, expected_version)?;
+        decide_draft(&current)?;
+
+        let candidates = sqlx::query(
+            "SELECT row_number, candidate FROM import_row_results
+             WHERE organization_id = $1 AND run_id = $2 AND candidate IS NOT NULL
+             ORDER BY row_number",
+        )
+        .bind(org)
+        .bind(run.as_uuid())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut summary = DraftSummary {
+            in_review: i64::from(current.row_count)
+                - i64::try_from(candidates.len()).map_err(AppError::internal)?,
+            ..DraftSummary::default()
+        };
+        for row in &candidates {
+            let row_number: i32 = row.try_get("row_number").map_err(db)?;
+            let candidate: serde_json::Value = row.try_get("candidate").map_err(db)?;
+            let candidate: Candidate =
+                serde_json::from_value(candidate).map_err(AppError::internal)?;
+            let Candidate::Manufacturer { code, name } = candidate else {
+                return Err(AppError::internal(
+                    "a manufacturer run holds manufacturers only",
+                ));
+            };
+            let entity = CatalogueEntity::Manufacturer;
+            // The record this code became before, if any; else one with the same name.
+            let known: Option<uuid::Uuid> = sqlx::query_scalar(
+                "SELECT record_id FROM import_row_records
+                 WHERE organization_id = $1 AND entity = $2::catalogue_entity
+                   AND lower(legacy_code) = lower($3)
+                 ORDER BY created_at, run_id, row_number LIMIT 1",
+            )
+            .bind(org)
+            .bind(entity.as_str())
+            .bind(&code)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?;
+            let known = match known {
+                Some(id) => Some(id),
+                None => sqlx::query_scalar(
+                    "SELECT id FROM manufacturers
+                     WHERE organization_id = $1 AND normalized_name = $2",
+                )
+                .bind(org)
+                .bind(normalize_name(&name))
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?,
+            };
+            let (record_id, linked) = match known {
+                Some(id) => {
+                    summary.linked += 1;
+                    (id, true)
+                }
+                None => {
+                    let draft = CatalogueInput::Manufacturer(ManufacturerInput {
+                        name,
+                        country_code: None,
+                    })
+                    .validate()?;
+                    let record = insert_draft(&mut tx, meta, user, &draft).await?;
+                    summary.drafted += 1;
+                    (record.record_ref().uuid(), false)
+                }
+            };
+            sqlx::query(
+                "INSERT INTO import_row_records
+                    (organization_id, run_id, row_number, entity, record_id, legacy_code,
+                     linked_existing)
+                 VALUES ($1, $2, $3, $4::catalogue_entity, $5, $6, $7)",
+            )
+            .bind(org)
+            .bind(run.as_uuid())
+            .bind(row_number)
+            .bind(entity.as_str())
+            .bind(record_id)
+            .bind(&code)
+            .bind(linked)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+
+        let summary_json = serde_json::to_value(&summary).map_err(AppError::internal)?;
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "UPDATE import_runs
+             SET status = 'drafted', draft_summary = $3, version = version + 1, updated_at = now()
+             WHERE organization_id = $1 AND id = $2
+             RETURNING {RUN_COLUMNS}"
+        )))
+        .bind(org)
+        .bind(run.as_uuid())
+        .bind(&summary_json)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let drafted = run_row(&row)?;
+        audit_meta(
+            &mut tx,
+            meta,
+            AuditEntry {
+                action: "imports.run.drafted",
+                object_type: "import_run",
+                object_id: Some(drafted.id.as_uuid()),
+                reason: None,
+                changes: summary_json,
+            },
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(drafted)
     }
 
     async fn list_rows(

@@ -57,6 +57,9 @@ catalogue_enum!(
         StrengthCountMismatch => "strength_count_mismatch",
         ReleaseTypeInName => "release_type_in_name",
         DeviceAttributesMissing => "device_attributes_missing",
+        CodeMissing => "code_missing",
+        CodeRepeated => "code_repeated",
+        NameRepeated => "name_repeated",
     }
 );
 
@@ -86,6 +89,12 @@ pub enum Candidate {
     },
     Other {
         label: String,
+    },
+    /// A row of a manufacturer list (`catalogue::manufacturer_import`).
+    Manufacturer {
+        /// The legacy system's code, kept to link its items later.
+        code: String,
+        name: String,
     },
 }
 

@@ -25,3 +25,6 @@ Without decision 1, no product from the real list could be approved before manuf
 - Decision 4 as built: mappings are kept per organization in `import_form_mappings`, keyed by the normalized wording; outcomes are a medicine (form, route, release type), a device, other goods, or "review" for wordings too vague to map. A release word in a product name never changes the release type: under an immediate-release mapping the row goes to review.
 - Decision 5 as built: a combination row is parsed when it gives one strength per ingredient ("500 / 125" MG for two ingredients). One strength for several ingredients, or units that could be read two ways, stays in review.
 - Devices are told apart by the size written in the strength cells; without one they stay in review.
+
+## Notes from 2d.R4a (2026-11-24)
+- The client's manufacturer list (legacy code and name) is imported as manufacturer drafts, reviewed like any other. Each draft keeps its legacy code, so the legacy items export can later attach manufacturers by code. Until that export arrives, products stay unverified: the list alone does not say who makes what, and names in product labels are not used to guess.

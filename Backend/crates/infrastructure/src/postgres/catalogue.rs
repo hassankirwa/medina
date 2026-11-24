@@ -1158,6 +1158,36 @@ async fn write_draft(
     })
 }
 
+/// Inserts a draft made by `actor` inside the caller's transaction: duplicate flags on the
+/// new record and its `catalogue.<entity>.created` audit event, as the API's create does.
+pub(super) async fn insert_draft(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    actor: UserId,
+    draft: &CatalogueDraft,
+) -> AppResult<CatalogueRecord> {
+    let org = meta.organization_id;
+    let entity = draft.entity();
+    let id = Uuid::now_v7();
+    if let Some(key) = write_draft(conn, org, actor, id, draft, true).await? {
+        refresh_flags(conn, org, entity, id, &key).await?;
+    }
+    let record = load_locked(conn, org, RecordRef::new(entity, id)).await?;
+    audit_meta(
+        conn,
+        meta,
+        AuditEntry {
+            action: &format!("catalogue.{entity}.created"),
+            object_type: entity.as_str(),
+            object_id: Some(id),
+            reason: None,
+            changes: json!({"after": record}),
+        },
+    )
+    .await?;
+    Ok(record)
+}
+
 // ---------------------------------------------------------------------------
 // Duplicate flags
 // ---------------------------------------------------------------------------
@@ -1505,28 +1535,11 @@ impl CatalogueStore for PgDirectory {
         let actor = user(meta)?;
         let entity = draft.entity();
         let scope = format!("catalogue.{entity}.create");
-        let org = meta.organization_id;
         let mut tx = self.pool.begin().await.map_err(db)?;
         if let Claim::Replay(record) = claim(&mut tx, meta, &scope).await? {
             return Ok(record);
         }
-        let id = Uuid::now_v7();
-        if let Some(key) = write_draft(&mut tx, org, actor, id, draft, true).await? {
-            refresh_flags(&mut tx, org, entity, id, &key).await?;
-        }
-        let record = load_locked(&mut tx, org, RecordRef::new(entity, id)).await?;
-        audit_meta(
-            &mut tx,
-            meta,
-            AuditEntry {
-                action: &format!("catalogue.{entity}.created"),
-                object_type: entity.as_str(),
-                object_id: Some(id),
-                reason: None,
-                changes: json!({"after": record}),
-            },
-        )
-        .await?;
+        let record = insert_draft(&mut tx, meta, actor, draft).await?;
         complete(&mut tx, meta, &scope, &record).await?;
         tx.commit().await.map_err(db)?;
         Ok(record)

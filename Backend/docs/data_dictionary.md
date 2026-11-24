@@ -281,7 +281,23 @@ The latest parse of each staged row. Parsing again (after more mappings are appr
 | candidate | jsonb, nullable | `Candidate` (`kind`: `medicine` with label, ingredients and strengths, dosage form, route, release type; `device` with label and size; `other` with label) |
 | reasons | text[] | Review reason codes, each once. Exactly one of candidate and reasons is set (`import_row_results_one_outcome`). GIN-indexed for filtering |
 
-Review reasons: `blank_row`, `name_missing`, `name_too_long`, `form_unmapped`, `form_needs_review`, `generic_missing`, `ingredient_unreadable` (blank or repeated part, or too long), `strength_missing`, `strength_unreadable`, `unit_unknown`, `unit_ambiguous`, `strength_count_mismatch`, `release_type_in_name`, `device_attributes_missing`.
+Review reasons: `blank_row`, `name_missing`, `name_too_long`, `form_unmapped`, `form_needs_review`, `generic_missing`, `ingredient_unreadable` (blank or repeated part, or too long), `strength_missing`, `strength_unreadable`, `unit_unknown`, `unit_ambiguous`, `strength_count_mismatch`, `release_type_in_name`, `device_attributes_missing`; for manufacturer lists also `code_missing`, `code_repeated` and `name_repeated` (every row sharing a code, ignoring case, or a normalized name goes to review).
 
 ### import_runs.parse_summary
 Added by `20261123000003`: jsonb from the latest parse, `{candidates, in_review, reasons: {code: rows}, unmapped_forms: [{wording, rows}]}`, unmapped wordings most rows first. A parse sets status `parsed`, bumps `version` (parsing takes `expected_version`) and writes audit event `imports.run.parsed` with the counts and how many approved mappings were used.
+
+## Import drafts (increment 2d.R4a)
+Migration `20261124000001_import_drafts.sql`. Adds import kind `manufacturer_list` (columns found by header name: `MANUFACTURER_CODE` or `Code`, and `DESCRIPTION` or `Name`; the free-text country column is not read, since `manufacturers.country_code` takes ISO codes only). Drafting needs `imports.stage` and `catalogue.draft`; the drafts belong to the caller and a second steward approves them as usual. Audit: `catalogue.manufacturer.created` per draft and `imports.run.drafted` with the counts.
+
+### import_runs.draft_summary
+jsonb `{drafted, linked, in_review}` from drafting. A run is drafted once (status `drafted`); its parse results are then fixed.
+
+### import_row_records (append-only)
+Which catalogue record each imported row became. `record_id` has no foreign key, since `entity` says which table it is in.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| run_id, row_number, entity | uuid, int, catalogue_entity | Primary key; FK to `import_rows` |
+| record_id | uuid | The record drafted from the row, or the existing record it was linked to |
+| legacy_code | text, nullable | The source's code (1–64). A code names one drafted record per kind and organization, ignoring case (`import_row_records_legacy_code`), so a later file links the same code to the same record even if renamed |
+| linked_existing | boolean | true when the row matched a record already there: first by legacy code from an earlier import, then by normalized name |

@@ -21,18 +21,22 @@ use crate::error::AppResult;
 pub enum ImportKind {
     /// The client's product list: names, generics, strengths, dosage forms (ADR 0011).
     CatalogueList,
+    /// The legacy manufacturer list: code and name per row (2d.R4a).
+    ManufacturerList,
 }
 
 impl ImportKind {
     pub fn as_str(self) -> &'static str {
         match self {
             ImportKind::CatalogueList => "catalogue_list",
+            ImportKind::ManufacturerList => "manufacturer_list",
         }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "catalogue_list" => Some(ImportKind::CatalogueList),
+            "manufacturer_list" => Some(ImportKind::ManufacturerList),
             _ => None,
         }
     }
@@ -92,6 +96,20 @@ pub struct ImportRun {
     pub created_at: OffsetDateTime,
     /// Counts from the latest parse; absent until parsed.
     pub parse_summary: Option<ParseSummary>,
+    /// Counts from drafting; absent until drafted.
+    pub draft_summary: Option<DraftSummary>,
+}
+
+/// What drafting a run did.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftSummary {
+    /// New catalogue drafts, waiting for submission and a second steward's approval.
+    pub drafted: i64,
+    /// Rows that matched a record already in the catalogue (same legacy code imported
+    /// before, or same name), linked instead of drafted again.
+    pub linked: i64,
+    /// Rows left in review: no candidate.
+    pub in_review: i64,
 }
 
 /// What the latest parse of a run found.
@@ -293,6 +311,19 @@ pub trait ImportStore: Send + Sync {
     /// run's row results, stores the summary, sets status `parsed` and writes audit event
     /// `imports.run.parsed`, in one transaction.
     fn parse_run(
+        &self,
+        meta: &CommandMeta,
+        run: ImportRunId,
+        expected_version: i32,
+    ) -> impl Future<Output = AppResult<ImportRun>> + Send;
+
+    /// Locks the run (`NotFound`, `VersionConflict`) and applies `imports::decide_draft`.
+    /// For each candidate row, in file order: links the record already known by the row's
+    /// legacy code, else the record with the same name, else drafts a new record through the
+    /// catalogue's own rules (duplicate flags and audit included), and records which record
+    /// the row became. Sets status `drafted`, stores the summary and writes audit event
+    /// `imports.run.drafted`, in one transaction.
+    fn draft_run(
         &self,
         meta: &CommandMeta,
         run: ImportRunId,

@@ -12,3 +12,5 @@
 *.swp
 # Confidential client data (never commit)
 /KB/pharmacy_catalog_normalized.csv
+/KB/manufactureres.xls
+/KB/packages.xls

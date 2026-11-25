@@ -12,7 +12,9 @@ use medina_domain::identity::Permission;
 use medina_domain::inventory::{
     InventoryError, PostingKind, StockBucket, check_line, check_reason,
 };
-use medina_domain::shared::ids::{BranchId, PostingId, SkuUomId};
+use std::collections::BTreeMap;
+
+use medina_domain::shared::ids::{BranchId, PostingId, SkuId, SkuUomId};
 
 use crate::catalogue::{convert, invalid_uom, quantity_error};
 use crate::context::CommandMeta;
@@ -22,7 +24,7 @@ use crate::organization::get_branch;
 use crate::ports::catalogue::ApprovedUnit;
 use crate::ports::inventory::{
     BalanceFilter, BalanceKey, BatchRef, InventoryStore, LedgerDifference, NewPosting, Posting,
-    PostingLine, PostingSource, PostingSummary, StockBalance,
+    PostingLine, PostingSource, PostingSummary, SkuStock, StockBalance,
 };
 use crate::ports::store::OrganizationStore;
 
@@ -206,6 +208,32 @@ pub async fn reconcile<S: InventoryStore + OrganizationStore>(
     store
         .ledger_differences(principal.organization_id(), site)
         .await
+}
+
+/// Stock of `skus` at a site, for search and other screens: every SKU asked for is in the
+/// answer, with zero where the site has none. Needs `inventory.stock.read` at the site; a
+/// site outside the caller's branches is not found.
+pub async fn site_stock<S: InventoryStore + OrganizationStore>(
+    store: &S,
+    principal: &Principal,
+    site: BranchId,
+    skus: &[SkuId],
+) -> AppResult<BTreeMap<SkuId, SkuStock>> {
+    readable_site(store, principal, site).await?;
+    let mut stock: BTreeMap<SkuId, SkuStock> =
+        skus.iter().map(|s| (*s, SkuStock::default())).collect();
+    if skus.is_empty() {
+        return Ok(stock);
+    }
+    for (sku, found) in store
+        .sku_stock(principal.organization_id(), site, skus)
+        .await?
+    {
+        if let Some(entry) = stock.get_mut(&sku) {
+            *entry = found;
+        }
+    }
+    Ok(stock)
 }
 
 fn page_limit(limit: Option<u32>) -> AppResult<u32> {
@@ -758,6 +786,14 @@ mod tests {
             _before: Option<i64>,
             _limit: u32,
         ) -> AppResult<Vec<crate::ports::inventory::PostingSummary>> {
+            Ok(Vec::new())
+        }
+        async fn sku_stock(
+            &self,
+            _org: OrganizationId,
+            _site: BranchId,
+            _skus: &[SkuId],
+        ) -> AppResult<Vec<(SkuId, SkuStock)>> {
             Ok(Vec::new())
         }
         async fn ledger_differences(

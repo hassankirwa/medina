@@ -285,7 +285,13 @@ async fn search_finds_approved_products_best_match_first(pool: PgPool) {
     assert_eq!(
         first["skus"],
         json!([{"id": sku["id"], "stock_code": sku["stock_code"],
-                "display_label": sku["display_label"], "base_unit": "capsule"}])
+                "display_label": sku["display_label"], "base_unit": "capsule",
+                "stock": null}])
+    );
+    // No branch asked for: stock is not shown, never as zero.
+    assert_eq!(
+        (&first["available"], &body["branch_id"]),
+        (&Value::Null, &Value::Null)
     );
 
     // A brand, exactly, in any case, before a product that only has the word (whose label

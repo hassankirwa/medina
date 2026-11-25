@@ -1008,7 +1008,7 @@
         "tags": [
           "catalogue"
         ],
-        "summary": "Finds approved products by ATC code, name, source wording, brand or generic name.\nRequires `catalogue.read`. Matches are exact or by prefix only, best first, each saying\nhow it matched; nothing fuzzy is returned. Stock is not included yet.",
+        "summary": "Finds approved products by ATC code, name, source wording, brand or generic name.\nRequires `catalogue.read`. Matches are exact or by prefix only, best first, each saying\nhow it matched; nothing fuzzy is returned. With `branch_id`, each SKU carries its stock\nthere: `available` (sellable now: available bucket, batch not expired at the branch's\ndate) and `on_hand` (every bucket), and each product the sum of its SKUs' `available`.",
         "operationId": "search",
         "parameters": [
           {
@@ -1030,6 +1030,16 @@
               "format": "int32",
               "minimum": 0
             }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "Show each SKU's stock at this branch (needs `inventory.stock.read` there). Usually the\ncaller's working branch.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -1043,6 +1053,17 @@
             }
           },
           "403": {
+            "description": "No `catalogue.read`, or no `inventory.stock.read` at `branch_id`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`branch_id` is not one of the caller's branches",
             "content": {
               "application/json": {
                 "schema": {
@@ -6997,6 +7018,14 @@
             ],
             "example": "J01CA04"
           },
+          "available": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Sum of the SKUs' `available` at the branch searched for; null without a branch."
+          },
           "brand_name": {
             "type": [
               "string",
@@ -7117,12 +7146,20 @@
       },
       "SearchResultsDto": {
         "type": "object",
-        "description": "Search results. Stock and availability are not included: stock is not tracked yet\n(increment 3), and a missing figure is never shown as zero.",
+        "description": "Search results. With `branch_id`, each SKU carries its stock at that branch; without,\nstock is null (never shown as zero).",
         "required": [
           "items",
           "truncated"
         ],
         "properties": {
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The branch whose stock is shown, if one was asked for."
+          },
           "items": {
             "type": "array",
             "items": {
@@ -7153,6 +7190,17 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "stock": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkuStockDto",
+                "description": "Stock at the `branch_id` searched for, in `base_unit`; null when no branch was given."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "stock_code": {
             "type": "string",
@@ -7287,6 +7335,26 @@
           }
         },
         "additionalProperties": false
+      },
+      "SkuStockDto": {
+        "type": "object",
+        "description": "One SKU's stock at the branch searched for, in its base unit.",
+        "required": [
+          "available",
+          "on_hand"
+        ],
+        "properties": {
+          "available": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Can be sold now: `available` stock of batches not expired at the branch's date."
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Everything on hand, in any bucket (quarantine, damaged, expired included)."
+          }
+        }
       },
       "SkuUomDto": {
         "allOf": [

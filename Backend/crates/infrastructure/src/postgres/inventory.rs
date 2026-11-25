@@ -16,7 +16,7 @@ use medina_application::inventory::{
 use medina_application::ports::catalogue::ApprovedUnit;
 use medina_application::ports::inventory::{
     BalanceFilter, BalanceKey, Batch, BatchRef, InventoryStore, LedgerDifference, NewPosting,
-    PostedLine, Posting, PostingSource, PostingSummary, StockBalance,
+    PostedLine, Posting, PostingSource, PostingSummary, SkuStock, StockBalance,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::inventory::{ExpiryPrecision, PostingKind, StockBucket, check_lines};
@@ -971,6 +971,46 @@ impl InventoryStore for PgDirectory {
         .map_err(db)?
         .iter()
         .map(summary_row)
+        .collect()
+    }
+
+    async fn sku_stock(
+        &self,
+        organization: OrganizationId,
+        site: BranchId,
+        skus: &[SkuId],
+    ) -> AppResult<Vec<(SkuId, SkuStock)>> {
+        let ids: Vec<Uuid> = skus.iter().map(|s| s.as_uuid()).collect();
+        // Expiry is judged at the local date of the site, as the posting rules do.
+        sqlx::query(
+            "SELECT s.sku_id,
+                    COALESCE(sum(s.quantity) FILTER (
+                        WHERE s.bucket = 'available'
+                          AND b.expires_on > (now() AT TIME ZONE br.timezone)::date), 0)::bigint
+                        AS available,
+                    sum(s.quantity)::bigint AS on_hand
+             FROM stock_balances s
+             JOIN batches b ON b.id = s.batch_id
+             JOIN branches br ON br.id = s.branch_id
+             WHERE s.organization_id = $1 AND s.branch_id = $2 AND s.sku_id = ANY($3)
+             GROUP BY s.sku_id",
+        )
+        .bind(organization.as_uuid())
+        .bind(site.as_uuid())
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(|r| {
+            Ok((
+                SkuId::from_uuid(r.try_get("sku_id").map_err(db)?),
+                SkuStock {
+                    available: r.try_get("available").map_err(db)?,
+                    on_hand: r.try_get("on_hand").map_err(db)?,
+                },
+            ))
+        })
         .collect()
     }
 

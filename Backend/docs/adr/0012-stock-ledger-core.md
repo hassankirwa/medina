@@ -93,3 +93,8 @@ These are development defaults until BD-09 is decided.
 - **Reversals** need a reason and an `Idempotency-Key`; reversing a reversal is `INVALID_STATE`, a second reversal `ALREADY_REVERSED`.
 - **Reconciliation** lists the site's balances that differ from the sum of their entries (`stock_ledger_differences`, filtered to the site's locations); `balanced` is true when there are none. The ledger sum is a decimal string, as it is not bounded like a balance.
 - Receipts, issues and bucket moves have no route of their own: their workflows (goods receiving, dispatch, quality release) post them.
+
+## Implementation notes (step 3.4, 2026-11-26)
+
+- Product search (`GET /catalogue/search`) takes an optional `branch_id`. Each SKU then carries `available` (what can be sold now: the `available` bucket of batches not expired at the branch's local date, so expired stock drops out the day it expires, before anyone moves it) and `on_hand` (every bucket), and each product the sum of its SKUs' `available`. A SKU without stock there shows zero, which is true now that stock is tracked; without `branch_id` stock is null.
+- Needs `inventory.stock.read` at the branch as well as `catalogue.read`; a branch outside the caller's branches is not found. Lot detail is not shown in search.

@@ -168,6 +168,15 @@ impl StockBalance {
     }
 }
 
+/// One SKU's stock at a site, in base units.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SkuStock {
+    /// Can be sold now: `available` stock of batches not expired at the site's local date.
+    pub available: i64,
+    /// Everything on hand at the site, in any bucket, expired or not.
+    pub on_hand: i64,
+}
+
 /// A balance that differs from the sum of its ledger entries. None exist when all is well.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LedgerDifference {
@@ -222,6 +231,14 @@ pub trait InventoryStore: Send + Sync {
         before: Option<i64>,
         limit: u32,
     ) -> impl Future<Output = AppResult<Vec<PostingSummary>>> + Send;
+
+    /// Stock of each of `skus` at the site; a SKU with no stock there is left out.
+    fn sku_stock(
+        &self,
+        organization: OrganizationId,
+        site: BranchId,
+        skus: &[SkuId],
+    ) -> impl Future<Output = AppResult<Vec<(SkuId, SkuStock)>>> + Send;
 
     /// Balances at the site's locations that differ from their ledger.
     fn ledger_differences(

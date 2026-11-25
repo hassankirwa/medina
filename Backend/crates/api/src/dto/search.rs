@@ -1,6 +1,10 @@
 //! Catalogue search response shapes (increment 2c, reduced).
 
+use std::collections::BTreeMap;
+
+use medina_application::ports::inventory::SkuStock;
 use medina_application::ports::search::{MatchTier, MatchedOn, SearchHit, SearchResults, SkuHit};
+use medina_domain::shared::ids::SkuId;
 use serde::Serialize;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -46,6 +50,17 @@ pub struct SearchSkuDto {
     pub stock_code: String,
     pub display_label: String,
     pub base_unit: String,
+    /// Stock at the `branch_id` searched for, in `base_unit`; null when no branch was given.
+    pub stock: Option<SkuStockDto>,
+}
+
+/// One SKU's stock at the branch searched for, in its base unit.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SkuStockDto {
+    /// Can be sold now: `available` stock of batches not expired at the branch's date.
+    pub available: i64,
+    /// Everything on hand, in any bucket (quarantine, damaged, expired included).
+    pub on_hand: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -74,22 +89,36 @@ pub struct SearchHitDto {
     /// Approved SKUs by stock code. Empty until one is added: products imported from a
     /// list have none yet.
     pub skus: Vec<SearchSkuDto>,
+    /// Sum of the SKUs' `available` at the branch searched for; null without a branch.
+    pub available: Option<i64>,
     pub tier: MatchTierDto,
     pub matched_on: MatchedOnDto,
 }
 
-/// Search results. Stock and availability are not included: stock is not tracked yet
-/// (increment 3), and a missing figure is never shown as zero.
+/// Search results. With `branch_id`, each SKU carries its stock at that branch; without,
+/// stock is null (never shown as zero).
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SearchResultsDto {
+    /// The branch whose stock is shown, if one was asked for.
+    pub branch_id: Option<Uuid>,
     pub items: Vec<SearchHitDto>,
     /// More products matched than `limit`: narrow the query.
     pub truncated: bool,
 }
 
-impl From<SkuHit> for SearchSkuDto {
-    fn from(s: SkuHit) -> Self {
+/// Stock per SKU at the branch searched for.
+pub type StockBySku = BTreeMap<SkuId, SkuStock>;
+
+impl SearchSkuDto {
+    fn new(s: SkuHit, stock: Option<&StockBySku>) -> Self {
         Self {
+            stock: stock.map(|by_sku| {
+                let found = by_sku.get(&s.id).copied().unwrap_or_default();
+                SkuStockDto {
+                    available: found.available,
+                    on_hand: found.on_hand,
+                }
+            }),
             id: s.id.as_uuid(),
             stock_code: s.stock_code.to_string(),
             display_label: s.display_label,
@@ -98,9 +127,19 @@ impl From<SkuHit> for SearchSkuDto {
     }
 }
 
-impl From<SearchHit> for SearchHitDto {
-    fn from(h: SearchHit) -> Self {
+impl SearchHitDto {
+    fn new(h: SearchHit, stock: Option<&StockBySku>) -> Self {
+        let skus: Vec<SearchSkuDto> = h
+            .skus
+            .into_iter()
+            .map(|s| SearchSkuDto::new(s, stock))
+            .collect();
         Self {
+            available: stock.map(|_| {
+                skus.iter()
+                    .filter_map(|s| s.stock.as_ref().map(|st| st.available))
+                    .sum()
+            }),
             product_id: h.product_id.as_uuid(),
             kind: h.kind.as_str().to_owned(),
             display_label: h.display_label,
@@ -113,7 +152,7 @@ impl From<SearchHit> for SearchHitDto {
             dosage_form: h.dosage_form,
             route: h.route,
             release_type: h.release_type,
-            skus: h.skus.into_iter().map(Into::into).collect(),
+            skus,
             tier: match h.tier {
                 MatchTier::AtcCode => MatchTierDto::AtcCode,
                 MatchTier::Exact => MatchTierDto::Exact,
@@ -132,10 +171,16 @@ impl From<SearchHit> for SearchHitDto {
     }
 }
 
-impl From<SearchResults> for SearchResultsDto {
-    fn from(r: SearchResults) -> Self {
+impl SearchResultsDto {
+    /// `stock` is the branch searched for and its stock per SKU, if one was asked for.
+    pub fn new(r: SearchResults, stock: Option<(Uuid, &StockBySku)>) -> Self {
         Self {
-            items: r.items.into_iter().map(Into::into).collect(),
+            branch_id: stock.map(|(branch, _)| branch),
+            items: r
+                .items
+                .into_iter()
+                .map(|h| SearchHitDto::new(h, stock.map(|(_, by_sku)| by_sku)))
+                .collect(),
             truncated: r.truncated,
         }
     }

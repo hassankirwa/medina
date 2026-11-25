@@ -704,3 +704,98 @@ async fn reconciliation_reports_a_balance_changed_around_the_ledger(pool: PgPool
     assert_eq!(status, StatusCode::OK, "{other}");
     assert_eq!(other["balanced"], true);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn search_shows_sellable_stock_at_the_branch_asked_for(pool: PgPool) {
+    let s = Shop::new(pool.clone()).await;
+    // MAIN keeps the latest time zone on earth, so a batch expiring "tomorrow" there is usable.
+    let set_zone = |zone: &'static str| {
+        let pool = pool.clone();
+        let main = s.w.main.id.as_uuid();
+        async move {
+            sqlx::query("UPDATE branches SET timezone = $1 WHERE id = $2")
+                .bind(zone)
+                .bind(main)
+                .execute(&pool)
+                .await
+                .expect("time zone");
+        }
+    };
+    set_zone("Pacific/Pago_Pago").await;
+    let tomorrow: String =
+        sqlx::query_scalar("SELECT ((now() AT TIME ZONE 'Pacific/Pago_Pago')::date + 1)::text")
+            .fetch_one(&pool)
+            .await
+            .expect("date");
+    s.receive("SYN-A", "2099-12", StockBucket::Available, 3)
+        .await;
+    s.receive("SYN-SOON", &tomorrow, StockBucket::Available, 1)
+        .await;
+    s.receive("SYN-Q", "2099-12", StockBucket::Quarantine, 1)
+        .await;
+
+    let search = |user: &TestUser, branch: Option<Uuid>| {
+        let path = match branch {
+            Some(b) => format!("/api/v1/catalogue/search?q=synthetic%20swab&branch_id={b}"),
+            None => "/api/v1/catalogue/search?q=synthetic%20swab".to_owned(),
+        };
+        let token = user.token.clone();
+        let app = s.w.app.clone();
+        async move { Call::get(path).token(&token).send(&app).await }
+    };
+    let main = Some(s.w.main.id.as_uuid());
+    let stock = |body: &Value| {
+        (
+            body["items"][0]["available"].clone(),
+            body["items"][0]["skus"][0]["stock"].clone(),
+        )
+    };
+
+    // Without a branch, stock is not shown at all (never as zero).
+    let (status, body) = search(&s.seller, None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["branch_id"], Value::Null);
+    assert_eq!(stock(&body), (Value::Null, Value::Null));
+
+    // At MAIN: 400 sellable (quarantine excluded), 500 on hand.
+    let (status, body) = search(&s.seller, main).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["branch_id"], json!(main));
+    assert_eq!(
+        stock(&body),
+        (json!(400), json!({"available": 400, "on_hand": 500}))
+    );
+
+    // A day later at MAIN's clock, SYN-SOON has expired: still on hand, no longer sellable,
+    // although nobody has moved it out of `available` yet.
+    set_zone("Pacific/Kiritimati").await;
+    let (_, body) = search(&s.manager, main).await;
+    assert_eq!(
+        stock(&body),
+        (json!(300), json!({"available": 300, "on_hand": 500}))
+    );
+
+    // Another branch with no stock shows zero; a branch the caller cannot see is not found;
+    // a catalogue reader without stock access may search, but not ask for stock.
+    let br_a_manager =
+        s.w.user(
+            "bra.manager@example.test",
+            &["branch_manager"],
+            &[s.w.br_a.id],
+        )
+        .await;
+    let (status, body) = search(&br_a_manager, Some(s.w.br_a.id.as_uuid())).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        stock(&body),
+        (json!(0), json!({"available": 0, "on_hand": 0}))
+    );
+    for branch in [s.w.br_a.id.as_uuid(), s.w.other_branch.id.as_uuid()] {
+        let (status, body) = search(&s.manager, Some(branch)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    }
+    let (status, body) = search(&s.steward, main).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, _) = search(&s.steward, None).await;
+    assert_eq!(status, StatusCode::OK);
+}

@@ -479,6 +479,364 @@
         ]
       }
     },
+    "/api/v1/branches/{branch_id}/stock/adjustments": {
+      "post": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Posts a reasoned correction at the site: each line adds to or takes from one balance\n(any bucket), in the SKU's base unit or an approved unit. Requires\n`inventory.adjust.post` at the site and an `Idempotency-Key`; a retry with the same key\nand body returns the same posting. Stock is taken only from recorded batches, and never\nbelow zero.",
+        "operationId": "adjust",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostingDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The branch, or a location, SKU or batch of a line, is not found in the caller's organization",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INSUFFICIENT_STOCK, BATCH_EXPIRED, BATCH_MISMATCH, UNVERIFIED_SKU or IDEMPOTENCY_CONFLICT, naming the line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED, INVALID_UOM or QUANTITY_PRECISION, naming the field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/branches/{branch_id}/stock/balances": {
+      "get": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "A site's stock on hand by SKU, location, batch and bucket, in base units. Requires\n`inventory.stock.read` at the site; lot numbers and expiry dates also need\n`inventory.batch.read` (otherwise `batch` is null). `usable` is what can be sold:\n`available` stock of a batch not expired at the site's local date.",
+        "operationId": "balances",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sku_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "location_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "bucket",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StockBucketDto"
+            }
+          },
+          {
+            "name": "include_empty",
+            "in": "query",
+            "description": "Also rows at zero (stock that was there and is gone). Default false.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_cursor` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalancePage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The branch does not exist or is outside the caller's branches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/branches/{branch_id}/stock/postings": {
+      "get": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "A site's postings, newest first (by the site's sequence number), without their lines.\nRequires `inventory.stock.read` at the site.",
+        "operationId": "postings",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PostingKindDto"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "`next_before` from the previous page: postings numbered below it.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostingPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/branches/{branch_id}/stock/reconciliation": {
+      "get": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Compares every balance at the site with the sum of its ledger entries. `balanced` is\nfalse only if something wrote around the ledger; report it. Requires\n`inventory.stock.read` at the site.",
+        "operationId": "reconciliation",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReconciliationDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/catalogue/conversions": {
       "get": {
         "tags": [
@@ -2369,6 +2727,144 @@
         ]
       }
     },
+    "/api/v1/stock/postings/{posting_id}": {
+      "get": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "One posting with its lines. Requires `inventory.stock.read` at its site; lot numbers and\nexpiry dates also need `inventory.batch.read`.",
+        "operationId": "posting",
+        "parameters": [
+          {
+            "name": "posting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostingDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or at a site the caller cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/stock/postings/{posting_id}/reverse": {
+      "post": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Posts the exact negation of a posting, with a reason. A posting is reversed at most once,\nand a reversal is never reversed (post an adjustment instead). Requires\n`inventory.adjust.post` at its site and an `Idempotency-Key`.",
+        "operationId": "reverse",
+        "parameters": [
+          {
+            "name": "posting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReversalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PostingDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_REVERSED, INSUFFICIENT_STOCK (the stock it added is gone), BATCH_EXPIRED, INVALID_STATE (a reversal) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A reason is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/users": {
       "get": {
         "tags": [
@@ -2920,6 +3416,97 @@
   },
   "components": {
     "schemas": {
+      "AdjustmentLineRequest": {
+        "type": "object",
+        "description": "One line of an adjustment.",
+        "required": [
+          "location_id",
+          "sku_id",
+          "bucket",
+          "quantity",
+          "unit"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A recorded batch of the SKU. Give this, or `lot_number` and `expiry`."
+          },
+          "bucket": {
+            "$ref": "#/components/schemas/StockBucketDto"
+          },
+          "expiry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`2027-03-31` or `2027-03` (month only). Required with `lot_number`.",
+            "example": "2027-03"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A location of the site, active and not transit."
+          },
+          "lot_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A lot as printed: only for a line that adds stock. Recorded if new.",
+            "example": "SYN-001"
+          },
+          "manufactured_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`2025-03-31`, optional with `lot_number`."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Signed whole quantity of `unit`: positive adds, negative takes. Never 0.",
+            "example": -2
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit": {
+            "type": "string",
+            "description": "The SKU's base unit or one of its approved units.",
+            "example": "strip"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdjustmentRequest": {
+        "type": "object",
+        "description": "A reasoned stock correction at one site (`inventory.adjust.post`).",
+        "required": [
+          "reason",
+          "lines"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdjustmentLineRequest"
+            },
+            "description": "1-500 lines."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why: 1-500 characters, kept with the posting and in the audit trail.",
+            "example": "Two strips found damaged on the shelf"
+          }
+        },
+        "additionalProperties": false
+      },
       "AliasDto": {
         "allOf": [
           {
@@ -3104,6 +3691,94 @@
           }
         }
       },
+      "BalanceDto": {
+        "type": "object",
+        "required": [
+          "location_id",
+          "location_code",
+          "sku_id",
+          "batch_id",
+          "bucket",
+          "quantity",
+          "expired",
+          "usable",
+          "last_posting_id",
+          "updated_at"
+        ],
+        "properties": {
+          "batch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BatchDetailDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bucket": {
+            "$ref": "#/components/schemas/StockBucketDto"
+          },
+          "expired": {
+            "type": "boolean",
+            "description": "The batch has expired at the site's local date."
+          },
+          "last_posting_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "location_code": {
+            "type": "string",
+            "example": "MAIN.STORE"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "On hand, in the SKU's base unit."
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "usable": {
+            "type": "boolean",
+            "description": "Can be sold: `available` and not expired."
+          }
+        }
+      },
+      "BalancePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BalanceDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `after` for the next page; null on the last page."
+          }
+        }
+      },
       "BarcodeDto": {
         "allOf": [
           {
@@ -3191,6 +3866,37 @@
           }
         },
         "additionalProperties": false
+      },
+      "BatchDetailDto": {
+        "type": "object",
+        "description": "Lot and expiry of a batch: shown with `inventory.batch.read` at the site, otherwise null.",
+        "required": [
+          "lot_number",
+          "expires_on",
+          "expiry_precision"
+        ],
+        "properties": {
+          "expires_on": {
+            "type": "string",
+            "description": "The first day the batch may not be used. A month-only expiry is its first day.",
+            "example": "2027-03-01"
+          },
+          "expiry_precision": {
+            "type": "string",
+            "description": "`day` or `month`: how precisely the pack gave the expiry.",
+            "example": "month"
+          },
+          "lot_number": {
+            "type": "string",
+            "example": "SYN-001"
+          },
+          "manufactured_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "BatchReviewDto": {
         "type": "object",
@@ -4763,6 +5469,43 @@
           }
         }
       },
+      "LedgerDifferenceDto": {
+        "type": "object",
+        "required": [
+          "location_id",
+          "sku_id",
+          "batch_id",
+          "bucket",
+          "ledger_quantity",
+          "balance_quantity"
+        ],
+        "properties": {
+          "balance_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bucket": {
+            "$ref": "#/components/schemas/StockBucketDto"
+          },
+          "ledger_quantity": {
+            "type": "string",
+            "description": "Sum of the ledger entries, as a decimal string (it is not bounded like a balance).",
+            "example": "120"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "LeftOutDto": {
         "type": "object",
         "description": "A record a batch step left as it was.",
@@ -5154,6 +5897,263 @@
           }
         }
       },
+      "PostedLineDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "location_id",
+          "sku_id",
+          "batch_id",
+          "bucket",
+          "quantity",
+          "entered_quantity",
+          "entered_unit",
+          "factor_numerator",
+          "factor_denominator"
+        ],
+        "properties": {
+          "batch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BatchDetailDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bucket": {
+            "$ref": "#/components/schemas/StockBucketDto"
+          },
+          "entered_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "As entered, in `entered_unit` (always positive)."
+          },
+          "entered_unit": {
+            "type": "string",
+            "example": "strip"
+          },
+          "factor_denominator": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "factor_numerator": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Base units per entered unit: `factor_numerator / factor_denominator`."
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Signed, in the SKU's base unit: positive added, negative taken."
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_uom_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The approved unit version used; null for the base unit."
+          }
+        }
+      },
+      "PostingDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "branch_id",
+          "site_seq",
+          "kind",
+          "source_type",
+          "source_id",
+          "posted_by",
+          "posted_at",
+          "lines"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PostingKindDto"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PostedLineDto"
+            }
+          },
+          "posted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "posted_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reversed_by_posting_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The reversal of this posting, if it was reversed."
+          },
+          "reverses_posting_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For a reversal: the posting it reverses."
+          },
+          "site_seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The site's number for this posting: 1, 2, 3… without gaps."
+          },
+          "source_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_type": {
+            "type": "string",
+            "example": "stock_adjustment"
+          }
+        }
+      },
+      "PostingKindDto": {
+        "type": "string",
+        "description": "What a posting did.",
+        "enum": [
+          "receipt",
+          "issue",
+          "bucket_move",
+          "adjustment",
+          "reversal"
+        ]
+      },
+      "PostingPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PostingSummaryDto"
+            },
+            "description": "Newest first."
+          },
+          "next_before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Pass as `before` for the next (older) page; null on the last page."
+          }
+        }
+      },
+      "PostingSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "branch_id",
+          "site_seq",
+          "kind",
+          "source_type",
+          "source_id",
+          "posted_by",
+          "posted_at",
+          "line_count"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PostingKindDto"
+          },
+          "line_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "posted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "posted_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reversed_by_posting_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reverses_posting_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "site_seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "source_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_type": {
+            "type": "string"
+          }
+        }
+      },
       "ProductDto": {
         "allOf": [
           {
@@ -5335,6 +6335,35 @@
           "status": {
             "type": "string",
             "description": "`ready` or `not_ready`."
+          }
+        }
+      },
+      "ReconciliationDto": {
+        "type": "object",
+        "required": [
+          "branch_id",
+          "balanced",
+          "differences",
+          "checked_at"
+        ],
+        "properties": {
+          "balanced": {
+            "type": "boolean",
+            "description": "True when every balance equals the sum of its ledger entries."
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "differences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LedgerDifferenceDto"
+            }
           }
         }
       },
@@ -5795,6 +6824,21 @@
           },
           "resolution": {
             "$ref": "#/components/schemas/FlagAnswer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReversalRequest": {
+        "type": "object",
+        "description": "Reverse a posting.",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why: 1-500 characters.",
+            "example": "Posted against the wrong batch"
           }
         },
         "additionalProperties": false
@@ -6410,6 +7454,16 @@
           }
         }
       },
+      "StockBucketDto": {
+        "type": "string",
+        "description": "Physical state of stock. A unit is in exactly one bucket; only `available` stock of an\nunexpired batch can be sold.",
+        "enum": [
+          "available",
+          "quarantine",
+          "damaged",
+          "expired"
+        ]
+      },
       "StrengthDto": {
         "type": "object",
         "description": "`500 mg`, or `250 mg` per `5 ml`. Amounts are decimal strings, kept exactly.",
@@ -6550,6 +7604,10 @@
     {
       "name": "imports",
       "description": "Import files: staging, dosage-form mappings, parsing, drafting and batch review"
+    },
+    {
+      "name": "stock",
+      "description": "Stock ledger: balances, postings and reconciliation per site; reasoned adjustments and reversals"
     }
   ]
 }

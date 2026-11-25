@@ -97,10 +97,86 @@ pub struct Posting {
     pub source: PostingSource,
     pub reason: Option<String>,
     pub reverses: Option<PostingId>,
+    /// The posting that reversed this one, if any (as of reading).
+    #[serde(default)]
+    pub reversed_by: Option<PostingId>,
     pub posted_by: UserId,
     #[serde(with = "time::serde::rfc3339")]
     pub posted_at: OffsetDateTime,
     pub lines: Vec<PostedLine>,
+}
+
+/// A posting without its lines, for the ledger list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostingSummary {
+    pub id: PostingId,
+    pub site: BranchId,
+    pub site_seq: i64,
+    pub kind: PostingKind,
+    pub source: PostingSource,
+    pub reason: Option<String>,
+    pub reverses: Option<PostingId>,
+    pub reversed_by: Option<PostingId>,
+    pub posted_by: UserId,
+    pub posted_at: OffsetDateTime,
+    pub line_count: i64,
+}
+
+/// Which balances of a site to read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BalanceFilter {
+    pub sku: Option<SkuId>,
+    pub location: Option<LocationId>,
+    pub bucket: Option<StockBucket>,
+    /// Also rows whose quantity is zero (stock that was there and is gone).
+    pub include_empty: bool,
+}
+
+/// The key balances are ordered by; a page continues after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BalanceKey {
+    pub sku: SkuId,
+    pub location: LocationId,
+    pub batch: BatchId,
+    pub bucket: StockBucket,
+}
+
+/// Quantity on hand at one location, of one batch, in one bucket.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StockBalance {
+    pub location_id: LocationId,
+    pub location_code: String,
+    pub sku_id: SkuId,
+    pub batch: Batch,
+    pub bucket: StockBucket,
+    /// Base units.
+    pub quantity: i64,
+    /// The batch has expired at the site's local date: not usable, whatever its bucket.
+    pub expired: bool,
+    pub last_posting_id: PostingId,
+    pub updated_at: OffsetDateTime,
+}
+
+impl StockBalance {
+    pub fn key(&self) -> BalanceKey {
+        BalanceKey {
+            sku: self.sku_id,
+            location: self.location_id,
+            batch: self.batch.id,
+            bucket: self.bucket,
+        }
+    }
+}
+
+/// A balance that differs from the sum of its ledger entries. None exist when all is well.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LedgerDifference {
+    pub location_id: LocationId,
+    pub sku_id: SkuId,
+    pub batch_id: BatchId,
+    pub bucket: StockBucket,
+    pub ledger_quantity: i128,
+    pub balance_quantity: i64,
 }
 
 pub trait InventoryStore: Send + Sync {
@@ -125,4 +201,32 @@ pub trait InventoryStore: Send + Sync {
         organization: OrganizationId,
         posting: PostingId,
     ) -> impl Future<Output = AppResult<Option<Posting>>> + Send;
+
+    /// A site's balances ordered by SKU, location, batch and bucket, after `after`; at most
+    /// `limit` rows.
+    fn list_balances(
+        &self,
+        organization: OrganizationId,
+        site: BranchId,
+        filter: &BalanceFilter,
+        after: Option<BalanceKey>,
+        limit: u32,
+    ) -> impl Future<Output = AppResult<Vec<StockBalance>>> + Send;
+
+    /// A site's postings, newest first, numbered below `before` (a site sequence number).
+    fn list_postings(
+        &self,
+        organization: OrganizationId,
+        site: BranchId,
+        kind: Option<PostingKind>,
+        before: Option<i64>,
+        limit: u32,
+    ) -> impl Future<Output = AppResult<Vec<PostingSummary>>> + Send;
+
+    /// Balances at the site's locations that differ from their ledger.
+    fn ledger_differences(
+        &self,
+        organization: OrganizationId,
+        site: BranchId,
+    ) -> impl Future<Output = AppResult<Vec<LedgerDifference>>> + Send;
 }

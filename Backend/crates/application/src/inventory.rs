@@ -12,17 +12,25 @@ use medina_domain::identity::Permission;
 use medina_domain::inventory::{
     InventoryError, PostingKind, StockBucket, check_line, check_reason,
 };
-use medina_domain::shared::ids::{PostingId, SkuUomId};
+use medina_domain::shared::ids::{BranchId, PostingId, SkuUomId};
 
 use crate::catalogue::{convert, invalid_uom, quantity_error};
 use crate::context::CommandMeta;
 use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
+use crate::organization::get_branch;
 use crate::ports::catalogue::ApprovedUnit;
-use crate::ports::inventory::{BatchRef, InventoryStore, NewPosting, Posting};
+use crate::ports::inventory::{
+    BalanceFilter, BalanceKey, BatchRef, InventoryStore, LedgerDifference, NewPosting, Posting,
+    PostingLine, PostingSource, PostingSummary, StockBalance,
+};
+use crate::ports::store::OrganizationStore;
 
 /// The source kind of a reversal (`inventory_postings_reversal_source`).
 pub const REVERSAL_SOURCE: &str = "posting_reversal";
+
+/// The source kind of an adjustment made through the API: each request is its own document.
+pub const ADJUSTMENT_SOURCE: &str = "stock_adjustment";
 
 /// Who may post each kind, at the posting's site.
 pub fn posting_permission(kind: PostingKind) -> Permission {
@@ -47,6 +55,29 @@ pub async fn post_stock<S: InventoryStore>(
     store.post(meta, posting).await
 }
 
+/// Posts a reasoned adjustment at `site` as a document of its own. Needs
+/// `inventory.adjust.post` there. Retries are made safe by the request's idempotency key.
+pub async fn post_adjustment<S: InventoryStore>(
+    store: &S,
+    principal: &Principal,
+    meta: &CommandMeta,
+    site: BranchId,
+    reason: Option<String>,
+    lines: Vec<PostingLine>,
+) -> AppResult<Posting> {
+    let posting = NewPosting {
+        site,
+        kind: PostingKind::Adjustment,
+        source: PostingSource {
+            kind: ADJUSTMENT_SOURCE.into(),
+            id: uuid::Uuid::now_v7(),
+        },
+        reason,
+        lines,
+    };
+    post_stock(store, principal, meta, &posting).await
+}
+
 /// Reverses a posting, once, with a reason. Needs `inventory.adjust.post` at its site.
 pub async fn reverse_posting<S: InventoryStore>(
     store: &S,
@@ -69,6 +100,116 @@ pub async fn get_posting<S: InventoryStore>(
     posting: PostingId,
 ) -> AppResult<Posting> {
     visible(store, principal, posting).await
+}
+
+/// What a reader may see of a site's stock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StockView {
+    /// Lot numbers and expiry dates (`inventory.batch.read`); otherwise only batch ids and
+    /// whether each batch has expired.
+    pub batch_detail: bool,
+}
+
+/// A site the caller can see, with `inventory.stock.read` there. A site outside the
+/// caller's branches is not found.
+async fn readable_site<S: OrganizationStore>(
+    store: &S,
+    principal: &Principal,
+    site: BranchId,
+) -> AppResult<StockView> {
+    get_branch(store, principal, site).await?;
+    principal.require_at(Permission::StockRead, site)?;
+    Ok(StockView {
+        batch_detail: principal.require_at(Permission::BatchRead, site).is_ok(),
+    })
+}
+
+/// What a reader may see of one posting.
+pub fn posting_view(principal: &Principal, posting: &Posting) -> StockView {
+    StockView {
+        batch_detail: principal
+            .require_at(Permission::BatchRead, posting.site)
+            .is_ok(),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BalancePage {
+    pub items: Vec<StockBalance>,
+    /// Continue after this key; absent on the last page.
+    pub next: Option<BalanceKey>,
+    pub view: StockView,
+}
+
+/// A site's balances, by SKU, location, batch and bucket. Needs `inventory.stock.read` at
+/// the site.
+pub async fn list_balances<S: InventoryStore + OrganizationStore>(
+    store: &S,
+    principal: &Principal,
+    site: BranchId,
+    filter: &BalanceFilter,
+    after: Option<BalanceKey>,
+    limit: Option<u32>,
+) -> AppResult<BalancePage> {
+    let view = readable_site(store, principal, site).await?;
+    let limit = page_limit(limit)?;
+    let mut items = store
+        .list_balances(principal.organization_id(), site, filter, after, limit + 1)
+        .await?;
+    let next = if items.len() > limit as usize {
+        items.truncate(limit as usize);
+        items.last().map(StockBalance::key)
+    } else {
+        None
+    };
+    Ok(BalancePage { items, next, view })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostingPage {
+    pub items: Vec<PostingSummary>,
+    /// Pass as `before` for the next (older) page; absent on the last page.
+    pub next_before: Option<i64>,
+}
+
+/// A site's postings, newest first. Needs `inventory.stock.read` at the site.
+pub async fn list_postings<S: InventoryStore + OrganizationStore>(
+    store: &S,
+    principal: &Principal,
+    site: BranchId,
+    kind: Option<PostingKind>,
+    before: Option<i64>,
+    limit: Option<u32>,
+) -> AppResult<PostingPage> {
+    readable_site(store, principal, site).await?;
+    let limit = page_limit(limit)?;
+    let mut items = store
+        .list_postings(principal.organization_id(), site, kind, before, limit + 1)
+        .await?;
+    let next_before = if items.len() > limit as usize {
+        items.truncate(limit as usize);
+        items.last().map(|p| p.site_seq)
+    } else {
+        None
+    };
+    Ok(PostingPage { items, next_before })
+}
+
+/// Balances at a site that differ from the sum of their ledger entries: empty when the
+/// ledger and the balances agree. Needs `inventory.stock.read` at the site.
+pub async fn reconcile<S: InventoryStore + OrganizationStore>(
+    store: &S,
+    principal: &Principal,
+    site: BranchId,
+) -> AppResult<Vec<LedgerDifference>> {
+    readable_site(store, principal, site).await?;
+    store
+        .ledger_differences(principal.organization_id(), site)
+        .await
+}
+
+fn page_limit(limit: Option<u32>) -> AppResult<u32> {
+    crate::context::Page::new(limit, None).map(|p| p.limit)
 }
 
 async fn visible<S: InventoryStore>(
@@ -599,6 +740,33 @@ mod tests {
         ) -> AppResult<Option<Posting>> {
             Ok(self.stored.lock().expect("lock").clone())
         }
+        async fn list_balances(
+            &self,
+            _org: OrganizationId,
+            _site: BranchId,
+            _filter: &crate::ports::inventory::BalanceFilter,
+            _after: Option<crate::ports::inventory::BalanceKey>,
+            _limit: u32,
+        ) -> AppResult<Vec<crate::ports::inventory::StockBalance>> {
+            Ok(Vec::new())
+        }
+        async fn list_postings(
+            &self,
+            _org: OrganizationId,
+            _site: BranchId,
+            _kind: Option<PostingKind>,
+            _before: Option<i64>,
+            _limit: u32,
+        ) -> AppResult<Vec<crate::ports::inventory::PostingSummary>> {
+            Ok(Vec::new())
+        }
+        async fn ledger_differences(
+            &self,
+            _org: OrganizationId,
+            _site: BranchId,
+        ) -> AppResult<Vec<crate::ports::inventory::LedgerDifference>> {
+            Ok(Vec::new())
+        }
     }
 
     fn sample(site: BranchId) -> Posting {
@@ -613,6 +781,7 @@ mod tests {
             },
             reason: None,
             reverses: None,
+            reversed_by: None,
             posted_by: UserId::new(),
             posted_at: OffsetDateTime::now_utc(),
             lines: Vec::new(),

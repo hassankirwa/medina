@@ -25,8 +25,8 @@ Every stock change is a **posting** of one site, with its lines (**entries**) pe
 | --- | --- | --- |
 | 3.1 | Migration `stock_ledger`: tables, balance trigger, immutability, posting-rule trigger, site sequences, reconciliation function; schema tests | done 2026-11-25: 9 schema tests; 27 mutations, all fail a test |
 | 3.2 | Domain (buckets, kinds, lot and expiry, posting rules) and the posting service (application + Postgres): units, batches, eligibility, idempotency, audit | done 2026-11-25: 6 domain, 6 application and 6 Postgres tests; 24 mutations of the posting service, 20 fail a test (4 survivors explained in the status work log) |
-| 3.3 | API: balances, postings, reconciliation; adjustments and reversals | next |
-| 3.4 | Stock status in product search (available per site, expired excluded) | planned |
+| 3.3 | API: balances, postings, reconciliation; adjustments and reversals | done 2026-11-26: 3 HTTP tests, 3 API unit tests; 22 mutations of the stock API, all fail a test (2 after adding the tests they showed were missing) |
+| 3.4 | Stock status in product search (available per site, expired excluded) | next |
 
 ## Gate (core)
 

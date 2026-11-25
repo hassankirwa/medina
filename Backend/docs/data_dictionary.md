@@ -392,6 +392,8 @@ Migration `20261126000001_stock_ledger.sql`; decisions in ADR 0012. Quantities a
 
 Written only by the posting service (step 3.2, `postgres/inventory.rs`): batches are recorded by the first posting that adds stock of a lot; each posting writes the audit event `inventory.posting.posted` or `inventory.posting.reversed` (object type `inventory_posting`); idempotency scopes are `inventory.post` and `inventory.reverse`.
 
+Read through the stock API (step 3.3, `routes/stock.rs`): balances per site with `expired` computed at the site's local date and `usable` (`available` and not expired); lot numbers and expiry dates only with `inventory.batch.read`; postings without their lines in the list, newest first by `site_seq`; reconciliation filters `stock_ledger_differences` to the site's locations. Adjustments made through the API have source type `stock_adjustment` and a new source id per request.
+
 ### batches
 | Column | Type | Meaning |
 | --- | --- | --- |

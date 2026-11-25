@@ -15,7 +15,8 @@ use medina_application::inventory::{
 };
 use medina_application::ports::catalogue::ApprovedUnit;
 use medina_application::ports::inventory::{
-    Batch, BatchRef, InventoryStore, NewPosting, PostedLine, Posting, PostingSource,
+    BalanceFilter, BalanceKey, Batch, BatchRef, InventoryStore, LedgerDifference, NewPosting,
+    PostedLine, Posting, PostingSource, PostingSummary, StockBalance,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::inventory::{ExpiryPrecision, PostingKind, StockBucket, check_lines};
@@ -106,9 +107,11 @@ async fn load_posting(
     id: PostingId,
 ) -> AppResult<Option<Posting>> {
     let Some(row) = sqlx::query(
-        "SELECT id, branch_id, site_seq, kind::text AS kind, source_type, source_id, reason,
-                reverses_posting_id, posted_by, posted_at
-         FROM inventory_postings WHERE organization_id = $1 AND id = $2",
+        "SELECT p.id, p.branch_id, p.site_seq, p.kind::text AS kind, p.source_type, p.source_id,
+                p.reason, p.reverses_posting_id, p.posted_by, p.posted_at,
+                (SELECT r.id FROM inventory_postings r WHERE r.reverses_posting_id = p.id)
+                    AS reversed_by
+         FROM inventory_postings p WHERE p.organization_id = $1 AND p.id = $2",
     )
     .bind(org.as_uuid())
     .bind(id.as_uuid())
@@ -166,10 +169,56 @@ async fn load_posting(
             .try_get::<Option<Uuid>, _>("reverses_posting_id")
             .map_err(db)?
             .map(PostingId::from_uuid),
+        reversed_by: row
+            .try_get::<Option<Uuid>, _>("reversed_by")
+            .map_err(db)?
+            .map(PostingId::from_uuid),
         posted_by: UserId::from_uuid(row.try_get("posted_by").map_err(db)?),
         posted_at: row.try_get("posted_at").map_err(db)?,
         lines,
     }))
+}
+
+fn summary_row(row: &PgRow) -> AppResult<PostingSummary> {
+    let kind: String = row.try_get("kind").map_err(db)?;
+    let id = |column: &str| -> AppResult<Option<PostingId>> {
+        Ok(row
+            .try_get::<Option<Uuid>, _>(column)
+            .map_err(db)?
+            .map(PostingId::from_uuid))
+    };
+    Ok(PostingSummary {
+        id: PostingId::from_uuid(row.try_get("id").map_err(db)?),
+        site: BranchId::from_uuid(row.try_get("branch_id").map_err(db)?),
+        site_seq: row.try_get("site_seq").map_err(db)?,
+        kind: stored(&kind)?,
+        source: PostingSource {
+            kind: row.try_get("source_type").map_err(db)?,
+            id: row.try_get("source_id").map_err(db)?,
+        },
+        reason: row.try_get("reason").map_err(db)?,
+        reverses: id("reverses_posting_id")?,
+        reversed_by: id("reversed_by")?,
+        posted_by: UserId::from_uuid(row.try_get("posted_by").map_err(db)?),
+        posted_at: row.try_get("posted_at").map_err(db)?,
+        line_count: row.try_get("line_count").map_err(db)?,
+    })
+}
+
+fn balance_row(row: &PgRow) -> AppResult<StockBalance> {
+    let bucket: String = row.try_get("bucket").map_err(db)?;
+    let batch = batch_row(row)?;
+    Ok(StockBalance {
+        location_id: LocationId::from_uuid(row.try_get("location_id").map_err(db)?),
+        location_code: row.try_get("location_code").map_err(db)?,
+        sku_id: batch.sku_id,
+        batch,
+        bucket: stored(&bucket)?,
+        quantity: row.try_get("quantity").map_err(db)?,
+        expired: row.try_get("expired").map_err(db)?,
+        last_posting_id: PostingId::from_uuid(row.try_get("last_posting_id").map_err(db)?),
+        updated_at: row.try_get("updated_at").map_err(db)?,
+    })
 }
 
 /// The site must be an active branch of the organization.
@@ -840,5 +889,122 @@ impl InventoryStore for PgDirectory {
     ) -> AppResult<Option<Posting>> {
         let mut conn = self.pool.acquire().await.map_err(db)?;
         load_posting(&mut conn, organization, posting).await
+    }
+
+    async fn list_balances(
+        &self,
+        organization: OrganizationId,
+        site: BranchId,
+        filter: &BalanceFilter,
+        after: Option<BalanceKey>,
+        limit: u32,
+    ) -> AppResult<Vec<StockBalance>> {
+        // Expiry is judged at the local date of the site, as the posting rules do.
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT s.location_id, l.code AS location_code, s.bucket::text AS bucket, s.quantity,
+                    s.last_posting_id, s.updated_at,
+                    b.expires_on <= (now() AT TIME ZONE br.timezone)::date AS expired,
+                    {BATCH_COLUMNS}
+             FROM stock_balances s
+             JOIN locations l ON l.id = s.location_id
+             JOIN batches b ON b.id = s.batch_id
+             JOIN branches br ON br.id = s.branch_id
+             WHERE s.organization_id = $1 AND s.branch_id = $2
+               AND ($3::uuid IS NULL OR s.sku_id = $3)
+               AND ($4::uuid IS NULL OR s.location_id = $4)
+               AND ($5::stock_bucket IS NULL OR s.bucket = $5::stock_bucket)
+               AND ($6 OR s.quantity <> 0)
+               AND ($7::uuid IS NULL
+                    OR (s.sku_id, s.location_id, s.batch_id, s.bucket)
+                       > ($7, $8, $9, $10::stock_bucket))
+             ORDER BY s.sku_id, s.location_id, s.batch_id, s.bucket
+             LIMIT $11"
+        )))
+        .bind(organization.as_uuid())
+        .bind(site.as_uuid())
+        .bind(filter.sku.map(|s| s.as_uuid()))
+        .bind(filter.location.map(|l| l.as_uuid()))
+        .bind(filter.bucket.map(|b| b.as_str().to_owned()))
+        .bind(filter.include_empty)
+        .bind(after.map(|k| k.sku.as_uuid()))
+        .bind(after.map(|k| k.location.as_uuid()))
+        .bind(after.map(|k| k.batch.as_uuid()))
+        .bind(after.map(|k| k.bucket.as_str().to_owned()))
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(balance_row)
+        .collect()
+    }
+
+    async fn list_postings(
+        &self,
+        organization: OrganizationId,
+        site: BranchId,
+        kind: Option<PostingKind>,
+        before: Option<i64>,
+        limit: u32,
+    ) -> AppResult<Vec<PostingSummary>> {
+        sqlx::query(
+            "SELECT p.id, p.branch_id, p.site_seq, p.kind::text AS kind, p.source_type,
+                    p.source_id, p.reason, p.reverses_posting_id, p.posted_by, p.posted_at,
+                    (SELECT r.id FROM inventory_postings r WHERE r.reverses_posting_id = p.id)
+                        AS reversed_by,
+                    (SELECT count(*) FROM inventory_entries e WHERE e.posting_id = p.id)
+                        AS line_count
+             FROM inventory_postings p
+             WHERE p.organization_id = $1 AND p.branch_id = $2
+               AND ($3::posting_kind IS NULL OR p.kind = $3::posting_kind)
+               AND ($4::bigint IS NULL OR p.site_seq < $4)
+             ORDER BY p.site_seq DESC
+             LIMIT $5",
+        )
+        .bind(organization.as_uuid())
+        .bind(site.as_uuid())
+        .bind(kind.map(|k| k.as_str().to_owned()))
+        .bind(before)
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(summary_row)
+        .collect()
+    }
+
+    async fn ledger_differences(
+        &self,
+        organization: OrganizationId,
+        site: BranchId,
+    ) -> AppResult<Vec<LedgerDifference>> {
+        sqlx::query(
+            "SELECT d.location_id, d.sku_id, d.batch_id, d.bucket::text AS bucket,
+                    d.ledger_quantity::text AS ledger_quantity, d.balance_quantity
+             FROM stock_ledger_differences($1) d
+             JOIN locations l ON l.id = d.location_id
+             WHERE l.organization_id = $1 AND l.branch_id = $2
+             ORDER BY d.sku_id, d.location_id, d.batch_id, d.bucket",
+        )
+        .bind(organization.as_uuid())
+        .bind(site.as_uuid())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(|r| {
+            let bucket: String = r.try_get("bucket").map_err(db)?;
+            let ledger: String = r.try_get("ledger_quantity").map_err(db)?;
+            Ok(LedgerDifference {
+                location_id: LocationId::from_uuid(r.try_get("location_id").map_err(db)?),
+                sku_id: SkuId::from_uuid(r.try_get("sku_id").map_err(db)?),
+                batch_id: BatchId::from_uuid(r.try_get("batch_id").map_err(db)?),
+                bucket: stored(&bucket)?,
+                ledger_quantity: stored(&ledger)?,
+                balance_quantity: r.try_get("balance_quantity").map_err(db)?,
+            })
+        })
+        .collect()
     }
 }

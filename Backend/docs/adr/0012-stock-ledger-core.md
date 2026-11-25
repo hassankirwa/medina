@@ -1,0 +1,77 @@
+# ADR 0012: Stock ledger core
+
+Status: accepted for development (2026-11-25, Braison). Implements the core of increment 3 for the 5 Dec prototype (BD-31). Follows PRD §8 and the Agent Instructions §6–7. Depends on ADR 0006 (site ownership) and ADR 0010 (units and conversions).
+
+## Context
+
+Stock must be correct before anything is sold from it. The PRD's rules: the posted journal is the authority, balances are a projection kept in the same transaction, posted entries are never edited, internal stock is never negative, buckets are mutually exclusive, a retry never posts twice, scope is enforced everywhere. ADR 0006 adds that every stock change belongs to exactly one site and carries a per-site sequence from day one.
+
+For the prototype, stock enters only through goods receiving (increment 7) and is shown in search (BD-31). Valuation (BD-07), reservations, transfers, counts and opening balances (BD-01) are later.
+
+## Decisions
+
+### 1. Tables
+
+| Table | What it holds | Changes |
+| --- | --- | --- |
+| `batches` | One manufacturer lot of one SKU: lot number as written, a comparison key, expiry, optional manufacture date | Never updated or deleted |
+| `inventory_postings` | One posted stock change: site, per-site sequence, kind, source document, reason, who, when; a reversal names the posting it reverses | Never updated or deleted |
+| `inventory_entries` | The lines: signed base quantity by SKU, batch, location and bucket, with the entered quantity, unit and conversion snapshot | Never updated or deleted |
+| `stock_balances` | Quantity on hand by location, SKU, batch and bucket | Only by the database, from entries |
+| `site_posting_sequences` | The last sequence number per site | Only by the posting service |
+
+### 2. The database keeps the balances
+
+An `AFTER INSERT` trigger on `inventory_entries` adds each entry's quantity to its balance row (creating it when missing). Balances refuse direct writes, and `quantity >= 0` is a check constraint (`stock_balances_not_negative`). So:
+- a posting and its balances commit together or not at all;
+- no code path, script or future worker can change a balance without a ledger entry;
+- two concurrent issues against the same balance are serialized by its row lock, and the second one fails the check instead of going negative (`INSUFFICIENT_STOCK`).
+
+The posting service inserts a posting's entries sorted by balance key (location, SKU, batch, bucket), so two postings touching the same balances lock them in the same order and cannot deadlock each other.
+
+### 3. Posting kinds and their rules
+
+| Kind | Entries | Permission (at the posting's site) | Used by |
+| --- | --- | --- | --- |
+| `receipt` | All positive, into `available` or `quarantine` | `inventory.receive.post` | Goods receiving (increment 7) |
+| `issue` | All negative, from `available`, batch not expired | `inventory.issue.post` | Sales dispatch (increment 6) |
+| `bucket_move` | Per location, SKU and batch the entries sum to zero; nothing enters `available` from an expired batch | `inventory.quality.release` | Quality release and blocking (increment 7) |
+| `adjustment` | Any sign; a reason is required | `inventory.adjust.post` | Corrections, until counts (increment 8) |
+| `reversal` | Exactly the negation of one earlier posting at the same site; a reason is required; a posting is reversed at most once, and a reversal is never reversed | `inventory.adjust.post` | Correcting a posting |
+
+These rules are checked by the posting service, and again by a deferred constraint trigger when the transaction commits, so a posting that breaks them cannot be committed by any path.
+
+Opening balances (BD-01) and transfers (increment 8) are not posting kinds yet; they will be added by later migrations.
+
+### 4. Source documents and retries
+
+Every posting names its source document (`source_type`, `source_id`), unique per organization: the same document can never be posted twice, whatever the caller does. A request may also carry an `Idempotency-Key` (the increment 1 table): a retry with the same key and body returns the original posting; a different body returns `IDEMPOTENCY_CONFLICT`. A reversal's source is the reversed posting, which makes "reversed at most once" a unique constraint.
+
+### 5. Site ownership (ADR 0006)
+
+A posting belongs to one site (`branch_id`). Every entry's location must belong to that site; this is a composite foreign key `(organization_id, branch_id, location_id)`, not only an application filter. Each posting gets the next number of its site's sequence (`site_seq`), assigned in the posting's transaction, so a site's postings have a gap-free total order for sync. All sites are hosted at the hub for now; when a site moves to its own node, the hub stops accepting its postings (ADR 0006 handover), which is a later change.
+
+### 6. Units and conversion
+
+An entry stores what was entered (whole quantity, unit code, the `sku_uoms` version used or none for the base unit) and the factor used (`numerator / denominator`). A check constraint holds `|quantity| × denominator = entered_quantity × numerator`, so the base quantity can never disagree with what was entered. Only approved unit versions are used; the conversion must be exact (ADR 0010).
+
+### 7. Batches and expiry (BD-09 still open: development default)
+
+- A batch is one lot of one SKU. The lot number is kept as written; its key (trimmed, upper case, runs of spaces as one) is unique per SKU: " ab  123" and "AB 123" are the same lot, "AB 123" and "AB123" are not (nothing is guessed about what a printed lot meant).
+- Expiry is required, with a precision: `day` (a full date) or `month` (month and year only, as many packs print it). A month-only expiry is stored as the **first** day of that month: the conservative reading, so stock is never treated as usable after it might have expired. The original precision is kept.
+- A batch is usable while the site's local date (branch time zone) is **before** its expiry date. Availability excludes expired batches immediately, even if their stock has not been moved to the `expired` bucket yet.
+- The same lot arriving with a different expiry is refused (`BATCH_MISMATCH`), never silently merged.
+
+These are development defaults until BD-09 is decided.
+
+### 8. Not in the core
+
+- **Cost.** No cost fields: valuation is excluded from the prototype (BD-31) and the costing method is open (BD-07). A later migration adds cost layers; nothing here claims a value.
+- **Reservations**, available-to-promise minus reservations (increment 5).
+- **Transfers and transit** (increment 8), **counts** (increment 8), **opening balances** (BD-01).
+
+## Consequences
+
+- Stock correctness is held by the database (triggers and constraints), with the posting service giving clear errors first.
+- Every later workflow (receiving, dispatch, transfers, counts) posts through the same service and inherits these guarantees.
+- The site sequence serializes postings within one site. At Medina's volumes this is acceptable, and it is the order sync needs.

@@ -386,3 +386,55 @@ Migration `20261125000001_catalogue_search.sql`. Search for the 5 Dec prototype:
 | `words` | `words` | Every word of `q` starts a word of those names together, in any order; a number word must end where the query's does |
 
 Ordered by tier, then label, then ID. Each hit: product ID, kind, label, source wording, ATC code, manufacturer name (`null` and `manufacturer_verified: false` while not verified), brand name, active ingredients, dosage form, route, release type, and the product's approved SKUs (empty for imported products until one is added). `truncated: true` when more matched than `limit`. No stock or price: stock is not tracked yet (increment 3), and the response leaves it out rather than show zero.
+
+## Stock ledger (increment 3, core)
+Migration `20261126000001_stock_ledger.sql`; decisions in ADR 0012. Quantities are whole base units of the SKU (`bigint`). Buckets (`stock_bucket`): `available`, `quarantine`, `damaged`, `expired`, mutually exclusive. No cost or value fields yet (BD-07).
+
+### batches
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, sku_id | uuid | One lot of one SKU (composite FK to `skus`) |
+| lot_number | text | As printed (1–100 characters) |
+| lot_key | text | Generated: `batch_lot_key(lot_number)`, trimmed, upper case, runs of spaces as one. Unique per SKU (`batches_one_lot_per_sku`) |
+| expires_on | date | Expiry. A month-only expiry is the first day of that month (`batches_month_expiry_first_day`); development default until BD-09 |
+| expiry_precision | `day` / `month` | How the expiry was given |
+| manufactured_on | date | Optional; before expiry |
+| created_by, created_at | | Who recorded it, when |
+
+Never updated or deleted (`batches_fixed`). A batch is usable while the site's local date (branch time zone) is before `expires_on` (`batch_expired(batch, site)`).
+
+### inventory_postings (append-only)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| branch_id | uuid | The site owning every location the posting touches (ADR 0006) |
+| site_seq | bigint | The site's next number, assigned by the database (trigger `inventory_postings_number`); unique per site, no gaps |
+| kind | `posting_kind` | `receipt`, `issue`, `bucket_move`, `adjustment`, `reversal` |
+| source_type, source_id | text, uuid | The document posted; unique per organization (`inventory_postings_source_once`): a document posts once. A reversal's source is `posting_reversal` and the reversed posting |
+| reason | text | Required for adjustments and reversals |
+| reverses_posting_id | uuid | Reversals only; same site; unique (`inventory_postings_reversed_once`) |
+| posted_by, session_id, request_id, posted_at | | Who posted, from which session and request, when |
+
+### inventory_entries (append-only)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| posting_id, line_no | uuid, smallint | Line 1–500 of a posting; one line per balance key per posting |
+| organization_id, branch_id | uuid | Same site as the posting (composite FK) |
+| location_id | uuid | A location of that site (composite FK `(organization_id, branch_id, location_id)`) |
+| sku_id, batch_id | uuid | The batch is of that SKU (composite FK) |
+| bucket | `stock_bucket` | |
+| quantity | bigint | Signed base units, never 0 |
+| entered_quantity, entered_unit | bigint, text | What was entered (whole, positive) |
+| sku_uom_id | uuid | The unit version used, of the same SKU; `NULL` for the base unit (factor 1/1) |
+| factor_numerator, factor_denominator | integer | Snapshot of the factor: `|quantity| × denominator = entered_quantity × numerator` (`inventory_entries_exact_conversion`) |
+
+Entries can be added only in the transaction that inserted their posting, as its latest posting (`inventory_entries_with_posting`).
+
+### stock_balances (projection)
+Quantity per `(organization_id, location_id, sku_id, batch_id, bucket)`, with `branch_id`, `last_posting_id`, `updated_at`. Kept by trigger `inventory_entries_apply` from each entry: an addition creates or increases the row; a withdrawal needs the row and may not take it below zero (`stock_balances_not_negative`), which also serializes concurrent postings on one balance. Rows at zero stay. Direct writes are refused (`stock_ledger_projection`), as for `site_posting_sequences` (last number per site).
+
+### Posting rules
+Checked by the deferred constraint trigger `inventory_postings_rules` when the transaction commits: at least one entry; a receipt only adds, to `available` or `quarantine`; an issue only takes, from `available`; a bucket move sums to zero per location, SKU and batch; a reversal is the exact negation of the posting it reverses and is not itself reversed; nothing is issued, or added to `available`, from a batch that has expired at the site.
+
+### stock_ledger_differences(organization)
+Every balance key whose ledger sum differs from its balance; empty when the ledger and balances agree.

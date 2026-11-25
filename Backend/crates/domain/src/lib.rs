@@ -2,6 +2,7 @@
 
 pub mod catalogue;
 pub mod identity;
+pub mod inventory;
 pub mod organization;
 pub mod platform;
 pub mod shared;

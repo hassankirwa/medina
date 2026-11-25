@@ -390,6 +390,8 @@ Ordered by tier, then label, then ID. Each hit: product ID, kind, label, source 
 ## Stock ledger (increment 3, core)
 Migration `20261126000001_stock_ledger.sql`; decisions in ADR 0012. Quantities are whole base units of the SKU (`bigint`). Buckets (`stock_bucket`): `available`, `quarantine`, `damaged`, `expired`, mutually exclusive. No cost or value fields yet (BD-07).
 
+Written only by the posting service (step 3.2, `postgres/inventory.rs`): batches are recorded by the first posting that adds stock of a lot; each posting writes the audit event `inventory.posting.posted` or `inventory.posting.reversed` (object type `inventory_posting`); idempotency scopes are `inventory.post` and `inventory.reverse`.
+
 ### batches
 | Column | Type | Meaning |
 | --- | --- | --- |

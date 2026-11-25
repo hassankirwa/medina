@@ -8,6 +8,7 @@ pub mod error;
 pub mod health;
 pub mod identity;
 pub mod imports;
+pub mod inventory;
 pub mod jobs;
 pub mod organization;
 pub mod ports;

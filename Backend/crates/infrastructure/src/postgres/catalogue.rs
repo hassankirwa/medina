@@ -1623,6 +1623,33 @@ async fn retire_superseded_unit(
 // Port
 // ---------------------------------------------------------------------------
 
+/// The approved version of `unit` for `sku`, if there is one (at most one is approved).
+pub(crate) async fn approved_uom(
+    conn: &mut PgConnection,
+    organization: OrganizationId,
+    sku: SkuId,
+    unit: &str,
+) -> AppResult<Option<SkuUom>> {
+    let entity = CatalogueEntity::SkuUom;
+    let row = sqlx::query(AssertSqlSafe(format!(
+        "SELECT {}, {STATE_COLUMNS} FROM sku_uoms
+         WHERE organization_id = $1 AND sku_id = $2 AND unit_code = $3
+           AND status = 'approved'",
+        columns(entity)
+    )))
+    .bind(organization.as_uuid())
+    .bind(sku.as_uuid())
+    .bind(unit)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    match row.map(|r| record_row(entity, &r)).transpose()? {
+        Some(CatalogueRecord::SkuUom(uom)) => Ok(Some(uom)),
+        Some(_) => Err(AppError::internal("a sku_uoms row read as another kind")),
+        None => Ok(None),
+    }
+}
+
 impl CatalogueStore for PgDirectory {
     async fn create_draft(
         &self,
@@ -1789,25 +1816,9 @@ impl CatalogueStore for PgDirectory {
         let Some(base_unit) = base_unit else {
             return Ok(None);
         };
-        let entity = CatalogueEntity::SkuUom;
-        let row = sqlx::query(AssertSqlSafe(format!(
-            "SELECT {}, {STATE_COLUMNS} FROM sku_uoms
-             WHERE organization_id = $1 AND sku_id = $2 AND unit_code = $3
-               AND status = 'approved'",
-            columns(entity)
-        )))
-        .bind(organization.as_uuid())
-        .bind(sku.as_uuid())
-        .bind(unit.as_str())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
+        let uom = approved_uom(&mut tx, organization, sku, unit.as_str()).await?;
         tx.commit().await.map_err(db)?;
-        match row.map(|r| record_row(entity, &r)).transpose()? {
-            Some(CatalogueRecord::SkuUom(uom)) => Ok(Some(ApprovedUnit { base_unit, uom })),
-            Some(_) => Err(AppError::internal("a sku_uoms row read as another kind")),
-            None => Ok(None),
-        }
+        Ok(uom.map(|uom| ApprovedUnit { base_unit, uom }))
     }
 
     async fn list_duplicate_flags(

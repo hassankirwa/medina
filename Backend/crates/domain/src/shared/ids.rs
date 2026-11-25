@@ -128,3 +128,12 @@ mod tests {
         assert_eq!(JobId::from_uuid(id.as_uuid()), id);
     }
 }
+
+typed_id!(
+    /// One manufacturer lot of one SKU (increment 3).
+    BatchId
+);
+typed_id!(
+    /// One posted stock change (increment 3).
+    PostingId
+);

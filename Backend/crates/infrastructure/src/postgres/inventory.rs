@@ -1,0 +1,844 @@
+//! Stock ledger store (increment 3, ADR 0012): the one posting service.
+//!
+//! Each command is one transaction: claim the idempotency key, lock the source document,
+//! read and check locations, SKUs, units and batches, post, lock the balances it takes from in
+//! key order and check them, write the entries (the database updates the balances), audit,
+//! and store the result. The migration re-checks every rule.
+
+use std::collections::{BTreeMap, HashMap};
+
+use medina_application::context::CommandMeta;
+use medina_application::inventory::{
+    LineFactor, REVERSAL_SOURCE, already_reversed, batch_expired, batch_mismatch,
+    insufficient_stock, line_factor, line_field, signed_base, source_already_posted,
+    unverified_sku,
+};
+use medina_application::ports::catalogue::ApprovedUnit;
+use medina_application::ports::inventory::{
+    Batch, BatchRef, InventoryStore, NewPosting, PostedLine, Posting, PostingSource,
+};
+use medina_application::{AppError, AppResult};
+use medina_domain::inventory::{ExpiryPrecision, PostingKind, StockBucket, check_lines};
+use medina_domain::shared::ids::{
+    BatchId, BranchId, LocationId, OrganizationId, PostingId, SkuId, SkuUomId, UserId,
+};
+use serde_json::json;
+use sqlx::postgres::PgRow;
+use sqlx::{PgConnection, Row};
+use time::Date;
+use uuid::Uuid;
+
+use super::PgDirectory;
+use super::catalogue::approved_uom;
+use super::support::{AuditEntry, Claim, audit_meta, claim, complete, constraint, db};
+
+const POST_SCOPE: &str = "inventory.post";
+const REVERSE_SCOPE: &str = "inventory.reverse";
+
+/// One line after reading the database: everything an entry needs.
+#[derive(Debug, Clone)]
+struct Resolved {
+    index: usize,
+    location: LocationId,
+    sku: SkuId,
+    /// `None` only when checking a retry against a lot that was never recorded.
+    batch: Option<BatchId>,
+    bucket: StockBucket,
+    quantity: i64,
+    entered_quantity: i64,
+    entered_unit: String,
+    factor: LineFactor,
+}
+
+fn stored<T: std::str::FromStr>(text: &str) -> AppResult<T>
+where
+    T::Err: std::fmt::Display,
+{
+    text.parse()
+        .map_err(|e| AppError::internal(format!("stored ledger data is invalid: {e}")))
+}
+
+/// Errors the database raises for ledger rules, as callers should see them.
+fn ledger_error(e: sqlx::Error) -> AppError {
+    match constraint(&e) {
+        Some((_, name)) if name == "stock_balances_not_negative" => AppError::Precondition {
+            code: "INSUFFICIENT_STOCK",
+            message: "not enough stock for this posting".into(),
+        },
+        _ => db(e),
+    }
+}
+
+/// Serializes commands on one source document (organization, kind, id).
+async fn lock_source(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    kind: &str,
+    id: Uuid,
+) -> AppResult<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("inventory_source:{org}:{kind}:{id}"))
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    Ok(())
+}
+
+fn batch_row(row: &PgRow) -> AppResult<Batch> {
+    let precision: String = row.try_get("expiry_precision").map_err(db)?;
+    Ok(Batch {
+        id: BatchId::from_uuid(row.try_get("batch_id").map_err(db)?),
+        sku_id: SkuId::from_uuid(row.try_get("sku_id").map_err(db)?),
+        lot_number: row.try_get("lot_number").map_err(db)?,
+        expires_on: row.try_get("expires_on").map_err(db)?,
+        expiry_precision: stored::<ExpiryPrecision>(&precision)?,
+        manufactured_on: row.try_get("manufactured_on").map_err(db)?,
+    })
+}
+
+const BATCH_COLUMNS: &str = "b.id AS batch_id, b.sku_id, b.lot_number, b.expires_on, \
+     b.expiry_precision::text AS expiry_precision, b.manufactured_on";
+
+/// A posting with its lines, as stored.
+async fn load_posting(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    id: PostingId,
+) -> AppResult<Option<Posting>> {
+    let Some(row) = sqlx::query(
+        "SELECT id, branch_id, site_seq, kind::text AS kind, source_type, source_id, reason,
+                reverses_posting_id, posted_by, posted_at
+         FROM inventory_postings WHERE organization_id = $1 AND id = $2",
+    )
+    .bind(org.as_uuid())
+    .bind(id.as_uuid())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?
+    else {
+        return Ok(None);
+    };
+    let lines = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT e.line_no, e.location_id, e.bucket::text AS bucket, e.quantity,
+                e.entered_quantity, e.entered_unit, e.sku_uom_id, e.factor_numerator,
+                e.factor_denominator, {BATCH_COLUMNS}
+         FROM inventory_entries e JOIN batches b ON b.id = e.batch_id
+         WHERE e.posting_id = $1 ORDER BY e.line_no"
+    )))
+    .bind(id.as_uuid())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?
+    .iter()
+    .map(|r| {
+        let bucket: String = r.try_get("bucket").map_err(db)?;
+        let batch = batch_row(r)?;
+        Ok(PostedLine {
+            line_no: r.try_get("line_no").map_err(db)?,
+            location_id: LocationId::from_uuid(r.try_get("location_id").map_err(db)?),
+            sku_id: batch.sku_id,
+            batch,
+            bucket: stored(&bucket)?,
+            quantity: r.try_get("quantity").map_err(db)?,
+            entered_quantity: r.try_get("entered_quantity").map_err(db)?,
+            entered_unit: r.try_get("entered_unit").map_err(db)?,
+            sku_uom_id: r
+                .try_get::<Option<Uuid>, _>("sku_uom_id")
+                .map_err(db)?
+                .map(SkuUomId::from_uuid),
+            factor_numerator: r.try_get("factor_numerator").map_err(db)?,
+            factor_denominator: r.try_get("factor_denominator").map_err(db)?,
+        })
+    })
+    .collect::<AppResult<Vec<_>>>()?;
+    let kind: String = row.try_get("kind").map_err(db)?;
+    Ok(Some(Posting {
+        id,
+        site: BranchId::from_uuid(row.try_get("branch_id").map_err(db)?),
+        site_seq: row.try_get("site_seq").map_err(db)?,
+        kind: stored(&kind)?,
+        source: PostingSource {
+            kind: row.try_get("source_type").map_err(db)?,
+            id: row.try_get("source_id").map_err(db)?,
+        },
+        reason: row.try_get("reason").map_err(db)?,
+        reverses: row
+            .try_get::<Option<Uuid>, _>("reverses_posting_id")
+            .map_err(db)?
+            .map(PostingId::from_uuid),
+        posted_by: UserId::from_uuid(row.try_get("posted_by").map_err(db)?),
+        posted_at: row.try_get("posted_at").map_err(db)?,
+        lines,
+    }))
+}
+
+/// The site must be an active branch of the organization.
+async fn check_site(conn: &mut PgConnection, org: OrganizationId, site: BranchId) -> AppResult<()> {
+    let active: Option<bool> =
+        sqlx::query_scalar("SELECT active FROM branches WHERE organization_id = $1 AND id = $2")
+            .bind(org.as_uuid())
+            .bind(site.as_uuid())
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
+    match active {
+        Some(true) => Ok(()),
+        Some(false) => Err(AppError::field("site", "the site is inactive")),
+        None => Err(AppError::NotFound("site")),
+    }
+}
+
+/// Reads and checks every line: its location is an active, non-transit location of the site;
+/// its SKU is in the organization (and approved when stock is added); its unit converts
+/// exactly; its batch is the SKU's, recorded now for a new lot when `record` (else left
+/// `None`). Lines come back in request order.
+async fn resolve(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    posting: &NewPosting,
+    actor: UserId,
+    record: bool,
+) -> AppResult<Vec<Resolved>> {
+    let location_ids: Vec<Uuid> = posting
+        .lines
+        .iter()
+        .map(|l| l.location_id.as_uuid())
+        .collect();
+    let locations: HashMap<Uuid, (Uuid, String, bool)> = sqlx::query(
+        "SELECT id, branch_id, location_type::text AS location_type, active
+         FROM locations WHERE organization_id = $1 AND id = ANY($2)",
+    )
+    .bind(org.as_uuid())
+    .bind(&location_ids)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?
+    .iter()
+    .map(|r| {
+        Ok((
+            r.try_get("id").map_err(db)?,
+            (
+                r.try_get("branch_id").map_err(db)?,
+                r.try_get("location_type").map_err(db)?,
+                r.try_get("active").map_err(db)?,
+            ),
+        ))
+    })
+    .collect::<AppResult<_>>()?;
+    let sku_ids: Vec<Uuid> = posting.lines.iter().map(|l| l.sku_id.as_uuid()).collect();
+    let skus: HashMap<Uuid, (String, String)> = sqlx::query(
+        "SELECT id, status::text AS status, base_unit FROM skus
+         WHERE organization_id = $1 AND id = ANY($2)",
+    )
+    .bind(org.as_uuid())
+    .bind(&sku_ids)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?
+    .iter()
+    .map(|r| {
+        Ok((
+            r.try_get("id").map_err(db)?,
+            (
+                r.try_get("status").map_err(db)?,
+                r.try_get("base_unit").map_err(db)?,
+            ),
+        ))
+    })
+    .collect::<AppResult<_>>()?;
+
+    let mut units: HashMap<(SkuId, String), Option<ApprovedUnit>> = HashMap::new();
+    let mut out = Vec::with_capacity(posting.lines.len());
+    for (i, line) in posting.lines.iter().enumerate() {
+        match locations.get(&line.location_id.as_uuid()) {
+            None => return Err(line_field(i, "location_id", "no such location")),
+            Some((branch, _, _)) if *branch != posting.site.as_uuid() => {
+                return Err(line_field(
+                    i,
+                    "location_id",
+                    "not a location of the posting's site",
+                ));
+            }
+            Some((_, _, false)) => {
+                return Err(line_field(i, "location_id", "the location is inactive"));
+            }
+            Some((_, kind, _)) if kind == "transit" => {
+                return Err(line_field(
+                    i,
+                    "location_id",
+                    "stock enters transit only through a transfer",
+                ));
+            }
+            Some(_) => {}
+        }
+        let Some((status, base_unit)) = skus.get(&line.sku_id.as_uuid()) else {
+            return Err(line_field(i, "sku_id", "no such SKU"));
+        };
+        if line.quantity > 0 && status != "approved" {
+            return Err(unverified_sku(i));
+        }
+        let unit_key = (line.sku_id, line.unit.as_str().to_owned());
+        if !units.contains_key(&unit_key) {
+            let uom = approved_uom(conn, org, line.sku_id, line.unit.as_str()).await?;
+            let approved = uom.map(|uom| ApprovedUnit {
+                base_unit: base_unit.clone(),
+                uom,
+            });
+            units.insert(unit_key.clone(), approved);
+        }
+        let entered = line.quantity.unsigned_abs();
+        let factor = line_factor(
+            i,
+            posting.kind,
+            base_unit,
+            line.unit.as_str(),
+            units[&unit_key].as_ref(),
+            entered,
+        )?;
+        let quantity = signed_base(i, line.quantity, factor.base_quantity)?;
+        let batch = match &line.batch {
+            BatchRef::Id(id) => {
+                let sku: Option<Uuid> = sqlx::query_scalar(
+                    "SELECT sku_id FROM batches WHERE organization_id = $1 AND id = $2",
+                )
+                .bind(org.as_uuid())
+                .bind(id.as_uuid())
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(db)?;
+                match sku {
+                    Some(sku) if sku == line.sku_id.as_uuid() => Some(*id),
+                    Some(_) => return Err(line_field(i, "batch_id", "not a batch of this SKU")),
+                    None => return Err(line_field(i, "batch_id", "no such batch")),
+                }
+            }
+            BatchRef::Lot {
+                lot_number,
+                expiry,
+                manufactured_on,
+            } => lot_batch(
+                conn,
+                org,
+                line.sku_id,
+                (lot_number.as_str(), expiry.expires_on, expiry.precision),
+                *manufactured_on,
+                actor,
+                record,
+            )
+            .await
+            .map_err(|e| match e {
+                LotError::Mismatch => batch_mismatch(i),
+                LotError::Other(e) => e,
+            })?,
+        };
+        out.push(Resolved {
+            index: i,
+            location: line.location_id,
+            sku: line.sku_id,
+            batch,
+            bucket: line.bucket,
+            quantity,
+            entered_quantity: i64::try_from(entered)
+                .map_err(|_| line_field(i, "quantity", "is too large"))?,
+            entered_unit: line.unit.as_str().to_owned(),
+            factor,
+        });
+    }
+    Ok(out)
+}
+
+async fn find_lot(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    sku: SkuId,
+    lot: &str,
+) -> Result<Option<PgRow>, LotError> {
+    sqlx::query(
+        "SELECT id, expires_on, expiry_precision::text AS expiry_precision FROM batches
+         WHERE organization_id = $1 AND sku_id = $2 AND lot_key = batch_lot_key($3)",
+    )
+    .bind(org.as_uuid())
+    .bind(sku.as_uuid())
+    .bind(lot)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| LotError::Other(db(e)))
+}
+
+enum LotError {
+    Mismatch,
+    Other(AppError),
+}
+
+/// The SKU's batch for a printed lot: recorded on first receipt (when `record`), the same
+/// batch when the lot and expiry match, refused when the expiry differs.
+async fn lot_batch(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    sku: SkuId,
+    (lot, expires_on, precision): (&str, Date, ExpiryPrecision),
+    manufactured_on: Option<Date>,
+    actor: UserId,
+    record: bool,
+) -> Result<Option<BatchId>, LotError> {
+    let matches = |row: &PgRow| -> Result<BatchId, LotError> {
+        let stored_on: Date = row
+            .try_get("expires_on")
+            .map_err(|e| LotError::Other(db(e)))?;
+        let stored_precision: String = row
+            .try_get("expiry_precision")
+            .map_err(|e| LotError::Other(db(e)))?;
+        if stored_on != expires_on || stored_precision != precision.as_str() {
+            return Err(LotError::Mismatch);
+        }
+        Ok(BatchId::from_uuid(
+            row.try_get("id").map_err(|e| LotError::Other(db(e)))?,
+        ))
+    };
+    if let Some(row) = find_lot(conn, org, sku, lot).await? {
+        return matches(&row).map(Some);
+    }
+    if !record {
+        return Ok(None);
+    }
+    // A concurrent first receipt of the same lot: wait for it, then use its batch.
+    let inserted: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO batches (id, organization_id, sku_id, lot_number, expires_on,
+             expiry_precision, manufactured_on, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6::expiry_precision, $7, $8)
+         ON CONFLICT (organization_id, sku_id, lot_key) DO NOTHING
+         RETURNING id",
+    )
+    .bind(Uuid::now_v7())
+    .bind(org.as_uuid())
+    .bind(sku.as_uuid())
+    .bind(lot)
+    .bind(expires_on)
+    .bind(precision.as_str())
+    .bind(manufactured_on)
+    .bind(actor.as_uuid())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(|e| match constraint(&e) {
+        Some((_, name)) if name == "batches_made_before_expiry" => LotError::Other(
+            AppError::field("manufactured_on", "must be before the expiry"),
+        ),
+        _ => LotError::Other(db(e)),
+    })?;
+    match inserted {
+        Some(id) => Ok(Some(BatchId::from_uuid(id))),
+        None => match find_lot(conn, org, sku, lot).await? {
+            Some(row) => matches(&row).map(Some),
+            None => Err(LotError::Other(AppError::internal(
+                "a lot vanished while recording it",
+            ))),
+        },
+    }
+}
+
+/// Lines that take stock or make it available must not use an expired batch.
+async fn check_expiry(
+    conn: &mut PgConnection,
+    kind: PostingKind,
+    site: BranchId,
+    lines: &[(usize, BatchId, StockBucket, i64)],
+) -> AppResult<()> {
+    for (i, batch, bucket, quantity) in lines {
+        let guarded =
+            kind == PostingKind::Issue || (*bucket == StockBucket::Available && *quantity > 0);
+        if !guarded {
+            continue;
+        }
+        let expired: Option<bool> = sqlx::query_scalar("SELECT batch_expired($1, $2)")
+            .bind(batch.as_uuid())
+            .bind(site.as_uuid())
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(db)?;
+        if expired != Some(false) {
+            return Err(batch_expired(*i));
+        }
+    }
+    Ok(())
+}
+
+/// Inserts the posting (the database numbers it for the site).
+#[allow(clippy::too_many_arguments)]
+async fn insert_posting(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    actor: UserId,
+    site: BranchId,
+    kind: PostingKind,
+    source: &PostingSource,
+    reason: Option<&str>,
+    reverses: Option<PostingId>,
+) -> AppResult<PostingId> {
+    let id = PostingId::new();
+    let session = match &meta.actor {
+        medina_application::context::Actor::User { session_id, .. } => session_id.clone(),
+        medina_application::context::Actor::OperatorCli { .. } => None,
+    };
+    sqlx::query(
+        "INSERT INTO inventory_postings (id, organization_id, branch_id, kind, source_type,
+             source_id, reason, reverses_posting_id, posted_by, session_id, request_id)
+         VALUES ($1, $2, $3, $4::posting_kind, $5, $6, $7, $8, $9, $10, $11)",
+    )
+    .bind(id.as_uuid())
+    .bind(meta.organization_id.as_uuid())
+    .bind(site.as_uuid())
+    .bind(kind.as_str())
+    .bind(&source.kind)
+    .bind(source.id)
+    .bind(reason)
+    .bind(reverses.map(|r| r.as_uuid()))
+    .bind(actor.as_uuid())
+    .bind(session)
+    .bind(&meta.request_id)
+    .execute(&mut *conn)
+    .await
+    // The source lock makes these unreachable; the constraints stay the last word.
+    .map_err(|e| match constraint(&e) {
+        Some((_, name)) if name == "inventory_postings_reversed_once" => already_reversed(),
+        Some((_, name)) if name == "inventory_postings_source_once" => source_already_posted(),
+        _ => db(e),
+    })?;
+    Ok(id)
+}
+
+/// One entry to write: line number, balance key and quantities.
+struct EntryRow {
+    line_no: i16,
+    location: LocationId,
+    sku: SkuId,
+    batch: BatchId,
+    bucket: StockBucket,
+    quantity: i64,
+    entered_quantity: i64,
+    entered_unit: String,
+    sku_uom_id: Option<SkuUomId>,
+    numerator: i64,
+    denominator: i64,
+}
+
+/// Locks the balances the entries take from, in key order, checks they hold enough, then
+/// writes every entry in key order (the database updates the balances).
+async fn write_entries(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    site: BranchId,
+    posting: PostingId,
+    mut entries: Vec<EntryRow>,
+) -> AppResult<()> {
+    entries.sort_by_key(|e| (e.location, e.sku, e.batch, e.bucket));
+    for e in entries.iter().filter(|e| e.quantity < 0) {
+        let on_hand: Option<i64> = sqlx::query_scalar(
+            "SELECT quantity FROM stock_balances
+             WHERE organization_id = $1 AND location_id = $2 AND sku_id = $3
+               AND batch_id = $4 AND bucket = $5::stock_bucket
+             FOR UPDATE",
+        )
+        .bind(org.as_uuid())
+        .bind(e.location.as_uuid())
+        .bind(e.sku.as_uuid())
+        .bind(e.batch.as_uuid())
+        .bind(e.bucket.as_str())
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?;
+        let on_hand = on_hand.unwrap_or(0);
+        if on_hand < -e.quantity {
+            return Err(insufficient_stock(
+                usize::try_from(e.line_no - 1).unwrap_or(0),
+                e.bucket,
+                on_hand,
+                -e.quantity,
+            ));
+        }
+    }
+    for e in &entries {
+        sqlx::query(
+            "INSERT INTO inventory_entries (posting_id, line_no, organization_id, branch_id,
+                 location_id, sku_id, batch_id, bucket, quantity, entered_quantity, entered_unit,
+                 sku_uom_id, factor_numerator, factor_denominator)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8::stock_bucket, $9, $10, $11, $12, $13, $14)",
+        )
+        .bind(posting.as_uuid())
+        .bind(e.line_no)
+        .bind(org.as_uuid())
+        .bind(site.as_uuid())
+        .bind(e.location.as_uuid())
+        .bind(e.sku.as_uuid())
+        .bind(e.batch.as_uuid())
+        .bind(e.bucket.as_str())
+        .bind(e.quantity)
+        .bind(e.entered_quantity)
+        .bind(&e.entered_unit)
+        .bind(e.sku_uom_id.map(|u| u.as_uuid()))
+        .bind(i32::try_from(e.numerator).map_err(AppError::internal)?)
+        .bind(i32::try_from(e.denominator).map_err(AppError::internal)?)
+        .execute(&mut *conn)
+        .await
+        .map_err(ledger_error)?;
+    }
+    Ok(())
+}
+
+/// The posting's balance changes, comparable with another posting's.
+fn shape(
+    lines: impl Iterator<Item = (LocationId, SkuId, Option<BatchId>, StockBucket, i64)>,
+) -> BTreeMap<(LocationId, SkuId, Option<BatchId>, StockBucket), i64> {
+    lines.map(|(l, s, b, k, q)| ((l, s, b, k), q)).collect()
+}
+
+fn actor_user(meta: &CommandMeta) -> AppResult<UserId> {
+    meta.actor
+        .user_id()
+        .ok_or_else(|| AppError::Forbidden("stock is posted by a signed-in person".into()))
+}
+
+async fn finish(
+    mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
+    meta: &CommandMeta,
+    scope: &str,
+    posting: &Posting,
+) -> AppResult<()> {
+    complete(&mut tx, meta, scope, posting).await?;
+    tx.commit().await.map_err(|e| match constraint(&e) {
+        Some((_, name)) if name == "inventory_postings_rules" => {
+            AppError::internal(format!("a posting broke the ledger rules: {e}"))
+        }
+        _ => ledger_error(e),
+    })
+}
+
+impl InventoryStore for PgDirectory {
+    async fn post(&self, meta: &CommandMeta, posting: &NewPosting) -> AppResult<Posting> {
+        let actor = actor_user(meta)?;
+        let org = meta.organization_id;
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        if let Claim::Replay(done) = claim(&mut tx, meta, POST_SCOPE).await? {
+            return Ok(done);
+        }
+        lock_source(&mut tx, org, &posting.source.kind, posting.source.id).await?;
+        let existing: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM inventory_postings
+             WHERE organization_id = $1 AND source_type = $2 AND source_id = $3",
+        )
+        .bind(org.as_uuid())
+        .bind(&posting.source.kind)
+        .bind(posting.source.id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        check_site(&mut tx, org, posting.site).await?;
+        let lines = resolve(&mut tx, org, posting, actor, existing.is_none()).await?;
+
+        // The same document again: the posting already made, if it is the same change.
+        if let Some(existing) = existing {
+            let found = load_posting(&mut tx, org, PostingId::from_uuid(existing))
+                .await?
+                .ok_or_else(|| AppError::internal("a posting vanished"))?;
+            let asked = shape(
+                lines
+                    .iter()
+                    .map(|l| (l.location, l.sku, l.batch, l.bucket, l.quantity)),
+            );
+            let done = shape(found.lines.iter().map(|l| {
+                (
+                    l.location_id,
+                    l.sku_id,
+                    Some(l.batch.id),
+                    l.bucket,
+                    l.quantity,
+                )
+            }));
+            if found.kind != posting.kind || found.site != posting.site || asked != done {
+                return Err(source_already_posted());
+            }
+            finish(tx, meta, POST_SCOPE, &found).await?;
+            return Ok(found);
+        }
+
+        let keyed: Vec<_> = lines
+            .iter()
+            .map(|l| {
+                Ok((
+                    (
+                        l.location,
+                        l.sku,
+                        l.batch
+                            .ok_or_else(|| AppError::internal("unrecorded batch"))?,
+                    ),
+                    l.bucket,
+                    l.quantity,
+                ))
+            })
+            .collect::<AppResult<_>>()?;
+        check_lines(posting.kind, &keyed).map_err(|e| AppError::field(e.field, e.message))?;
+        let expiry: Vec<_> = lines
+            .iter()
+            .zip(&keyed)
+            .map(|(l, k)| (l.index, k.0.2, l.bucket, l.quantity))
+            .collect();
+        check_expiry(&mut tx, posting.kind, posting.site, &expiry).await?;
+
+        let reason = posting.reason.as_deref().map(str::trim);
+        let id = insert_posting(
+            &mut tx,
+            meta,
+            actor,
+            posting.site,
+            posting.kind,
+            &posting.source,
+            reason,
+            None,
+        )
+        .await?;
+        let entries = lines
+            .iter()
+            .zip(&keyed)
+            .map(|(l, k)| EntryRow {
+                line_no: i16::try_from(l.index + 1).unwrap_or(i16::MAX),
+                location: l.location,
+                sku: l.sku,
+                batch: k.0.2,
+                bucket: l.bucket,
+                quantity: l.quantity,
+                entered_quantity: l.entered_quantity,
+                entered_unit: l.entered_unit.clone(),
+                sku_uom_id: l.factor.sku_uom_id,
+                numerator: i64::from(l.factor.numerator),
+                denominator: i64::from(l.factor.denominator),
+            })
+            .collect();
+        write_entries(&mut tx, org, posting.site, id, entries).await?;
+        let posted = load_posting(&mut tx, org, id)
+            .await?
+            .ok_or_else(|| AppError::internal("a posting vanished"))?;
+        audit_meta(
+            &mut tx,
+            meta,
+            AuditEntry {
+                action: "inventory.posting.posted",
+                object_type: "inventory_posting",
+                object_id: Some(id.as_uuid()),
+                reason,
+                changes: json!({
+                    "kind": posted.kind,
+                    "site": posted.site,
+                    "site_seq": posted.site_seq,
+                    "source": posted.source,
+                    "lines": posted.lines.len(),
+                }),
+            },
+        )
+        .await?;
+        finish(tx, meta, POST_SCOPE, &posted).await?;
+        Ok(posted)
+    }
+
+    async fn reverse(
+        &self,
+        meta: &CommandMeta,
+        posting: PostingId,
+        reason: &str,
+    ) -> AppResult<Posting> {
+        let actor = actor_user(meta)?;
+        let org = meta.organization_id;
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        if let Claim::Replay(done) = claim(&mut tx, meta, REVERSE_SCOPE).await? {
+            return Ok(done);
+        }
+        lock_source(&mut tx, org, REVERSAL_SOURCE, posting.as_uuid()).await?;
+        let original = load_posting(&mut tx, org, posting)
+            .await?
+            .ok_or(AppError::NotFound("posting"))?;
+        if original.kind == PostingKind::Reversal {
+            return Err(AppError::InvalidState(
+                "a reversal is not reversed; post an adjustment instead".into(),
+            ));
+        }
+        let reversed: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM inventory_postings WHERE reverses_posting_id = $1)",
+        )
+        .bind(posting.as_uuid())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        if reversed {
+            return Err(already_reversed());
+        }
+        let expiry: Vec<_> = original
+            .lines
+            .iter()
+            .enumerate()
+            .map(|(i, l)| (i, l.batch.id, l.bucket, -l.quantity))
+            .collect();
+        check_expiry(&mut tx, PostingKind::Reversal, original.site, &expiry).await?;
+        let source = PostingSource {
+            kind: REVERSAL_SOURCE.into(),
+            id: posting.as_uuid(),
+        };
+        let id = insert_posting(
+            &mut tx,
+            meta,
+            actor,
+            original.site,
+            PostingKind::Reversal,
+            &source,
+            Some(reason),
+            Some(posting),
+        )
+        .await?;
+        let entries = original
+            .lines
+            .iter()
+            .map(|l| EntryRow {
+                line_no: l.line_no,
+                location: l.location_id,
+                sku: l.sku_id,
+                batch: l.batch.id,
+                bucket: l.bucket,
+                quantity: -l.quantity,
+                entered_quantity: l.entered_quantity,
+                entered_unit: l.entered_unit.clone(),
+                sku_uom_id: l.sku_uom_id,
+                numerator: i64::from(l.factor_numerator),
+                denominator: i64::from(l.factor_denominator),
+            })
+            .collect();
+        write_entries(&mut tx, org, original.site, id, entries).await?;
+        let posted = load_posting(&mut tx, org, id)
+            .await?
+            .ok_or_else(|| AppError::internal("a posting vanished"))?;
+        audit_meta(
+            &mut tx,
+            meta,
+            AuditEntry {
+                action: "inventory.posting.reversed",
+                object_type: "inventory_posting",
+                object_id: Some(id.as_uuid()),
+                reason: Some(reason),
+                changes: json!({
+                    "reverses": posting,
+                    "site": posted.site,
+                    "site_seq": posted.site_seq,
+                    "lines": posted.lines.len(),
+                }),
+            },
+        )
+        .await?;
+        finish(tx, meta, REVERSE_SCOPE, &posted).await?;
+        Ok(posted)
+    }
+
+    async fn get_posting(
+        &self,
+        organization: OrganizationId,
+        posting: PostingId,
+    ) -> AppResult<Option<Posting>> {
+        let mut conn = self.pool.acquire().await.map_err(db)?;
+        load_posting(&mut conn, organization, posting).await
+    }
+}

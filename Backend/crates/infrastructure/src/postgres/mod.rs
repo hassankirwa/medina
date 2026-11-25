@@ -4,6 +4,7 @@ mod audit;
 mod catalogue;
 mod identity;
 mod imports;
+mod inventory;
 pub mod jobs;
 mod organization;
 pub mod readiness;

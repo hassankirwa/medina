@@ -157,6 +157,7 @@ One row per active ingredient (PK formulation_id, ingredient_id). Editable only 
 | device_attributes | jsonb object | `DeviceAttributes` (capacity, size, gauge, sterile, needle_included) |
 | name | text | Devices and other goods only (`products_name_by_kind`); a medicine is named by its formulation |
 | original_label | text | Source wording kept verbatim (≤ 500). Required while the manufacturer is not verified |
+| atc_code | text | WHO ATC code at level 2 to 5 (`J01`, `J01C`, `J01CA`, `J01CA04`), upper case; medicines only (`products_atc_code`, `products_atc_for_medicines`, from `20261125000001_catalogue_search`). A search aid, not part of the identity key |
 | display_label / identity_key | text | As for formulations. Labels are rebuilt at approval, when parent names are final. A device's key includes its normalized name, since attributes alone do not tell a syringe from gloves. An unverified product's key uses its normalized `original_label` in place of the manufacturer |
 
 ### skus
@@ -363,3 +364,25 @@ API changes (tag `imports`):
 | `POST /api/v1/imports/{run_id}/submit` or `/approve` | Ask for a batch review (`Idempotency-Key`; the same key returns the same step as it is now); `202` with the queued step | submit: `imports.stage`, `catalogue.draft`; approve: `imports.approve`, `catalogue.approve` |
 | `GET /api/v1/imports/{run_id}/steps` | The run's steps, newest first (to find a step again) | `imports.stage` |
 | `GET /api/v1/imports/{run_id}/steps/{step_id}` | One step: poll until `done` (with `draft_summary` or `batch`) or `failed` (with `error`) | `imports.stage` |
+
+## Catalogue search (increment 2c, reduced)
+Migration `20261125000001_catalogue_search.sql`. Search for the 5 Dec prototype: exact and prefix matches only, over approved products; nothing fuzzy (the trigram tier of the full 2c plan comes later).
+
+| Object | Meaning |
+| --- | --- |
+| `products.atc_code` | See products above. The product-list import fills it when the row's ATC cell holds exactly one code at level 2 to 5; blank cells, several codes or codes with other words leave it empty and do not hold the row back |
+| `catalogue_search_text(text)` | Search form: lower case, every run of characters that are not letters or digits as one space, trimmed (`Co-Trimoxazole 480MG` → `co trimoxazole 480mg`). Applied to stored names and to the query alike |
+| `catalogue_search_prefix(txt, query)` | `txt` starts with `query` without cutting a number (`amoxicillin 500` starts `amoxicillin 500mg`, not `amoxicillin 5000mg`) |
+| `products.search_label`, `products.search_original`, `ingredients.search_name`, `brands.search_name` | Generated stored columns: the search form of `display_label`, `original_label` and `name`, kept by the database on every write |
+| `*_search_*_idx`, `products_atc_code_idx` | B-tree (`text_pattern_ops`) on `(organization_id, column)` over approved rows, for exact and prefix lookups |
+
+`GET /api/v1/catalogue/search?q=&limit=` (`catalogue.read`, tag `catalogue`). `q`: 1 to 100 characters with at least two letters or digits; `limit` 1 to 50, default 20. Approved products of the caller's organization, at most once each, under the best way they match:
+
+| `tier` | `matched_on` | When |
+| --- | --- | --- |
+| `atc_code` | `atc_code` | `q` is an ATC code at level 2 to 5 and the product's code is in it (`J01` finds `J01CA04`) |
+| `exact` | `name`, `source_label`, `brand`, `generic` (first that applies) | The label, the source wording, the brand or an active ingredient equals `q` in search form |
+| `prefix` | same | One of them starts with `q`, without cutting a number |
+| `words` | `words` | Every word of `q` starts a word of those names together, in any order; a number word must end where the query's does |
+
+Ordered by tier, then label, then ID. Each hit: product ID, kind, label, source wording, ATC code, manufacturer name (`null` and `manufacturer_verified: false` while not verified), brand name, active ingredients, dosage form, route, release type, and the product's approved SKUs (empty for imported products until one is added). `truncated: true` when more matched than `limit`. No stock or price: stock is not tracked yet (increment 3), and the response leaves it out rather than show zero.

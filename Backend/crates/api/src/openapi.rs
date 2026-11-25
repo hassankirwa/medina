@@ -5,7 +5,7 @@ use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
-use crate::routes::{audit, branches, catalogue, health, imports, me, users};
+use crate::routes::{audit, branches, catalogue, health, imports, me, search, users};
 
 struct BearerAuth;
 
@@ -36,7 +36,7 @@ impl Modify for BearerAuth {
         audit::list,
         catalogue::list, catalogue::create, catalogue::get, catalogue::replace,
         catalogue::review, catalogue::duplicate_flags, catalogue::resolve_flag,
-        catalogue::convert,
+        catalogue::convert, search::search,
         imports::stage, imports::list, imports::get, imports::rows, imports::parse,
         imports::draft, imports::batch, imports::list_steps, imports::get_step,
         imports::list_mappings, imports::propose_mapping, imports::review_mapping,

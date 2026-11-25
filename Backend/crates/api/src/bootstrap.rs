@@ -29,7 +29,7 @@ pub struct AppState {
 const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
-    use routes::{audit, branches, catalogue, imports, me, users};
+    use routes::{audit, branches, catalogue, imports, me, search, users};
     Router::new()
         .route("/me", get(me::me))
         .route("/me/branches", get(me::my_branches))
@@ -61,6 +61,7 @@ fn api_v1() -> Router<AppState> {
             post(catalogue::resolve_flag),
         )
         .route("/catalogue/conversions", get(catalogue::convert))
+        .route("/catalogue/search", get(search::search))
         .route(
             "/catalogue/{collection}",
             get(catalogue::list).post(catalogue::create),

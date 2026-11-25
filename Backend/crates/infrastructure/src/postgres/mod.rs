@@ -7,6 +7,7 @@ mod imports;
 pub mod jobs;
 mod organization;
 pub mod readiness;
+mod search;
 mod support;
 
 use sqlx::migrate::Migrator;

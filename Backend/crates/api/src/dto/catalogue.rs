@@ -58,19 +58,19 @@ fn mass_or_volume_schema() -> Object {
         "Mass or volume unit",
     )
 }
-fn dosage_form_schema() -> Object {
+pub(crate) fn dosage_form_schema() -> Object {
     text_enum(DosageForm::ALL.iter().map(|v| v.as_str()), "Dosage form")
 }
-fn route_schema() -> Object {
+pub(crate) fn route_schema() -> Object {
     text_enum(
         Route::ALL.iter().map(|v| v.as_str()),
         "Route of administration",
     )
 }
-fn release_type_schema() -> Object {
+pub(crate) fn release_type_schema() -> Object {
     text_enum(ReleaseType::ALL.iter().map(|v| v.as_str()), "Release type")
 }
-fn product_kind_schema() -> Object {
+pub(crate) fn product_kind_schema() -> Object {
     text_enum(
         ProductKind::ALL.iter().map(|v| v.as_str()),
         "medicine (needs formulation_id), device (needs device_attributes) or other",
@@ -231,6 +231,10 @@ pub struct ProductRequest {
     /// Source wording kept verbatim, e.g. a supplier's description. Required without a
     /// manufacturer.
     pub original_label: Option<String>,
+    /// WHO ATC code at level 2 to 5 (`J01` to `J01CA04`); medicines only.
+    #[serde(default)]
+    #[schema(example = "J01CA04")]
+    pub atc_code: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -475,6 +479,7 @@ impl From<DraftRequest> for CatalogueInput {
                 }),
                 name: r.name,
                 original_label: r.original_label,
+                atc_code: r.atc_code,
             }),
             DraftRequest::Sku(r) => CatalogueInput::Sku(SkuInput {
                 product_id: ProductId::from_uuid(r.product_id),
@@ -613,6 +618,8 @@ pub struct ProductDto {
     pub device_attributes: Option<DeviceAttributesDto>,
     pub name: Option<String>,
     pub original_label: Option<String>,
+    /// WHO ATC code; medicines only.
+    pub atc_code: Option<String>,
     #[schema(example = "Amoxil (Amoxicillin 500 mg capsule)")]
     pub display_label: String,
     #[serde(flatten)]
@@ -774,6 +781,7 @@ impl From<CatalogueRecord> for CatalogueRecordDto {
                 device_attributes: r.device_attributes.map(device_dto),
                 name: r.name,
                 original_label: r.original_label.map(|l| l.as_str().to_owned()),
+                atc_code: r.atc_code.map(String::from),
                 display_label: r.display_label,
                 review: r.state.into(),
             }),

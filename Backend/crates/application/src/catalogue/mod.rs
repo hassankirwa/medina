@@ -8,6 +8,7 @@
 
 mod input;
 mod packaging;
+pub mod search;
 
 pub use input::*;
 pub use packaging::*;

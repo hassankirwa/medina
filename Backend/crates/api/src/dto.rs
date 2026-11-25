@@ -2,6 +2,7 @@
 
 pub mod catalogue;
 pub mod imports;
+pub mod search;
 
 use medina_application::identity::{BranchAccess, Workspace};
 use medina_application::ports::store::{

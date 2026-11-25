@@ -710,6 +710,12 @@ pub fn product_draft(
         device_attributes,
         name,
         original_label: Some(label.clone()),
+        atc_code: match candidate {
+            Candidate::Medicine { atc_code, .. } => {
+                atc_code.as_ref().map(|c| c.as_str().to_owned())
+            }
+            _ => None,
+        },
     })
     .validate()?;
     let CatalogueDraft::Product(product) = draft else {
@@ -966,6 +972,7 @@ mod tests {
             dosage_form: DosageForm::Tablet,
             route: Route::Oral,
             release_type: ReleaseType::Immediate,
+            atc_code: None,
         }
     }
 

@@ -645,6 +645,72 @@
         ]
       }
     },
+    "/api/v1/catalogue/search": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Finds approved products by ATC code, name, source wording, brand or generic name.\nRequires `catalogue.read`. Matches are exact or by prefix only, best first, each saying\nhow it matched; nothing fuzzy is returned. Stock is not included yet.",
+        "operationId": "search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "What was typed: a name, generic, brand, the source wording, or an ATC code or group\n(`J01CA04`, `J01`). At most 100 characters, with at least two letters or digits.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-50, default 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResultsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `q` too short or long, or `limit` out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/catalogue/{collection}": {
       "get": {
         "tags": [
@@ -4854,6 +4920,28 @@
           "retire"
         ]
       },
+      "MatchTierDto": {
+        "type": "string",
+        "description": "How strongly a product matched, best first; results come in this order.",
+        "enum": [
+          "atc_code",
+          "exact",
+          "prefix",
+          "words"
+        ]
+      },
+      "MatchedOnDto": {
+        "type": "string",
+        "description": "Which text matched.",
+        "enum": [
+          "atc_code",
+          "name",
+          "source_label",
+          "brand",
+          "generic",
+          "words"
+        ]
+      },
       "MeResponse": {
         "type": "object",
         "description": "The signed-in user's workspace.",
@@ -5080,6 +5168,13 @@
               "display_label"
             ],
             "properties": {
+              "atc_code": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "WHO ATC code; medicines only."
+              },
               "brand_id": {
                 "type": [
                   "string",
@@ -5155,6 +5250,14 @@
           "kind"
         ],
         "properties": {
+          "atc_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "WHO ATC code at level 2 to 5 (`J01` to `J01CA04`); medicines only.",
+            "example": "J01CA04"
+          },
           "brand_id": {
             "type": [
               "string",
@@ -5399,6 +5502,14 @@
               "expected_version"
             ],
             "properties": {
+              "atc_code": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "WHO ATC code at level 2 to 5 (`J01` to `J01CA04`); medicines only.",
+                "example": "J01CA04"
+              },
               "brand_id": {
                 "type": [
                   "string",
@@ -5819,6 +5930,189 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "SearchHitDto": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "kind",
+          "display_label",
+          "manufacturer_verified",
+          "generic_names",
+          "skus",
+          "tier",
+          "matched_on"
+        ],
+        "properties": {
+          "atc_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "J01CA04"
+          },
+          "brand_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "display_label": {
+            "type": "string",
+            "example": "Amoxil (Amoxicillin 500 mg capsule)"
+          },
+          "dosage_form": {
+            "type": "string",
+            "description": "Dosage form",
+            "enum": [
+              "tablet",
+              "capsule",
+              "syrup",
+              "suspension",
+              "solution",
+              "powder",
+              "injection",
+              "cream",
+              "ointment",
+              "gel",
+              "lotion",
+              "drops",
+              "spray",
+              "inhaler",
+              "suppository",
+              "pessary",
+              "patch",
+              "lozenge",
+              "granules"
+            ]
+          },
+          "generic_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Active ingredients, alphabetically; empty for devices and other goods."
+          },
+          "kind": {
+            "type": "string",
+            "description": "medicine (needs formulation_id), device (needs device_attributes) or other",
+            "enum": [
+              "medicine",
+              "device",
+              "other"
+            ]
+          },
+          "manufacturer_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` while the manufacturer is not verified; screens should say so."
+          },
+          "manufacturer_verified": {
+            "type": "boolean"
+          },
+          "matched_on": {
+            "$ref": "#/components/schemas/MatchedOnDto"
+          },
+          "original_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The wording the product came with, verbatim."
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "release_type": {
+            "type": "string",
+            "description": "Release type",
+            "enum": [
+              "immediate",
+              "extended",
+              "delayed",
+              "modified",
+              "not_applicable"
+            ]
+          },
+          "route": {
+            "type": "string",
+            "description": "Route of administration",
+            "enum": [
+              "oral",
+              "sublingual",
+              "buccal",
+              "topical",
+              "transdermal",
+              "ophthalmic",
+              "otic",
+              "nasal",
+              "inhalation",
+              "intravenous",
+              "intramuscular",
+              "subcutaneous",
+              "rectal",
+              "vaginal"
+            ]
+          },
+          "skus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchSkuDto"
+            },
+            "description": "Approved SKUs by stock code. Empty until one is added: products imported from a\nlist have none yet."
+          },
+          "tier": {
+            "$ref": "#/components/schemas/MatchTierDto"
+          }
+        }
+      },
+      "SearchResultsDto": {
+        "type": "object",
+        "description": "Search results. Stock and availability are not included: stock is not tracked yet\n(increment 3), and a missing figure is never shown as zero.",
+        "required": [
+          "items",
+          "truncated"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SearchHitDto"
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "More products matched than `limit`: narrow the query."
+          }
+        }
+      },
+      "SearchSkuDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "stock_code",
+          "display_label",
+          "base_unit"
+        ],
+        "properties": {
+          "base_unit": {
+            "type": "string"
+          },
+          "display_label": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "stock_code": {
+            "type": "string",
+            "example": "SKU-000123"
           }
         }
       },

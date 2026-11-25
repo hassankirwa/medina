@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
+use super::atc::AtcCode;
 use super::catalogue_enum;
 use super::classification::{DosageForm, ReleaseType, Route};
 use super::identity::MAX_INGREDIENTS;
@@ -82,6 +83,10 @@ pub enum Candidate {
         dosage_form: DosageForm,
         route: Route,
         release_type: ReleaseType,
+        /// The row's WHO ATC code, when its cell holds exactly one (2c); a search aid,
+        /// so a blank or unreadable cell does not keep the row from the catalogue.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        atc_code: Option<AtcCode>,
     },
     Device {
         label: String,
@@ -114,7 +119,12 @@ pub struct ListColumns {
     pub strength_value: usize,
     pub strength_unit: usize,
     pub dosage_form: usize,
+    /// Optional: the WHO ATC code column, when the file has one.
+    pub atc: Option<usize>,
 }
+
+/// Accepted header names of the optional ATC code column.
+const ATC_NAMES: &[&str] = &["who atc code", "atc code", "atc"];
 
 /// Accepted header names per column, compared with [`normalize_name`].
 const COLUMN_NAMES: [(&str, &[&str]); 5] = [
@@ -149,6 +159,7 @@ impl ListColumns {
             strength_value: found[2],
             strength_unit: found[3],
             dosage_form: found[4],
+            atc: names.iter().position(|n| ATC_NAMES.contains(&n.as_str())),
         })
     }
 }
@@ -240,6 +251,7 @@ pub fn parse_row(
                     dosage_form: *dosage_form,
                     route: *route,
                     release_type: *release_type,
+                    atc_code: columns.atc.and_then(|i| AtcCode::from_cell(cell(i))),
                 })
         }
     };
@@ -595,6 +607,7 @@ mod tests {
                 dosage_form: DosageForm::Tablet,
                 route: Route::Oral,
                 release_type: ReleaseType::Immediate,
+                atc_code: Some(AtcCode::parse("X00XX00").expect("code")),
             }),
             "the label is kept verbatim; the form comes from the mapping, any case"
         );
@@ -908,5 +921,33 @@ mod tests {
                 form
             );
         }
+    }
+
+    #[test]
+    fn a_medicine_keeps_one_readable_atc_code() {
+        let columns = columns();
+        assert_eq!(columns.atc, Some(5));
+        let atc = |cell: &str| {
+            let cells: Vec<String> = ["Synthol 10mg Tabs", "Synthol", "10", "MG", "Tablet", cell]
+                .map(String::from)
+                .to_vec();
+            match parse_row(&columns, &cells, &forms()) {
+                Parsed::Candidate(Candidate::Medicine { atc_code, .. }) => {
+                    atc_code.map(String::from)
+                }
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(atc(" j01ca04 ").as_deref(), Some("J01CA04"));
+        assert_eq!(atc("J01").as_deref(), Some("J01"));
+        for unreadable in ["", "N/A", "J01CA04 / J01CR02", "J01CA04 (synthol)"] {
+            assert_eq!(
+                atc(unreadable),
+                None,
+                "{unreadable}: the row is still a candidate"
+            );
+        }
+        let without: Vec<String> = header()[..5].to_vec();
+        assert_eq!(ListColumns::find(&without).expect("columns").atc, None);
     }
 }

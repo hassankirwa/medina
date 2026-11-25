@@ -22,6 +22,7 @@ use medina_application::ports::catalogue::{
     NewSku, NewSkuUom, Product, RecordRef, RecordState, ReviewContext, ReviewRequest, Sku, SkuUom,
 };
 use medina_application::{AppError, AppResult};
+use medina_domain::catalogue::atc::AtcCode;
 use medina_domain::catalogue::classification::{DosageForm, ReleaseType};
 use medina_domain::catalogue::identity::{
     Contents, DeviceAttributes, Maker, ProductShape, formulation_label, product_key, product_label,
@@ -92,7 +93,7 @@ fn columns(entity: CatalogueEntity) -> &'static str {
         }
         CatalogueEntity::Product => {
             "id, product_kind::text AS product_kind, formulation_id, manufacturer_id, brand_id, \
-             device_attributes, name, original_label, display_label"
+             device_attributes, name, original_label, atc_code, display_label"
         }
         CatalogueEntity::Sku => {
             "id, product_id, stock_code, base_unit, presentation, \
@@ -240,6 +241,13 @@ fn record_row(entity: CatalogueEntity, row: &PgRow) -> AppResult<CatalogueRecord
                 original_label: original
                     .as_deref()
                     .map(OriginalLabel::parse)
+                    .transpose()
+                    .map_err(corrupt)?,
+                atc_code: row
+                    .try_get::<Option<String>, _>("atc_code")
+                    .map_err(db)?
+                    .as_deref()
+                    .map(AtcCode::parse)
                     .transpose()
                     .map_err(corrupt)?,
                 display_label: row.try_get("display_label").map_err(db)?,
@@ -864,13 +872,13 @@ async fn write_product(
         "INSERT INTO products (id, organization_id, product_kind, formulation_id,
                                manufacturer_id, brand_id, device_attributes, name,
                                original_label, display_label, identity_key,
-                               created_by, updated_by)
-         VALUES ($1, $2, $3::product_kind, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)"
+                               created_by, updated_by, atc_code)
+         VALUES ($1, $2, $3::product_kind, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $13)"
     } else {
         "UPDATE products SET product_kind = $3::product_kind, formulation_id = $4,
                 manufacturer_id = $5, brand_id = $6, device_attributes = $7, name = $8,
                 original_label = $9, display_label = $10, identity_key = $11,
-                updated_by = $12, updated_at = now(), version = version + 1
+                updated_by = $12, atc_code = $13, updated_at = now(), version = version + 1
          WHERE id = $1 AND organization_id = $2"
     };
     sqlx::query(sql)
@@ -886,6 +894,7 @@ async fn write_product(
         .bind(&text)
         .bind(&key)
         .bind(actor.as_uuid())
+        .bind(new.atc_code.as_ref().map(AtcCode::as_str))
         .execute(&mut *conn)
         .await
         .map_err(write_error(CatalogueEntity::Product))?;

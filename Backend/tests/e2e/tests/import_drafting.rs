@@ -640,6 +640,16 @@ async fn a_product_list_becomes_unverified_product_drafts(pool: PgPool) {
     assert_eq!(formulation, Some(links[&1][1].2));
     assert_eq!(created_by, t.maker.as_uuid());
 
+    // The row's one ATC code is kept on medicines (2c); a device's "N/A" gives none.
+    let atc: Vec<Option<String>> = sqlx::query_scalar(
+        "SELECT atc_code FROM products WHERE id = ANY($1) ORDER BY original_label",
+    )
+    .bind(vec![links[&1][2].2, links[&5][0].2])
+    .fetch_all(&t.pool)
+    .await
+    .expect("atc codes");
+    assert_eq!(atc, [Some("X01XX01".to_owned()), None]);
+
     // The combination keeps each ingredient's own strength, in the row's order.
     let parts: Vec<(Uuid, String, String, i16)> = sqlx::query_as(
         "SELECT ingredient_id, trim_scale(amount)::text, unit::text, position

@@ -231,6 +231,7 @@ fn medicine(
         device_attributes: None,
         name: None,
         original_label: None,
+        atc_code: None,
     }
 }
 

@@ -7,6 +7,7 @@
 
 use std::future::Future;
 
+use medina_domain::catalogue::atc::AtcCode;
 use medina_domain::catalogue::classification::{DosageForm, ProductKind, ReleaseType, Route};
 use medina_domain::catalogue::identity::{
     Contents, DeviceAttributes, FormulationIdentity, ProductShape,
@@ -111,6 +112,9 @@ pub struct Product {
     /// Devices and other goods only; a medicine is named by its formulation.
     pub name: Option<String>,
     pub original_label: Option<OriginalLabel>,
+    /// WHO ATC code, medicines only (2c).
+    #[serde(default)]
+    pub atc_code: Option<AtcCode>,
     pub display_label: String,
     #[serde(flatten)]
     pub state: RecordState,
@@ -348,6 +352,7 @@ pub struct NewProduct {
     /// Required for devices and other goods; a medicine is named by its formulation.
     pub name: Option<String>,
     pub original_label: Option<OriginalLabel>,
+    pub atc_code: Option<AtcCode>,
 }
 
 /// The stock code comes from the database sequence; the label from the product's.

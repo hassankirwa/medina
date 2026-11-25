@@ -6,6 +6,7 @@
 use std::str::FromStr;
 
 use medina_domain::catalogue::CatalogueError;
+use medina_domain::catalogue::atc::AtcCode;
 use medina_domain::catalogue::classification::{DosageForm, ProductKind, ReleaseType, Route};
 use medina_domain::catalogue::identity::{
     Contents, DeviceAttributes, FormulationIdentity, ProductShape,
@@ -97,6 +98,8 @@ pub struct ProductInput {
     pub device_attributes: Option<DeviceAttributesInput>,
     pub name: Option<String>,
     pub original_label: Option<String>,
+    /// WHO ATC code; medicines only (2c).
+    pub atc_code: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -406,12 +409,20 @@ fn product(p: &ProductInput) -> AppResult<NewProduct> {
             "is required while the manufacturer is not verified; give the source wording",
         ));
     }
+    let atc_code = p.atc_code.as_deref().map(AtcCode::parse).transpose()?;
+    if atc_code.is_some() && !matches!(shape, ProductShape::Medicine { .. }) {
+        return Err(AppError::field(
+            "atc_code",
+            "only a medicine has an ATC code",
+        ));
+    }
     Ok(NewProduct {
         shape,
         manufacturer_id: p.manufacturer_id,
         brand_id: p.brand_id,
         name,
         original_label,
+        atc_code,
     })
 }
 
@@ -460,6 +471,7 @@ mod tests {
             device_attributes: None,
             name: None,
             original_label: None,
+            atc_code: None,
         }
     }
 

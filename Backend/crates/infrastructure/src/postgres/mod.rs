@@ -10,6 +10,7 @@ mod organization;
 mod procurement;
 mod purchase_orders;
 pub mod readiness;
+mod receiving;
 mod search;
 mod support;
 

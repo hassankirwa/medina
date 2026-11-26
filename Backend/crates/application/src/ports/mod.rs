@@ -7,5 +7,6 @@ pub mod inventory;
 pub mod jobs;
 pub mod procurement;
 pub mod readiness;
+pub mod receiving;
 pub mod search;
 pub mod store;

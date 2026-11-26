@@ -121,7 +121,7 @@ async fn load_lines(
     Ok(lines)
 }
 
-async fn load_order(
+pub(super) async fn load_order(
     conn: &mut PgConnection,
     org: OrganizationId,
     id: PurchaseOrderId,

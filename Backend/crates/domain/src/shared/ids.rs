@@ -153,3 +153,7 @@ typed_id!(
     /// An order to a supplier for one receiving site (increment 7).
     PurchaseOrderId
 );
+typed_id!(
+    /// What arrived against one purchase order (increment 7).
+    GoodsReceiptId
+);

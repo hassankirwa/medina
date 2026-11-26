@@ -653,6 +653,11 @@ async fn finish(
     posting: &Posting,
 ) -> AppResult<()> {
     complete(&mut tx, meta, scope, posting).await?;
+    commit_ledger(tx).await
+}
+
+/// Commits a transaction that posted stock; deferred ledger rules are checked here.
+pub(crate) async fn commit_ledger(tx: sqlx::Transaction<'_, sqlx::Postgres>) -> AppResult<()> {
     tx.commit().await.map_err(|e| match constraint(&e) {
         Some((_, name)) if name == "inventory_postings_rules" => {
             AppError::internal(format!("a posting broke the ledger rules: {e}"))
@@ -661,128 +666,141 @@ async fn finish(
     })
 }
 
+/// Posts `posting` inside the caller's transaction, after the caller has checked the
+/// permission and claimed any idempotency key: the source lock, every line check, the
+/// entries and the audit event. A source already posted with the same change returns that
+/// posting. Commit with [`commit_ledger`] so deferred ledger rules map to errors.
+pub(crate) async fn post_in(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    actor: UserId,
+    posting: &NewPosting,
+) -> AppResult<Posting> {
+    let org = meta.organization_id;
+    lock_source(&mut *conn, org, &posting.source.kind, posting.source.id).await?;
+    let existing: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM inventory_postings
+         WHERE organization_id = $1 AND source_type = $2 AND source_id = $3",
+    )
+    .bind(org.as_uuid())
+    .bind(&posting.source.kind)
+    .bind(posting.source.id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    check_site(&mut *conn, org, posting.site).await?;
+    let lines = resolve(&mut *conn, org, posting, actor, existing.is_none()).await?;
+
+    // The same document again: the posting already made, if it is the same change.
+    if let Some(existing) = existing {
+        let found = load_posting(&mut *conn, org, PostingId::from_uuid(existing))
+            .await?
+            .ok_or_else(|| AppError::internal("a posting vanished"))?;
+        let asked = shape(
+            lines
+                .iter()
+                .map(|l| (l.location, l.sku, l.batch, l.bucket, l.quantity)),
+        );
+        let done = shape(found.lines.iter().map(|l| {
+            (
+                l.location_id,
+                l.sku_id,
+                Some(l.batch.id),
+                l.bucket,
+                l.quantity,
+            )
+        }));
+        if found.kind != posting.kind || found.site != posting.site || asked != done {
+            return Err(source_already_posted());
+        }
+        return Ok(found);
+    }
+
+    let keyed: Vec<_> = lines
+        .iter()
+        .map(|l| {
+            Ok((
+                (
+                    l.location,
+                    l.sku,
+                    l.batch
+                        .ok_or_else(|| AppError::internal("unrecorded batch"))?,
+                ),
+                l.bucket,
+                l.quantity,
+            ))
+        })
+        .collect::<AppResult<_>>()?;
+    check_lines(posting.kind, &keyed).map_err(|e| AppError::field(e.field, e.message))?;
+    let expiry: Vec<_> = lines
+        .iter()
+        .zip(&keyed)
+        .map(|(l, k)| (l.index, k.0.2, l.bucket, l.quantity))
+        .collect();
+    check_expiry(&mut *conn, posting.kind, posting.site, &expiry).await?;
+
+    let reason = posting.reason.as_deref().map(str::trim);
+    let id = insert_posting(
+        &mut *conn,
+        meta,
+        actor,
+        posting.site,
+        posting.kind,
+        &posting.source,
+        reason,
+        None,
+    )
+    .await?;
+    let entries = lines
+        .iter()
+        .zip(&keyed)
+        .map(|(l, k)| EntryRow {
+            line_no: i16::try_from(l.index + 1).unwrap_or(i16::MAX),
+            location: l.location,
+            sku: l.sku,
+            batch: k.0.2,
+            bucket: l.bucket,
+            quantity: l.quantity,
+            entered_quantity: l.entered_quantity,
+            entered_unit: l.entered_unit.clone(),
+            sku_uom_id: l.factor.sku_uom_id,
+            numerator: i64::from(l.factor.numerator),
+            denominator: i64::from(l.factor.denominator),
+        })
+        .collect();
+    write_entries(&mut *conn, org, posting.site, id, entries).await?;
+    let posted = load_posting(&mut *conn, org, id)
+        .await?
+        .ok_or_else(|| AppError::internal("a posting vanished"))?;
+    audit_meta(
+        &mut *conn,
+        meta,
+        AuditEntry {
+            action: "inventory.posting.posted",
+            object_type: "inventory_posting",
+            object_id: Some(id.as_uuid()),
+            reason,
+            changes: json!({
+                "kind": posted.kind,
+                "site": posted.site,
+                "site_seq": posted.site_seq,
+                "source": posted.source,
+                "lines": posted.lines.len(),
+            }),
+        },
+    )
+    .await?;
+    Ok(posted)
+}
+
 impl InventoryStore for PgDirectory {
     async fn post(&self, meta: &CommandMeta, posting: &NewPosting) -> AppResult<Posting> {
         let actor = actor_user(meta)?;
-        let org = meta.organization_id;
         let mut tx = self.pool.begin().await.map_err(db)?;
         if let Claim::Replay(done) = claim(&mut tx, meta, POST_SCOPE).await? {
             return Ok(done);
         }
-        lock_source(&mut tx, org, &posting.source.kind, posting.source.id).await?;
-        let existing: Option<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM inventory_postings
-             WHERE organization_id = $1 AND source_type = $2 AND source_id = $3",
-        )
-        .bind(org.as_uuid())
-        .bind(&posting.source.kind)
-        .bind(posting.source.id)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db)?;
-        check_site(&mut tx, org, posting.site).await?;
-        let lines = resolve(&mut tx, org, posting, actor, existing.is_none()).await?;
-
-        // The same document again: the posting already made, if it is the same change.
-        if let Some(existing) = existing {
-            let found = load_posting(&mut tx, org, PostingId::from_uuid(existing))
-                .await?
-                .ok_or_else(|| AppError::internal("a posting vanished"))?;
-            let asked = shape(
-                lines
-                    .iter()
-                    .map(|l| (l.location, l.sku, l.batch, l.bucket, l.quantity)),
-            );
-            let done = shape(found.lines.iter().map(|l| {
-                (
-                    l.location_id,
-                    l.sku_id,
-                    Some(l.batch.id),
-                    l.bucket,
-                    l.quantity,
-                )
-            }));
-            if found.kind != posting.kind || found.site != posting.site || asked != done {
-                return Err(source_already_posted());
-            }
-            finish(tx, meta, POST_SCOPE, &found).await?;
-            return Ok(found);
-        }
-
-        let keyed: Vec<_> = lines
-            .iter()
-            .map(|l| {
-                Ok((
-                    (
-                        l.location,
-                        l.sku,
-                        l.batch
-                            .ok_or_else(|| AppError::internal("unrecorded batch"))?,
-                    ),
-                    l.bucket,
-                    l.quantity,
-                ))
-            })
-            .collect::<AppResult<_>>()?;
-        check_lines(posting.kind, &keyed).map_err(|e| AppError::field(e.field, e.message))?;
-        let expiry: Vec<_> = lines
-            .iter()
-            .zip(&keyed)
-            .map(|(l, k)| (l.index, k.0.2, l.bucket, l.quantity))
-            .collect();
-        check_expiry(&mut tx, posting.kind, posting.site, &expiry).await?;
-
-        let reason = posting.reason.as_deref().map(str::trim);
-        let id = insert_posting(
-            &mut tx,
-            meta,
-            actor,
-            posting.site,
-            posting.kind,
-            &posting.source,
-            reason,
-            None,
-        )
-        .await?;
-        let entries = lines
-            .iter()
-            .zip(&keyed)
-            .map(|(l, k)| EntryRow {
-                line_no: i16::try_from(l.index + 1).unwrap_or(i16::MAX),
-                location: l.location,
-                sku: l.sku,
-                batch: k.0.2,
-                bucket: l.bucket,
-                quantity: l.quantity,
-                entered_quantity: l.entered_quantity,
-                entered_unit: l.entered_unit.clone(),
-                sku_uom_id: l.factor.sku_uom_id,
-                numerator: i64::from(l.factor.numerator),
-                denominator: i64::from(l.factor.denominator),
-            })
-            .collect();
-        write_entries(&mut tx, org, posting.site, id, entries).await?;
-        let posted = load_posting(&mut tx, org, id)
-            .await?
-            .ok_or_else(|| AppError::internal("a posting vanished"))?;
-        audit_meta(
-            &mut tx,
-            meta,
-            AuditEntry {
-                action: "inventory.posting.posted",
-                object_type: "inventory_posting",
-                object_id: Some(id.as_uuid()),
-                reason,
-                changes: json!({
-                    "kind": posted.kind,
-                    "site": posted.site,
-                    "site_seq": posted.site_seq,
-                    "source": posted.source,
-                    "lines": posted.lines.len(),
-                }),
-            },
-        )
-        .await?;
+        let posted = post_in(&mut tx, meta, actor, posting).await?;
         finish(tx, meta, POST_SCOPE, &posted).await?;
         Ok(posted)
     }

@@ -1613,6 +1613,407 @@
         ]
       }
     },
+    "/api/v1/goods-receipts": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Goods receipts, newest first. Requires `procurement.po.read`.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "purchase_order_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReceiptStatusDto"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "The receiving site.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_cursor` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoodsReceiptPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Records a draft receipt against an issued purchase order. Requires\n`inventory.receive.post` at the order's receiving site and an `Idempotency-Key`.",
+        "operationId": "create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoodsReceiptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoodsReceiptDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The purchase order is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (the order is not issued), OVER_RECEIPT, DUPLICATE_DOCUMENT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED naming each field: the location, the date, an order line, a lot or expiry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/goods-receipts/{receipt_id}": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "One receipt with its lines. Requires `procurement.po.read`.",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoodsReceiptDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Edits a draft receipt. Requires `inventory.receive.post` at its site.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoodsReceiptPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoodsReceiptDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (posted), OVER_RECEIPT or DUPLICATE_DOCUMENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/goods-receipts/{receipt_id}/post": {
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Posts a draft receipt: everything goes into quarantine at its location through one ledger\nreceipt, the order's received quantities and status move, all in one transaction.\nRequires `inventory.receive.post` at the site and an `Idempotency-Key`; a receipt posts\nonce.",
+        "operationId": "post",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostReceiptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoodsReceiptDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (posted already, or the order is no longer issued), OVER_RECEIPT, UNIT_CHANGED, BATCH_MISMATCH (a lot already recorded with another expiry) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/imports": {
       "get": {
         "tags": [
@@ -6108,6 +6509,232 @@
         },
         "additionalProperties": false
       },
+      "GoodsReceiptDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "purchase_order_id",
+          "branch_id",
+          "location_id",
+          "supplier_document",
+          "received_on",
+          "status",
+          "lines",
+          "created_by",
+          "created_at",
+          "updated_by",
+          "updated_at",
+          "version"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The order's receiving site."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptLineDto"
+            }
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Per organization, from 1, without gaps."
+          },
+          "posted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "posted_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "posting_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The ledger posting that put the goods into quarantine."
+          },
+          "purchase_order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "received_on": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ReceiptStatusDto"
+          },
+          "supplier_document": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send back as `expected_version` when editing."
+          }
+        }
+      },
+      "GoodsReceiptPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoodsReceiptDto"
+            },
+            "description": "Newest first."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "GoodsReceiptPatch": {
+        "type": "object",
+        "description": "Changes to a draft. Absent fields stay; `null` clears `notes`.",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          },
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ReceiptLineRequest"
+            },
+            "description": "Replaces every line."
+          },
+          "location_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "received_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplier_document": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "GoodsReceiptRequest": {
+        "type": "object",
+        "description": "A new draft receipt.",
+        "required": [
+          "purchase_order_id",
+          "location_id",
+          "supplier_document",
+          "received_on",
+          "lines"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptLineRequest"
+            },
+            "description": "1-200 lines: one per order line and lot."
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An active, non-transit location of the order's receiving site."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "purchase_order_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An issued (or partly received) purchase order."
+          },
+          "received_on": {
+            "type": "string",
+            "description": "Not after today at the site, `YYYY-MM-DD`.",
+            "example": "2026-11-26"
+          },
+          "supplier_document": {
+            "type": "string",
+            "description": "The supplier's invoice or delivery note number; once per order.",
+            "example": "SYN-INV-0042"
+          }
+        },
+        "additionalProperties": false
+      },
       "ImportKindDto": {
         "type": "string",
         "description": "What a file holds.",
@@ -7012,6 +7639,11 @@
           }
         }
       },
+      "PostReceiptRequest": {
+        "type": "object",
+        "description": "No body is needed to post a receipt.",
+        "additionalProperties": false
+      },
       "PostedLineDto": {
         "type": "object",
         "required": [
@@ -7832,6 +8464,126 @@
             "description": "`ready` or `not_ready`."
           }
         }
+      },
+      "ReceiptLineDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "order_line_no",
+          "sku_id",
+          "unit_code",
+          "quantity",
+          "bonus_quantity",
+          "lot_number",
+          "expires_on",
+          "expiry_precision"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The ledger batch, once posted."
+          },
+          "bonus_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expires_on": {
+            "type": "string",
+            "description": "The first day of the month when only a month was printed."
+          },
+          "expiry_precision": {
+            "type": "string",
+            "description": "`day` or `month`."
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lot_number": {
+            "type": "string"
+          },
+          "manufactured_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "order_line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit_code": {
+            "type": "string",
+            "description": "The order line's unit."
+          }
+        }
+      },
+      "ReceiptLineRequest": {
+        "type": "object",
+        "required": [
+          "order_line_no",
+          "lot_number",
+          "expiry"
+        ],
+        "properties": {
+          "bonus_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The supplier's free goods, in the same unit; not counted against the order.",
+            "example": 1,
+            "minimum": 0
+          },
+          "expiry": {
+            "type": "string",
+            "description": "`2027-03-31`, or `2027-03` when the pack shows only a month.",
+            "example": "2028-06"
+          },
+          "lot_number": {
+            "type": "string",
+            "description": "As printed on the pack.",
+            "example": "SYN-LOT-001"
+          },
+          "manufactured_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2025-06-01"
+          },
+          "order_line_no": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The purchase order line received against.",
+            "example": 1
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Ordered goods received, in the order line's unit. Never more than is outstanding.",
+            "example": 6,
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReceiptStatusDto": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "posted"
+        ]
       },
       "ReconciliationDto": {
         "type": "object",
@@ -9483,7 +10235,7 @@
     },
     {
       "name": "procurement",
-      "description": "Suppliers and what each sells; purchase orders approved by a second person (receiving follows)"
+      "description": "Suppliers and what each sells; purchase orders approved by a second person; goods receipts into quarantine"
     },
     {
       "name": "stock",

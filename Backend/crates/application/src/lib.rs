@@ -14,5 +14,6 @@ pub mod organization;
 pub mod ports;
 pub mod procurement;
 pub mod purchase_orders;
+pub mod receiving;
 
 pub use error::{AppError, AppResult};

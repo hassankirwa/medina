@@ -58,6 +58,17 @@ Dummy suppliers carry `synthetic = true`. A development seed (not a migration) c
 - Makers are the drafter, the current submitter and everyone with a `created`, `updated` or `submitted` audit event on the order; none may approve (`SELF_APPROVAL`). The database also refuses an approver who is the drafter or the submitter.
 - `cancel` is allowed up to `issued` (nothing received); `close` only from `partially_received`.
 
+## Implementation notes (step 7.3, 2026-11-26)
+
+- Receipts are numbered per organization from 1 without gaps (`goods_receipt_numbers`). A supplier document is recorded once per order, compared trimmed and ignoring case (`DUPLICATE_DOCUMENT`).
+- Lines are in whole units of the order line's unit (a short delivery need not be in the ordering multiple); one line per order line and lot (lots compare as the ledger does). Receiving checks are made when the draft is recorded or edited, and again when it is posted: the location (an active, non-transit location of the order's site), the date (not after today at the site), the order line, and the quantity outstanding (`OVER_RECEIPT`).
+- The ledger posting is written inside the receipt's own transaction (`post_in`, shared with the posting service), with the receipt as its source document. Ordered and bonus quantities of one lot become one ledger line into quarantine; the split is kept on the receipt line and the order line. Each receipt line records the ledger batch it went into.
+- Posting locks the receipt, then the order (as close and cancel do), so two receipts of the last units, or the same receipt posted twice at once, post once; the others get `OVER_RECEIPT` or `INVALID_STATE`.
+- The ledger converts with the unit's approved version. If it is no longer the version the order line snapshot (a new pack size approved after ordering), posting is refused (`UNIT_CHANGED`) rather than receive at a factor nobody approved for this order.
+- Expired lots may be received; they wait in quarantine and cannot be released (ADR 0012), only held (step 7.4).
+- Drafts cannot be discarded yet; an unwanted draft simply stays a draft. A discard (or cancel) action is a follow-up if clerks need it.
+- `inventory.receive.post` is needed at the order's site to record, edit and post; `procurement.po.read` to read receipts.
+
 ## Consequences
 
 - Stock enters through one audited path: approved order → receipt in quarantine → release by a second person → available and visible in search (ADR 0012 step 3.4).

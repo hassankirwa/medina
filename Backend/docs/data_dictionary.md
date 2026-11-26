@@ -505,3 +505,34 @@ Rows are never deleted.
 | bonus_quantity | bigint | Free goods received in the line's unit; never counted against `quantity` (BD-37) |
 
 Lines are written only while the order is a draft (trigger `purchase_order_lines_fixed`).
+
+## Goods receipts (increment 7.3)
+Migration `20261127000003_goods_receipts.sql`; decisions in ADR 0013. Written by `postgres/receiving.rs`; audit events `procurement.goods_receipt.created`, `.updated` and `.posted`, and `procurement.purchase_order.received` on the order when a receipt is posted; idempotency scopes `procurement.goods_receipt.create` and `procurement.goods_receipt.post`.
+
+### goods_receipt_numbers
+The last receipt number used per organization. Taken inside the receipt's transaction, so numbers have no gaps.
+
+### goods_receipts
+| Column | Type | Meaning |
+| --- | --- | --- |
+| number | bigint | Per organization, from 1; never changes |
+| purchase_order_id, branch_id | uuid, uuid | The order received against and its receiving site; never change (trigger `goods_receipts_fixed`) |
+| location_id | uuid | Where the goods were put: an active, non-transit location of the site |
+| supplier_document | text | The invoice or delivery note number, 1-100 characters; once per order, ignoring case and surrounding spaces (`goods_receipts_document_unique`) |
+| received_on | date | Not after today at the site |
+| notes | text | Optional, 1-1000 characters |
+| status | `goods_receipt_status` | `draft` → `posted`. A posted receipt never changes, and receipts are never deleted |
+| posting_id, posted_by, posted_at | uuid, uuid, timestamptz | The ledger receipt that put the goods into quarantine, who posted it and when; present exactly when `posted` (`goods_receipts_posted`) |
+| created_by/at, updated_by/at, version | | Who recorded and last edited the draft; `expected_version` for edits |
+
+### goods_receipt_lines
+| Column | Type | Meaning |
+| --- | --- | --- |
+| line_no | smallint | 1-200, in the order given |
+| purchase_order_id, order_line_no | uuid, smallint | The order line received against; always the receipt's own order |
+| quantity | bigint | Ordered goods received, in the order line's unit; counted against the order |
+| bonus_quantity | bigint | The supplier's free goods, in the same unit; not counted against the order (BD-37). A line has some of one or the other (`goods_receipt_lines_something`) |
+| lot_number, expires_on, expiry_precision, manufactured_on | | As printed; a month-only expiry is stored as its first day with precision `month`. One line per order line and lot (`goods_receipt_lines_one_per_lot`) |
+| batch_id | uuid | The ledger batch, set when posted |
+
+Lines change only while their receipt is a draft (trigger `goods_receipt_lines_fixed`).

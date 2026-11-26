@@ -69,6 +69,15 @@ Dummy suppliers carry `synthetic = true`. A development seed (not a migration) c
 - Drafts cannot be discarded yet; an unwanted draft simply stays a draft. A discard (or cancel) action is a follow-up if clerks need it.
 - `inventory.receive.post` is needed at the order's site to record, edit and post; `procurement.po.read` to read receipts.
 
+## Implementation notes (step 7.4, 2026-11-26)
+
+- A decision is made on one posted receipt line: `release` moves stock from quarantine to `available`; `hold` moves it to `damaged` (the default) or `expired`, with a reason. Each decision is a document of its own (`quality_decisions`) and the source of exactly one ledger bucket move at the receipt's location and the line's batch.
+- The quantity is in the receipt line's unit unless another is given: any approved unit of the SKU, or its base unit, so part of a pack can be held. It is converted as the ledger converts it, before posting.
+- Released plus held never exceeds what the line put into quarantine (its entry in the receipt's posting, ordered plus bonus), in base units (`OVER_RELEASE`). Decisions on one receipt are taken one at a time under a lock on the receipt; the database checks the same sum under a lock on the line.
+- The person who posted the receipt is refused (`SELF_APPROVAL`), in the application and in the database. Anyone else with `inventory.quality.release` at the receipt's site may decide, including someone who also receives.
+- `expired` is only for a batch that has expired at the site; an expired batch cannot be released (the ledger's `BATCH_EXPIRED`).
+- Each line reports `received_base_quantity`, `released_base_quantity`, `held_base_quantity` and `undecided_base_quantity`; `GET /goods-receipts?awaiting_release=true` is the verifier's queue. Decisions are history: a mistake is corrected with a stock adjustment, not by changing a decision.
+
 ## Consequences
 
 - Stock enters through one audited path: approved order → receipt in quarantine → release by a second person → available and visible in search (ADR 0012 step 3.4).

@@ -50,7 +50,8 @@ impl Modify for BearerAuth {
         purchase_orders::list, purchase_orders::create, purchase_orders::get,
         purchase_orders::update, purchase_orders::step,
         goods_receipts::list, goods_receipts::create, goods_receipts::get,
-        goods_receipts::update, goods_receipts::post,
+        goods_receipts::update, goods_receipts::post, goods_receipts::decide,
+        goods_receipts::decisions,
     ),
     components(schemas(
         ErrorBody, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
@@ -65,7 +66,7 @@ impl Modify for BearerAuth {
         (name = "audit", description = "Audit evidence"),
         (name = "catalogue", description = "Medicines and products, their units, barcodes and aliases: drafts, maker-checker review, duplicate flags"),
         (name = "imports", description = "Import files: staging, dosage-form mappings, parsing, drafting and batch review"),
-        (name = "procurement", description = "Suppliers and what each sells; purchase orders approved by a second person; goods receipts into quarantine"),
+        (name = "procurement", description = "Suppliers and what each sells; purchase orders approved by a second person; goods receipts into quarantine, released or held by a verifier"),
         (name = "stock", description = "Stock ledger: balances, postings and reconciliation per site; reasoned adjustments and reversals"),
     )
 )]

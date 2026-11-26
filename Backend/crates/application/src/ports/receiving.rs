@@ -1,10 +1,12 @@
-//! Goods receipt store (increment 7.3, ADR 0013).
+//! Goods receipt store (increment 7.3, ADR 0013), with quality release and hold (7.4).
 
-use medina_domain::inventory::{Expiry, ExpiryPrecision, LotNumber};
+use medina_domain::catalogue::packaging::UnitCode;
+use medina_domain::inventory::{Expiry, ExpiryPrecision, LotNumber, StockBucket};
+use medina_domain::procurement::quality::QualityOutcome;
 use medina_domain::procurement::receipt::ReceiptStatus;
 use medina_domain::shared::ids::{
     BatchId, BranchId, GoodsReceiptId, LocationId, OrganizationId, PostingId, PurchaseOrderId,
-    SkuId, UserId,
+    QualityDecisionId, SkuId, UserId,
 };
 use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime};
@@ -30,6 +32,55 @@ pub struct ReceiptLine {
     pub manufactured_on: Option<Date>,
     /// The ledger batch, once posted.
     pub batch_id: Option<BatchId>,
+    /// What the line put into quarantine, in base units (ordered plus bonus); 0 until posted.
+    #[serde(default)]
+    pub received_base_quantity: i64,
+    /// Released to `available` so far, in base units.
+    #[serde(default)]
+    pub released_base_quantity: i64,
+    /// Held as `damaged` or `expired` so far, in base units.
+    #[serde(default)]
+    pub held_base_quantity: i64,
+}
+
+impl ReceiptLine {
+    /// Still in quarantine from this line, waiting for a decision.
+    pub fn undecided_base_quantity(&self) -> i64 {
+        self.received_base_quantity - self.released_base_quantity - self.held_base_quantity
+    }
+}
+
+/// A verifier's release or hold of part of a posted receipt line: one ledger bucket move out
+/// of quarantine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QualityDecision {
+    pub id: QualityDecisionId,
+    pub goods_receipt_id: GoodsReceiptId,
+    pub receipt_line_no: i16,
+    pub branch_id: BranchId,
+    pub outcome: QualityOutcome,
+    /// `available` when released; `damaged` or `expired` when held.
+    pub bucket: StockBucket,
+    pub quantity: i64,
+    pub unit_code: String,
+    pub base_quantity: i64,
+    pub reason: Option<String>,
+    pub posting_id: PostingId,
+    pub decided_by: UserId,
+    #[serde(with = "time::serde::rfc3339")]
+    pub decided_at: OffsetDateTime,
+}
+
+/// A decision as checked by the application; the store checks it against the line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewQualityDecision {
+    pub receipt: GoodsReceiptId,
+    pub line_no: i16,
+    pub outcome: QualityOutcome,
+    pub bucket: StockBucket,
+    pub quantity: i64,
+    pub unit: UnitCode,
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -103,6 +154,8 @@ pub struct ReceiptFilter {
     pub order: Option<PurchaseOrderId>,
     pub status: Option<ReceiptStatus>,
     pub branch: Option<BranchId>,
+    /// Posted receipts with stock still in quarantine (`true`), or with none left (`false`).
+    pub awaiting_release: Option<bool>,
 }
 
 pub trait GoodsReceiptStore: Send + Sync {
@@ -146,4 +199,20 @@ pub trait GoodsReceiptStore: Send + Sync {
         filter: &ReceiptFilter,
         page: Page,
     ) -> impl Future<Output = AppResult<Paged<GoodsReceipt>>> + Send;
+
+    /// In one transaction, under a lock on the receipt: the receipt is posted, the verifier
+    /// did not post it, the line still has the quantity in quarantine; post one bucket move
+    /// out of quarantine and record the decision.
+    fn decide_quality(
+        &self,
+        meta: &CommandMeta,
+        new: &NewQualityDecision,
+    ) -> impl Future<Output = AppResult<QualityDecision>> + Send;
+
+    /// A receipt's decisions, oldest first.
+    fn list_decisions(
+        &self,
+        organization: OrganizationId,
+        receipt: GoodsReceiptId,
+    ) -> impl Future<Output = AppResult<Vec<QualityDecision>>> + Send;
 }

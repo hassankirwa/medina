@@ -1,12 +1,12 @@
 //! Goods receipt routes (increment 7.3, ADR 0013): record what arrived against an issued
-//! purchase order, then post it into quarantine.
+//! purchase order, then post it into quarantine; a verifier then releases or holds it (7.4).
 
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use medina_application::context::Page;
 use medina_application::ports::receiving::ReceiptFilter;
-use medina_application::receiving::{self, ReceiptEdit, ReceiptInput};
+use medina_application::receiving::{self, QualityInput, ReceiptEdit, ReceiptInput};
 use medina_domain::shared::ids::{BranchId, GoodsReceiptId, PurchaseOrderId};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -14,7 +14,8 @@ use uuid::Uuid;
 
 use crate::bootstrap::AppState;
 use crate::dto::receiving::{
-    GoodsReceiptDto, GoodsReceiptPage, GoodsReceiptPatch, GoodsReceiptRequest, ReceiptStatusDto,
+    GoodsReceiptDto, GoodsReceiptPage, GoodsReceiptPatch, GoodsReceiptRequest, QualityDecisionDto,
+    QualityDecisionList, QualityDecisionRequest, ReceiptStatusDto,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
@@ -26,6 +27,9 @@ pub struct ReceiptQuery {
     pub status: Option<ReceiptStatusDto>,
     /// The receiving site.
     pub branch_id: Option<Uuid>,
+    /// `true`: posted receipts with stock still in quarantine (the verifier's queue);
+    /// `false`: posted receipts with none left.
+    pub awaiting_release: Option<bool>,
     /// 1-200, default 50.
     pub limit: Option<u32>,
     /// `next_cursor` from the previous page.
@@ -51,6 +55,7 @@ pub async fn list(
         order: q.purchase_order_id.map(PurchaseOrderId::from_uuid),
         status: q.status.map(Into::into),
         branch: q.branch_id.map(BranchId::from_uuid),
+        awaiting_release: q.awaiting_release,
     };
     let result = receiving::list_receipts(&state.directory, &p, &filter, page)
         .await
@@ -188,4 +193,69 @@ pub async fn post(
     .await
     .map_err(|e| ctx.err(e))?;
     Ok(Json(receipt.into()))
+}
+
+/// Releases part of a posted receipt line to `available`, or holds it as `damaged` or
+/// `expired` with a reason: one ledger bucket move out of quarantine. Requires
+/// `inventory.quality.release` at the receipt's site and an `Idempotency-Key`; the person who
+/// posted the receipt is refused. Released plus held never exceeds what the line received.
+#[utoipa::path(post, path = "/api/v1/goods-receipts/{receipt_id}/lines/{line_no}/decisions", tag = "procurement", security(("bearer" = [])),
+    params(("receipt_id" = Uuid, Path), ("line_no" = i16, Path), ("Idempotency-Key" = String, Header)),
+    request_body = QualityDecisionRequest,
+    responses(
+        (status = 201, body = QualityDecisionDto),
+        (status = 403, body = ErrorBody, description = "FORBIDDEN, or SELF_APPROVAL: you posted this receipt"),
+        (status = 404, body = ErrorBody, description = "The receipt or its line is not found"),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE (not posted), OVER_RELEASE, INSUFFICIENT_STOCK, BATCH_EXPIRED (an expired batch is held, not released) or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED: quantity, unit_code, bucket or reason"),
+    ))]
+pub async fn decide(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiPath((id, line_no)): ApiPath<(Uuid, i16)>,
+    ApiJson(req): ApiJson<QualityDecisionRequest>,
+) -> Result<(StatusCode, Json<QualityDecisionDto>), ApiError> {
+    let key = idempotency_key(
+        &headers,
+        &ctx,
+        "procurement.quality_decision.create",
+        &format!("{id}/{line_no}"),
+        &req,
+    )?;
+    let decision = receiving::decide_quality(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        key,
+        GoodsReceiptId::from_uuid(id),
+        line_no,
+        &QualityInput::from(&req),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok((StatusCode::CREATED, Json(decision.into())))
+}
+
+/// A receipt's releases and holds, oldest first. Requires `procurement.po.read`.
+#[utoipa::path(get, path = "/api/v1/goods-receipts/{receipt_id}/decisions", tag = "procurement", security(("bearer" = [])),
+    params(("receipt_id" = Uuid, Path)),
+    responses(
+        (status = 200, body = QualityDecisionList),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+    ))]
+pub async fn decisions(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<QualityDecisionList>, ApiError> {
+    let items = receiving::list_decisions(&state.directory, &p, GoodsReceiptId::from_uuid(id))
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(QualityDecisionList {
+        items: items.into_iter().map(Into::into).collect(),
+    }))
 }

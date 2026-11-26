@@ -1649,6 +1649,15 @@
             }
           },
           {
+            "name": "awaiting_release",
+            "in": "query",
+            "description": "`true`: posted receipts with stock still in quarantine (the verifier's queue);\n`false`: posted receipts with none left.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "description": "1-200, default 50.",
@@ -1907,6 +1916,163 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/goods-receipts/{receipt_id}/decisions": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "A receipt's releases and holds, oldest first. Requires `procurement.po.read`.",
+        "operationId": "decisions",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityDecisionList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/goods-receipts/{receipt_id}/lines/{line_no}/decisions": {
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Releases part of a posted receipt line to `available`, or holds it as `damaged` or\n`expired` with a reason: one ledger bucket move out of quarantine. Requires\n`inventory.quality.release` at the receipt's site and an `Idempotency-Key`; the person who\nposted the receipt is refused. Released plus held never exceeds what the line received.",
+        "operationId": "decide",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "line_no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QualityDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityDecisionDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, or SELF_APPROVAL: you posted this receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The receipt or its line is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (not posted), OVER_RELEASE, INSUFFICIENT_STOCK, BATCH_EXPIRED (an expired batch is held, not released) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: quantity, unit_code, bucket or reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -8446,6 +8612,148 @@
           "closed"
         ]
       },
+      "QualityDecisionDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "goods_receipt_id",
+          "receipt_line_no",
+          "branch_id",
+          "outcome",
+          "bucket",
+          "quantity",
+          "unit_code",
+          "base_quantity",
+          "posting_id",
+          "decided_by",
+          "decided_at"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bucket": {
+            "$ref": "#/components/schemas/StockBucketDto",
+            "description": "Where the stock went."
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "goods_receipt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/QualityOutcomeDto"
+          },
+          "posting_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The ledger bucket move."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "receipt_line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unit_code": {
+            "type": "string"
+          }
+        }
+      },
+      "QualityDecisionList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QualityDecisionDto"
+            },
+            "description": "Oldest first."
+          }
+        }
+      },
+      "QualityDecisionRequest": {
+        "type": "object",
+        "description": "Release or hold part of a posted receipt line.",
+        "required": [
+          "outcome",
+          "quantity"
+        ],
+        "properties": {
+          "bucket": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StockBucketDto",
+                "description": "For a hold: `damaged` (the default), or `expired` for a batch that has expired."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/QualityOutcomeDto"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many, in `unit_code`.",
+            "example": 4,
+            "minimum": 0
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required for a hold, 1-500 characters.",
+            "example": "Crushed carton"
+          },
+          "unit_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The receipt line's unit when absent; any approved unit of the SKU, or its base unit\n(for part of a pack).",
+            "example": "box"
+          }
+        },
+        "additionalProperties": false
+      },
+      "QualityOutcomeDto": {
+        "type": "string",
+        "enum": [
+          "release",
+          "hold"
+        ]
+      },
       "ReadyResponse": {
         "type": "object",
         "required": [
@@ -8476,7 +8784,11 @@
           "bonus_quantity",
           "lot_number",
           "expires_on",
-          "expiry_precision"
+          "expiry_precision",
+          "received_base_quantity",
+          "released_base_quantity",
+          "held_base_quantity",
+          "undecided_base_quantity"
         ],
         "properties": {
           "batch_id": {
@@ -8499,6 +8811,11 @@
             "type": "string",
             "description": "`day` or `month`."
           },
+          "held_base_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Held as `damaged` or `expired`, in base units."
+          },
           "line_no": {
             "type": "integer",
             "format": "int32"
@@ -8520,9 +8837,24 @@
             "type": "integer",
             "format": "int64"
           },
+          "received_base_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What the line put into quarantine, in the SKU's base unit (ordered plus bonus); 0\nuntil posted."
+          },
+          "released_base_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Released to `available`, in base units."
+          },
           "sku_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "undecided_base_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Still in quarantine from this line, waiting for a release or hold."
           },
           "unit_code": {
             "type": "string",
@@ -10235,7 +10567,7 @@
     },
     {
       "name": "procurement",
-      "description": "Suppliers and what each sells; purchase orders approved by a second person; goods receipts into quarantine"
+      "description": "Suppliers and what each sells; purchase orders approved by a second person; goods receipts into quarantine, released or held by a verifier"
     },
     {
       "name": "stock",

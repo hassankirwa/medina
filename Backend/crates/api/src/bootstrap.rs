@@ -96,6 +96,14 @@ fn api_v1() -> Router<AppState> {
             "/goods-receipts/{receipt_id}/post",
             post(goods_receipts::post),
         )
+        .route(
+            "/goods-receipts/{receipt_id}/decisions",
+            get(goods_receipts::decisions),
+        )
+        .route(
+            "/goods-receipts/{receipt_id}/lines/{line_no}/decisions",
+            post(goods_receipts::decide),
+        )
         .route("/roles", get(users::roles))
         .route("/users", get(users::list).post(users::invite))
         .route("/users/{user_id}", get(users::get))

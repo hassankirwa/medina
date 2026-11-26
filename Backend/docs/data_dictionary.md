@@ -536,3 +536,21 @@ The last receipt number used per organization. Taken inside the receipt's transa
 | batch_id | uuid | The ledger batch, set when posted |
 
 Lines change only while their receipt is a draft (trigger `goods_receipt_lines_fixed`).
+
+## Quality decisions (increment 7.4)
+Migration `20261127000004_quality_decisions.sql`; decisions in ADR 0013 §4. Written by `postgres/receiving.rs`; audit events `inventory.quality.released` and `inventory.quality.held` (with the reason) on the goods receipt; idempotency scope `procurement.quality_decision.create`.
+
+### quality_decisions
+| Column | Type | Meaning |
+| --- | --- | --- |
+| goods_receipt_id, receipt_line_no | uuid, smallint | The posted receipt line decided on |
+| branch_id | uuid | The receipt's site |
+| outcome | `quality_outcome` | `release` or `hold` |
+| bucket | `stock_bucket` | Where the stock went: `available` for a release; `damaged` or `expired` for a hold (`quality_decisions_bucket`) |
+| quantity, unit_code | bigint, text | As entered: the receipt line's unit, another approved unit of the SKU, or its base unit |
+| base_quantity | bigint | The same in base units. With the line's other decisions, never more than the line put into quarantine (trigger `quality_decisions_guard`) |
+| reason | text | 1-500 characters; required for a hold (`quality_decisions_hold_reason`) |
+| posting_id | uuid | The ledger bucket move whose source is this decision; one each |
+| decided_by, decided_at | uuid, timestamptz | Never the person who posted the receipt (trigger `quality_decisions_guard`) |
+
+Decisions are never changed or deleted.

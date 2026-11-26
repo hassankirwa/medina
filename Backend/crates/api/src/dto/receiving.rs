@@ -1,14 +1,17 @@
-//! Goods receipt shapes (increment 7.3, ADR 0013).
+//! Goods receipt shapes (increment 7.3, ADR 0013), with quality decisions (7.4).
 
-use medina_application::ports::receiving::{GoodsReceipt, ReceiptLine};
-use medina_application::receiving::{ReceiptEdit, ReceiptInput, ReceiptLineInput};
+use medina_application::ports::receiving::{GoodsReceipt, QualityDecision, ReceiptLine};
+use medina_application::receiving::{QualityInput, ReceiptEdit, ReceiptInput, ReceiptLineInput};
 use medina_domain::inventory::ExpiryPrecision;
+use medina_domain::procurement::quality::QualityOutcome;
 use medina_domain::procurement::receipt::ReceiptStatus;
 use medina_domain::shared::ids::{LocationId, PurchaseOrderId};
 use serde::{Deserialize, Deserializer, Serialize};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
+
+use super::inventory::StockBucketDto;
 
 /// `null` clears the field; leaving it out keeps it.
 fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
@@ -156,10 +159,20 @@ pub struct ReceiptLineDto {
     pub manufactured_on: Option<String>,
     /// The ledger batch, once posted.
     pub batch_id: Option<Uuid>,
+    /// What the line put into quarantine, in the SKU's base unit (ordered plus bonus); 0
+    /// until posted.
+    pub received_base_quantity: i64,
+    /// Released to `available`, in base units.
+    pub released_base_quantity: i64,
+    /// Held as `damaged` or `expired`, in base units.
+    pub held_base_quantity: i64,
+    /// Still in quarantine from this line, waiting for a release or hold.
+    pub undecided_base_quantity: i64,
 }
 
 impl From<ReceiptLine> for ReceiptLineDto {
     fn from(l: ReceiptLine) -> Self {
+        let undecided = l.undecided_base_quantity();
         Self {
             line_no: l.line_no,
             order_line_no: l.order_line_no,
@@ -176,6 +189,10 @@ impl From<ReceiptLine> for ReceiptLineDto {
             .into(),
             manufactured_on: l.manufactured_on.map(|d| d.to_string()),
             batch_id: l.batch_id.map(|b| b.as_uuid()),
+            received_base_quantity: l.received_base_quantity,
+            released_base_quantity: l.released_base_quantity,
+            held_base_quantity: l.held_base_quantity,
+            undecided_base_quantity: undecided,
         }
     }
 }
@@ -239,4 +256,117 @@ pub struct GoodsReceiptPage {
     /// Newest first.
     pub items: Vec<GoodsReceiptDto>,
     pub next_cursor: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum QualityOutcomeDto {
+    /// To `available`: sellable once not expired.
+    Release,
+    /// To `damaged` or `expired`, with a reason.
+    Hold,
+}
+
+impl From<QualityOutcome> for QualityOutcomeDto {
+    fn from(o: QualityOutcome) -> Self {
+        match o {
+            QualityOutcome::Release => Self::Release,
+            QualityOutcome::Hold => Self::Hold,
+        }
+    }
+}
+
+impl QualityOutcomeDto {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Release => "release",
+            Self::Hold => "hold",
+        }
+    }
+}
+
+fn bucket_text(b: StockBucketDto) -> &'static str {
+    match b {
+        StockBucketDto::Available => "available",
+        StockBucketDto::Quarantine => "quarantine",
+        StockBucketDto::Damaged => "damaged",
+        StockBucketDto::Expired => "expired",
+    }
+}
+
+/// Release or hold part of a posted receipt line.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct QualityDecisionRequest {
+    pub outcome: QualityOutcomeDto,
+    /// How many, in `unit_code`.
+    #[schema(example = 4)]
+    pub quantity: u64,
+    /// The receipt line's unit when absent; any approved unit of the SKU, or its base unit
+    /// (for part of a pack).
+    #[schema(example = "box")]
+    pub unit_code: Option<String>,
+    /// For a hold: `damaged` (the default), or `expired` for a batch that has expired.
+    pub bucket: Option<StockBucketDto>,
+    /// Required for a hold, 1-500 characters.
+    #[schema(example = "Crushed carton")]
+    pub reason: Option<String>,
+}
+
+impl From<&QualityDecisionRequest> for QualityInput {
+    fn from(r: &QualityDecisionRequest) -> Self {
+        Self {
+            outcome: r.outcome.as_str().into(),
+            quantity: r.quantity,
+            unit_code: r.unit_code.clone(),
+            bucket: r.bucket.map(|b| bucket_text(b).into()),
+            reason: r.reason.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct QualityDecisionDto {
+    pub id: Uuid,
+    pub goods_receipt_id: Uuid,
+    pub receipt_line_no: i16,
+    pub branch_id: Uuid,
+    pub outcome: QualityOutcomeDto,
+    /// Where the stock went.
+    pub bucket: StockBucketDto,
+    pub quantity: i64,
+    pub unit_code: String,
+    pub base_quantity: i64,
+    pub reason: Option<String>,
+    /// The ledger bucket move.
+    pub posting_id: Uuid,
+    pub decided_by: Uuid,
+    #[serde(with = "time::serde::rfc3339")]
+    pub decided_at: OffsetDateTime,
+}
+
+impl From<QualityDecision> for QualityDecisionDto {
+    fn from(d: QualityDecision) -> Self {
+        Self {
+            id: d.id.as_uuid(),
+            goods_receipt_id: d.goods_receipt_id.as_uuid(),
+            receipt_line_no: d.receipt_line_no,
+            branch_id: d.branch_id.as_uuid(),
+            outcome: d.outcome.into(),
+            bucket: d.bucket.into(),
+            quantity: d.quantity,
+            unit_code: d.unit_code,
+            base_quantity: d.base_quantity,
+            reason: d.reason,
+            posting_id: d.posting_id.as_uuid(),
+            decided_by: d.decided_by.as_uuid(),
+            decided_at: d.decided_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct QualityDecisionList {
+    /// Oldest first.
+    pub items: Vec<QualityDecisionDto>,
 }

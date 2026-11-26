@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod order;
+pub mod quality;
 pub mod receipt;
 
 /// Why procurement input was refused. `field` is relative to the record (`name`) or to a

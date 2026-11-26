@@ -157,3 +157,8 @@ typed_id!(
     /// What arrived against one purchase order (increment 7).
     GoodsReceiptId
 );
+
+typed_id!(
+    /// A verifier's release or hold of part of a receipt line (increment 7.4).
+    QualityDecisionId
+);

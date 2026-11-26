@@ -1,13 +1,14 @@
 //! Goods receipts over HTTP (increment 7.3, ADR 0013): what arrived against an issued purchase
 //! order, posted into quarantine through the stock ledger, moving the order's received
-//! quantities and status in the same transaction.
+//! quantities and status in the same transaction. Then (increment 7.4) a verifier who did not
+//! post the receipt releases it to available stock or holds it.
 //!
 //! Suppliers, lots and documents here are made up ("Synthetic Supplies", "SYN-LOT-…").
 
 use axum::http::StatusCode;
 use medina_e2e::*;
 use serde_json::{Value, json};
-use sqlx::PgPool;
+use sqlx::{AssertSqlSafe, PgPool};
 use uuid::Uuid;
 
 const ORDERS: &str = "/api/v1/purchase-orders";
@@ -29,6 +30,13 @@ struct Dock {
     quality: TestUser,
     /// sales_clerk at MAIN: no procurement access.
     seller: TestUser,
+    /// receiving_verifier at MAIN: releases and holds received stock.
+    verifier: TestUser,
+    /// receiving_verifier at BR-A only.
+    verifier_a: TestUser,
+    /// receiving_clerk and receiving_verifier at MAIN: may post and decide, never both on one
+    /// receipt.
+    lead: TestUser,
     /// The two catalogue stewards, to change a unit.
     stewards: [TestUser; 2],
     /// MAIN.STORE, where goods are received.
@@ -60,6 +68,23 @@ impl Dock {
                 .user("quality@example.test", &["quality_officer"], &main)
                 .await,
             seller: w.user("seller@example.test", &["sales_clerk"], &main).await,
+            verifier: w
+                .user("verifier@example.test", &["receiving_verifier"], &main)
+                .await,
+            verifier_a: w
+                .user(
+                    "verifiera@example.test",
+                    &["receiving_verifier"],
+                    &[w.br_a.id],
+                )
+                .await,
+            lead: w
+                .user(
+                    "lead@example.test",
+                    &["receiving_clerk", "receiving_verifier"],
+                    &main,
+                )
+                .await,
             buyer,
             stewards,
             store,
@@ -1141,4 +1166,651 @@ async fn the_database_keeps_receipts_fixed(pool: PgPool) {
         .execute(&pool)
         .await
         .expect("draft line edits");
+}
+
+// --- Quality release and hold (increment 7.4) ---
+
+fn decide_path(receipt: &Value, line_no: i64) -> String {
+    format!("{}/lines/{line_no}/decisions", path(receipt))
+}
+
+/// `(received, released, held, undecided)` base units of each line of `receipt`.
+fn quality(receipt: &Value) -> Vec<(i64, i64, i64, i64)> {
+    receipt["lines"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .map(|l| {
+            let n = |f: &str| l[f].as_i64().unwrap_or(-1);
+            (
+                n("received_base_quantity"),
+                n("released_base_quantity"),
+                n("held_base_quantity"),
+                n("undecided_base_quantity"),
+            )
+        })
+        .collect()
+}
+
+impl Dock {
+    /// A receipt for `lines` against a new issued order of `boxes`, posted by `poster`.
+    async fn posted(
+        &self,
+        poster: &TestUser,
+        boxes: i64,
+        document: &str,
+        lines: &[(i64, i64, i64, &str)],
+        expiry: &str,
+    ) -> Value {
+        let order = self.issued_order(boxes).await;
+        let mut body = receipt(&order, self.store, document, lines);
+        for line in body["lines"].as_array_mut().expect("lines") {
+            line["expiry"] = json!(expiry);
+        }
+        let (status, draft) = self.post(poster, RECEIPTS, body).await;
+        assert_eq!(status, StatusCode::CREATED, "{draft}");
+        let (status, posted) = self.post_receipt(poster, &draft).await;
+        assert_eq!(status, StatusCode::OK, "{posted}");
+        posted
+    }
+
+    async fn decide(
+        &self,
+        user: &TestUser,
+        receipt: &Value,
+        line_no: i64,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        self.post(user, &decide_path(receipt, line_no), body).await
+    }
+
+    async fn receipt(&self, receipt: &Value) -> Value {
+        let (status, body) = self.get(&self.verifier, &path(receipt)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+
+    /// Receipt numbers in the verifier's queue (`awaiting_release=true`) or done (`false`).
+    async fn queue(&self, awaiting: bool) -> Vec<i64> {
+        let (status, page) = self
+            .get(
+                &self.verifier,
+                &format!("{RECEIPTS}?awaiting_release={awaiting}"),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        page["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|r| r["number"].as_i64().expect("number"))
+            .collect()
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_verifier_releases_or_holds_what_was_received(pool: PgPool) {
+    let d = Dock::new(pool.clone()).await;
+    // 6 boxes and 1 free of lot A, 3 boxes of lot B.
+    let posted = d
+        .posted(
+            &d.clerk,
+            10,
+            "SYN-INV-1",
+            &[(1, 6, 1, "SYN-LOT-A"), (1, 3, 0, "SYN-LOT-B")],
+            "2028-06",
+        )
+        .await;
+    assert_eq!(quality(&posted), [(700, 0, 0, 700), (300, 0, 0, 300)]);
+    let number = posted["number"].as_i64().expect("number");
+    assert_eq!(d.queue(true).await, [number]);
+    assert!(d.queue(false).await.is_empty());
+
+    // A release of 4 boxes: one bucket move, sellable at once; a retry releases once.
+    let release = json!({"outcome": "release", "quantity": 4});
+    let (status, first) = d
+        .post_key(
+            &d.verifier,
+            &decide_path(&posted, 1),
+            "q-1",
+            release.clone(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    assert_eq!(
+        (
+            &first["receipt_line_no"],
+            &first["outcome"],
+            &first["bucket"],
+            &first["quantity"],
+            &first["unit_code"],
+            &first["base_quantity"],
+            &first["reason"],
+            first["posting_id"].is_string(),
+        ),
+        (
+            &json!(1),
+            &json!("release"),
+            &json!("available"),
+            &json!(4),
+            &json!("box"),
+            &json!(400),
+            &Value::Null,
+            true
+        )
+    );
+    let (status, again) = d
+        .post_key(&d.verifier, &decide_path(&posted, 1), "q-1", release)
+        .await;
+    assert_eq!((status, &again["id"]), (StatusCode::CREATED, &first["id"]));
+    assert_eq!(
+        d.stock().await,
+        [
+            ("available".to_owned(), "SYN-LOT-A".to_owned(), 400, true),
+            ("quarantine".to_owned(), "SYN-LOT-A".to_owned(), 300, false),
+            ("quarantine".to_owned(), "SYN-LOT-B".to_owned(), 300, false),
+        ]
+    );
+    let (kind, source): (String, String) =
+        sqlx::query_as("SELECT kind::text, source_type FROM inventory_postings WHERE id = $1")
+            .bind(Uuid::parse_str(first["posting_id"].as_str().expect("posting")).expect("uuid"))
+            .fetch_one(&pool)
+            .await
+            .expect("posting");
+    assert_eq!(
+        (kind.as_str(), source.as_str()),
+        ("bucket_move", "quality_decision")
+    );
+
+    // A hold says why; part of a box is held in capsules.
+    let (status, body) = d
+        .decide(
+            &d.verifier,
+            &posted,
+            1,
+            json!({"outcome": "hold", "quantity": 30,
+                                               "unit_code": "capsule"}),
+        )
+        .await;
+    assert_eq!(
+        (status, fields(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, vec!["reason".to_owned()])
+    );
+    let (status, held) = d
+        .decide(
+            &d.verifier,
+            &posted,
+            1,
+            json!({"outcome": "hold", "quantity": 30, "unit_code": "capsule",
+                   "reason": " Crushed carton "}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{held}");
+    assert_eq!(
+        (&held["bucket"], &held["base_quantity"], &held["reason"]),
+        (&json!("damaged"), &json!(30), &json!("Crushed carton"))
+    );
+    // Stock that has not expired is not held as expired; a release goes only to available.
+    let (status, body) = d
+        .decide(
+            &d.verifier,
+            &posted,
+            1,
+            json!({"outcome": "hold", "quantity": 1, "bucket": "expired", "reason": "x"}),
+        )
+        .await;
+    assert_eq!(
+        (status, fields(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, vec!["bucket".to_owned()])
+    );
+    let (status, body) = d
+        .decide(
+            &d.verifier,
+            &posted,
+            1,
+            json!({"outcome": "release", "quantity": 1, "bucket": "damaged"}),
+        )
+        .await;
+    assert_eq!(
+        (status, fields(&body)),
+        (StatusCode::UNPROCESSABLE_ENTITY, vec!["bucket".to_owned()])
+    );
+    // A unit the SKU is not counted in.
+    let (status, body) = d
+        .decide(
+            &d.verifier,
+            &posted,
+            1,
+            json!({"outcome": "release", "quantity": 1, "unit_code": "carton"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(fields(&body), ["unit_code"], "{body}");
+
+    // 270 capsules of lot A are left: 3 boxes is too many, 270 capsules is not.
+    let (status, body) = d
+        .decide(
+            &d.verifier,
+            &posted,
+            1,
+            json!({"outcome": "release", "quantity": 3}),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "OVER_RELEASE")
+    );
+    let (status, _) = d
+        .decide(
+            &d.verifier,
+            &posted,
+            1,
+            json!({"outcome": "release", "quantity": 270, "unit_code": "capsule"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        quality(&d.receipt(&posted).await),
+        [(700, 670, 30, 0), (300, 0, 0, 300)]
+    );
+    let (status, body) = d
+        .decide(
+            &d.verifier,
+            &posted,
+            1,
+            json!({"outcome": "release", "quantity": 1, "unit_code": "capsule"}),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "OVER_RELEASE")
+    );
+
+    // Lot B is released whole; nothing is left to decide.
+    let (status, _) = d
+        .decide(
+            &d.verifier,
+            &posted,
+            2,
+            json!({"outcome": "release", "quantity": 3}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        d.stock().await,
+        [
+            ("available".to_owned(), "SYN-LOT-A".to_owned(), 670, true),
+            ("available".to_owned(), "SYN-LOT-B".to_owned(), 300, true),
+            ("damaged".to_owned(), "SYN-LOT-A".to_owned(), 30, false),
+        ]
+    );
+    assert!(d.queue(true).await.is_empty());
+    assert_eq!(d.queue(false).await, [number]);
+
+    // Released stock shows in product search at the site.
+    let (status, found) = d
+        .get(
+            &d.quality,
+            &format!(
+                "/api/v1/catalogue/search?q=synthamox&branch_id={}",
+                d.w.main.id.as_uuid()
+            ),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{found}");
+    assert_eq!(found["items"][0]["available"], 970, "{found}");
+
+    // Not found: another line, another receipt. A draft has nothing in quarantine.
+    let (status, _) = d
+        .decide(
+            &d.verifier,
+            &posted,
+            9,
+            json!({"outcome": "release", "quantity": 1}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = d
+        .decide(
+            &d.verifier,
+            &json!({"id": Uuid::now_v7()}),
+            1,
+            json!({"outcome": "release", "quantity": 1}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let order = d.issued_order(2).await;
+    let draft = d
+        .draft(receipt(
+            &order,
+            d.store,
+            "SYN-INV-2",
+            &[(1, 1, 0, "SYN-LOT-C")],
+        ))
+        .await;
+    let (status, body) = d
+        .decide(
+            &d.verifier,
+            &draft,
+            1,
+            json!({"outcome": "release", "quantity": 1}),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "INVALID_STATE")
+    );
+
+    // The decisions, oldest first, and one audit event each on the receipt.
+    let (status, list) = d
+        .get(&d.buyer, &format!("{}/decisions", path(&posted)))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let listed: Vec<(i64, &str, i64)> = list["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|i| {
+            (
+                i["receipt_line_no"].as_i64().unwrap_or_default(),
+                i["outcome"].as_str().unwrap_or_default(),
+                i["base_quantity"].as_i64().unwrap_or_default(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            (1, "release", 400),
+            (1, "hold", 30),
+            (1, "release", 270),
+            (2, "release", 300)
+        ]
+    );
+    let audit: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT action, reason FROM audit_events
+         WHERE object_id = $1 AND action LIKE 'inventory.quality.%' ORDER BY occurred_at, id",
+    )
+    .bind(Uuid::parse_str(id(&posted)).expect("uuid"))
+    .fetch_all(&pool)
+    .await
+    .expect("audit");
+    let audit: Vec<(&str, Option<&str>)> = audit
+        .iter()
+        .map(|(a, r)| (a.as_str(), r.as_deref()))
+        .collect();
+    assert_eq!(
+        audit,
+        [
+            ("inventory.quality.released", None),
+            ("inventory.quality.held", Some("Crushed carton")),
+            ("inventory.quality.released", None),
+            ("inventory.quality.released", None),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_verifier_is_never_the_receiver(pool: PgPool) {
+    let d = Dock::new(pool.clone()).await;
+    let posted = d
+        .posted(
+            &d.lead,
+            4,
+            "SYN-INV-1",
+            &[(1, 4, 0, "SYN-LOT-A")],
+            "2028-06",
+        )
+        .await;
+    let release = json!({"outcome": "release", "quantity": 1});
+
+    // The lead may release, but not what they posted.
+    let (status, body) = d.decide(&d.lead, &posted, 1, release.clone()).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::FORBIDDEN, "SELF_APPROVAL")
+    );
+    // Clerks, verifiers at another site and sellers may not; another organization sees
+    // nothing.
+    for user in [&d.clerk, &d.verifier_a, &d.seller, &d.buyer] {
+        let (status, _) = d.decide(user, &posted, 1, release.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{}", user.email);
+    }
+    let (status, _) = d
+        .get(&d.seller, &format!("{}/decisions", path(&posted)))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let outsider =
+        d.w.user_in(
+            &d.w.other_org,
+            "verifier@other.example.test",
+            &["receiving_verifier"],
+            &[d.w.other_branch.id],
+        )
+        .await;
+    let (status, _) = d.decide(&outsider, &posted, 1, release.clone()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = d
+        .get(&outsider, &format!("{}/decisions", path(&posted)))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(quality(&d.receipt(&posted).await), [(400, 0, 0, 400)]);
+
+    // Another verifier releases it; the lead decides on receipts others posted.
+    let (status, _) = d.decide(&d.verifier, &posted, 1, release.clone()).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let other = d
+        .posted(
+            &d.clerk,
+            2,
+            "SYN-INV-2",
+            &[(1, 2, 0, "SYN-LOT-B")],
+            "2028-06",
+        )
+        .await;
+    let (status, by_lead) = d.decide(&d.lead, &other, 1, release).await;
+    assert_eq!(status, StatusCode::CREATED, "{by_lead}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_expired_batch_is_held_not_released(pool: PgPool) {
+    let d = Dock::new(pool.clone()).await;
+    // Expired lots may be received, into quarantine.
+    let posted = d
+        .posted(
+            &d.clerk,
+            3,
+            "SYN-INV-1",
+            &[(1, 3, 0, "SYN-LOT-OLD")],
+            "2025-01",
+        )
+        .await;
+    let (status, body) = d
+        .decide(
+            &d.verifier,
+            &posted,
+            1,
+            json!({"outcome": "release", "quantity": 1}),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "BATCH_EXPIRED"),
+        "{body}"
+    );
+    let (status, held) = d
+        .decide(
+            &d.verifier,
+            &posted,
+            1,
+            json!({"outcome": "hold", "quantity": 3, "bucket": "expired",
+                   "reason": "Expired on arrival"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{held}");
+    assert_eq!(
+        d.stock().await,
+        [("expired".to_owned(), "SYN-LOT-OLD".to_owned(), 300, false)]
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn simultaneous_releases_never_exceed_the_line(pool: PgPool) {
+    let d = Dock::new(pool.clone()).await;
+    let posted = d
+        .posted(
+            &d.clerk,
+            4,
+            "SYN-INV-1",
+            &[(1, 4, 0, "SYN-LOT-A")],
+            "2028-06",
+        )
+        .await;
+    let handles: Vec<_> = (0..8)
+        .map(|_| {
+            let (app, token, path) = (
+                d.w.app.clone(),
+                d.verifier.token.clone(),
+                decide_path(&posted, 1),
+            );
+            tokio::spawn(async move {
+                Call::post(path)
+                    .token(&token)
+                    .idempotency(&Uuid::new_v4().to_string())
+                    .json(json!({"outcome": "release", "quantity": 3}))
+                    .send(&app)
+                    .await
+            })
+        })
+        .collect();
+    let mut results = Vec::new();
+    for h in handles {
+        results.push(h.await.expect("task"));
+    }
+    let ok = results
+        .iter()
+        .filter(|(s, _)| *s == StatusCode::CREATED)
+        .count();
+    let refused = results
+        .iter()
+        .filter(|(s, b)| *s == StatusCode::CONFLICT && code(b) == "OVER_RELEASE")
+        .count();
+    assert_eq!((ok, refused), (1, 7), "{results:?}");
+    assert_eq!(quality(&d.receipt(&posted).await), [(400, 300, 0, 100)]);
+    assert_eq!(
+        d.stock().await,
+        [
+            ("available".to_owned(), "SYN-LOT-A".to_owned(), 300, true),
+            ("quarantine".to_owned(), "SYN-LOT-A".to_owned(), 100, false),
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_database_keeps_quality_decisions(pool: PgPool) {
+    let d = Dock::new(pool.clone()).await;
+    let posted = d
+        .posted(
+            &d.clerk,
+            4,
+            "SYN-INV-1",
+            &[(1, 4, 0, "SYN-LOT-A")],
+            "2028-06",
+        )
+        .await;
+    let (status, decision) = d
+        .decide(
+            &d.verifier,
+            &posted,
+            1,
+            json!({"outcome": "release", "quantity": 1}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{decision}");
+    let decision_id = Uuid::parse_str(id(&decision)).expect("uuid");
+    let order = d.issued_order(2).await;
+    let draft = d
+        .draft(receipt(
+            &order,
+            d.store,
+            "SYN-INV-2",
+            &[(1, 1, 0, "SYN-LOT-B")],
+        ))
+        .await;
+    let on_draft = format!("'{}'::uuid", id(&draft));
+
+    // A copy of the decision, with these columns changed.
+    let copy = |changes: &[(&str, &str)]| {
+        let columns = [
+            "id",
+            "organization_id",
+            "branch_id",
+            "goods_receipt_id",
+            "receipt_line_no",
+            "outcome",
+            "bucket",
+            "quantity",
+            "unit_code",
+            "base_quantity",
+            "reason",
+            "posting_id",
+            "decided_by",
+        ];
+        let values: Vec<String> = columns
+            .iter()
+            .map(|c| {
+                changes
+                    .iter()
+                    .find(|(name, _)| name == c)
+                    .map_or_else(|| (*c).to_owned(), |(_, v)| (*v).to_owned())
+            })
+            .collect();
+        format!(
+            "INSERT INTO quality_decisions ({}) SELECT {} FROM quality_decisions WHERE id = $1",
+            columns.join(", "),
+            values.join(", ")
+        )
+    };
+    let refused = [
+        // Decisions are history.
+        (
+            "UPDATE quality_decisions SET quantity = 2 WHERE id = $1".to_owned(),
+            "",
+        ),
+        ("DELETE FROM quality_decisions WHERE id = $1".to_owned(), ""),
+        // A decision is its own bucket move: another posting will not do.
+        (copy(&[("id", "gen_random_uuid()")]), "its own bucket move"),
+        // Only a posted receipt has stock to decide on.
+        (
+            copy(&[("goods_receipt_id", on_draft.as_str())]),
+            "only a posted goods receipt",
+        ),
+        // The person who posted the receipt never decides on it.
+        (
+            copy(&[(
+                "decided_by",
+                "(SELECT posted_by FROM goods_receipts WHERE id = goods_receipt_id)",
+            )]),
+            "does not release or hold it",
+        ),
+        // Never more than the line put into quarantine (100 of its 400 are released).
+        (
+            copy(&[("base_quantity", "301")]),
+            "never exceed what the receipt line put into quarantine",
+        ),
+        // A hold has a reason and goes to damaged or expired; a release goes to available.
+        (
+            copy(&[("outcome", "'hold'"), ("bucket", "'damaged'")]),
+            "quality_decisions_hold_reason",
+        ),
+        (copy(&[("bucket", "'damaged'")]), "quality_decisions_bucket"),
+    ];
+    for (sql, why) in refused {
+        let r = sqlx::query(AssertSqlSafe(sql.clone()))
+            .bind(decision_id)
+            .execute(&pool)
+            .await;
+        let error = r.expect_err(&sql).to_string();
+        assert!(error.contains(why), "{sql}: {error}");
+    }
 }

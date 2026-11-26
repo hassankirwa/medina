@@ -3,12 +3,18 @@
 //! A receiving clerk (`inventory.receive.post` at the order's receiving site) records what
 //! arrived against an issued purchase order and posts it: the stock goes into quarantine
 //! through the ledger, in the same transaction. `procurement.po.read` reads receipts.
+//!
+//! A verifier (`inventory.quality.release` at the receipt's site, never the person who posted
+//! it) then releases each line's stock to `available` or holds it as `damaged` or `expired`
+//! (increment 7.4, ADR 0013 §4).
 
 use std::collections::BTreeMap;
 
+use medina_domain::catalogue::packaging::UnitCode;
 use medina_domain::identity::Permission;
-use medina_domain::inventory::{Expiry, ExpiryPrecision, LotNumber};
+use medina_domain::inventory::{Expiry, ExpiryPrecision, LotNumber, StockBucket};
 use medina_domain::procurement::order::notes;
+use medina_domain::procurement::quality::{QualityOutcome, decision_reason, target_bucket};
 use medina_domain::procurement::receipt::{MAX_LINES, supplier_document};
 use medina_domain::shared::ids::{GoodsReceiptId, LocationId, PurchaseOrderId};
 use time::{Date, Month};
@@ -18,7 +24,8 @@ use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
 use crate::ports::procurement::PurchaseOrderStore;
 use crate::ports::receiving::{
-    GoodsReceipt, GoodsReceiptStore, NewGoodsReceipt, NewReceiptLine, ReceiptChanges, ReceiptFilter,
+    GoodsReceipt, GoodsReceiptStore, NewGoodsReceipt, NewQualityDecision, NewReceiptLine,
+    QualityDecision, ReceiptChanges, ReceiptFilter,
 };
 
 /// A line as typed.
@@ -52,6 +59,20 @@ pub struct ReceiptEdit {
     pub received_on: Option<String>,
     pub notes: Option<Option<String>>,
     pub lines: Option<Vec<ReceiptLineInput>>,
+}
+
+/// A release or hold as typed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct QualityInput {
+    /// `release` or `hold`.
+    pub outcome: String,
+    pub quantity: u64,
+    /// The receipt line's unit when absent; any approved unit of the SKU, or its base unit.
+    pub unit_code: Option<String>,
+    /// For a hold: `damaged` (the default) or `expired`.
+    pub bucket: Option<String>,
+    /// Required for a hold.
+    pub reason: Option<String>,
 }
 
 fn push(errors: &mut Vec<FieldError>, field: impl Into<String>, message: impl Into<String>) {
@@ -328,6 +349,125 @@ pub async fn list_receipts<S: GoodsReceiptStore>(
         .await
 }
 
+/// Every field of a decision that is wrong, or the decision to record. `line_unit` is the
+/// receipt line's unit, used when none is given.
+pub fn new_decision(
+    receipt: GoodsReceiptId,
+    line_no: i16,
+    line_unit: &str,
+    input: &QualityInput,
+) -> AppResult<NewQualityDecision> {
+    let mut errors = Vec::new();
+    let outcome = match input.outcome.trim() {
+        "release" => Some(QualityOutcome::Release),
+        "hold" => Some(QualityOutcome::Hold),
+        _ => {
+            push(&mut errors, "outcome", "must be release or hold");
+            None
+        }
+    };
+    let quantity = match i64::try_from(input.quantity) {
+        Ok(0) => {
+            push(&mut errors, "quantity", "must be at least 1");
+            None
+        }
+        Ok(q) => Some(q),
+        Err(_) => {
+            push(&mut errors, "quantity", "is too large");
+            None
+        }
+    };
+    let unit = UnitCode::parse("unit_code", input.unit_code.as_deref().unwrap_or(line_unit))
+        .map_err(|e| match AppError::from(e) {
+            AppError::Validation(fields) => errors.extend(fields),
+            other => push(&mut errors, "unit_code", other.to_string()),
+        })
+        .ok();
+    let asked = match input.bucket.as_deref().map(str::trim) {
+        None => Some(None),
+        Some(raw) => match raw.parse::<StockBucket>() {
+            Ok(b) => Some(Some(b)),
+            Err(_) => {
+                push(
+                    &mut errors,
+                    "bucket",
+                    "must be available, damaged or expired",
+                );
+                None
+            }
+        },
+    };
+    let mut bucket = None;
+    let mut reason = None;
+    if let Some(outcome) = outcome {
+        if let Some(asked) = asked {
+            bucket = target_bucket(outcome, asked)
+                .map_err(|e| push(&mut errors, e.field, e.message))
+                .ok();
+        }
+        reason = decision_reason(outcome, input.reason.as_deref())
+            .map_err(|e| push(&mut errors, e.field, e.message))
+            .ok();
+    }
+    match (outcome, quantity, unit, bucket, reason) {
+        (Some(outcome), Some(quantity), Some(unit), Some(bucket), Some(reason))
+            if errors.is_empty() =>
+        {
+            Ok(NewQualityDecision {
+                receipt,
+                line_no,
+                outcome,
+                bucket,
+                quantity,
+                unit,
+                reason,
+            })
+        }
+        _ => Err(AppError::Validation(errors)),
+    }
+}
+
+/// Releases or holds part of a posted receipt line. Needs `inventory.quality.release` at the
+/// receipt's site; the person who posted the receipt is refused (`SELF_APPROVAL`).
+pub async fn decide_quality<S: GoodsReceiptStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    idempotency: IdempotencyKey,
+    id: GoodsReceiptId,
+    line_no: i16,
+    input: &QualityInput,
+) -> AppResult<QualityDecision> {
+    let receipt = store
+        .get_receipt(principal.organization_id(), id)
+        .await?
+        .ok_or(AppError::NotFound("goods receipt"))?;
+    principal.require_at(Permission::QualityRelease, receipt.branch_id)?;
+    let line = receipt
+        .lines
+        .iter()
+        .find(|l| l.line_no == line_no)
+        .ok_or(AppError::NotFound("goods receipt line"))?;
+    let new = new_decision(id, line_no, &line.unit_code, input)?;
+    store
+        .decide_quality(&principal.command(request_id, Some(idempotency)), &new)
+        .await
+}
+
+/// A receipt's releases and holds, oldest first. Needs `procurement.po.read`.
+pub async fn list_decisions<S: GoodsReceiptStore>(
+    store: &S,
+    principal: &Principal,
+    id: GoodsReceiptId,
+) -> AppResult<Vec<QualityDecision>> {
+    principal.require(Permission::PurchaseOrderRead)?;
+    store
+        .get_receipt(principal.organization_id(), id)
+        .await?
+        .ok_or(AppError::NotFound("goods receipt"))?;
+    store.list_decisions(principal.organization_id(), id).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -417,6 +557,78 @@ mod tests {
                 ..Default::default()
             })),
             ["lines"]
+        );
+    }
+
+    #[test]
+    fn a_decision_is_checked_field_by_field() {
+        let id = GoodsReceiptId::new();
+        let release = QualityInput {
+            outcome: "release".into(),
+            quantity: 3,
+            ..Default::default()
+        };
+        let decided = new_decision(id, 2, "box", &release).expect("release");
+        assert_eq!(
+            (
+                decided.line_no,
+                decided.outcome,
+                decided.bucket,
+                decided.quantity,
+                decided.unit.as_str(),
+                decided.reason
+            ),
+            (
+                2,
+                QualityOutcome::Release,
+                StockBucket::Available,
+                3,
+                "box",
+                None
+            )
+        );
+        let hold = QualityInput {
+            outcome: " hold ".into(),
+            quantity: 20,
+            unit_code: Some("capsule".into()),
+            reason: Some(" Crushed ".into()),
+            ..Default::default()
+        };
+        let held = new_decision(id, 1, "box", &hold).expect("hold");
+        assert_eq!(
+            (held.bucket, held.unit.as_str(), held.reason.as_deref()),
+            (StockBucket::Damaged, "capsule", Some("Crushed"))
+        );
+        assert_eq!(
+            fields(new_decision(id, 1, "box", &QualityInput::default())),
+            ["outcome", "quantity"]
+        );
+        assert_eq!(
+            fields(new_decision(
+                id,
+                1,
+                "box",
+                &QualityInput {
+                    outcome: "hold".into(),
+                    quantity: u64::MAX,
+                    unit_code: Some("".into()),
+                    bucket: Some("available".into()),
+                    reason: None,
+                }
+            )),
+            ["quantity", "unit_code", "bucket", "reason"]
+        );
+        assert_eq!(
+            fields(new_decision(
+                id,
+                1,
+                "box",
+                &QualityInput {
+                    bucket: Some("lost".into()),
+                    ..release
+                }
+            )),
+            ["bucket"]
         );
     }
 }

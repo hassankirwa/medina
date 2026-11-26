@@ -442,3 +442,30 @@ Checked by the deferred constraint trigger `inventory_postings_rules` when the t
 
 ### stock_ledger_differences(organization)
 Every balance key whose ledger sum differs from its balance; empty when the ledger and balances agree.
+
+## Suppliers (increment 7.1)
+Migration `20261127000001_suppliers.sql`; decisions in ADR 0013. Prototype suppliers are made up and marked `synthetic` (BD-31). Written by `postgres/procurement.rs`; audit events `procurement.supplier.created`, `.updated`, `.blocked` (with the reason) and `procurement.supplier_item.created`, `.updated`; idempotency scopes `procurement.supplier.create` and `procurement.supplier_item.create`.
+
+### suppliers
+| Column | Type | Meaning |
+| --- | --- | --- |
+| code | text | `A-Z0-9_-`, up to 20, upper case; unique per organization (`suppliers_code_unique`); never changes |
+| name | text | 1-200 characters |
+| payment_terms_days | integer | 0 (cash) to 365; optional |
+| blocked, blocked_reason | boolean, text | A blocked supplier gets no new purchase order; the reason is present exactly when blocked (`suppliers_block_has_reason`) |
+| synthetic | boolean | A made-up supplier; never changes (trigger `suppliers_fixed_identity`) |
+| active, version | boolean, integer | `version` is the `expected_version` for edits |
+| created_by/at, updated_by/at | | Who and when |
+
+Rows are never deleted.
+
+### supplier_contacts
+Up to 20 per supplier, by `position`: `name` (1-200), `role`, `phone` (digits, spaces, `( ) -`, leading `+`), `email`. Replaced as a set when the supplier is edited.
+
+### supplier_items
+| Column | Type | Meaning |
+| --- | --- | --- |
+| supplier_id, sku_id, unit_code | uuid, uuid, text | The supplier sells this SKU in this purchase unit; never change. The SKU is approved and the unit is one of its approved units that can be bought, checked when the item is added or reactivated |
+| supplier_item_code | text | The supplier's own code, 1-50 characters; unique per supplier among active items, ignoring case (`supplier_items_code_unique`) |
+| preferred | boolean | At most one active preferred item per SKU and unit across suppliers (`supplier_items_one_preferred`) |
+| active, version | boolean, integer | One active item per supplier, SKU and unit (`supplier_items_one_active`); rows are never deleted |

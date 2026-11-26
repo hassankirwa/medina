@@ -5,6 +5,7 @@ pub mod identity;
 pub mod imports;
 pub mod inventory;
 pub mod jobs;
+pub mod procurement;
 pub mod readiness;
 pub mod search;
 pub mod store;

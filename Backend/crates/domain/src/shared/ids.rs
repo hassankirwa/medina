@@ -137,3 +137,15 @@ typed_id!(
     /// One posted stock change (increment 3).
     PostingId
 );
+typed_id!(
+    /// A supplier (increment 7).
+    SupplierId
+);
+typed_id!(
+    /// A contact person at a supplier (increment 7).
+    SupplierContactId
+);
+typed_id!(
+    /// One SKU a supplier sells, in one purchase unit (increment 7).
+    SupplierItemId
+);

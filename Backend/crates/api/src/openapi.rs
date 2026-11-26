@@ -5,7 +5,9 @@ use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
-use crate::routes::{audit, branches, catalogue, health, imports, me, search, stock, users};
+use crate::routes::{
+    audit, branches, catalogue, health, imports, me, search, stock, suppliers, users,
+};
 
 struct BearerAuth;
 
@@ -42,6 +44,8 @@ impl Modify for BearerAuth {
         imports::list_mappings, imports::propose_mapping, imports::review_mapping,
         stock::balances, stock::postings, stock::reconciliation, stock::adjust,
         stock::posting, stock::reverse,
+        suppliers::list, suppliers::create, suppliers::get, suppliers::update,
+        suppliers::list_items, suppliers::create_item, suppliers::update_item,
     ),
     components(schemas(
         ErrorBody, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
@@ -56,6 +60,7 @@ impl Modify for BearerAuth {
         (name = "audit", description = "Audit evidence"),
         (name = "catalogue", description = "Medicines and products, their units, barcodes and aliases: drafts, maker-checker review, duplicate flags"),
         (name = "imports", description = "Import files: staging, dosage-form mappings, parsing, drafting and batch review"),
+        (name = "procurement", description = "Suppliers, their contacts and what each sells (purchase orders and receiving follow)"),
         (name = "stock", description = "Stock ledger: balances, postings and reconciliation per site; reasoned adjustments and reversals"),
     )
 )]

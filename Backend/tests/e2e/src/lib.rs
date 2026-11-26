@@ -396,3 +396,100 @@ impl World {
         TestUser::new(email)
     }
 }
+
+/// Catalogue records made over HTTP: drafted by one steward and approved by another.
+pub struct Catalogue<'a> {
+    pub w: &'a World,
+    pub maker: TestUser,
+    pub checker: TestUser,
+}
+
+impl<'a> Catalogue<'a> {
+    /// Two `catalogue_steward`s at MAIN.
+    pub async fn new(w: &'a World) -> Self {
+        let main = [w.main.id];
+        Self {
+            maker: w
+                .user("maker@example.test", &["catalogue_steward"], &main)
+                .await,
+            checker: w
+                .user("checker@example.test", &["catalogue_steward"], &main)
+                .await,
+            w,
+        }
+    }
+
+    /// A draft record.
+    pub async fn draft(&self, collection: &str, body: Value) -> Value {
+        let (status, record) = Call::post(format!("/api/v1/catalogue/{collection}"))
+            .token(&self.maker.token)
+            .idempotency(&uuid::Uuid::new_v4().to_string())
+            .json(body)
+            .send(&self.w.app)
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{record}");
+        record
+    }
+
+    async fn step(&self, user: &TestUser, collection: &str, record: &Value, step: &str) {
+        let (status, body) = Call::post(format!(
+            "/api/v1/catalogue/{collection}/{}/{step}",
+            record["id"].as_str().expect("id")
+        ))
+        .token(&user.token)
+        .idempotency(&uuid::Uuid::new_v4().to_string())
+        .json(json!({}))
+        .send(&self.w.app)
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
+    /// A record drafted, submitted and approved.
+    pub async fn approved(&self, collection: &str, body: Value) -> Value {
+        let record = self.draft(collection, body).await;
+        self.step(&self.maker, collection, &record, "submit").await;
+        self.step(&self.checker, collection, &record, "approve")
+            .await;
+        record
+    }
+
+    /// An approved SKU counted in `capsule`, bought by the `box` of 100 and sold by the
+    /// `strip` of 10, and a draft SKU of the same product. Returns `(approved, draft)` ids.
+    pub async fn boxed_sku(&self, name: &str) -> (uuid::Uuid, uuid::Uuid) {
+        let mf = self
+            .approved(
+                "manufacturers",
+                json!({"name": format!("{name} Maker Ltd")}),
+            )
+            .await;
+        let product = self
+            .approved(
+                "products",
+                json!({"kind": "other", "manufacturer_id": mf["id"], "name": name}),
+            )
+            .await;
+        let sku = self
+            .approved(
+                "skus",
+                json!({"product_id": product["id"], "base_unit": "capsule", "presentation": "box"}),
+            )
+            .await;
+        let draft = self
+            .draft(
+                "skus",
+                json!({"product_id": product["id"], "base_unit": "capsule", "presentation": "tin"}),
+            )
+            .await;
+        for (unit, numerator, sell, buy) in [("box", 100, false, true), ("strip", 10, true, false)]
+        {
+            self.approved(
+                "uoms",
+                json!({"sku_id": sku["id"], "unit_code": unit, "numerator": numerator,
+                       "can_sell": sell, "can_purchase": buy}),
+            )
+            .await;
+        }
+        let id = |v: &Value| v["id"].as_str().expect("id").parse().expect("uuid");
+        (id(&sku), id(&draft))
+    }
+}

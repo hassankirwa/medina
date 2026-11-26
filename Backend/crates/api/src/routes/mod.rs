@@ -6,4 +6,5 @@ pub mod imports;
 pub mod me;
 pub mod search;
 pub mod stock;
+pub mod suppliers;
 pub mod users;

@@ -1,0 +1,55 @@
+# ADR 0013: Suppliers, purchase orders and goods receiving (core)
+
+Status: accepted for development (2026-11-26, Braison). Implements the core of increment 7 for the 5 Dec prototype (BD-31). Follows PRD increment 7 and the Agent Instructions "Procurement and receiving". Depends on ADR 0010 (units), ADR 0012 (stock ledger) and BD-16 (who approves).
+
+## Context
+
+For the prototype, stock enters Medina only through goods received against an approved purchase order (BD-31): no opening balances are invented (BD-01). Suppliers are dummies, marked synthetic. The current system receives against the supplier's invoice and records batch and expiry on its lines (legacy scope, BD-36). A purchase order is drafted by procurement and approved by a second person, the director (access model).
+
+Not in the core: supplier returns, supplier price lists and lead-time policies (BD-11), automated supplier messaging, accounts payable (BD-33), stock valuation and cost layers (BD-07).
+
+## Decisions
+
+### 1. Suppliers
+
+- `suppliers`: code (unique per organization, the legacy code shape), name, payment terms in days, `blocked` with a reason, `synthetic` (true for every prototype supplier, shown on every screen), active, version. Contacts are rows of `supplier_contacts` (name, role, phone, email), replaced as a set when the supplier is edited.
+- `supplier_items`: which SKU a supplier sells, in which purchase unit (an approved `sku_uoms` unit that can be bought), with the supplier's own item code and a preferred flag. One active item per supplier, SKU and unit.
+- `procurement.supplier.manage` writes suppliers and their items; `procurement.po.read` or `.manage` reads them. Every change is versioned (`expected_version`) and audited. There is no maker-checker on suppliers: purchase orders, which commit money, are approved instead.
+- A blocked or inactive supplier gets no new purchase order. Existing orders can still be received or closed.
+
+### 2. Purchase orders
+
+- A purchase order belongs to one supplier and one **receiving site** (a branch; usually the main warehouse). Lines name a SKU, a purchase unit (the approved `sku_uoms` version, snapshotted with its conversion), a whole ordered quantity of that unit, and optionally an agreed unit price in KES (fixed decimal, a reference for the supplier invoice, not a valuation; BD-07).
+- Lifecycle: `draft` → `submitted` → `approved` → `issued` → `partially_received` → `received`; or `cancelled`; or `closed` (short-closed with a reason).
+  - Draft lines can be edited (`expected_version`); a submitted order is frozen.
+  - **Approval by a second person** (BD-16): `procurement.po.approve`, never by whoever drafted, edited or submitted the order (the catalogue's self-approval rule). The approver may send it back to draft with a comment.
+  - **Issue** records that the order was sent to the supplier by hand (how and when). Nothing is sent automatically.
+  - **Cancel** only before anything is received. After a receipt, the outstanding quantity is **closed** with a reason; received quantities are never removed.
+  - `partially_received` and `received` follow from line quantities, never set by hand.
+- Permissions: `procurement.po.draft` to draft, submit, issue, cancel and close; `procurement.po.approve` to approve or return; `procurement.po.read` to read.
+
+### 3. Goods receipts
+
+- A goods receipt is against one issued purchase order, at one location of its receiving site (active, not transit), with the supplier's document number (invoice or delivery note, BD-36 open; required) and the date received.
+- Each line names a purchase-order line and gives, in that line's unit: the **ordered quantity received** and, separately, any **bonus quantity** (supplier's free goods), with the lot number and expiry as printed and an optional manufacture date. One order line may be received in several lots and several receipts.
+- **No over-receipt** (BD-37 open; development default zero tolerance): the received quantities of an order line, in base units, never exceed what was ordered. Bonus quantity does not count against the order; it is kept as its own quantity so that its cost treatment (zero-cost or allocated, BD-07) can be applied when valuation exists. Nothing in the core claims a cost.
+- Lifecycle: `draft` (the clerk records lines, editable with `expected_version`) → `posted`. Posting, in one transaction: lock the purchase order, re-check the order is open and every line's outstanding quantity, post one ledger **receipt** (ADR 0012) with all quantities into **quarantine**, add the received quantities to the order lines and derive the order status, mark the receipt posted, audit.
+- **Retries and races:** the receipt is the posting's source document, so a receipt posts once whatever is retried. Posting locks the purchase order row, as do close and cancel, so two receipts of the last units, or a receipt racing a close, cannot over-receive or receive against a closed order.
+- Permissions at the receiving site: `inventory.receive.post` to record and post; the order needs only to be readable through it.
+
+### 4. Quality release (BD-09 open: everything received is inspected)
+
+- Until BD-09 decides which goods may skip inspection, every receipt goes into quarantine and cannot be sold.
+- A verifier (`inventory.quality.release` at the site) decides each receipt line: **release** a quantity to `available`, or **hold** a quantity to `damaged` (or `expired`) with a reason. One decision posts one ledger bucket move. Released plus held never exceeds what the line put into quarantine.
+- **Separation:** the verifier is never the person who posted the receipt (receiving clerk records, verifier checks; access model).
+- An expired batch cannot be released (ADR 0012 refuses it); it can only be held.
+
+### 5. Prototype data
+
+Dummy suppliers carry `synthetic = true`. A development seed (not a migration) can create them; no real supplier names, codes or prices are committed.
+
+## Consequences
+
+- Stock enters through one audited path: approved order → receipt in quarantine → release by a second person → available and visible in search (ADR 0012 step 3.4).
+- The ledger refactor in step 7.3 lets a document post its stock inside its own transaction, so a receipt and its stock change commit together.
+- Over-receipt tolerance, bonus cost treatment, inspection rules and the receiving document stay development defaults until BD-37, BD-07, BD-09 and BD-36 are decided.

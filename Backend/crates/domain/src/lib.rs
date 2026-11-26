@@ -5,4 +5,5 @@ pub mod identity;
 pub mod inventory;
 pub mod organization;
 pub mod platform;
+pub mod procurement;
 pub mod shared;

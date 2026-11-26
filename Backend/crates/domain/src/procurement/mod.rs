@@ -3,6 +3,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod order;
+
 /// Why procurement input was refused. `field` is relative to the record (`name`) or to a
 /// contact (`email`); the application adds the contact's position.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

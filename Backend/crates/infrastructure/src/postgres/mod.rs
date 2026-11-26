@@ -8,6 +8,7 @@ mod inventory;
 pub mod jobs;
 mod organization;
 mod procurement;
+mod purchase_orders;
 pub mod readiness;
 mod search;
 mod support;

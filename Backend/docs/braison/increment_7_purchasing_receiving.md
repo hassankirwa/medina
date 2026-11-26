@@ -22,8 +22,8 @@ Procurement keeps suppliers and what each sells, in which pack. A procurement of
 | Step | What | Status |
 | --- | --- | --- |
 | 7.1 | Suppliers, contacts and supplier items: migration, domain, store, API | done 2026-11-26 |
-| 7.2 | Purchase orders: migration, lifecycle with approval by a second person, issue, cancel, close; API | next |
-| 7.3 | Goods receipts: posting the ledger inside a document's transaction; draft, post to quarantine, partial and bonus receipt, no over-receipt, races and retries; API | planned |
+| 7.2 | Purchase orders: migration, lifecycle with approval by a second person, issue, cancel, close; API | done 2026-11-26 |
+| 7.3 | Goods receipts: posting the ledger inside a document's transaction; draft, post to quarantine, partial and bonus receipt, no over-receipt, races and retries; API | next |
 | 7.4 | Quality release and hold (bucket moves) with separation from the receiver; API | planned |
 | 7.5 | Prototype walkthrough: synthetic seed and one end-to-end test from supplier to stock in search | planned |
 

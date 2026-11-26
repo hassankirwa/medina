@@ -149,3 +149,7 @@ typed_id!(
     /// One SKU a supplier sells, in one purchase unit (increment 7).
     SupplierItemId
 );
+typed_id!(
+    /// An order to a supplier for one receiving site (increment 7).
+    PurchaseOrderId
+);

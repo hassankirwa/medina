@@ -2711,6 +2711,418 @@
         ]
       }
     },
+    "/api/v1/purchase-orders": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Purchase orders, newest first. Requires `procurement.po.read`.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PurchaseOrderStatusDto"
+            }
+          },
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "The receiving site.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_cursor` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseOrderPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Drafts an order. Requires `procurement.po.draft` and an `Idempotency-Key`. The supplier\nmust take orders, and each line needs an approved SKU in an approved purchase unit that\nthe supplier sells (an active supplier item).",
+        "operationId": "create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The supplier or site is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "SUPPLIER_BLOCKED, SUPPLIER_INACTIVE, UNVERIFIED_SKU, NOT_SUPPLIED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED naming each field, or INVALID_UOM: not an approved purchase unit, or not its ordering multiple",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/purchase-orders/{order_id}": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "One order with its lines. Requires `procurement.po.read`.",
+        "operationId": "get",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Edits a draft: expected date, notes, or every line. Requires `procurement.po.draft`.",
+        "operationId": "update",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseOrderPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (not a draft), UNVERIFIED_SKU or NOT_SUPPLIED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED or INVALID_UOM",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/purchase-orders/{order_id}/{step}": {
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Takes a lifecycle step. Requires an `Idempotency-Key`; `approve` and `return` need\n`procurement.po.approve`, the others `procurement.po.draft`. Submit re-checks every line,\nand submit, approve and issue need a supplier that takes orders.",
+        "operationId": "step",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OrderStepPath"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrderStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, or SELF_APPROVAL: the approver drafted, edited or submitted the order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE, SUPPLIER_BLOCKED, SUPPLIER_INACTIVE, UNVERIFIED_SKU, NOT_SUPPLIED, LINE_OUT_OF_DATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A reason or issue method is missing, or given where it does not belong",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/roles": {
       "get": {
         "tags": [
@@ -6079,6 +6491,17 @@
           }
         }
       },
+      "IssueMethodDto": {
+        "type": "string",
+        "description": "How the order reached the supplier.",
+        "enum": [
+          "email",
+          "phone",
+          "in_person",
+          "portal",
+          "other"
+        ]
+      },
       "LedgerDifferenceDto": {
         "type": "object",
         "required": [
@@ -6449,6 +6872,88 @@
           "active",
           "suspended"
         ]
+      },
+      "OrderLineRequest": {
+        "type": "object",
+        "required": [
+          "sku_id",
+          "unit_code",
+          "quantity"
+        ],
+        "properties": {
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole units, in the unit's ordering multiple.",
+            "example": 10,
+            "minimum": 0
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An approved SKU the supplier sells in `unit_code` (an active supplier item)."
+          },
+          "unit_code": {
+            "type": "string",
+            "description": "An approved purchase unit of the SKU.",
+            "example": "box"
+          },
+          "unit_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Agreed KES per unit, whole cents; a reference for the invoice, not a valuation.",
+            "example": "1250.50"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OrderStepPath": {
+        "type": "string",
+        "description": "A step on an order.",
+        "enum": [
+          "submit",
+          "approve",
+          "return",
+          "issue",
+          "cancel",
+          "close"
+        ]
+      },
+      "OrderStepRequest": {
+        "type": "object",
+        "description": "What a step carries.",
+        "properties": {
+          "method": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IssueMethodDto",
+                "description": "Required to issue: how the order was sent."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to return, cancel or close; refused otherwise. 1-500 characters.",
+            "example": "Supplier cannot deliver before January"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional with issue: an email subject, a call note or a portal number.",
+            "example": "Emailed to the orders desk"
+          }
+        },
+        "additionalProperties": false
       },
       "OrganizationDto": {
         "type": "object",
@@ -6928,6 +7433,386 @@
           }
         },
         "additionalProperties": false
+      },
+      "PurchaseOrderDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "supplier_id",
+          "branch_id",
+          "status",
+          "lines",
+          "created_by",
+          "created_at",
+          "updated_by",
+          "updated_at",
+          "version"
+        ],
+        "properties": {
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "approved_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The receiving site."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "end_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "ended_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who cancelled or closed it, and why."
+          },
+          "expected_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issue_method": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IssueMethodDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "issue_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issued_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "issued_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseOrderLineDto"
+            }
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Per organization, from 1, without gaps."
+          },
+          "return_comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the approver last sent it back to draft."
+          },
+          "status": {
+            "$ref": "#/components/schemas/PurchaseOrderStatusDto"
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "submitted_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "total": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sum of the line totals, KES, when every line has a price.",
+            "example": "12505.00"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send back as `expected_version` when editing."
+          }
+        }
+      },
+      "PurchaseOrderLineDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "sku_id",
+          "supplier_item_id",
+          "sku_uom_id",
+          "unit_code",
+          "conversion_version",
+          "numerator",
+          "denominator",
+          "quantity",
+          "base_quantity",
+          "received_quantity",
+          "outstanding_quantity",
+          "bonus_quantity"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In the SKU's base unit."
+          },
+          "bonus_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Free goods received; not counted against `quantity`."
+          },
+          "conversion_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "denominator": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "line_total": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`quantity` × `unit_price`, KES.",
+            "example": "12505.00"
+          },
+          "numerator": {
+            "type": "integer",
+            "format": "int32",
+            "description": "One unit is `numerator / denominator` base units."
+          },
+          "outstanding_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Still to come: `quantity` − `received_quantity`."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In `unit_code`."
+          },
+          "received_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_uom_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The unit version the line was written with."
+          },
+          "supplier_item_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit_code": {
+            "type": "string"
+          },
+          "unit_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "KES per unit.",
+            "example": "1250.50"
+          }
+        }
+      },
+      "PurchaseOrderPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseOrderDto"
+            },
+            "description": "Newest first."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "PurchaseOrderPatch": {
+        "type": "object",
+        "description": "Changes to a draft. Absent fields stay; `null` clears `expected_on` or `notes`.",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          },
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/OrderLineRequest"
+            },
+            "description": "Replaces every line."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PurchaseOrderRequest": {
+        "type": "object",
+        "description": "A new draft order.",
+        "required": [
+          "supplier_id",
+          "branch_id",
+          "lines"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The receiving site: an active branch or the main warehouse."
+          },
+          "expected_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the goods are expected, `YYYY-MM-DD`.",
+            "example": "2026-12-03"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderLineRequest"
+            },
+            "description": "1-200 lines, one per SKU and unit."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Active and not blocked."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PurchaseOrderStatusDto": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "submitted",
+          "approved",
+          "issued",
+          "partially_received",
+          "received",
+          "cancelled",
+          "closed"
+        ]
       },
       "ReadyResponse": {
         "type": "object",
@@ -8598,7 +9483,7 @@
     },
     {
       "name": "procurement",
-      "description": "Suppliers, their contacts and what each sells (purchase orders and receiving follow)"
+      "description": "Suppliers and what each sells; purchase orders approved by a second person (receiving follows)"
     },
     {
       "name": "stock",

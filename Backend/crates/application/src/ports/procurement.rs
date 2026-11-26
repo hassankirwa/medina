@@ -1,11 +1,15 @@
-//! Procurement store (increment 7, ADR 0013): suppliers and supplier items.
+//! Procurement store (increment 7, ADR 0013): suppliers, supplier items and purchase orders.
 
 use medina_domain::catalogue::packaging::UnitCode;
 use medina_domain::organization::Code;
 use medina_domain::procurement::Contact;
-use medina_domain::shared::ids::{OrganizationId, SkuId, SupplierId, SupplierItemId};
+use medina_domain::procurement::order::{IssueMethod, OrderAction, PurchaseOrderStatus};
+use medina_domain::shared::amount::Decimal;
+use medina_domain::shared::ids::{
+    BranchId, OrganizationId, PurchaseOrderId, SkuId, SkuUomId, SupplierId, SupplierItemId, UserId,
+};
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 
 use crate::context::{CommandMeta, Page, Paged};
 use crate::error::AppResult;
@@ -162,4 +166,190 @@ pub trait ProcurementStore: Send + Sync {
         sku: Option<SkuId>,
         page: Page,
     ) -> impl Future<Output = AppResult<Paged<SupplierItem>>> + Send;
+}
+
+/// Prices as exact text in replays and audit events, never through a float.
+mod price_text {
+    use medina_domain::shared::amount::Decimal;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &Option<Decimal>, s: S) -> Result<S::Ok, S::Error> {
+        match value {
+            Some(d) => s.serialize_some(&d.to_string()),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Decimal>, D::Error> {
+        Option::<String>::deserialize(d)?
+            .map(|t| Decimal::from_str_exact(&t).map_err(serde::de::Error::custom))
+            .transpose()
+    }
+}
+
+/// One SKU ordered in one purchase unit, with the unit version and factor it was written with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PurchaseOrderLine {
+    pub line_no: i16,
+    pub sku_id: SkuId,
+    pub supplier_item_id: SupplierItemId,
+    pub sku_uom_id: SkuUomId,
+    pub unit_code: String,
+    pub conversion_version: i32,
+    /// One unit is `numerator / denominator` base units.
+    pub numerator: i32,
+    pub denominator: i32,
+    /// In the line's unit.
+    pub quantity: i64,
+    pub base_quantity: i64,
+    /// KES per unit; a reference for the invoice, not a valuation (BD-07).
+    #[serde(with = "price_text")]
+    pub unit_price: Option<Decimal>,
+    /// Received so far (step 7.3), in the line's unit.
+    pub received_quantity: i64,
+    /// Free goods received, in the line's unit; never counted against the order.
+    pub bonus_quantity: i64,
+}
+
+impl PurchaseOrderLine {
+    /// Still to come, in the line's unit.
+    pub fn outstanding(&self) -> i64 {
+        self.quantity - self.received_quantity
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PurchaseOrder {
+    pub id: PurchaseOrderId,
+    /// Per organization, from 1, without gaps.
+    pub number: i64,
+    pub supplier_id: SupplierId,
+    /// The receiving site.
+    pub branch_id: BranchId,
+    pub status: PurchaseOrderStatus,
+    pub expected_on: Option<Date>,
+    pub notes: Option<String>,
+    pub lines: Vec<PurchaseOrderLine>,
+    pub created_by: UserId,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    pub updated_by: UserId,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+    pub submitted_by: Option<UserId>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub submitted_at: Option<OffsetDateTime>,
+    pub approved_by: Option<UserId>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub approved_at: Option<OffsetDateTime>,
+    /// The approver's comment when the order was last sent back to draft.
+    pub return_comment: Option<String>,
+    pub issue_method: Option<IssueMethod>,
+    pub issue_reference: Option<String>,
+    pub issued_by: Option<UserId>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub issued_at: Option<OffsetDateTime>,
+    /// Who cancelled or closed the order, and why.
+    pub ended_by: Option<UserId>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub ended_at: Option<OffsetDateTime>,
+    pub end_reason: Option<String>,
+    pub version: i32,
+}
+
+/// A line as asked for; the store finds the unit version, factor and supplier item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NewOrderLine {
+    pub sku: SkuId,
+    pub unit: UnitCode,
+    pub quantity: u64,
+    #[serde(with = "price_text")]
+    pub unit_price: Option<Decimal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NewPurchaseOrder {
+    pub supplier: SupplierId,
+    pub branch: BranchId,
+    pub expected_on: Option<Date>,
+    pub notes: Option<String>,
+    pub lines: Vec<NewOrderLine>,
+}
+
+/// Changes to a draft; `None` leaves a field as it is, `Some(None)` clears it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OrderChanges {
+    pub expected_on: Option<Option<Date>>,
+    pub notes: Option<Option<String>>,
+    /// Replaces every line.
+    pub lines: Option<Vec<NewOrderLine>>,
+}
+
+impl OrderChanges {
+    pub fn is_empty(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
+/// How an order was sent to the supplier.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Issue {
+    pub method: IssueMethod,
+    pub reference: Option<String>,
+}
+
+/// One lifecycle step: a reason for return, cancel and close; how it was sent for issue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct OrderStep {
+    pub action: OrderAction,
+    pub reason: Option<String>,
+    pub issue: Option<Issue>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OrderFilter {
+    pub status: Option<PurchaseOrderStatus>,
+    pub supplier: Option<SupplierId>,
+    pub branch: Option<BranchId>,
+}
+
+pub trait PurchaseOrderStore: Send + Sync {
+    /// The supplier must be able to take orders and the site be active; every line needs an
+    /// approved SKU, an approved purchase unit and an active item of the supplier.
+    fn create_order(
+        &self,
+        meta: &CommandMeta,
+        new: &NewPurchaseOrder,
+    ) -> impl Future<Output = AppResult<PurchaseOrder>> + Send;
+
+    /// Only a draft; lines are checked as when created.
+    fn update_order(
+        &self,
+        meta: &CommandMeta,
+        id: PurchaseOrderId,
+        expected_version: i32,
+        changes: &OrderChanges,
+    ) -> impl Future<Output = AppResult<PurchaseOrder>> + Send;
+
+    /// Takes `step` under a lock on the order, with [`crate::purchase_orders::decide_step`].
+    fn order_step(
+        &self,
+        meta: &CommandMeta,
+        id: PurchaseOrderId,
+        step: &OrderStep,
+    ) -> impl Future<Output = AppResult<PurchaseOrder>> + Send;
+
+    fn get_order(
+        &self,
+        organization: OrganizationId,
+        id: PurchaseOrderId,
+    ) -> impl Future<Output = AppResult<Option<PurchaseOrder>>> + Send;
+
+    /// Newest first.
+    fn list_orders(
+        &self,
+        organization: OrganizationId,
+        filter: &OrderFilter,
+        page: Page,
+    ) -> impl Future<Output = AppResult<Paged<PurchaseOrder>>> + Send;
 }

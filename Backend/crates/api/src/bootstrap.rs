@@ -29,7 +29,9 @@ pub struct AppState {
 const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
-    use routes::{audit, branches, catalogue, imports, me, search, stock, suppliers, users};
+    use routes::{
+        audit, branches, catalogue, imports, me, purchase_orders, search, stock, suppliers, users,
+    };
     Router::new()
         .route("/me", get(me::me))
         .route("/me/branches", get(me::my_branches))
@@ -68,6 +70,18 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/suppliers/{supplier_id}/items/{item_id}",
             axum::routing::patch(suppliers::update_item),
+        )
+        .route(
+            "/purchase-orders",
+            get(purchase_orders::list).post(purchase_orders::create),
+        )
+        .route(
+            "/purchase-orders/{order_id}",
+            get(purchase_orders::get).patch(purchase_orders::update),
+        )
+        .route(
+            "/purchase-orders/{order_id}/{step}",
+            post(purchase_orders::step),
         )
         .route("/roles", get(users::roles))
         .route("/users", get(users::list).post(users::invite))

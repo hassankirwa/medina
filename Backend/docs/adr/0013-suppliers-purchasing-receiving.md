@@ -48,6 +48,16 @@ Not in the core: supplier returns, supplier price lists and lead-time policies (
 
 Dummy suppliers carry `synthetic = true`. A development seed (not a migration) can create them; no real supplier names, codes or prices are committed.
 
+## Implementation notes (step 7.2, 2026-11-26)
+
+- Orders are numbered per organization from 1 without gaps (`purchase_order_numbers`, taken in the order's transaction).
+- A line needs an active **supplier item** for its SKU and unit (`NOT_SUPPLIED` otherwise), so orders go only to suppliers known to sell the pack. Quantities are whole units in the unit's ordering multiple (`INVALID_UOM`). Prices are KES with whole cents.
+- Lines are replaced as a set while the order is a draft. Submission re-checks every line: if the unit version or the supplier item changed since the line was written, it is refused (`LINE_OUT_OF_DATE`) and the lines must be saved again, so an approver always sees the factors that will be received.
+- Submit, approve and issue need a supplier that takes orders (`SUPPLIER_BLOCKED`, `SUPPLIER_INACTIVE`); the supplier row is share-locked so a block waits for the order to commit.
+- Steps (`POST /purchase-orders/{id}/{step}`) take an `Idempotency-Key` and lock the order row, so two approvals at once approve once and the other gets `INVALID_STATE`. Draft edits take `expected_version`.
+- Makers are the drafter, the current submitter and everyone with a `created`, `updated` or `submitted` audit event on the order; none may approve (`SELF_APPROVAL`). The database also refuses an approver who is the drafter or the submitter.
+- `cancel` is allowed up to `issued` (nothing received); `close` only from `partially_received`.
+
 ## Consequences
 
 - Stock enters through one audited path: approved order → receipt in quarantine → release by a second person → available and visible in search (ADR 0012 step 3.4).

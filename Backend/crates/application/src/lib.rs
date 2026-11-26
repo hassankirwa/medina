@@ -13,5 +13,6 @@ pub mod jobs;
 pub mod organization;
 pub mod ports;
 pub mod procurement;
+pub mod purchase_orders;
 
 pub use error::{AppError, AppResult};

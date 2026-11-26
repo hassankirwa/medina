@@ -4,6 +4,7 @@ pub mod catalogue;
 pub mod imports;
 pub mod inventory;
 pub mod procurement;
+pub mod purchase_orders;
 pub mod search;
 
 use medina_application::identity::{BranchAccess, Workspace};

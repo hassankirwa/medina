@@ -35,7 +35,7 @@ pub struct OrderQuery {
 }
 
 /// Purchase orders, newest first. Requires `procurement.po.read`.
-#[utoipa::path(get, path = "/api/v1/purchase-orders", tag = "procurement", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/purchase-orders", operation_id = "list_purchase_orders", tag = "procurement", security(("bearer" = [])),
     params(OrderQuery),
     responses(
         (status = 200, body = PurchaseOrderPage),
@@ -66,7 +66,7 @@ pub async fn list(
 /// Drafts an order. Requires `procurement.po.draft` and an `Idempotency-Key`. The supplier
 /// must take orders, and each line needs an approved SKU in an approved purchase unit that
 /// the supplier sells (an active supplier item).
-#[utoipa::path(post, path = "/api/v1/purchase-orders", tag = "procurement", security(("bearer" = [])),
+#[utoipa::path(post, path = "/api/v1/purchase-orders", operation_id = "create_purchase_order", tag = "procurement", security(("bearer" = [])),
     params(("Idempotency-Key" = String, Header)),
     request_body = PurchaseOrderRequest,
     responses(
@@ -103,7 +103,7 @@ pub async fn create(
 }
 
 /// One order with its lines. Requires `procurement.po.read`.
-#[utoipa::path(get, path = "/api/v1/purchase-orders/{order_id}", tag = "procurement", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/purchase-orders/{order_id}", operation_id = "get_purchase_order", tag = "procurement", security(("bearer" = [])),
     params(("order_id" = Uuid, Path)),
     responses(
         (status = 200, body = PurchaseOrderDto),
@@ -123,7 +123,7 @@ pub async fn get(
 }
 
 /// Edits a draft: expected date, notes, or every line. Requires `procurement.po.draft`.
-#[utoipa::path(patch, path = "/api/v1/purchase-orders/{order_id}", tag = "procurement", security(("bearer" = [])),
+#[utoipa::path(patch, path = "/api/v1/purchase-orders/{order_id}", operation_id = "update_purchase_order", tag = "procurement", security(("bearer" = [])),
     params(("order_id" = Uuid, Path)),
     request_body = PurchaseOrderPatch,
     responses(

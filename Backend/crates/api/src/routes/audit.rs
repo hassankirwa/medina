@@ -16,6 +16,7 @@ use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiQuery, Auth};
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct AuditQuery {
     /// e.g. `user`, `branch`, `location`, `membership`.
     pub object_type: Option<String>,
@@ -28,7 +29,7 @@ pub struct AuditQuery {
 }
 
 /// Audit events for the caller's organization, newest first. Requires `audit.read`.
-#[utoipa::path(get, path = "/api/v1/audit-events", tag = "audit", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/audit-events", operation_id = "list_audit_events", tag = "audit", security(("bearer" = [])),
     params(AuditQuery),
     responses((status = 200, body = AuditEventPage), (status = 403, body = ErrorBody)))]
 pub async fn list(

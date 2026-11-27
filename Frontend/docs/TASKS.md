@@ -114,7 +114,7 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 - "Remember me" from the design is hidden: the realm has it off. Turning it on lengthens sessions, so it's a security decision (plan §8).
 - Tile icons are single-colour line icons. The design's 3D icons with red details need an icon set (F0.7).
 - The working branch is chosen per session through the API. Nothing is cached offline (ADR 0006 is later).
-- **Backend spec slips, repaired at generation time** (`scripts/gen-api.mjs`): operation IDs repeat across modules (`list`, `get`, `create`, `update`), so the generated types gave the catalogue the audit-event and branch types; and the list filters of `/catalogue/{collection}` and `/audit-events` are declared as path parameters. The script prefixes repeated IDs with their tag and declares those filters as query parameters. Fix both in the backend's utoipa annotations, then the script's repairs become no-ops.
+- ~~Backend spec slips~~ fixed in the backend on 2026-11-27: repeated operation IDs and list filters declared as path parameters gave the browser wrong types. `scripts/gen-api.mjs` now refuses a spec with either, and the backend's openapi tests do too.
 - Reference pickers (formulation, brand, SKU…) load the whole collection. Fine for hundreds of records; a search-as-you-type picker is needed before the 1,870 imported products are approved.
 - Product pages find a product's SKUs by loading the SKU list (`parent_id` is refused for `skus`). Same scale note.
 - Unit codes are suggestions from the seeded list: the API has no unit-list endpoint yet.
@@ -128,3 +128,4 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 | 2026-11-21 | Claude Code | F1.12: five new modules and the later-phase group; 27 unit tests, 32 e2e runs green. `E2E_BASE_URL` lets e2e use an already-running mock server |
 | 2026-11-27 | Claude Code | Merged main (increments 2b–2d, 3, 7); regenerated API types; module grid in fixed columns |
 | 2026-11-27 | Claude Code | F2 Products and catalogue: browser and search with branch stock, product detail, catalogue lists, draft forms for nine record types, review actions and queue, duplicate flags, packaging, history. API type generation repairs duplicate operation IDs and misdeclared query parameters. Mock catalogue for tests; 54 unit/integration tests, 41 e2e runs; headed walkthrough against the local stack, 20 steps green |
+| 2026-11-27 | Claude Code | Fixed the two OpenAPI slips in the backend annotations (unique operation IDs, query parameters) with tests on both sides; `gen-api.mjs` guards instead of repairing |

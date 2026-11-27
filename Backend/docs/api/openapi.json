@@ -15,68 +15,53 @@
           "audit"
         ],
         "summary": "Audit events for the caller's organization, newest first. Requires `audit.read`.",
-        "operationId": "list",
+        "operationId": "list_audit_events",
         "parameters": [
           {
             "name": "object_type",
-            "in": "path",
+            "in": "query",
             "description": "e.g. `user`, `branch`, `location`, `membership`.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           },
           {
             "name": "object_id",
-            "in": "path",
-            "required": true,
+            "in": "query",
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
+              "type": "string",
               "format": "uuid"
             }
           },
           {
             "name": "actor_user_id",
-            "in": "path",
-            "required": true,
+            "in": "query",
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
+              "type": "string",
               "format": "uuid"
             }
           },
           {
             "name": "limit",
-            "in": "path",
+            "in": "query",
             "description": "1-200, default 50.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
+              "type": "integer",
               "format": "int32",
               "minimum": 0
             }
           },
           {
             "name": "after",
-            "in": "path",
+            "in": "query",
             "description": "`next_cursor` from the previous page.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
+              "type": "string",
               "format": "uuid"
             }
           }
@@ -114,7 +99,7 @@
           "organization"
         ],
         "summary": "Branches visible to the caller: all of them with `organization.branch.manage`,\notherwise only branches in the caller's scope. Main warehouse first.",
-        "operationId": "list",
+        "operationId": "list_branches",
         "responses": {
           "200": {
             "content": {
@@ -149,7 +134,7 @@
           "organization"
         ],
         "summary": "Create a branch. Requires `organization.branch.manage` and an `Idempotency-Key`.",
-        "operationId": "create",
+        "operationId": "create_branch",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -222,7 +207,7 @@
         "tags": [
           "organization"
         ],
-        "operationId": "get",
+        "operationId": "get_branch",
         "parameters": [
           {
             "name": "branch_id",
@@ -266,7 +251,7 @@
           "organization"
         ],
         "summary": "Edit branch name, time zone or active flag. Code and kind cannot change.",
-        "operationId": "update",
+        "operationId": "update_branch",
         "parameters": [
           {
             "name": "branch_id",
@@ -1096,7 +1081,7 @@
           "catalogue"
         ],
         "summary": "Records of one kind, oldest first. Requires `catalogue.read`.",
-        "operationId": "list",
+        "operationId": "list_catalogue_records",
         "parameters": [
           {
             "name": "collection",
@@ -1108,53 +1093,41 @@
           },
           {
             "name": "status",
-            "in": "path",
+            "in": "query",
             "description": "`draft`, `in_review`, `approved` or `inactive`. Users with only `catalogue.read` see\napproved records only; asking for another status returns an empty page.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           },
           {
             "name": "limit",
-            "in": "path",
+            "in": "query",
             "description": "1-200, default 50.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
+              "type": "integer",
               "format": "int32",
               "minimum": 0
             }
           },
           {
             "name": "after",
-            "in": "path",
+            "in": "query",
             "description": "`next_cursor` from the previous page.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
+              "type": "string",
               "format": "uuid"
             }
           },
           {
             "name": "parent_id",
-            "in": "path",
+            "in": "query",
             "description": "`uoms` and `barcodes`: only this SKU's. `aliases`: only this owner's. Refused for\nother collections.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
+              "type": "string",
               "format": "uuid"
             }
           }
@@ -1200,7 +1173,7 @@
         ],
         "summary": "Draft a new record. Requires `catalogue.draft` and an `Idempotency-Key`. The body takes\nthe shape of the collection (an ingredient for `ingredients`, …).",
         "description": "`uoms`: the SKU must be approved; posting a unit the SKU already has drafts its next\nconversion version, which replaces the approved one when approved. `barcodes`: the code\nmust not be approved or pending elsewhere in the organization, and the SKU must have the\nunit.",
-        "operationId": "create",
+        "operationId": "create_catalogue_record",
         "parameters": [
           {
             "name": "collection",
@@ -1292,7 +1265,7 @@
           "catalogue"
         ],
         "summary": "One record. Requires `catalogue.read`; unapproved records are visible only to drafters\nand approvers.",
-        "operationId": "get",
+        "operationId": "get_catalogue_record",
         "parameters": [
           {
             "name": "collection",
@@ -1619,7 +1592,7 @@
           "procurement"
         ],
         "summary": "Goods receipts, newest first. Requires `procurement.po.read`.",
-        "operationId": "list",
+        "operationId": "list_goods_receipts",
         "parameters": [
           {
             "name": "purchase_order_id",
@@ -1719,7 +1692,7 @@
           "procurement"
         ],
         "summary": "Records a draft receipt against an issued purchase order. Requires\n`inventory.receive.post` at the order's receiving site and an `Idempotency-Key`.",
-        "operationId": "create",
+        "operationId": "create_goods_receipt",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -1803,7 +1776,7 @@
           "procurement"
         ],
         "summary": "One receipt with its lines. Requires `procurement.po.read`.",
-        "operationId": "get",
+        "operationId": "get_goods_receipt",
         "parameters": [
           {
             "name": "receipt_id",
@@ -1855,7 +1828,7 @@
           "procurement"
         ],
         "summary": "Edits a draft receipt. Requires `inventory.receive.post` at its site.",
-        "operationId": "update",
+        "operationId": "update_goods_receipt",
         "parameters": [
           {
             "name": "receipt_id",
@@ -2186,7 +2159,7 @@
           "imports"
         ],
         "summary": "Runs of the organization, newest first. Requires `imports.stage`.",
-        "operationId": "list",
+        "operationId": "list_import_runs",
         "parameters": [
           {
             "name": "limit",
@@ -2575,7 +2548,7 @@
           "imports"
         ],
         "summary": "One run, with its parse and draft summaries. Requires `imports.stage`.",
-        "operationId": "get",
+        "operationId": "get_import_run",
         "parameters": [
           {
             "name": "run_id",
@@ -3284,7 +3257,7 @@
           "procurement"
         ],
         "summary": "Purchase orders, newest first. Requires `procurement.po.read`.",
-        "operationId": "list",
+        "operationId": "list_purchase_orders",
         "parameters": [
           {
             "name": "status",
@@ -3375,7 +3348,7 @@
           "procurement"
         ],
         "summary": "Drafts an order. Requires `procurement.po.draft` and an `Idempotency-Key`. The supplier\nmust take orders, and each line needs an approved SKU in an approved purchase unit that\nthe supplier sells (an active supplier item).",
-        "operationId": "create",
+        "operationId": "create_purchase_order",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -3459,7 +3432,7 @@
           "procurement"
         ],
         "summary": "One order with its lines. Requires `procurement.po.read`.",
-        "operationId": "get",
+        "operationId": "get_purchase_order",
         "parameters": [
           {
             "name": "order_id",
@@ -3511,7 +3484,7 @@
           "procurement"
         ],
         "summary": "Edits a draft: expected date, notes, or every line. Requires `procurement.po.draft`.",
-        "operationId": "update",
+        "operationId": "update_purchase_order",
         "parameters": [
           {
             "name": "order_id",
@@ -3871,7 +3844,7 @@
           "procurement"
         ],
         "summary": "Suppliers by code. Requires `procurement.supplier.manage` or `procurement.po.read`.",
-        "operationId": "list",
+        "operationId": "list_suppliers",
         "parameters": [
           {
             "name": "active",
@@ -3951,7 +3924,7 @@
           "procurement"
         ],
         "summary": "Adds a supplier. Requires `procurement.supplier.manage` and an `Idempotency-Key`.",
-        "operationId": "create",
+        "operationId": "create_supplier",
         "parameters": [
           {
             "name": "Idempotency-Key",
@@ -4025,7 +3998,7 @@
           "procurement"
         ],
         "summary": "One supplier with its contacts.",
-        "operationId": "get",
+        "operationId": "get_supplier",
         "parameters": [
           {
             "name": "supplier_id",
@@ -4077,7 +4050,7 @@
           "procurement"
         ],
         "summary": "Edits, blocks or unblocks a supplier. Requires `procurement.supplier.manage`.",
-        "operationId": "update",
+        "operationId": "update_supplier",
         "parameters": [
           {
             "name": "supplier_id",
@@ -4425,32 +4398,26 @@
           "users"
         ],
         "summary": "Members of the caller's organization. Requires `identity.user.read`.",
-        "operationId": "list",
+        "operationId": "list_users",
         "parameters": [
           {
             "name": "limit",
-            "in": "path",
+            "in": "query",
             "description": "1-200, default 50.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
+              "type": "integer",
               "format": "int32",
               "minimum": 0
             }
           },
           {
             "name": "after",
-            "in": "path",
+            "in": "query",
             "description": "`next_cursor` from the previous page.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ],
+              "type": "string",
               "format": "uuid"
             }
           }
@@ -4559,7 +4526,7 @@
         "tags": [
           "users"
         ],
-        "operationId": "get",
+        "operationId": "get_user",
         "parameters": [
           {
             "name": "user_id",

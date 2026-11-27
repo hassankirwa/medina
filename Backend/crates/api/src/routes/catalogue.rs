@@ -137,6 +137,7 @@ impl From<ReviewStep> for ReviewAction {
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct ListQuery {
     /// `draft`, `in_review`, `approved` or `inactive`. Users with only `catalogue.read` see
     /// approved records only; asking for another status returns an empty page.
@@ -151,7 +152,7 @@ pub struct ListQuery {
 }
 
 /// Records of one kind, oldest first. Requires `catalogue.read`.
-#[utoipa::path(get, path = "/api/v1/catalogue/{collection}", tag = "catalogue", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/catalogue/{collection}", operation_id = "list_catalogue_records", tag = "catalogue", security(("bearer" = [])),
     params(("collection" = Collection, Path), ListQuery),
     responses(
         (status = 200, body = CataloguePage),
@@ -195,7 +196,7 @@ pub async fn list(
 /// conversion version, which replaces the approved one when approved. `barcodes`: the code
 /// must not be approved or pending elsewhere in the organization, and the SKU must have the
 /// unit.
-#[utoipa::path(post, path = "/api/v1/catalogue/{collection}", tag = "catalogue", security(("bearer" = [])),
+#[utoipa::path(post, path = "/api/v1/catalogue/{collection}", operation_id = "create_catalogue_record", tag = "catalogue", security(("bearer" = [])),
     params(("collection" = Collection, Path), ("Idempotency-Key" = String, Header)),
     request_body = DraftRequest,
     responses(
@@ -226,7 +227,7 @@ pub async fn create(
 
 /// One record. Requires `catalogue.read`; unapproved records are visible only to drafters
 /// and approvers.
-#[utoipa::path(get, path = "/api/v1/catalogue/{collection}/{id}", tag = "catalogue", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/catalogue/{collection}/{id}", operation_id = "get_catalogue_record", tag = "catalogue", security(("bearer" = [])),
     params(("collection" = Collection, Path), ("id" = Uuid, Path)),
     responses(
         (status = 200, body = CatalogueRecordDto),

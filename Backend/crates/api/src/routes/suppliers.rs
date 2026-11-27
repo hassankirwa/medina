@@ -31,7 +31,7 @@ pub struct SupplierQuery {
 }
 
 /// Suppliers by code. Requires `procurement.supplier.manage` or `procurement.po.read`.
-#[utoipa::path(get, path = "/api/v1/suppliers", tag = "procurement", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/suppliers", operation_id = "list_suppliers", tag = "procurement", security(("bearer" = [])),
     params(SupplierQuery),
     responses(
         (status = 200, body = SupplierPage),
@@ -59,7 +59,7 @@ pub async fn list(
 }
 
 /// Adds a supplier. Requires `procurement.supplier.manage` and an `Idempotency-Key`.
-#[utoipa::path(post, path = "/api/v1/suppliers", tag = "procurement", security(("bearer" = [])),
+#[utoipa::path(post, path = "/api/v1/suppliers", operation_id = "create_supplier", tag = "procurement", security(("bearer" = [])),
     params(("Idempotency-Key" = String, Header)),
     request_body = SupplierRequest,
     responses(
@@ -89,7 +89,7 @@ pub async fn create(
 }
 
 /// One supplier with its contacts.
-#[utoipa::path(get, path = "/api/v1/suppliers/{supplier_id}", tag = "procurement", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/suppliers/{supplier_id}", operation_id = "get_supplier", tag = "procurement", security(("bearer" = [])),
     params(("supplier_id" = Uuid, Path)),
     responses(
         (status = 200, body = SupplierDto),
@@ -109,7 +109,7 @@ pub async fn get(
 }
 
 /// Edits, blocks or unblocks a supplier. Requires `procurement.supplier.manage`.
-#[utoipa::path(patch, path = "/api/v1/suppliers/{supplier_id}", tag = "procurement", security(("bearer" = [])),
+#[utoipa::path(patch, path = "/api/v1/suppliers/{supplier_id}", operation_id = "update_supplier", tag = "procurement", security(("bearer" = [])),
     params(("supplier_id" = Uuid, Path)),
     request_body = SupplierPatch,
     responses(

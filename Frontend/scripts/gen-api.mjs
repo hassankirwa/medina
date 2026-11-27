@@ -1,60 +1,54 @@
 // Generates src/api/schema.d.ts (or the path given) from Backend/docs/api/openapi.json.
 //
-// Before generating, it repairs two slips in the backend spec that would
-// otherwise give the browser wrong types. Both should be fixed in the backend's
-// utoipa annotations; this keeps the frontend correct until then.
-//
-// 1. Operation IDs repeat across modules (`list`, `get`, `create`, `update`).
-//    openapi-typescript keys operations by ID, so the last one wins and, for
-//    example, the catalogue list gets the audit-event types. Repeated IDs are
-//    prefixed with the operation's first tag (`catalogue_list`).
-// 2. Some list filters are declared `in: path` although the URL has no such
-//    segment (`/catalogue/{collection}`'s `status`, `/audit-events`' filters).
-//    They are query parameters at runtime, so they are declared as optional
-//    query parameters.
+// It first refuses two spec mistakes that give the browser wrong types without
+// any compile error (the backend's openapi tests refuse them too):
+// - a repeated operation ID: openapi-typescript keys operations by ID, so the
+//   last route wins and others get its types;
+// - a parameter declared `in: path` that isn't in the URL: openapi-fetch
+//   drops it, so a list filter is silently never sent.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
+const SPEC = "../Backend/docs/api/openapi.json";
 const METHODS = ["get", "put", "post", "delete", "patch", "options", "head", "trace"];
 
-export function normalizeSpec(spec) {
-  const ops = [];
+export function specProblems(spec) {
+  const problems = [];
+  const seen = new Map();
   for (const [path, item] of Object.entries(spec.paths ?? {})) {
-    for (const method of METHODS) if (item[method]) ops.push({ path, op: item[method] });
-  }
-
-  const count = new Map();
-  for (const { op } of ops)
-    if (op.operationId) count.set(op.operationId, (count.get(op.operationId) ?? 0) + 1);
-  for (const { op } of ops) {
-    if (op.operationId && count.get(op.operationId) > 1) {
-      const tag = (op.tags?.[0] ?? "api").replace(/[^A-Za-z0-9]+/g, "_");
-      op.operationId = `${tag}_${op.operationId}`;
-    }
-  }
-
-  for (const { path, op } of ops) {
-    for (const p of op.parameters ?? []) {
-      if (p.in === "path" && !path.includes(`{${p.name}}`)) {
-        p.in = "query";
-        p.required = false;
+    for (const method of METHODS) {
+      const op = item[method];
+      if (!op) continue;
+      const where = `${method.toUpperCase()} ${path}`;
+      if (op.operationId) {
+        if (seen.has(op.operationId))
+          problems.push(
+            `operationId "${op.operationId}" repeats: ${seen.get(op.operationId)} and ${where}`,
+          );
+        else seen.set(op.operationId, where);
+      }
+      for (const p of op.parameters ?? []) {
+        if (p.in === "path" && !path.includes(`{${p.name}}`))
+          problems.push(`${where}: "${p.name}" is declared in: path but isn't in the URL`);
       }
     }
   }
-  return spec;
+  return problems;
 }
 
 export function generate(out) {
-  const spec = normalizeSpec(JSON.parse(readFileSync("../Backend/docs/api/openapi.json", "utf8")));
-  const tmp = join(mkdtempSync(join(tmpdir(), "medina-spec-")), "openapi.json");
-  writeFileSync(tmp, JSON.stringify(spec));
+  const problems = specProblems(JSON.parse(readFileSync(SPEC, "utf8")));
+  if (problems.length) {
+    console.error(`${SPEC} would give wrong types:\n  ${problems.join("\n  ")}`);
+    console.error("Fix the utoipa annotations in Backend/crates/api and run scripts/openapi.sh.");
+    process.exit(1);
+  }
   const bin = (name) =>
     join("node_modules", ".bin", process.platform === "win32" ? `${name}.cmd` : name);
   const opts = { stdio: "inherit", shell: process.platform === "win32" };
-  execFileSync(bin("openapi-typescript"), [tmp, "-o", out], opts);
+  execFileSync(bin("openapi-typescript"), [SPEC, "-o", out], opts);
   execFileSync(bin("prettier"), ["--write", out, "--config", ".prettierrc.json"], opts);
 }
 

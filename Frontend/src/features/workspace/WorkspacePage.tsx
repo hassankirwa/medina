@@ -1,4 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
+import clsx from "clsx";
 import { Search, SearchX, ShieldQuestion } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { StatusScreen } from "../../components/StatusScreen";
@@ -131,6 +132,31 @@ export function WorkspacePage() {
   );
 }
 
+// Columns per breakpoint (2 / 3 / 4), never more than there are tiles, so a
+// single short row stays centred. Literal class names so Tailwind finds them.
+const BASE_COLS = ["", "grid-cols-[minmax(0,15rem)]", "grid-cols-[repeat(2,minmax(0,15rem))]"];
+const SM_COLS = [
+  "",
+  "sm:grid-cols-[minmax(0,15rem)]",
+  "sm:grid-cols-[repeat(2,minmax(0,15rem))]",
+  "sm:grid-cols-[repeat(3,minmax(0,15rem))]",
+];
+const LG_COLS = [
+  "",
+  "lg:grid-cols-[minmax(0,15rem)]",
+  "lg:grid-cols-[repeat(2,minmax(0,15rem))]",
+  "lg:grid-cols-[repeat(3,minmax(0,15rem))]",
+  "lg:grid-cols-[repeat(4,minmax(0,15rem))]",
+];
+
+function gridColumns(count: number): string {
+  return clsx(
+    BASE_COLS[Math.min(count, 2)],
+    SM_COLS[Math.min(count, 3)],
+    LG_COLS[Math.min(count, 4)],
+  );
+}
+
 function ModuleGrid({
   label,
   modules,
@@ -144,11 +170,14 @@ function ModuleGrid({
   return (
     <ul
       aria-label={label}
-      className="mx-auto mt-8 flex max-w-5xl flex-wrap justify-center gap-y-6 sm:mt-12 sm:gap-y-8"
+      className={clsx(
+        "mx-auto mt-8 grid justify-center gap-x-3 gap-y-6 sm:mt-12 sm:gap-y-8",
+        gridColumns(modules.length),
+      )}
     >
-      {/* Flex, not grid: a short last row stays centred, as in the design. */}
+      {/* Fixed columns: a short last row lines up under the row above, from the left. */}
       {modules.map((m, i) => (
-        <li key={m.id} className="w-1/2 px-1.5 sm:w-1/3 lg:w-1/4">
+        <li key={m.id}>
           <ModuleTile module={m} highlighted={highlightFirst && i === 0} />
         </li>
       ))}

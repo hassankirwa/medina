@@ -2,7 +2,20 @@
 
 - **Start or stop Postgres and Keycloak:** `docker compose -f deploy/compose.dev.yml up -d --wait` / `down`. Add `-v` to `down` to wipe data, including Keycloak's imported realm.
 - **Keycloak admin console:** http://localhost:8180/admin (`admin` / `admin_dev_only`), realm `medina`. Realm changes made in the console are lost on `down -v`; put lasting ones in `deploy/keycloak/medina-realm.json`. The realm is imported only when it does not already exist.
-- **Dev users:** `admin@`, `agent.a@`, `supervisor@`, `warehouse@`, `branch.b@`, `auditor@`, `head.a@`, `head.main@`, `director@`, `outsider@medina.test`, all with password `medina-dev-password`. `outsider` has no Medina access (shows `ACCOUNT_NOT_PROVISIONED`). Run `APP_ENV=development cargo run -p medina-cli -- dev seed` to create the matching Medina organization, branches and invitations.
+- **Dev users:** `admin@`, `agent.a@`, `supervisor@`, `warehouse@`, `branch.b@`, `auditor@`, `head.a@`, `head.main@`, `director@`, `steward@`, `steward2@`, `buyer@`, `receiving@`, `verifier@`, `outsider@medina.test`, all with password `medina-dev-password`. `outsider` has no Medina access (shows `ACCOUNT_NOT_PROVISIONED`). Run `APP_ENV=development cargo run -p medina-cli -- dev seed` to create the matching Medina organization, branches and invitations.
+- **Prototype data:** the same `dev seed` also adds the walkthrough's synthetic data (`crates/cli/src/prototype.rs`): four approved products (Synthamox, Paratestamol, Ibusynth, Synthetic Syringe 5 ml), two synthetic suppliers (`SYN-SUP-01`, `SYN-SUP-02`) and six purchase orders:
+  - two received and released: MAIN.WH and BR-A.STORE now have sellable stock, and one box at MAIN is held as damaged;
+  - one partly received, its delivery in quarantine awaiting release (the verifier's queue);
+  - one issued and waiting for goods, one awaiting the director's approval, one draft.
+
+  Each step is taken as the dev user whose job it is: `steward@` drafts and `steward2@` approves; `buyer@` orders and `director@` approves; `receiving@` receives and `verifier@` releases. Every step has a fixed idempotency key, so running the seed again changes nothing. Search as `agent.a@` with `branch_id` of BR-A, or as `warehouse@` with MAIN, to see the stock.
+- **New dev users after a realm change:** Keycloak imports the realm only when it does not exist. To pick up users added to `medina-realm.json` without wiping Postgres, recreate only Keycloak's data:
+  ```bash
+  docker compose -f deploy/compose.dev.yml rm -sf keycloak
+  docker volume rm medina-dev_medina-keycloak
+  docker compose -f deploy/compose.dev.yml up -d --wait keycloak
+  ```
+  Signed-in users are linked again on their next sign-in.
 - **Get a token for curl** (dev realm only):
   ```bash
   TOKEN=$(curl -s -X POST http://localhost:8180/realms/medina/protocol/openid-connect/token \

@@ -78,6 +78,12 @@ Dummy suppliers carry `synthetic = true`. A development seed (not a migration) c
 - `expired` is only for a batch that has expired at the site; an expired batch cannot be released (the ledger's `BATCH_EXPIRED`).
 - Each line reports `received_base_quantity`, `released_base_quantity`, `held_base_quantity` and `undecided_base_quantity`; `GET /goods-receipts?awaiting_release=true` is the verifier's queue. Decisions are history: a mistake is corrected with a stock adjustment, not by changing a decision.
 
+## Implementation notes (step 7.5, 2026-11-27)
+
+- The walkthrough test (`tests/e2e/tests/walkthrough.rs`) goes over HTTP from a new medicine and a new supplier to stock in search: stewards add the medicine, the buyer orders, the director approves (the buyer is refused), the clerk receives into quarantine (on hand, not sellable), the verifier releases and holds (the clerk is refused), the agent's search shows the released stock, and the auditor sees who did each step.
+- `medina dev seed` (development only) adds the same story as synthetic data, with orders left in each state the demo shows. It acts as the dev users through `identity::act_as_member`, which gives a member their roles' permissions at their branches without a token. Only the operator CLI calls it; the API still authenticates every request.
+- The seed uses fixed idempotency keys, so a second run replays every step and creates nothing. All of its names are invented and marked; it uses no knowledge-base data.
+
 ## Consequences
 
 - Stock enters through one audited path: approved order → receipt in quarantine → release by a second person → available and visible in search (ADR 0012 step 3.4).

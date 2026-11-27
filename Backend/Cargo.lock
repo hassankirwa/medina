@@ -1241,12 +1241,17 @@ dependencies = [
  "anyhow",
  "clap",
  "dotenvy",
+ "hex",
  "medina-api",
  "medina-application",
  "medina-domain",
  "medina-infrastructure",
  "serde_json",
+ "sha2 0.11.1",
+ "sqlx",
+ "time",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

@@ -76,6 +76,7 @@ fn table(entity: CatalogueEntity) -> &'static str {
 /// Column a list can be narrowed by: the SKU of a unit or barcode, the owner of an alias.
 fn parent_column(entity: CatalogueEntity) -> Option<&'static str> {
     match entity {
+        CatalogueEntity::Sku => Some("product_id"),
         CatalogueEntity::SkuUom | CatalogueEntity::Barcode => Some("sku_id"),
         CatalogueEntity::Alias => Some("owner_id"),
         _ => None,
@@ -110,6 +111,27 @@ fn columns(entity: CatalogueEntity) -> &'static str {
         CatalogueEntity::Alias => {
             "id, owner_type::text AS owner_type, owner_id, alias, source::text AS source"
         }
+    }
+}
+
+/// What a list's text filter (`q`) is matched against: the name people see, plus the
+/// codes they type (stock code, source wording).
+fn search_expression(entity: CatalogueEntity) -> &'static str {
+    match entity {
+        CatalogueEntity::Ingredient | CatalogueEntity::Manufacturer | CatalogueEntity::Brand => {
+            "name"
+        }
+        CatalogueEntity::Formulation => "display_label",
+        CatalogueEntity::Product => "display_label || ' ' || coalesce(original_label, '')",
+        // The stock code as people see it (`SKU-000123`, see `StockCode`'s Display); lpad
+        // would cut a code longer than six digits.
+        CatalogueEntity::Sku => {
+            "display_label || ' SKU-' || repeat('0', greatest(0, 6 - length(stock_code::text))) \
+             || stock_code::text"
+        }
+        CatalogueEntity::SkuUom => "unit_code",
+        CatalogueEntity::Barcode => "barcode",
+        CatalogueEntity::Alias => "alias",
     }
 }
 
@@ -1751,8 +1773,19 @@ impl CatalogueStore for PgDirectory {
         entity: CatalogueEntity,
         statuses: &[CatalogueStatus],
         parent: Option<Uuid>,
+        text: Option<&str>,
         page: Page,
     ) -> AppResult<Paged<CatalogueRecord>> {
+        // Both sides in search form (letters and digits only, single spaces), so the LIKE
+        // pattern holds no wildcards; the leading spaces make the match start a word.
+        let text_filter = if text.is_some() {
+            format!(
+                " AND (' ' || catalogue_search_text({})) LIKE '% ' || catalogue_search_text($6) || '%'",
+                search_expression(entity)
+            )
+        } else {
+            String::new()
+        };
         let parent_filter = match (parent, parent_column(entity)) {
             (None, _) => String::new(),
             (Some(_), Some(column)) => format!(" AND {column} = $5"),
@@ -1764,7 +1797,7 @@ impl CatalogueStore for PgDirectory {
         let rows = sqlx::query(AssertSqlSafe(format!(
             "SELECT {}, {STATE_COLUMNS} FROM {}
              WHERE organization_id = $1 AND status = ANY($2::catalogue_status[])
-               AND ($3::uuid IS NULL OR id > $3){parent_filter}
+               AND ($3::uuid IS NULL OR id > $3){parent_filter}{text_filter}
              ORDER BY id LIMIT $4",
             columns(entity),
             table(entity)
@@ -1774,6 +1807,7 @@ impl CatalogueStore for PgDirectory {
         .bind(page.after)
         .bind(i64::from(page.limit) + 1)
         .bind(parent)
+        .bind(text)
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
@@ -1924,11 +1958,20 @@ mod tests {
     }
 
     #[test]
-    fn only_packaging_lists_have_a_parent_column() {
+    fn only_child_lists_have_a_parent_column() {
+        assert_eq!(parent_column(CatalogueEntity::Sku), Some("product_id"));
         assert_eq!(parent_column(CatalogueEntity::SkuUom), Some("sku_id"));
         assert_eq!(parent_column(CatalogueEntity::Barcode), Some("sku_id"));
         assert_eq!(parent_column(CatalogueEntity::Alias), Some("owner_id"));
-        assert_eq!(parent_column(CatalogueEntity::Sku), None);
+        assert_eq!(parent_column(CatalogueEntity::Formulation), None);
+        // The store filters exactly the lists the application lets through.
+        for entity in CatalogueEntity::ALL {
+            assert_eq!(
+                parent_column(*entity).is_some(),
+                medina_application::catalogue::accepts_parent_filter(*entity),
+                "{entity}"
+            );
+        }
         assert!(!has_identity_key(CatalogueEntity::Barcode));
     }
 

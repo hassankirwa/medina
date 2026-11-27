@@ -137,6 +137,7 @@ impl From<ReviewStep> for ReviewAction {
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct ListQuery {
     /// `draft`, `in_review`, `approved` or `inactive`. Users with only `catalogue.read` see
     /// approved records only; asking for another status returns an empty page.
@@ -145,13 +146,19 @@ pub struct ListQuery {
     pub limit: Option<u32>,
     /// `next_cursor` from the previous page.
     pub after: Option<Uuid>,
-    /// `uoms` and `barcodes`: only this SKU's. `aliases`: only this owner's. Refused for
-    /// other collections.
+    /// `skus`: only this product's. `uoms` and `barcodes`: only this SKU's. `aliases`: only
+    /// this owner's. Refused for other collections.
     pub parent_id: Option<Uuid>,
+    /// Typed text, for pickers: records whose name has a word starting with it, ignoring
+    /// case and punctuation (`amox` finds "Co-Amoxiclav", not "Hydroxyamoxine"). Names are
+    /// the label people see, plus the stock code for SKUs and the source wording for
+    /// products. At most 100 characters, with a letter or digit; blank means no filter.
+    pub q: Option<String>,
 }
 
-/// Records of one kind, oldest first. Requires `catalogue.read`.
-#[utoipa::path(get, path = "/api/v1/catalogue/{collection}", tag = "catalogue", security(("bearer" = [])),
+/// Records of one kind, oldest first, optionally filtered by status, parent or typed text.
+/// Requires `catalogue.read`.
+#[utoipa::path(get, path = "/api/v1/catalogue/{collection}", operation_id = "list_catalogue_records", tag = "catalogue", security(("bearer" = [])),
     params(("collection" = Collection, Path), ListQuery),
     responses(
         (status = 200, body = CataloguePage),
@@ -178,6 +185,7 @@ pub async fn list(
         collection.entity(),
         status,
         q.parent_id,
+        q.q.as_deref(),
         page,
     )
     .await
@@ -195,7 +203,7 @@ pub async fn list(
 /// conversion version, which replaces the approved one when approved. `barcodes`: the code
 /// must not be approved or pending elsewhere in the organization, and the SKU must have the
 /// unit.
-#[utoipa::path(post, path = "/api/v1/catalogue/{collection}", tag = "catalogue", security(("bearer" = [])),
+#[utoipa::path(post, path = "/api/v1/catalogue/{collection}", operation_id = "create_catalogue_record", tag = "catalogue", security(("bearer" = [])),
     params(("collection" = Collection, Path), ("Idempotency-Key" = String, Header)),
     request_body = DraftRequest,
     responses(
@@ -226,7 +234,7 @@ pub async fn create(
 
 /// One record. Requires `catalogue.read`; unapproved records are visible only to drafters
 /// and approvers.
-#[utoipa::path(get, path = "/api/v1/catalogue/{collection}/{id}", tag = "catalogue", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/catalogue/{collection}/{id}", operation_id = "get_catalogue_record", tag = "catalogue", security(("bearer" = [])),
     params(("collection" = Collection, Path), ("id" = Uuid, Path)),
     responses(
         (status = 200, body = CatalogueRecordDto),

@@ -105,4 +105,53 @@ mod tests {
             .collect();
         assert!(dangling.is_empty(), "unregistered schemas: {dangling:?}");
     }
+
+    fn operations() -> Vec<(String, String, serde_json::Value)> {
+        let doc = serde_json::to_value(super::document()).expect("serializes");
+        let mut out = Vec::new();
+        for (path, item) in doc["paths"].as_object().expect("paths").clone() {
+            for (method, op) in item.as_object().expect("path item").clone() {
+                if op.is_object() {
+                    out.push((method.to_uppercase(), path.clone(), op));
+                }
+            }
+        }
+        out
+    }
+
+    /// Operation IDs must be unique (OpenAPI requires it). Client generators key operations by
+    /// ID, so a repeat (`list` in several modules) silently gives one route another's types.
+    /// utoipa takes the handler's function name unless `operation_id` is set.
+    #[test]
+    fn operation_ids_are_unique() {
+        let mut seen = std::collections::BTreeMap::<String, String>::new();
+        let mut repeated = Vec::new();
+        for (method, path, op) in operations() {
+            let id = op["operationId"].as_str().unwrap_or_default().to_owned();
+            if let Some(first) = seen.insert(id.clone(), format!("{method} {path}")) {
+                repeated.push(format!("{id}: {first} and {method} {path}"));
+            }
+        }
+        assert!(repeated.is_empty(), "repeated operation IDs: {repeated:#?}");
+    }
+
+    /// A path parameter must appear in the URL template. An `IntoParams` struct without
+    /// `#[into_params(parameter_in = Query)]` is documented as path parameters, and clients
+    /// then drop the filters.
+    #[test]
+    fn path_parameters_are_in_the_path() {
+        let mut wrong = Vec::new();
+        for (method, path, op) in operations() {
+            for p in op["parameters"].as_array().cloned().unwrap_or_default() {
+                let name = p["name"].as_str().unwrap_or_default();
+                if p["in"] == "path" && !path.contains(&format!("{{{name}}}")) {
+                    wrong.push(format!("{method} {path}: {name}"));
+                }
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "declared in: path but not in the URL: {wrong:#?}"
+        );
+    }
 }

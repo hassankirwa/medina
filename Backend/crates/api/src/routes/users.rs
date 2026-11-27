@@ -31,6 +31,7 @@ pub async fn roles(
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct PageQuery {
     /// 1-200, default 50.
     pub limit: Option<u32>,
@@ -39,7 +40,7 @@ pub struct PageQuery {
 }
 
 /// Members of the caller's organization. Requires `identity.user.read`.
-#[utoipa::path(get, path = "/api/v1/users", tag = "users", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/users", operation_id = "list_users", tag = "users", security(("bearer" = [])),
     params(PageQuery),
     responses((status = 200, body = MemberPage), (status = 403, body = ErrorBody)))]
 pub async fn list(
@@ -58,7 +59,7 @@ pub async fn list(
     }))
 }
 
-#[utoipa::path(get, path = "/api/v1/users/{user_id}", tag = "users", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/users/{user_id}", operation_id = "get_user", tag = "users", security(("bearer" = [])),
     params(("user_id" = Uuid, Path)),
     responses((status = 200, body = MemberDto), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
 pub async fn get(

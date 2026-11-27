@@ -558,6 +558,119 @@ async fn telesales_sees_a_sku_only_once_approved_and_cannot_change_it(pool: PgPo
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn lists_find_records_by_typed_text(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+    let agent_user = w
+        .user("agent@example.test", &["telesales_agent"], &[w.br_a.id])
+        .await;
+    let agent = act(&w, &agent_user);
+    let labels = |page: &Value| -> Vec<String> {
+        page["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|r| r["display_label"].as_str().unwrap_or_default().to_owned())
+            .collect()
+    };
+
+    let product = approved_product(&maker, &checker).await;
+    let sku = approved(
+        &maker,
+        &checker,
+        "skus",
+        json!({"product_id": product["id"], "base_unit": "capsule", "presentation": "box"}),
+    )
+    .await;
+    let (_, draft) = maker
+        .create(
+            "skus",
+            json!({"product_id": product["id"], "base_unit": "capsule", "presentation": "bottle"}),
+        )
+        .await;
+
+    // By a word of the label, ignoring case and punctuation; a stewards sees drafts too.
+    let (status, page) = maker.get("skus?q=AMOXICILLIN%20500").await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(labels(&page).len(), 2, "{page}");
+    let (_, page) = maker.get("products?q=synthetic-amox").await;
+    assert_eq!(page["items"][0]["id"], product["id"], "{page}");
+    // By stock code, and only from the start of a word.
+    let stock_code = sku["stock_code"].as_str().expect("stock code");
+    let (_, page) = maker.get(&format!("skus?q={stock_code}")).await;
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(1), "{page}");
+    let (_, page) = maker.get("skus?q=moxicillin").await;
+    assert_eq!(page["items"], json!([]), "not from the middle of a word");
+
+    // The filter never widens what a reader may see.
+    let (_, page) = agent.get("skus?q=amoxicillin").await;
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(1), "{page}");
+    assert_eq!(page["items"][0]["id"], sku["id"]);
+    assert_ne!(page["items"][0]["id"], draft["id"]);
+    // Blank means no filter; punctuation alone is refused, naming the field.
+    let (_, page) = maker.get("skus?q=%20%20").await;
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(2), "{page}");
+    let (status, body) = maker.get("skus?q=--").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["details"]["fields"][0]["field"], "q", "{body}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn skus_list_by_product(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+    let agent_user = w
+        .user("agent@example.test", &["telesales_agent"], &[w.br_a.id])
+        .await;
+    let agent = act(&w, &agent_user);
+    let ids = |page: &Value| -> Vec<Value> {
+        page["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|r| r["id"].clone())
+            .collect()
+    };
+
+    let medicine = approved_product(&maker, &checker).await;
+    let device = approved(
+        &maker,
+        &checker,
+        "products",
+        json!({
+            "kind": "device",
+            "name": "Synthetic Syringe 5 ml",
+            "manufacturer_id": medicine["manufacturer_id"],
+            "device_attributes": {"capacity": {"amount": "5", "unit": "ml"}},
+        }),
+    )
+    .await;
+    let sku = |product: &Value, presentation: &str| json!({"product_id": product["id"], "base_unit": "piece", "presentation": presentation});
+    let boxed = approved(&maker, &checker, "skus", sku(&medicine, "box")).await;
+    let (_, bottle) = maker.create("skus", sku(&medicine, "bottle")).await;
+    let syringe = approved(&maker, &checker, "skus", sku(&device, "box")).await;
+
+    let (status, page) = maker
+        .get(&format!("skus?parent_id={}", id(&medicine)))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(ids(&page), [boxed["id"].clone(), bottle["id"].clone()]);
+    let (_, page) = maker.get(&format!("skus?parent_id={}", id(&device))).await;
+    assert_eq!(ids(&page), [syringe["id"].clone()]);
+    // A reader still sees approved SKUs only.
+    let (_, page) = agent
+        .get(&format!("skus?parent_id={}", id(&medicine)))
+        .await;
+    assert_eq!(ids(&page), [boxed["id"].clone()]);
+    let (_, page) = maker
+        .get(&format!("skus?parent_id={}", uuid::Uuid::now_v7()))
+        .await;
+    assert_eq!(page["items"], json!([]));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn every_route_checks_its_permission(pool: PgPool) {
     let w = World::new(pool).await;
     let admin_user = w.admin("admin@example.test").await;

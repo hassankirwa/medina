@@ -2,7 +2,12 @@
 
 - **Start or stop Postgres and Keycloak:** `docker compose -f deploy/compose.dev.yml up -d --wait` / `down`. Add `-v` to `down` to wipe data, including Keycloak's imported realm.
 - **Keycloak admin console:** http://localhost:8180/admin (`admin` / `admin_dev_only`), realm `medina`. Realm changes made in the console are lost on `down -v`; put lasting ones in `deploy/keycloak/medina-realm.json`. The realm is imported only when it does not already exist.
-- **Dev users:** `admin@`, `agent.a@`, `supervisor@`, `warehouse@`, `branch.b@`, `auditor@`, `head.a@`, `head.main@`, `director@`, `steward@`, `steward2@`, `buyer@`, `receiving@`, `verifier@`, `outsider@medina.test`, all with password `medina-dev-password`. `outsider` has no Medina access (shows `ACCOUNT_NOT_PROVISIONED`). Run `APP_ENV=development cargo run -p medina-cli -- dev seed` to create the matching Medina organization, branches and invitations.
+- **Medina login theme:** Keycloak serves `deploy/keycloak/themes/medina` (mounted by `compose.dev.yml`; `start-dev` disables theme caching, so edits show on reload). The realm JSON sets it as the login theme, but a Keycloak whose realm was imported before that change keeps the default theme. Set it once with:
+  ```bash
+  docker exec medina-dev-keycloak-1 sh -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password admin_dev_only && /opt/keycloak/bin/kcadm.sh update realms/medina -s loginTheme=medina'
+  ```
+  (or wipe and re-import with `down -v`). After pulling a `compose.dev.yml` change, run `up -d` again so the theme mount is added.
+- **Dev users:** `admin@`, `admin2@`, `agent.a@`, `supervisor@`, `warehouse@`, `branch.b@`, `auditor@`, `head.a@`, `head.main@`, `director@`, `steward@`, `steward2@`, `buyer@`, `receiving@`, `verifier@`, `outsider@medina.test`, all with password `medina-dev-password`. `outsider` has no Medina access (shows `ACCOUNT_NOT_PROVISIONED`). Run `APP_ENV=development cargo run -p medina-cli -- dev seed` to create the matching Medina organization, branches and invitations. The admins are also catalogue stewards (see the access model); `admin2@` exists so one admin can approve what the other drafts. The seed never changes a user that already exists: on an older dev database, give `admin@` the `catalogue_steward` role through `PUT /api/v1/users/{id}/access`, or reset the database.
 - **Prototype data:** the same `dev seed` also adds the walkthrough's synthetic data (`crates/cli/src/prototype.rs`): four approved products (Synthamox, Paratestamol, Ibusynth, Synthetic Syringe 5 ml), two synthetic suppliers (`SYN-SUP-01`, `SYN-SUP-02`) and six purchase orders:
   - two received and released: MAIN.WH and BR-A.STORE now have sellable stock, and one box at MAIN is held as damaged;
   - one partly received, its delivery in quarantine awaiting release (the verifier's queue);
@@ -15,7 +20,12 @@
   docker volume rm medina-dev_medina-keycloak
   docker compose -f deploy/compose.dev.yml up -d --wait keycloak
   ```
-  Signed-in users are linked again on their next sign-in.
+  Keycloak gives every user a new ID, and Medina links a user to the ID they first signed in with, so users who had signed in before now get `ACCOUNT_NOT_PROVISIONED`. Unlink them (dev database only) and they link again on their next sign-in:
+  ```bash
+  docker exec medina-dev-postgres-1 psql -U medina -d medina_dev -c \
+    "UPDATE users SET status = 'invited', idp_issuer = NULL, idp_subject = NULL, linked_at = NULL
+     WHERE status = 'active' AND email LIKE '%@medina.test'"
+  ```
 - **Get a token for curl** (dev realm only):
   ```bash
   TOKEN=$(curl -s -X POST http://localhost:8180/realms/medina/protocol/openid-connect/token \

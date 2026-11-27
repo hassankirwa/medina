@@ -37,7 +37,7 @@ pub struct ReceiptQuery {
 }
 
 /// Goods receipts, newest first. Requires `procurement.po.read`.
-#[utoipa::path(get, path = "/api/v1/goods-receipts", tag = "procurement", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/goods-receipts", operation_id = "list_goods_receipts", tag = "procurement", security(("bearer" = [])),
     params(ReceiptQuery),
     responses(
         (status = 200, body = GoodsReceiptPage),
@@ -68,7 +68,7 @@ pub async fn list(
 
 /// Records a draft receipt against an issued purchase order. Requires
 /// `inventory.receive.post` at the order's receiving site and an `Idempotency-Key`.
-#[utoipa::path(post, path = "/api/v1/goods-receipts", tag = "procurement", security(("bearer" = [])),
+#[utoipa::path(post, path = "/api/v1/goods-receipts", operation_id = "create_goods_receipt", tag = "procurement", security(("bearer" = [])),
     params(("Idempotency-Key" = String, Header)),
     request_body = GoodsReceiptRequest,
     responses(
@@ -99,7 +99,7 @@ pub async fn create(
 }
 
 /// One receipt with its lines. Requires `procurement.po.read`.
-#[utoipa::path(get, path = "/api/v1/goods-receipts/{receipt_id}", tag = "procurement", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/goods-receipts/{receipt_id}", operation_id = "get_goods_receipt", tag = "procurement", security(("bearer" = [])),
     params(("receipt_id" = Uuid, Path)),
     responses(
         (status = 200, body = GoodsReceiptDto),
@@ -119,7 +119,7 @@ pub async fn get(
 }
 
 /// Edits a draft receipt. Requires `inventory.receive.post` at its site.
-#[utoipa::path(patch, path = "/api/v1/goods-receipts/{receipt_id}", tag = "procurement", security(("bearer" = [])),
+#[utoipa::path(patch, path = "/api/v1/goods-receipts/{receipt_id}", operation_id = "update_goods_receipt", tag = "procurement", security(("bearer" = [])),
     params(("receipt_id" = Uuid, Path)),
     request_body = GoodsReceiptPatch,
     responses(

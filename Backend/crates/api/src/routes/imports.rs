@@ -94,7 +94,7 @@ pub struct PageQuery {
 }
 
 /// Runs of the organization, newest first. Requires `imports.stage`.
-#[utoipa::path(get, path = "/api/v1/imports", tag = "imports", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/imports", operation_id = "list_import_runs", tag = "imports", security(("bearer" = [])),
     params(PageQuery),
     responses(
         (status = 200, body = ImportRunPage),
@@ -118,7 +118,7 @@ pub async fn list(
 }
 
 /// One run, with its parse and draft summaries. Requires `imports.stage`.
-#[utoipa::path(get, path = "/api/v1/imports/{run_id}", tag = "imports", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/imports/{run_id}", operation_id = "get_import_run", tag = "imports", security(("bearer" = [])),
     params(("run_id" = Uuid, Path)),
     responses(
         (status = 200, body = ImportRunDto),

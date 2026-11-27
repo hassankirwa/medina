@@ -658,6 +658,84 @@ async fn approval_refreshes_labels_from_final_parent_names(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn lists_filter_by_text_from_the_start_of_a_word(pool: PgPool) {
+    let c = Catalogue::new(pool).await;
+    for name in ["Amoxicillin", "Co-Amoxiclav", "Hydroxyamoxine", "Ibuprofen"] {
+        c.ingredient(name).await;
+    }
+    let names = |page: &medina_application::context::Paged<CatalogueRecord>| {
+        page.items
+            .iter()
+            .map(|r| match r {
+                CatalogueRecord::Ingredient(i) => i.name.as_str().to_owned(),
+                other => panic!("not an ingredient: {other:?}"),
+            })
+            .collect::<Vec<_>>()
+    };
+    let list = |org, text: &'static str, page: Page| {
+        let store = &c.store;
+        async move {
+            store
+                .list(
+                    org,
+                    CatalogueEntity::Ingredient,
+                    CatalogueStatus::ALL,
+                    None,
+                    Some(text),
+                    page,
+                )
+                .await
+                .unwrap()
+        }
+    };
+    let all = Page::new(None, None).unwrap();
+
+    // A word start anywhere in the name; never the middle of a word.
+    assert_eq!(
+        names(&list(c.org, "amox", all).await),
+        ["Amoxicillin", "Co-Amoxiclav"]
+    );
+    assert!(names(&list(c.org, "moxi", all).await).is_empty());
+    // Case and punctuation are ignored on both sides.
+    assert_eq!(names(&list(c.org, "CO amox!", all).await), ["Co-Amoxiclav"]);
+    assert_eq!(
+        names(&list(c.org, "co-amoxiclav", all).await),
+        ["Co-Amoxiclav"]
+    );
+    // Paging still works under the filter.
+    let first = list(c.org, "amox", Page::new(Some(1), None).unwrap()).await;
+    assert_eq!(names(&first), ["Amoxicillin"]);
+    let rest = list(
+        c.org,
+        "amox",
+        Page::new(Some(1), first.next_cursor).unwrap(),
+    )
+    .await;
+    assert_eq!(names(&rest), ["Co-Amoxiclav"]);
+    assert_eq!(rest.next_cursor, None);
+    // Another organization's records never match.
+    assert!(names(&list(c.other_org, "amox", all).await).is_empty());
+
+    // The filter is valid SQL for every record type.
+    for entity in [
+        CatalogueEntity::Ingredient,
+        CatalogueEntity::Manufacturer,
+        CatalogueEntity::Brand,
+        CatalogueEntity::Formulation,
+        CatalogueEntity::Product,
+        CatalogueEntity::Sku,
+        CatalogueEntity::SkuUom,
+        CatalogueEntity::Barcode,
+        CatalogueEntity::Alias,
+    ] {
+        c.store
+            .list(c.org, entity, CatalogueStatus::ALL, None, Some("x 1"), all)
+            .await
+            .unwrap_or_else(|e| panic!("{entity}: {e:?}"));
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn reads_stay_inside_the_organization_and_page_by_id(pool: PgPool) {
     let c = Catalogue::new(pool).await;
     let mut ids = Vec::new();
@@ -673,6 +751,7 @@ async fn reads_stay_inside_the_organization_and_page_by_id(pool: PgPool) {
             CatalogueEntity::Ingredient,
             CatalogueStatus::ALL,
             None,
+            None,
             Page::new(Some(2), None).unwrap(),
         )
         .await
@@ -684,6 +763,7 @@ async fn reads_stay_inside_the_organization_and_page_by_id(pool: PgPool) {
             c.org,
             CatalogueEntity::Ingredient,
             CatalogueStatus::ALL,
+            None,
             None,
             Page::new(Some(2), first.next_cursor).unwrap(),
         )
@@ -698,6 +778,7 @@ async fn reads_stay_inside_the_organization_and_page_by_id(pool: PgPool) {
             c.org,
             CatalogueEntity::Ingredient,
             &[CatalogueStatus::Approved],
+            None,
             None,
             Page::new(None, None).unwrap(),
         )

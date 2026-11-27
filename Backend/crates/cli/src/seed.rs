@@ -47,7 +47,20 @@ const BRANCHES: &[SeedBranch] = &[
 
 /// (email, display name, roles, branch codes; empty = all branches)
 const USERS: &[(&str, &str, &[&str], &[&str])] = &[
-    ("admin@medina.test", "Dev Admin", &["system_admin"], &[]),
+    // Admins are also the catalogue stewards (product owner, 2026-11-27). Two of them, so
+    // one approves what the other drafts (ADR 0009's four eyes).
+    (
+        "admin@medina.test",
+        "Dev Admin",
+        &["system_admin", "catalogue_steward"],
+        &[],
+    ),
+    (
+        "admin2@medina.test",
+        "Dev Admin 2",
+        &["system_admin", "catalogue_steward"],
+        &[],
+    ),
     (
         "agent.a@medina.test",
         "Dev Telesales Agent A",

@@ -249,7 +249,7 @@ async fn amoxicillin_is_counted_in_capsules_packs_and_cartons(pool: PgPool) {
         .get(&format!("uoms?parent_id={}", uuid::Uuid::now_v7()))
         .await;
     assert_eq!(none["items"], json!([]));
-    let (status, refused) = maker.get(&format!("skus?parent_id={sku_id}")).await;
+    let (status, refused) = maker.get(&format!("formulations?parent_id={sku_id}")).await;
     assert_eq!(
         (status, field(&refused)),
         (StatusCode::UNPROCESSABLE_ENTITY, Some("parent_id"))

@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { personas } from "../../mocks/personas";
+import { effectivePermissions } from "../me/access";
+import { matchModules, modules, visibleModules } from "./modules";
+
+const ids = (personaId: string) => {
+  const p = personas.find((x) => x.id === personaId)!;
+  if ("error" in p.me) throw new Error("not provisioned");
+  return visibleModules(effectivePermissions(p.me)).map((m) => m.id);
+};
+
+describe("visibleModules", () => {
+  it("shows a telesales agent the selling modules only", () => {
+    expect(ids("agent")).toEqual([
+      "telesales",
+      "sales-orders",
+      "customers",
+      "products",
+      "inventory",
+    ]);
+  });
+
+  it("shows an administrator administration and audit, not operations or reports", () => {
+    expect(ids("admin")).toEqual(["my-tasks", "products", "user-admin", "audit", "settings"]);
+  });
+
+  it("gives approvers a My Tasks inbox", () => {
+    expect(ids("director")[0]).toBe("my-tasks");
+    expect(ids("steward")).toEqual(["my-tasks", "products"]);
+    expect(ids("agent")).not.toContain("my-tasks");
+  });
+
+  it("marks out-of-scope modules as later and shows them only to finance readers", () => {
+    const later = modules.filter((m) => m.phase === "later").map((m) => m.id);
+    expect(later).toEqual(["accounts", "payments"]);
+    expect(ids("director")).toEqual(expect.arrayContaining(later));
+    expect(ids("agent")).not.toContain("accounts");
+  });
+});
+
+describe("matchModules", () => {
+  it("matches labels and keywords, case-insensitively", () => {
+    expect(matchModules(modules, "LPO").map((m) => m.id)).toEqual(["procurement"]);
+    expect(matchModules(modules, "barcode").map((m) => m.id)).toEqual(["products"]);
+    expect(matchModules(modules, "  ")).toHaveLength(modules.length);
+  });
+});

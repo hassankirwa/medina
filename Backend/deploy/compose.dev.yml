@@ -33,7 +33,9 @@ services:
     ports:
       - "8180:8080"
     volumes:
-      - ./keycloak:/opt/keycloak/data/import:ro
+      - ./keycloak/medina-realm.json:/opt/keycloak/data/import/medina-realm.json:ro
+      # Medina login theme (start-dev disables theme caching, so edits show on reload).
+      - ./keycloak/themes/medina:/opt/keycloak/themes/medina:ro
       - medina-keycloak:/opt/keycloak/data
     healthcheck:
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]

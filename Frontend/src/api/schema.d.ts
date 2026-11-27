@@ -12,7 +12,7 @@ export interface paths {
       cookie?: never;
     };
     /** Audit events for the caller's organization, newest first. Requires `audit.read`. */
-    get: operations["list"];
+    get: operations["audit_list"];
     put?: never;
     post?: never;
     delete?: never;
@@ -32,10 +32,10 @@ export interface paths {
      * Branches visible to the caller: all of them with `organization.branch.manage`,
      *     otherwise only branches in the caller's scope. Main warehouse first.
      */
-    get: operations["list"];
+    get: operations["organization_list"];
     put?: never;
     /** Create a branch. Requires `organization.branch.manage` and an `Idempotency-Key`. */
-    post: operations["create"];
+    post: operations["organization_create"];
     delete?: never;
     options?: never;
     head?: never;
@@ -49,14 +49,14 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations["get"];
+    get: operations["organization_get"];
     put?: never;
     post?: never;
     delete?: never;
     options?: never;
     head?: never;
     /** Edit branch name, time zone or active flag. Code and kind cannot change. */
-    patch: operations["update"];
+    patch: operations["organization_update"];
     trace?: never;
   };
   "/api/v1/branches/{branch_id}/locations": {
@@ -234,7 +234,7 @@ export interface paths {
       cookie?: never;
     };
     /** Records of one kind, oldest first. Requires `catalogue.read`. */
-    get: operations["list"];
+    get: operations["catalogue_list"];
     put?: never;
     /**
      * Draft a new record. Requires `catalogue.draft` and an `Idempotency-Key`. The body takes
@@ -244,7 +244,7 @@ export interface paths {
      *     must not be approved or pending elsewhere in the organization, and the SKU must have the
      *     unit.
      */
-    post: operations["create"];
+    post: operations["catalogue_create"];
     delete?: never;
     options?: never;
     head?: never;
@@ -262,7 +262,7 @@ export interface paths {
      * One record. Requires `catalogue.read`; unapproved records are visible only to drafters
      *     and approvers.
      */
-    get: operations["get"];
+    get: operations["catalogue_get"];
     /**
      * Replace a draft with a new version of every field. Drafts only: records in review are
      *     frozen, and approved identity is never rewritten. Requires `catalogue.draft`.
@@ -324,13 +324,13 @@ export interface paths {
       cookie?: never;
     };
     /** Goods receipts, newest first. Requires `procurement.po.read`. */
-    get: operations["list"];
+    get: operations["procurement_list"];
     put?: never;
     /**
      * Records a draft receipt against an issued purchase order. Requires
      *     `inventory.receive.post` at the order's receiving site and an `Idempotency-Key`.
      */
-    post: operations["create"];
+    post: operations["procurement_create"];
     delete?: never;
     options?: never;
     head?: never;
@@ -345,14 +345,14 @@ export interface paths {
       cookie?: never;
     };
     /** One receipt with its lines. Requires `procurement.po.read`. */
-    get: operations["get"];
+    get: operations["procurement_get"];
     put?: never;
     post?: never;
     delete?: never;
     options?: never;
     head?: never;
     /** Edits a draft receipt. Requires `inventory.receive.post` at its site. */
-    patch: operations["update"];
+    patch: operations["procurement_update"];
     trace?: never;
   };
   "/api/v1/goods-receipts/{receipt_id}/decisions": {
@@ -424,7 +424,7 @@ export interface paths {
       cookie?: never;
     };
     /** Runs of the organization, newest first. Requires `imports.stage`. */
-    get: operations["list"];
+    get: operations["imports_list"];
     put?: never;
     /**
      * Stage a CSV file: every row kept as read, nothing parsed yet. Requires `imports.stage`.
@@ -485,7 +485,7 @@ export interface paths {
       cookie?: never;
     };
     /** One run, with its parse and draft summaries. Requires `imports.stage`. */
-    get: operations["get"];
+    get: operations["imports_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -699,14 +699,14 @@ export interface paths {
       cookie?: never;
     };
     /** Purchase orders, newest first. Requires `procurement.po.read`. */
-    get: operations["list"];
+    get: operations["procurement_list"];
     put?: never;
     /**
      * Drafts an order. Requires `procurement.po.draft` and an `Idempotency-Key`. The supplier
      *     must take orders, and each line needs an approved SKU in an approved purchase unit that
      *     the supplier sells (an active supplier item).
      */
-    post: operations["create"];
+    post: operations["procurement_create"];
     delete?: never;
     options?: never;
     head?: never;
@@ -721,14 +721,14 @@ export interface paths {
       cookie?: never;
     };
     /** One order with its lines. Requires `procurement.po.read`. */
-    get: operations["get"];
+    get: operations["procurement_get"];
     put?: never;
     post?: never;
     delete?: never;
     options?: never;
     head?: never;
     /** Edits a draft: expected date, notes, or every line. Requires `procurement.po.draft`. */
-    patch: operations["update"];
+    patch: operations["procurement_update"];
     trace?: never;
   };
   "/api/v1/purchase-orders/{order_id}/{step}": {
@@ -818,10 +818,10 @@ export interface paths {
       cookie?: never;
     };
     /** Suppliers by code. Requires `procurement.supplier.manage` or `procurement.po.read`. */
-    get: operations["list"];
+    get: operations["procurement_list"];
     put?: never;
     /** Adds a supplier. Requires `procurement.supplier.manage` and an `Idempotency-Key`. */
-    post: operations["create"];
+    post: operations["procurement_create"];
     delete?: never;
     options?: never;
     head?: never;
@@ -836,14 +836,14 @@ export interface paths {
       cookie?: never;
     };
     /** One supplier with its contacts. */
-    get: operations["get"];
+    get: operations["procurement_get"];
     put?: never;
     post?: never;
     delete?: never;
     options?: never;
     head?: never;
     /** Edits, blocks or unblocks a supplier. Requires `procurement.supplier.manage`. */
-    patch: operations["update"];
+    patch: operations["procurement_update"];
     trace?: never;
   };
   "/api/v1/suppliers/{supplier_id}/items": {
@@ -895,7 +895,7 @@ export interface paths {
       cookie?: never;
     };
     /** Members of the caller's organization. Requires `identity.user.read`. */
-    get: operations["list"];
+    get: operations["users_list"];
     put?: never;
     /**
      * Invite a user by email with roles and branch scope. They gain access at their first
@@ -915,7 +915,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get: operations["get"];
+    get: operations["users_get"];
     put?: never;
     post?: never;
     delete?: never;
@@ -3394,20 +3394,20 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-  list: {
+  audit_list: {
     parameters: {
-      query?: never;
-      header?: never;
-      path: {
+      query?: {
         /** @description e.g. `user`, `branch`, `location`, `membership`. */
-        object_type: string | null;
-        object_id: string | null;
-        actor_user_id: string | null;
+        object_type?: string | null;
+        object_id?: string | null;
+        actor_user_id?: string | null;
         /** @description 1-200, default 50. */
-        limit: number | null;
+        limit?: number | null;
         /** @description `next_cursor` from the previous page. */
-        after: string | null;
+        after?: string | null;
       };
+      header?: never;
+      path?: never;
       cookie?: never;
     };
     requestBody?: never;
@@ -3430,7 +3430,7 @@ export interface operations {
       };
     };
   };
-  list: {
+  organization_list: {
     parameters: {
       query?: never;
       header?: never;
@@ -3457,7 +3457,7 @@ export interface operations {
       };
     };
   };
-  create: {
+  organization_create: {
     parameters: {
       query?: never;
       header: {
@@ -3508,7 +3508,7 @@ export interface operations {
       };
     };
   };
-  get: {
+  organization_get: {
     parameters: {
       query?: never;
       header?: never;
@@ -3538,7 +3538,7 @@ export interface operations {
       };
     };
   };
-  update: {
+  organization_update: {
     parameters: {
       query?: never;
       header?: never;
@@ -4056,26 +4056,27 @@ export interface operations {
       };
     };
   };
-  list: {
+  catalogue_list: {
     parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        collection: components["schemas"]["Collection"];
+      query?: {
         /**
          * @description `draft`, `in_review`, `approved` or `inactive`. Users with only `catalogue.read` see
          *     approved records only; asking for another status returns an empty page.
          */
-        status: string | null;
+        status?: string | null;
         /** @description 1-200, default 50. */
-        limit: number | null;
+        limit?: number | null;
         /** @description `next_cursor` from the previous page. */
-        after: string | null;
+        after?: string | null;
         /**
          * @description `uoms` and `barcodes`: only this SKU's. `aliases`: only this owner's. Refused for
          *     other collections.
          */
-        parent_id: string | null;
+        parent_id?: string | null;
+      };
+      header?: never;
+      path: {
+        collection: components["schemas"]["Collection"];
       };
       cookie?: never;
     };
@@ -4107,7 +4108,7 @@ export interface operations {
       };
     };
   };
-  create: {
+  catalogue_create: {
     parameters: {
       query?: never;
       header: {
@@ -4169,7 +4170,7 @@ export interface operations {
       };
     };
   };
-  get: {
+  catalogue_get: {
     parameters: {
       query?: never;
       header?: never;
@@ -4370,7 +4371,7 @@ export interface operations {
       };
     };
   };
-  list: {
+  procurement_list: {
     parameters: {
       query?: {
         purchase_order_id?: string;
@@ -4419,7 +4420,7 @@ export interface operations {
       };
     };
   };
-  create: {
+  procurement_create: {
     parameters: {
       query?: never;
       header: {
@@ -4479,7 +4480,7 @@ export interface operations {
       };
     };
   };
-  get: {
+  procurement_get: {
     parameters: {
       query?: never;
       header?: never;
@@ -4516,7 +4517,7 @@ export interface operations {
       };
     };
   };
-  update: {
+  procurement_update: {
     parameters: {
       query?: never;
       header?: never;
@@ -4735,7 +4736,7 @@ export interface operations {
       };
     };
   };
-  list: {
+  imports_list: {
     parameters: {
       query?: {
         /** @description 1-200, default 50. */
@@ -4986,7 +4987,7 @@ export interface operations {
       };
     };
   };
-  get: {
+  imports_get: {
     parameters: {
       query?: never;
       header?: never;
@@ -5458,7 +5459,7 @@ export interface operations {
       };
     };
   };
-  list: {
+  procurement_list: {
     parameters: {
       query?: {
         status?: components["schemas"]["PurchaseOrderStatusDto"];
@@ -5502,7 +5503,7 @@ export interface operations {
       };
     };
   };
-  create: {
+  procurement_create: {
     parameters: {
       query?: never;
       header: {
@@ -5562,7 +5563,7 @@ export interface operations {
       };
     };
   };
-  get: {
+  procurement_get: {
     parameters: {
       query?: never;
       header?: never;
@@ -5599,7 +5600,7 @@ export interface operations {
       };
     };
   };
-  update: {
+  procurement_update: {
     parameters: {
       query?: never;
       header?: never;
@@ -5839,7 +5840,7 @@ export interface operations {
       };
     };
   };
-  list: {
+  procurement_list: {
     parameters: {
       query?: {
         active?: boolean;
@@ -5881,7 +5882,7 @@ export interface operations {
       };
     };
   };
-  create: {
+  procurement_create: {
     parameters: {
       query?: never;
       header: {
@@ -5932,7 +5933,7 @@ export interface operations {
       };
     };
   };
-  get: {
+  procurement_get: {
     parameters: {
       query?: never;
       header?: never;
@@ -5969,7 +5970,7 @@ export interface operations {
       };
     };
   };
-  update: {
+  procurement_update: {
     parameters: {
       query?: never;
       header?: never;
@@ -6189,16 +6190,16 @@ export interface operations {
       };
     };
   };
-  list: {
+  users_list: {
     parameters: {
-      query?: never;
-      header?: never;
-      path: {
+      query?: {
         /** @description 1-200, default 50. */
-        limit: number | null;
+        limit?: number | null;
         /** @description `next_cursor` from the previous page. */
-        after: string | null;
+        after?: string | null;
       };
+      header?: never;
+      path?: never;
       cookie?: never;
     };
     requestBody?: never;
@@ -6272,7 +6273,7 @@ export interface operations {
       };
     };
   };
-  get: {
+  users_get: {
     parameters: {
       query?: never;
       header?: never;

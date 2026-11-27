@@ -149,9 +149,15 @@ pub struct ListQuery {
     /// `uoms` and `barcodes`: only this SKU's. `aliases`: only this owner's. Refused for
     /// other collections.
     pub parent_id: Option<Uuid>,
+    /// Typed text, for pickers: records whose name has a word starting with it, ignoring
+    /// case and punctuation (`amox` finds "Co-Amoxiclav", not "Hydroxyamoxine"). Names are
+    /// the label people see, plus the stock code for SKUs and the source wording for
+    /// products. At most 100 characters, with a letter or digit; blank means no filter.
+    pub q: Option<String>,
 }
 
-/// Records of one kind, oldest first. Requires `catalogue.read`.
+/// Records of one kind, oldest first, optionally filtered by status, parent or typed text.
+/// Requires `catalogue.read`.
 #[utoipa::path(get, path = "/api/v1/catalogue/{collection}", operation_id = "list_catalogue_records", tag = "catalogue", security(("bearer" = [])),
     params(("collection" = Collection, Path), ListQuery),
     responses(
@@ -179,6 +185,7 @@ pub async fn list(
         collection.entity(),
         status,
         q.parent_id,
+        q.q.as_deref(),
         page,
     )
     .await

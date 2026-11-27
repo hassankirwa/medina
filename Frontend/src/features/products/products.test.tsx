@@ -100,10 +100,8 @@ describe("catalogue maker–checker", () => {
   it("shows the API's field errors under the right field", async () => {
     signInAs("steward", "/products/catalogue/formulations/new");
     await screen.findByRole("heading", { name: "New formulation" });
-    await waitFor(() =>
-      expect(screen.getByLabelText("Ingredient 1")).toHaveTextContent(/Amoxicillin/),
-    );
-    await userEvent.selectOptions(screen.getByLabelText("Ingredient 1"), "Amoxicillin (synthetic)");
+    await userEvent.type(screen.getByRole("combobox", { name: "Ingredient 1" }), "amox");
+    await userEvent.click(await screen.findByRole("option", { name: /Amoxicillin \(synthetic\)/ }));
     await userEvent.type(screen.getByLabelText("Strength"), "five");
     await userEvent.click(screen.getByRole("button", { name: "Save draft" }));
     expect(await screen.findByText(/amount must be a plain decimal number/)).toBeVisible();
@@ -132,5 +130,42 @@ describe("catalogue maker–checker", () => {
         within(screen.getByRole("list", { name: "Records" })).getAllByRole("link"),
       ).toHaveLength(2),
     );
+  });
+});
+
+describe("record picker (search as you type)", () => {
+  it("asks the server for matches from the start of a word, and picks with the keyboard", async () => {
+    signInAs("steward", "/products/catalogue/formulations/new");
+    const box = await screen.findByRole("combobox", { name: "Ingredient 1" });
+    await userEvent.type(box, "cet");
+    const list = await screen.findByRole("listbox", { name: "Ingredient 1" });
+    await waitFor(() =>
+      expect(
+        within(list)
+          .getAllByRole("option")
+          .map((o) => o.textContent),
+      ).toEqual(["Cetirizine (synthetic)In review"]),
+    );
+    await userEvent.keyboard("{Enter}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(box).toHaveValue("Cetirizine (synthetic)");
+    // Enter chose the option; it didn't submit the form.
+    expect(screen.getByRole("heading", { name: "New formulation" })).toBeVisible();
+  });
+
+  it("says when nothing matches, and never matches the middle of a word", async () => {
+    signInAs("steward", "/products/catalogue/formulations/new");
+    await userEvent.type(await screen.findByRole("combobox", { name: "Ingredient 1" }), "moxi");
+    expect(await screen.findByText("Nothing starts with “moxi”.")).toBeVisible();
+  });
+
+  it("clears an optional choice", async () => {
+    signInAs("steward", "/products/catalogue/brands/new");
+    const box = await screen.findByRole("combobox", { name: "Manufacturer" });
+    await userEvent.type(box, "synth");
+    await userEvent.click(await screen.findByRole("option", { name: /Synthetic Pharma Ltd/ }));
+    expect(box).toHaveValue("Synthetic Pharma Ltd");
+    await userEvent.click(screen.getByRole("button", { name: "Clear Manufacturer" }));
+    expect(box).toHaveValue("");
   });
 });

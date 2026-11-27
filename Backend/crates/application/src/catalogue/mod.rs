@@ -211,18 +211,20 @@ pub async fn get_record<S: CatalogueStore>(
     }
 }
 
-/// One page of records, optionally of one status and one parent (see
-/// [`accepts_parent_filter`]). Asking for a status the caller cannot see returns an empty
-/// page, as if no such records existed.
+/// One page of records, optionally of one status, one parent (see
+/// [`accepts_parent_filter`]) and matching typed text (see [`list_text`]). Asking for a
+/// status the caller cannot see returns an empty page, as if no such records existed.
 pub async fn list_records<S: CatalogueStore>(
     store: &S,
     principal: &Principal,
     entity: CatalogueEntity,
     status: Option<CatalogueStatus>,
     parent: Option<Uuid>,
+    text: Option<&str>,
     page: Page,
 ) -> AppResult<Paged<CatalogueRecord>> {
     principal.require(Permission::CatalogueRead)?;
+    let text = list_text(text)?;
     if parent.is_some() && !accepts_parent_filter(entity) {
         return Err(AppError::field(
             "parent_id",
@@ -241,8 +243,32 @@ pub async fn list_records<S: CatalogueStore>(
         None => visible.to_vec(),
     };
     store
-        .list(principal.organization_id(), entity, &statuses, parent, page)
+        .list(
+            principal.organization_id(),
+            entity,
+            &statuses,
+            parent,
+            text,
+            page,
+        )
         .await
+}
+
+/// The text filter of a list, as typed into a record picker. Blank means no filter. The
+/// store matches it word by word from the start of a word of the record's name, after
+/// both are put in search form (lower case, punctuation as spaces), so it needs at least
+/// one letter or digit.
+pub fn list_text(text: Option<&str>) -> AppResult<Option<&str>> {
+    let Some(text) = text.map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    if text.chars().count() > 100 {
+        return Err(AppError::field("q", "at most 100 characters"));
+    }
+    if !text.chars().any(char::is_alphanumeric) {
+        return Err(AppError::field("q", "type at least one letter or digit"));
+    }
+    Ok(Some(text))
 }
 
 /// Duplicate flags are review work, so only people who draft or review see them.
@@ -602,6 +628,7 @@ mod tests {
                 _: CatalogueEntity,
                 statuses: &[CatalogueStatus],
                 _: Option<Uuid>,
+                _: Option<&str>,
                 _: Page,
             ) -> AppResult<Paged<CatalogueRecord>> {
                 *self.listed.lock().expect("lock") = Some(statuses.to_vec());
@@ -725,9 +752,17 @@ mod tests {
         async fn listing_never_asks_for_hidden_statuses() {
             let page = Page::new(None, None).expect("default page");
             let (store, _) = store_with(CatalogueStatus::Approved);
-            list_records(&store, &reader(), CatalogueEntity::Sku, None, None, page)
-                .await
-                .expect("list");
+            list_records(
+                &store,
+                &reader(),
+                CatalogueEntity::Sku,
+                None,
+                None,
+                None,
+                page,
+            )
+            .await
+            .expect("list");
             assert_eq!(
                 store.listed.lock().expect("lock").take(),
                 Some(vec![CatalogueStatus::Approved])
@@ -738,6 +773,7 @@ mod tests {
                 &reader(),
                 CatalogueEntity::Sku,
                 Some(CatalogueStatus::Draft),
+                None,
                 None,
                 page,
             )
@@ -752,9 +788,17 @@ mod tests {
             let page = Page::new(None, None).expect("default page");
             let (store, _) = store_with(CatalogueStatus::Approved);
             let parent = Some(Uuid::now_v7());
-            let refused = list_records(&store, &reader(), CatalogueEntity::Sku, None, parent, page)
-                .await
-                .expect_err("skus have no parent filter");
+            let refused = list_records(
+                &store,
+                &reader(),
+                CatalogueEntity::Sku,
+                None,
+                parent,
+                None,
+                page,
+            )
+            .await
+            .expect_err("skus have no parent filter");
             assert!(
                 matches!(&refused, AppError::Validation(f) if f[0].field == "parent_id"),
                 "{refused:?}"
@@ -766,11 +810,31 @@ mod tests {
                 CatalogueEntity::Barcode,
                 None,
                 parent,
+                None,
                 page,
             )
             .await
             .expect("barcodes filter by SKU");
             assert!(store.listed.lock().expect("lock").take().is_some());
+        }
+
+        #[test]
+        fn list_text_is_trimmed_and_needs_a_letter_or_digit() {
+            assert_eq!(list_text(None).expect("none"), None);
+            assert_eq!(list_text(Some("   ")).expect("blank"), None);
+            assert_eq!(list_text(Some("  amox ")).expect("text"), Some("amox"));
+            assert_eq!(list_text(Some("5")).expect("digit"), Some("5"));
+            for bad in ["-- / --", &"a".repeat(101)] {
+                let err = list_text(Some(bad)).expect_err(bad);
+                assert!(
+                    matches!(&err, AppError::Validation(f) if f[0].field == "q"),
+                    "{err:?}"
+                );
+            }
+            assert!(
+                list_text(Some(&"é".repeat(100))).is_ok(),
+                "counts characters, not bytes"
+            );
         }
 
         #[tokio::test]

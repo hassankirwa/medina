@@ -1080,7 +1080,7 @@
         "tags": [
           "catalogue"
         ],
-        "summary": "Records of one kind, oldest first. Requires `catalogue.read`.",
+        "summary": "Records of one kind, oldest first, optionally filtered by status, parent or typed text.\nRequires `catalogue.read`.",
         "operationId": "list_catalogue_records",
         "parameters": [
           {
@@ -1129,6 +1129,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Typed text, for pickers: records whose name has a word starting with it, ignoring\ncase and punctuation (`amox` finds \"Co-Amoxiclav\", not \"Hydroxyamoxine\"). Names are\nthe label people see, plus the stock code for SKUs and the source wording for\nproducts. At most 100 characters, with a letter or digit; blank means no filter.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           }
         ],

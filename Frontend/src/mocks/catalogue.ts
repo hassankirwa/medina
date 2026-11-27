@@ -368,6 +368,22 @@ function build(collection: Collection, body: Record<string, unknown>, base: Rec 
   return { record: r!, fields };
 }
 
+/** What `q` matches, as the API does: the label, plus the stock code for SKUs. */
+function searchText(r: Rec): string {
+  switch (r.entity) {
+    case "sku":
+      return `${r.display_label} ${r.stock_code}`;
+    case "sku_uom":
+      return r.unit_code;
+    case "barcode":
+      return r.barcode;
+    case "alias":
+      return r.alias;
+    default:
+      return title(r);
+  }
+}
+
 const visible = (r: Rec, canSeeDrafts: boolean) => canSeeDrafts || r.status === "approved";
 
 export const catalogueHandlers = [
@@ -497,6 +513,7 @@ export const catalogueHandlers = [
     const url = new URL(request.url);
     const status = url.searchParams.get("status");
     const parent = url.searchParams.get("parent_id");
+    const q = url.searchParams.get("q")?.trim();
     const limit = Number(url.searchParams.get("limit") ?? 50);
     const after = url.searchParams.get("after");
     const p = perms(me);
@@ -509,6 +526,19 @@ export const catalogueHandlers = [
       rows = rows.filter(
         (r) => ("sku_id" in r && r.sku_id === parent) || ("owner_id" in r && r.owner_id === parent),
       );
+    if (q) {
+      if (!/[\p{L}\p{N}]/u.test(q))
+        return err(422, "VALIDATION_FAILED", "request validation failed", [
+          { field: "q", message: "type at least one letter or digit" },
+        ]);
+      // Same rule as the API: the query starts a word, ignoring case and punctuation.
+      const norm = (t: string) =>
+        ` ${t
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}]+/gu, " ")
+          .trim()}`;
+      rows = rows.filter((r) => norm(searchText(r)).includes(norm(q)));
+    }
     const start = after ? rows.findIndex((r) => r.id === after) + 1 : 0;
     const page = rows.slice(start, start + limit);
     return HttpResponse.json({

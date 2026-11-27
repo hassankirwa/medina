@@ -29,6 +29,8 @@ export type Alias = Extract<CatalogueRecord, { entity: "alias" }>;
 export interface ListFilter {
   status?: RecordStatus;
   parent_id?: string;
+  /** Typed text: records with a word starting with it (server-side). */
+  q?: string;
   limit?: number;
   after?: string;
 }

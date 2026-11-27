@@ -115,7 +115,7 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 - Tile icons are single-colour line icons. The design's 3D icons with red details need an icon set (F0.7).
 - The working branch is chosen per session through the API. Nothing is cached offline (ADR 0006 is later).
 - ~~Backend spec slips~~ fixed in the backend on 2026-11-27: repeated operation IDs and list filters declared as path parameters gave the browser wrong types. `scripts/gen-api.mjs` now refuses a spec with either, and the backend's openapi tests do too.
-- Reference pickers (formulation, brand, SKU…) load the whole collection. Fine for hundreds of records; a search-as-you-type picker is needed before the 1,870 imported products are approved.
+- ~~Reference pickers load the whole collection~~ fixed 2026-11-27: pickers search as you type (`RecordPicker`, WAI-ARIA combobox) with the new server-side `?q=` on catalogue lists, fetching 20 matches at a time.
 - Product pages find a product's SKUs by loading the SKU list (`parent_id` is refused for `skus`). Same scale note.
 - Unit codes are suggestions from the seeded list: the API has no unit-list endpoint yet.
 - Users show as "you" or "another steward": stewards can't read the user list (`identity.user.read`), and audit events carry no actor name.
@@ -129,3 +129,4 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 | 2026-11-27 | Claude Code | Merged main (increments 2b–2d, 3, 7); regenerated API types; module grid in fixed columns |
 | 2026-11-27 | Claude Code | F2 Products and catalogue: browser and search with branch stock, product detail, catalogue lists, draft forms for nine record types, review actions and queue, duplicate flags, packaging, history. API type generation repairs duplicate operation IDs and misdeclared query parameters. Mock catalogue for tests; 54 unit/integration tests, 41 e2e runs; headed walkthrough against the local stack, 20 steps green |
 | 2026-11-27 | Claude Code | Fixed the two OpenAPI slips in the backend annotations (unique operation IDs, query parameters) with tests on both sides; `gen-api.mjs` guards instead of repairing |
+| 2026-11-27 | Claude Code | Record pickers search as you type: backend `?q=` on catalogue lists (word-start match in search form, SKUs also by stock code); `RecordPicker` combobox replaces the dropdowns; 57 unit/integration tests, 41 e2e runs, real-stack walkthrough 20 steps green |

@@ -3,7 +3,8 @@
 import { Plus, Trash2 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { CheckboxField, SelectField, TextField, type Option } from "../../components/Form";
-import { useAllRecords, type Collection } from "./api";
+import type { Collection } from "./api";
+import { RecordPicker } from "./RecordPicker";
 import {
   ALIAS_SOURCES,
   CONTENT_UNITS,
@@ -21,46 +22,7 @@ import {
   type IngredientLine,
   type S,
 } from "./formState";
-import { humanize, recordTitle, STATUS_LABEL, UNIT_CODES } from "./labels";
-
-/** Pick an existing record. Lists every status a steward can see; unapproved ones say so. */
-function RecordSelect({
-  label,
-  collection,
-  value,
-  onChange,
-  error,
-  optional,
-  hint,
-}: {
-  label: string;
-  collection: Collection;
-  value: string;
-  onChange: (v: string) => void;
-  error?: string;
-  optional?: boolean;
-  hint?: string;
-}) {
-  const records = useAllRecords(collection);
-  const options = (records.data ?? [])
-    .filter((r) => r.status !== "inactive" || r.id === value)
-    .map((r) => ({
-      value: r.id,
-      label:
-        r.status === "approved" ? recordTitle(r) : `${recordTitle(r)} (${STATUS_LABEL[r.status]})`,
-    }));
-  return (
-    <SelectField
-      label={label}
-      value={value}
-      onChange={onChange}
-      options={options}
-      placeholder={records.isPending ? "Loading…" : optional ? "None" : "Choose…"}
-      error={error}
-      hint={hint ?? (records.error ? "Couldn't load the list." : undefined)}
-    />
-  );
-}
+import { humanize, UNIT_CODES } from "./labels";
 
 const yesNo: Option[] = [
   { value: "yes", label: "Yes" },
@@ -135,7 +97,7 @@ export function RecordFields({
             error={errors.name}
             required
           />
-          <RecordSelect
+          <RecordPicker
             label="Manufacturer"
             collection="manufacturers"
             value={form.manufacturer_id}
@@ -191,7 +153,7 @@ export function RecordFields({
                   key={i}
                   className="grid gap-3 rounded-control border border-line bg-white/70 p-3 sm:grid-cols-[2fr_1fr_6rem_auto] sm:items-end"
                 >
-                  <RecordSelect
+                  <RecordPicker
                     label={`Ingredient ${i + 1}`}
                     collection="ingredients"
                     value={line.ingredient_id}
@@ -273,7 +235,7 @@ export function RecordFields({
           />
           {form.kind === "medicine" && (
             <div className="grid gap-4 sm:grid-cols-[2fr_1fr]">
-              <RecordSelect
+              <RecordPicker
                 label="Formulation"
                 collection="formulations"
                 value={form.formulation_id}
@@ -291,7 +253,7 @@ export function RecordFields({
             </div>
           )}
           <div className="grid gap-4 sm:grid-cols-2">
-            <RecordSelect
+            <RecordPicker
               label="Brand"
               collection="brands"
               value={form.brand_id}
@@ -299,7 +261,7 @@ export function RecordFields({
               error={errors.brand_id}
               optional
             />
-            <RecordSelect
+            <RecordPicker
               label="Manufacturer"
               collection="manufacturers"
               value={form.manufacturer_id}
@@ -391,7 +353,7 @@ export function RecordFields({
       return (
         <div className="space-y-4">
           {units}
-          <RecordSelect
+          <RecordPicker
             label="Product"
             collection="products"
             value={form.product_id}
@@ -439,7 +401,7 @@ export function RecordFields({
       return (
         <div className="space-y-4">
           {units}
-          <RecordSelect
+          <RecordPicker
             label="SKU"
             collection="skus"
             value={form.sku_id}
@@ -502,7 +464,7 @@ export function RecordFields({
       return (
         <div className="space-y-4">
           {units}
-          <RecordSelect
+          <RecordPicker
             label="SKU"
             collection="skus"
             value={form.sku_id}
@@ -554,7 +516,7 @@ export function RecordFields({
               }))}
               error={errors.owner_type}
             />
-            <RecordSelect
+            <RecordPicker
               label={form.owner_type === "sku" ? "SKU" : humanize(form.owner_type)}
               collection={
                 OWNER_COLLECTION[form.owner_type as S["AliasRequest"]["owner_type"]] ?? "products"

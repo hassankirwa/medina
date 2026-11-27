@@ -113,6 +113,27 @@ fn columns(entity: CatalogueEntity) -> &'static str {
     }
 }
 
+/// What a list's text filter (`q`) is matched against: the name people see, plus the
+/// codes they type (stock code, source wording).
+fn search_expression(entity: CatalogueEntity) -> &'static str {
+    match entity {
+        CatalogueEntity::Ingredient | CatalogueEntity::Manufacturer | CatalogueEntity::Brand => {
+            "name"
+        }
+        CatalogueEntity::Formulation => "display_label",
+        CatalogueEntity::Product => "display_label || ' ' || coalesce(original_label, '')",
+        // The stock code as people see it (`SKU-000123`, see `StockCode`'s Display); lpad
+        // would cut a code longer than six digits.
+        CatalogueEntity::Sku => {
+            "display_label || ' SKU-' || repeat('0', greatest(0, 6 - length(stock_code::text))) \
+             || stock_code::text"
+        }
+        CatalogueEntity::SkuUom => "unit_code",
+        CatalogueEntity::Barcode => "barcode",
+        CatalogueEntity::Alias => "alias",
+    }
+}
+
 /// Only these tables have a generated label and an identity key.
 fn has_identity_key(entity: CatalogueEntity) -> bool {
     matches!(
@@ -1751,8 +1772,19 @@ impl CatalogueStore for PgDirectory {
         entity: CatalogueEntity,
         statuses: &[CatalogueStatus],
         parent: Option<Uuid>,
+        text: Option<&str>,
         page: Page,
     ) -> AppResult<Paged<CatalogueRecord>> {
+        // Both sides in search form (letters and digits only, single spaces), so the LIKE
+        // pattern holds no wildcards; the leading spaces make the match start a word.
+        let text_filter = if text.is_some() {
+            format!(
+                " AND (' ' || catalogue_search_text({})) LIKE '% ' || catalogue_search_text($6) || '%'",
+                search_expression(entity)
+            )
+        } else {
+            String::new()
+        };
         let parent_filter = match (parent, parent_column(entity)) {
             (None, _) => String::new(),
             (Some(_), Some(column)) => format!(" AND {column} = $5"),
@@ -1764,7 +1796,7 @@ impl CatalogueStore for PgDirectory {
         let rows = sqlx::query(AssertSqlSafe(format!(
             "SELECT {}, {STATE_COLUMNS} FROM {}
              WHERE organization_id = $1 AND status = ANY($2::catalogue_status[])
-               AND ($3::uuid IS NULL OR id > $3){parent_filter}
+               AND ($3::uuid IS NULL OR id > $3){parent_filter}{text_filter}
              ORDER BY id LIMIT $4",
             columns(entity),
             table(entity)
@@ -1774,6 +1806,7 @@ impl CatalogueStore for PgDirectory {
         .bind(page.after)
         .bind(i64::from(page.limit) + 1)
         .bind(parent)
+        .bind(text)
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;

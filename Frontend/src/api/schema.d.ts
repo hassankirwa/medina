@@ -233,7 +233,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Records of one kind, oldest first. Requires `catalogue.read`. */
+    /**
+     * Records of one kind, oldest first, optionally filtered by status, parent or typed text.
+     *     Requires `catalogue.read`.
+     */
     get: operations["list_catalogue_records"];
     put?: never;
     /**
@@ -4073,6 +4076,13 @@ export interface operations {
          *     other collections.
          */
         parent_id?: string;
+        /**
+         * @description Typed text, for pickers: records whose name has a word starting with it, ignoring
+         *     case and punctuation (`amox` finds "Co-Amoxiclav", not "Hydroxyamoxine"). Names are
+         *     the label people see, plus the stock code for SKUs and the source wording for
+         *     products. At most 100 characters, with a letter or digit; blank means no filter.
+         */
+        q?: string;
       };
       header?: never;
       path: {

@@ -36,6 +36,9 @@ catalogue_enum!(
         Formulation => "formulation",
         Product => "product",
         Sku => "sku",
+        SkuUom => "sku_uom",
+        Barcode => "barcode",
+        Alias => "alias",
     }
 );
 

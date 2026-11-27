@@ -153,17 +153,18 @@ One row per active ingredient (PK formulation_id, ingredient_id). Editable only 
 | Column | Type | Meaning |
 | --- | --- | --- |
 | product_kind | product_kind | `medicine` ⇔ formulation_id set; `device` ⇔ device_attributes set; `other` has neither |
-| formulation_id / manufacturer_id / brand_id | uuid | Composite FKs inside the organization; manufacturer required, brand optional. A brand with a manufacturer must have the product's (trigger `products_brand_manufacturer`, and on brands) |
+| formulation_id / manufacturer_id / brand_id | uuid | Composite FKs inside the organization; brand optional. Manufacturer optional from `20261123000001_unverified_manufacturer` (ADR 0011): `NULL` means not verified yet, which needs `original_label` (`products_unverified_keeps_source`); the API reports it as `manufacturer_verified: false`. Approval needs an approved manufacturer only when there is one. A brand with a manufacturer must have the product's, and an unverified product may only use a brand without one (trigger `products_brand_manufacturer`, and on brands) |
 | device_attributes | jsonb object | `DeviceAttributes` (capacity, size, gauge, sterile, needle_included) |
 | name | text | Devices and other goods only (`products_name_by_kind`); a medicine is named by its formulation |
-| original_label | text | Source wording kept verbatim (≤ 500) |
-| display_label / identity_key | text | As for formulations. Labels are rebuilt at approval, when parent names are final. A device's key includes its normalized name, since attributes alone do not tell a syringe from gloves |
+| original_label | text | Source wording kept verbatim (≤ 500). Required while the manufacturer is not verified |
+| atc_code | text | WHO ATC code at level 2 to 5 (`J01`, `J01C`, `J01CA`, `J01CA04`), upper case; medicines only (`products_atc_code`, `products_atc_for_medicines`, from `20261125000001_catalogue_search`). A search aid, not part of the identity key |
+| display_label / identity_key | text | As for formulations. Labels are rebuilt at approval, when parent names are final. A device's key includes its normalized name, since attributes alone do not tell a syringe from gloves. An unverified product's key uses its normalized `original_label` in place of the manufacturer |
 
 ### skus
 | Column | Type | Meaning |
 | --- | --- | --- |
 | stock_code | bigint | From `sku_stock_code_seq`, unique per organization, shown as `SKU-000123`; never reused |
-| base_unit | text | Base stock unit code (`tablet`, `bottle`…). Becomes a FK to `inventory_units` in 2b |
+| base_unit | text | Base stock unit code (`tablet`, `bottle`…). FK `skus_base_unit_known` to `inventory_units (organization_id, code)` and discrete (trigger `skus_base_unit_discrete`), both from 2b |
 | presentation | text | e.g. "Blister of 10" |
 | contents_amount / contents_unit | exact_amount / measurement_unit | Pack contents, information only (60 ml bottle = 1 bottle) |
 | display_label / identity_key | text | As above |
@@ -177,3 +178,379 @@ Every submit, approve, reject and deactivate: entity, entity_id, action, from/to
 | entity, entity_id, candidate_id | | The record and the existing record it may duplicate (unique per pair, never itself) |
 | reason | text | `same_identity`: raised on the new or edited record against existing records with the same identity key. Only flags on a record (open or `duplicate`) block its approval; flags whose keys no longer match are removed when a draft is edited. Any writer raising flags must first take `pg_advisory_xact_lock(hashtextextended('catalogue-identity:<org>:<entity>:<identity_key>', 0))`, so concurrent twins see each other |
 | resolution | duplicate_resolution | `open`, `not_duplicate` or `duplicate`; resolver and time set iff not `open`. Answered once: a trigger (`20261119000001`) refuses any update to an answered flag. A wrong `duplicate` is undone by drafting the record again, which raises a fresh flag. Editing a draft's identity away and back also drops an answered flag and raises a fresh `open` one; the earlier answer stays in the audit trail |
+
+## Packaging (increment 2b)
+Migrations `20261120000001_catalogue_packaging.sql`, `…02_packaging_unit_barcodes.sql` (2b.2 review), `…03_packaging_review_entities.sql` and `…04_packaging_parent_guards.sql` (2b.3 review). Rules: [ADR 0010](adr/0010-packaging-units-and-conversions.md). Domain types: `medina_domain::catalogue::packaging`; application rules: `medina_application::catalogue::packaging`.
+
+Review rows (`catalogue_reviews.entity`) and audit events name them `sku_uom`, `barcode` and `alias` (values added by `20261120000003_packaging_review_entities.sql`). Audit actions follow 2a: `catalogue.sku_uom.created`, `.updated`, `.submitted`, `.approved`, `.rejected`, `.deactivated`, and likewise for `barcode` and `alias`.
+
+`sku_uoms`, `barcodes` and `aliases` carry the same review columns and lifecycle as the 2a tables (status transitions by `guard_status_transition`, inserted as `draft`, approver ≠ submitter). Once a record leaves `draft`, every column except the review columns is frozen (`guard_packaging_frozen`): a different factor, rule, code or alias is a new record, reviewed again. Approval needs approved parents (`guard_packaging_parents`). Every approval guard, 2a's included, raises check violation `catalogue_parent_approved` (named from `20261120000004`), which the API answers with 409 `INCOMPLETE_RECORD`.
+
+### inventory_units
+Primary key (organization_id, code). Seeded for every organization (existing ones in the migration, new ones by trigger `organizations_seed_units`) with unit names only: tablet, capsule, bottle, vial, ampoule, sachet, tube, strip, pack, box, carton, piece. Base units already used by 2a SKUs were added as discrete units.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| code | text | `^[a-z][a-z_]{0,29}$`, same as `skus.base_unit`. Cannot change |
+| name | text | Display name, 1–100 characters; the only column that may change |
+| discrete | boolean | Counted in whole units. Only discrete units can be base units in 2b. Cannot change |
+| created_by | uuid, nullable | NULL for seeded units; otherwise the steward who added it |
+
+### sku_uoms
+A SKU's units. Each version is its own reviewed record; changing a factor or rule is a new version. The base unit has its own row (factor 1), which carries its sale and purchase rules.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| sku_id, unit_code | uuid, text | Composite FKs inside the organization (unit from `inventory_units`) |
+| conversion_version | int | 1, 2…; unique per (sku, unit). Stock documents will record the row they used |
+| numerator / denominator | int | One unit is numerator / denominator base units. Positive; `denominator = 1` while every base unit is discrete (`sku_uoms_whole_base_units`). The base unit's row is 1 / 1 (`sku_uoms_base_unit_is_one`) |
+| can_sell / can_purchase / order_multiple | boolean, boolean, int | Break-pack is disabled (BD-03): what the unit may be used for, and the multiple it is traded in (≥ 1) |
+| description | text, nullable | How staff describe the unit ("carton of 20 packs"); the factor is what counts |
+
+At most one approved version (`sku_uoms_one_approved`) and one draft or in-review version (`sku_uoms_one_pending`) per SKU and unit. Approving a new version deactivates the old one in the same transaction, with a `deactivate` review row commented `superseded by version N (<id>)` and a `catalogue.sku_uom.deactivated` audit event. Approval needs an approved SKU. The store also refuses a draft unit on a SKU that is not approved, and numbers new versions under a `FOR NO KEY UPDATE` lock on the SKU row. A unit with approved barcodes keeps an approved version: retiring its last one is refused at commit (deferred constraint trigger `sku_uoms_keep_barcoded_units`), so replace the version in one transaction or deactivate the barcodes first.
+
+### barcodes
+| Column | Type | Meaning |
+| --- | --- | --- |
+| sku_id, unit_code | uuid, text | The SKU and the unit the code is printed on. Approval needs an approved SKU (from 2b.3 review: a retired SKU keeps its units approved) and an approved `sku_uoms` row for that unit, which it locks (`FOR SHARE`) so a concurrent deactivation waits and then sees the barcode. If that version was replaced meanwhile, the guard reads again and uses the replacement |
+| barcode | text | As printed, leading zeros kept; visible ASCII, 1–48 characters |
+| symbology | barcode_symbology | `gtin8`, `gtin12`, `gtin13`, `gtin14` (length and GS1 check digit enforced by `barcodes_gtin_valid`) or `internal` |
+| lookup_key | text, generated | `barcode_key(barcode)`: a valid GTIN padded to 14 digits, anything else as printed. Matches `catalogue::packaging::barcode_key` (tested). Unique among approved barcodes per organization (`barcodes_active_key`), so a scan finds at most one SKU; a deactivated code may be reused. Drafts reserve nothing in the index, so writers refuse a key that is approved or pending elsewhere after taking `pg_advisory_xact_lock(hashtextextended('barcode:<org>:<lookup_key>', 0))` |
+
+### aliases
+| Column | Type | Meaning |
+| --- | --- | --- |
+| owner_type | alias_owner | `ingredient`, `brand`, `product` or `sku` |
+| ingredient_id / brand_id / product_id / sku_id | uuid | Exactly one is set and matches owner_type (`aliases_one_owner`); real composite FKs |
+| owner_id | uuid, generated | The one owner id, for lookups |
+| alias / normalized_alias | text | As entered, and `normalize_name(alias)` for search. Unique per owner among records not inactive (`aliases_once_per_owner`); the same alias may name different owners |
+| source | alias_source | `staff`, `legacy_import` or `supplier` |
+
+Approval needs an approved owner.
+
+## Import staging (increment 2d.R2)
+Migration `20261123000002_import_staging.sql`. Rules: [ADR 0011](adr/0011-catalogue-list-import-and-unverified-manufacturers.md). Reading and limits: `medina_application::imports`; port `medina_application::ports::imports`. Permission `imports.stage` (granted to `catalogue_steward`) stages files and reads staged runs. Nothing here touches the catalogue or stock.
+
+### import_runs
+One uploaded file. A file is identified by its SHA-256: staging the same bytes again in the same organization and kind returns the first run (with its first file name) and writes nothing (`UNIQUE (organization_id, kind, sha256)`; a concurrent second upload waits for the first and then returns it). Audit action `imports.run.staged` (object type `import_run`) with kind, file name, hash, size and row count. Runs are never deleted (`import_runs_kept`); the file columns never change (`import_runs_file_fixed`).
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| kind | import_kind | `catalogue_list` (the client's product list). Later kinds add values |
+| file_name | text | Name as uploaded, 1–255 characters, no folder separators |
+| sha256 | text | Lower-case hex SHA-256 of the bytes as uploaded (a UTF-8 byte-order mark included) |
+| size_bytes | bigint | > 0. The application accepts at most 20 MiB |
+| header | jsonb | The first record's cells, as read (non-empty array). Blank names allowed; a name used twice (ignoring case and surrounding spaces) is refused when reading |
+| row_count | int | Records after the header (the application accepts 1–50,000) |
+| status | import_run_status | `staged` → `parsed` (2d.R3) → `drafted` (2d.R4), forward only (`import_runs_forward`) |
+| version | int | For later status changes by `expected_version` |
+| created_by | uuid | The steward who staged it. Always a user: drafts made from the rows need a maker |
+
+### import_rows (append-only)
+Every record after the header, exactly as read: cells keep their spaces, quoted commas and line breaks; rows may differ in width (at most 200 cells). Blank lines are skipped. No update or delete (`import_rows_append_only`).
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| run_id | uuid | Composite FK (organization_id, run_id) to `import_runs`. Primary key (run_id, row_number) |
+| row_number | int | 1 is the first record after the header |
+| line | int | File line the record starts on (≥ 2), so a reviewer can find it; differs from row_number after blank lines or cells spanning lines |
+| raw_cells | jsonb | Array of the record's cells as strings |
+
+Files are read as UTF-8 CSV (a leading byte-order mark is dropped before reading). Refusals: empty file or no rows after the header (field `file`), `FILE_TOO_LARGE`, `NOT_UTF8` (with the line), `MALFORMED_CSV`, `TOO_MANY_ROWS`, `TOO_MANY_COLUMNS`; a file name with folders or control characters (field `file_name`).
+
+## Import parsing (increment 2d.R3)
+Migration `20261123000003_import_parsing.sql`. Rules: [ADR 0011](adr/0011-catalogue-list-import-and-unverified-manufacturers.md) decisions 4–5 and its 2d.R3 notes. Parser (pure): `medina_domain::catalogue::list_import`; rules and use cases: `medina_application::imports`.
+
+### import_form_mappings
+What one dosage-form wording in imported lists means, proposed by one steward (`imports.stage`) and approved by another (`imports.approve`). Parsing uses approved mappings only. Audit actions `imports.form_mapping.proposed`, `.approved`, `.retired` (object type `import_form_mapping`). Never deleted (`import_form_mappings_kept`); what a mapping says never changes (`import_form_mappings_fixed`): a different meaning is a new mapping, after retiring the old one.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| wording_key | text | `normalize_name(wording)`, so "TABLET", "Tablet." and "tablet" are one wording. One mapping per key that is not retired (`import_form_mappings_one_live`; API code `FORM_MAPPING_EXISTS`) |
+| wording | text | As the steward entered it, trimmed (1–200) |
+| outcome | form_mapping_outcome | `medicine`, `device`, `other` (goods that are neither) or `review` (too vague to map, such as "Tablet / Capsule": every such row goes to a person) |
+| dosage_form / route / release_type | dosage_form, administration_route, release_type | All three for a medicine, none otherwise (`import_form_mappings_medicine_fields`) |
+| status | form_mapping_status | `proposed` → `approved` → `retired`, or `proposed` → `retired` (`import_form_mappings_transition`) |
+| created_by / approved_by / retired_by | uuid | The approver is never the proposer (`import_form_mappings_four_eyes`); approval and retirement record who and when (`import_form_mappings_approval`). Anyone with `imports.approve` may retire, the proposer included |
+
+### import_row_results
+The latest parse of each staged row. Parsing again (after more mappings are approved) replaces them, until the run is `drafted` (`import_row_results_drafted`).
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| run_id, row_number | uuid, int | Primary key; FK to `import_rows` |
+| candidate | jsonb, nullable | `Candidate` (`kind`: `medicine` with label, ingredients and strengths, dosage form, route, release type; `device` with label and size; `other` with label) |
+| reasons | text[] | Review reason codes, each once. Exactly one of candidate and reasons is set (`import_row_results_one_outcome`). GIN-indexed for filtering |
+
+Review reasons: `blank_row`, `name_missing`, `name_too_long` (over 500 characters; over 200 for a device or other good, which is named by its label), `form_unmapped`, `form_needs_review`, `generic_missing`, `ingredient_unreadable` (blank or repeated part, too long, no letter or digit, or over 20 ingredients), `strength_missing`, `strength_unreadable`, `unit_unknown`, `unit_ambiguous`, `strength_count_mismatch`, `release_type_in_name`, `device_attributes_missing`; for manufacturer lists also `code_missing`, `code_repeated` and `name_repeated` (every row sharing a code, ignoring case, or a normalized name goes to review).
+
+### import_runs.parse_summary
+Added by `20261123000003`: jsonb from the latest parse, `{candidates, in_review, reasons: {code: rows}, unmapped_forms: [{wording, rows}]}`, unmapped wordings most rows first. A parse sets status `parsed`, bumps `version` (parsing takes `expected_version`) and writes audit event `imports.run.parsed` with the counts and how many approved mappings were used.
+
+## Import drafts (increment 2d.R4a)
+Migration `20261124000001_import_drafts.sql`. Adds import kind `manufacturer_list` (columns found by header name: `MANUFACTURER_CODE` or `Code`, and `DESCRIPTION` or `Name`; the free-text country column is not read, since `manufacturers.country_code` takes ISO codes only). Drafting needs `imports.stage` and `catalogue.draft`; the drafts belong to the caller and a second steward approves them as usual. Audit: `catalogue.manufacturer.created` per draft and `imports.run.drafted` with the counts.
+
+### import_runs.draft_summary
+jsonb `{drafted, linked, in_review, created}` from drafting: rows whose own record (manufacturer or product) is a new draft, rows linked to a record already there, rows left in review, and `created` = new drafts by kind (`{"ingredient": n, "formulation": n, "product": n}`), counting the ingredients and formulations product rows needed. A run is drafted once (status `drafted`); its parse results are then fixed.
+
+### import_row_records (append-only)
+Which catalogue record each imported row became. `record_id` has no foreign key, since `entity` says which table it is in.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| run_id, row_number, entity, position | uuid, int, catalogue_entity, smallint | Primary key; FK to `import_rows`. `position` (1–20, added by `20261124000002`) is the ingredient's place in the row's generic name, 1 for every other kind, since a combination row names several ingredients |
+| record_id | uuid | The record drafted from the row, or the existing record it was linked to |
+| legacy_code | text, nullable | The source's code (1–64). A code names one drafted record per kind and organization, ignoring case (`import_row_records_legacy_code`), so a later file links the same code to the same record even if renamed |
+| linked_existing | boolean | true when the row matched a record already there: a manufacturer by legacy code from an earlier import, then by normalized name; an ingredient by normalized name; a formulation or product by identity key (see below) |
+
+## Product drafts (increment 2d.R4b)
+Migration `20261124000002_import_product_drafts.sql` (the `position` column above). Drafting a parsed `catalogue_list` run takes each candidate row in file order, in one transaction:
+
+| Row | Records, in order | Found by | Else drafted as |
+| --- | --- | --- | --- |
+| Medicine | each ingredient | normalized name (unique per organization, any status) | ingredient named as the row writes it |
+| | formulation | identity key: ingredient IDs with their strengths, dosage form, route, release type | formulation over those ingredients, in the row's order, with form, route and release type from the approved mapping |
+| | product | identity key: formulation plus the normalized label as unverified maker | product, kind `medicine`, no manufacturer or brand, `original_label` = the row's label |
+| Device | product | identity key: name, size, label | product, kind `device`, `name` = label, `device_attributes.size` = the strength cells as written |
+| Other goods | product | identity key: name, label | product, kind `other`, `name` = label |
+
+A formulation or product is found only among records not `inactive`, approved ones first, else the oldest; a new draft next to an inactive twin is flagged as a possible duplicate. Drafts go through the catalogue store's own insert, so they get duplicate flags and `catalogue.<kind>.created` audit events like any other. No SKU, pack size, manufacturer or brand is drafted.
+
+## Batch review of an import (increment 2d.R4c)
+No migration. Two batch steps over the records a drafted run created (`import_row_records` with `linked_existing = false`; linked records keep their own review):
+
+| Step | Who | Permissions | Each record |
+| --- | --- | --- | --- |
+| submit | the maker | `imports.stage` and `catalogue.draft` | `draft` → `in_review` |
+| approve | a second steward | `imports.approve` and `catalogue.approve` | `in_review` → `approved`, never by one of its makers |
+
+Records are tried one at a time through the catalogue's own review (the same rules, `catalogue_reviews` row and `catalogue.<kind>.submitted/approved` audit event as the API), parents first: manufacturers, ingredients, formulations, products, each in file order. Records already past the step are left alone and counted (`already`). A record the review refuses for itself alone is left as it was (its savepoint undone) and listed with a code: `DUPLICATE_UNRESOLVED` (an open or confirmed duplicate flag on it), `INCOMPLETE_RECORD` (a parent not approved, so a product waits for its formulation), `SELF_APPROVAL` or `INVALID_STATE` (e.g. approving a record not yet submitted). Any other error undoes the whole batch. The run is locked while a batch runs. Audit: `imports.run.submitted` or `imports.run.approved` with `{reviewed: {kind: n}, already, left_out}`; with an idempotency key the first result is replayed.
+
+## Import API (increment 2d.R5)
+No migration. The import steps over HTTP, documented in `docs/api/openapi.json` (tag `imports`):
+
+| Method and path | Does | Permission |
+| --- | --- | --- |
+| `POST /api/v1/imports?kind=…&file_name=…` | Stage a CSV file (body `text/csv`, up to 20 MiB); `201`, or `200` with the first run for a file staged before | `imports.stage` |
+| `GET /api/v1/imports`, `GET /api/v1/imports/{run_id}` | Runs, newest first; one run with its parse and draft summaries | `imports.stage` |
+| `GET /api/v1/imports/{run_id}/rows?reason=…` | Rows in file order with their latest parse: the review list | `imports.stage` |
+| `GET`/`POST /api/v1/imports/form-mappings` | List mappings (`?status=`); propose one (`Idempotency-Key`) | `imports.stage` |
+| `POST /api/v1/imports/form-mappings/{id}/approve` or `/retire` | Second steward's review of a mapping (`expected_version`) | `imports.approve` |
+| `POST /api/v1/imports/{run_id}/parse` | Parse with the approved mappings (`expected_version`) | `imports.stage` |
+| `POST /api/v1/imports/{run_id}/draft` | Ask for drafts (`expected_version`); queued since 2d.R7, see below | `imports.stage`, `catalogue.draft` |
+| `POST /api/v1/imports/{run_id}/submit` or `/approve` | Ask for a batch review (`Idempotency-Key`); queued since 2d.R7, see below | submit: `imports.stage`, `catalogue.draft`; approve: `imports.approve`, `catalogue.approve` |
+
+## Import steps (increment 2d.R7)
+Migration `20261124000003_import_steps.sql`. Drafting and batch review take about 20 s for the client's 5,000-row list (2d.R6), so a request only asks for them: table `import_steps` keeps the step, and the worker (`medina-worker`, ADR 0003) runs it.
+
+| Column | Meaning |
+| --- | --- |
+| `id`, `organization_id`, `run_id` | The step, of one run of the organization |
+| `step` | `draft`, `submit` or `approve` (`import_step_kind`) |
+| `status` | `queued` until the worker has run it, then `done` or `failed` for good (`import_step_status`) |
+| `expected_version` | The run version the steward saw; drafting checks it again when it runs. Drafts only |
+| `requested_by`, `session_id`, `request_id` | Who asked, in which session and request: the worker acts as them, so the drafts, reviews and audit events are theirs |
+| `requested_at`, `finished_at` | When asked; when done or failed |
+| `result` | When done: the draft summary, or the batch review |
+| `error_code`, `error_message` | When failed: the code and message the request would have answered with (`VERSION_CONFLICT`, `INVALID_STATE`…), or `INTERNAL` when the job gave up |
+
+Rules: one queued step per run (index `import_steps_one_queued`; a second request gets `STEP_IN_PROGRESS`); steps are never deleted, and a finished step never changes (trigger `import_steps_guard`). Each step is enqueued as job `imports.run_step` with payload `{"step_id": …}` and dedupe key `import_step:<id>`, in the request's transaction. Audit events `imports.run.draft_requested`, `submit_requested` and `approve_requested` on the request; `imports.run.drafted`, `submitted` and `approved` when the worker runs it, as before.
+
+API changes (tag `imports`):
+
+| Method and path | Does | Permission |
+| --- | --- | --- |
+| `POST /api/v1/imports/{run_id}/draft` | Ask for drafts (`expected_version`); `202` with the queued step | `imports.stage`, `catalogue.draft` |
+| `POST /api/v1/imports/{run_id}/submit` or `/approve` | Ask for a batch review (`Idempotency-Key`; the same key returns the same step as it is now); `202` with the queued step | submit: `imports.stage`, `catalogue.draft`; approve: `imports.approve`, `catalogue.approve` |
+| `GET /api/v1/imports/{run_id}/steps` | The run's steps, newest first (to find a step again) | `imports.stage` |
+| `GET /api/v1/imports/{run_id}/steps/{step_id}` | One step: poll until `done` (with `draft_summary` or `batch`) or `failed` (with `error`) | `imports.stage` |
+
+## Catalogue search (increment 2c, reduced)
+Migration `20261125000001_catalogue_search.sql`. Search for the 5 Dec prototype: exact and prefix matches only, over approved products; nothing fuzzy (the trigram tier of the full 2c plan comes later).
+
+| Object | Meaning |
+| --- | --- |
+| `products.atc_code` | See products above. The product-list import fills it when the row's ATC cell holds exactly one code at level 2 to 5; blank cells, several codes or codes with other words leave it empty and do not hold the row back |
+| `catalogue_search_text(text)` | Search form: lower case, every run of characters that are not letters or digits as one space, trimmed (`Co-Trimoxazole 480MG` → `co trimoxazole 480mg`). Applied to stored names and to the query alike |
+| `catalogue_search_prefix(txt, query)` | `txt` starts with `query` without cutting a number (`amoxicillin 500` starts `amoxicillin 500mg`, not `amoxicillin 5000mg`) |
+| `products.search_label`, `products.search_original`, `ingredients.search_name`, `brands.search_name` | Generated stored columns: the search form of `display_label`, `original_label` and `name`, kept by the database on every write |
+| `*_search_*_idx`, `products_atc_code_idx` | B-tree (`text_pattern_ops`) on `(organization_id, column)` over approved rows, for exact and prefix lookups |
+
+`GET /api/v1/catalogue/search?q=&limit=` (`catalogue.read`, tag `catalogue`). `q`: 1 to 100 characters with at least two letters or digits; `limit` 1 to 50, default 20. Approved products of the caller's organization, at most once each, under the best way they match:
+
+| `tier` | `matched_on` | When |
+| --- | --- | --- |
+| `atc_code` | `atc_code` | `q` is an ATC code at level 2 to 5 and the product's code is in it (`J01` finds `J01CA04`) |
+| `exact` | `name`, `source_label`, `brand`, `generic` (first that applies) | The label, the source wording, the brand or an active ingredient equals `q` in search form |
+| `prefix` | same | One of them starts with `q`, without cutting a number |
+| `words` | `words` | Every word of `q` starts a word of those names together, in any order; a number word must end where the query's does |
+
+Ordered by tier, then label, then ID. Each hit: product ID, kind, label, source wording, ATC code, manufacturer name (`null` and `manufacturer_verified: false` while not verified), brand name, active ingredients, dosage form, route, release type, and the product's approved SKUs (empty for imported products until one is added). `truncated: true` when more matched than `limit`. No price. Stock (step 3.4) only when `branch_id` is given: each SKU's `stock` {`available`, `on_hand`} at that branch in base units, the product's `available` (sum of its SKUs), and the response's `branch_id`; `available` counts the `available` bucket of batches not expired at the branch's local date, `on_hand` every bucket. Without `branch_id`, stock is null rather than zero.
+
+## Stock ledger (increment 3, core)
+Migration `20261126000001_stock_ledger.sql`; decisions in ADR 0012. Quantities are whole base units of the SKU (`bigint`). Buckets (`stock_bucket`): `available`, `quarantine`, `damaged`, `expired`, mutually exclusive. No cost or value fields yet (BD-07).
+
+Written only by the posting service (step 3.2, `postgres/inventory.rs`): batches are recorded by the first posting that adds stock of a lot; each posting writes the audit event `inventory.posting.posted` or `inventory.posting.reversed` (object type `inventory_posting`); idempotency scopes are `inventory.post` and `inventory.reverse`.
+
+Read through the stock API (step 3.3, `routes/stock.rs`): balances per site with `expired` computed at the site's local date and `usable` (`available` and not expired); lot numbers and expiry dates only with `inventory.batch.read`; postings without their lines in the list, newest first by `site_seq`; reconciliation filters `stock_ledger_differences` to the site's locations. Adjustments made through the API have source type `stock_adjustment` and a new source id per request.
+
+### batches
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, sku_id | uuid | One lot of one SKU (composite FK to `skus`) |
+| lot_number | text | As printed (1–100 characters) |
+| lot_key | text | Generated: `batch_lot_key(lot_number)`, trimmed, upper case, runs of spaces as one. Unique per SKU (`batches_one_lot_per_sku`) |
+| expires_on | date | Expiry. A month-only expiry is the first day of that month (`batches_month_expiry_first_day`); development default until BD-09 |
+| expiry_precision | `day` / `month` | How the expiry was given |
+| manufactured_on | date | Optional; before expiry |
+| created_by, created_at | | Who recorded it, when |
+
+Never updated or deleted (`batches_fixed`). A batch is usable while the site's local date (branch time zone) is before `expires_on` (`batch_expired(batch, site)`).
+
+### inventory_postings (append-only)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| branch_id | uuid | The site owning every location the posting touches (ADR 0006) |
+| site_seq | bigint | The site's next number, assigned by the database (trigger `inventory_postings_number`); unique per site, no gaps |
+| kind | `posting_kind` | `receipt`, `issue`, `bucket_move`, `adjustment`, `reversal` |
+| source_type, source_id | text, uuid | The document posted; unique per organization (`inventory_postings_source_once`): a document posts once. A reversal's source is `posting_reversal` and the reversed posting |
+| reason | text | Required for adjustments and reversals |
+| reverses_posting_id | uuid | Reversals only; same site; unique (`inventory_postings_reversed_once`) |
+| posted_by, session_id, request_id, posted_at | | Who posted, from which session and request, when |
+
+### inventory_entries (append-only)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| posting_id, line_no | uuid, smallint | Line 1–500 of a posting; one line per balance key per posting |
+| organization_id, branch_id | uuid | Same site as the posting (composite FK) |
+| location_id | uuid | A location of that site (composite FK `(organization_id, branch_id, location_id)`) |
+| sku_id, batch_id | uuid | The batch is of that SKU (composite FK) |
+| bucket | `stock_bucket` | |
+| quantity | bigint | Signed base units, never 0 |
+| entered_quantity, entered_unit | bigint, text | What was entered (whole, positive) |
+| sku_uom_id | uuid | The unit version used, of the same SKU; `NULL` for the base unit (factor 1/1) |
+| factor_numerator, factor_denominator | integer | Snapshot of the factor: `|quantity| × denominator = entered_quantity × numerator` (`inventory_entries_exact_conversion`) |
+
+Entries can be added only in the transaction that inserted their posting, as its latest posting (`inventory_entries_with_posting`).
+
+### stock_balances (projection)
+Quantity per `(organization_id, location_id, sku_id, batch_id, bucket)`, with `branch_id`, `last_posting_id`, `updated_at`. Kept by trigger `inventory_entries_apply` from each entry: an addition creates or increases the row; a withdrawal needs the row and may not take it below zero (`stock_balances_not_negative`), which also serializes concurrent postings on one balance. Rows at zero stay. Direct writes are refused (`stock_ledger_projection`), as for `site_posting_sequences` (last number per site).
+
+### Posting rules
+Checked by the deferred constraint trigger `inventory_postings_rules` when the transaction commits: at least one entry; a receipt only adds, to `available` or `quarantine`; an issue only takes, from `available`; a bucket move sums to zero per location, SKU and batch; a reversal is the exact negation of the posting it reverses and is not itself reversed; nothing is issued, or added to `available`, from a batch that has expired at the site.
+
+### stock_ledger_differences(organization)
+Every balance key whose ledger sum differs from its balance; empty when the ledger and balances agree.
+
+## Suppliers (increment 7.1)
+Migration `20261127000001_suppliers.sql`; decisions in ADR 0013. Prototype suppliers are made up and marked `synthetic` (BD-31). Written by `postgres/procurement.rs`; audit events `procurement.supplier.created`, `.updated`, `.blocked` (with the reason) and `procurement.supplier_item.created`, `.updated`; idempotency scopes `procurement.supplier.create` and `procurement.supplier_item.create`.
+
+### suppliers
+| Column | Type | Meaning |
+| --- | --- | --- |
+| code | text | `A-Z0-9_-`, up to 20, upper case; unique per organization (`suppliers_code_unique`); never changes |
+| name | text | 1-200 characters |
+| payment_terms_days | integer | 0 (cash) to 365; optional |
+| blocked, blocked_reason | boolean, text | A blocked supplier gets no new purchase order; the reason is present exactly when blocked (`suppliers_block_has_reason`) |
+| synthetic | boolean | A made-up supplier; never changes (trigger `suppliers_fixed_identity`) |
+| active, version | boolean, integer | `version` is the `expected_version` for edits |
+| created_by/at, updated_by/at | | Who and when |
+
+Rows are never deleted.
+
+### supplier_contacts
+Up to 20 per supplier, by `position`: `name` (1-200), `role`, `phone` (digits, spaces, `( ) -`, leading `+`), `email`. Replaced as a set when the supplier is edited.
+
+### supplier_items
+| Column | Type | Meaning |
+| --- | --- | --- |
+| supplier_id, sku_id, unit_code | uuid, uuid, text | The supplier sells this SKU in this purchase unit; never change. The SKU is approved and the unit is one of its approved units that can be bought, checked when the item is added or reactivated |
+| supplier_item_code | text | The supplier's own code, 1-50 characters; unique per supplier among active items, ignoring case (`supplier_items_code_unique`) |
+| preferred | boolean | At most one active preferred item per SKU and unit across suppliers (`supplier_items_one_preferred`) |
+| active, version | boolean, integer | One active item per supplier, SKU and unit (`supplier_items_one_active`); rows are never deleted |
+
+## Purchase orders (increment 7.2)
+Migration `20261127000002_purchase_orders.sql`; decisions in ADR 0013. Written by `postgres/purchase_orders.rs`; audit events `procurement.purchase_order.created`, `.updated`, `.submitted`, `.approved`, `.returned`, `.issued`, `.cancelled` and `.closed` (the last three with the reason); idempotency scopes `procurement.purchase_order.create` and `procurement.purchase_order.<step>`.
+
+### purchase_order_numbers
+The last order number used per organization. Taken inside the order's transaction, so numbers have no gaps.
+
+### purchase_orders
+| Column | Type | Meaning |
+| --- | --- | --- |
+| number | bigint | Per organization, from 1; unique and never changes |
+| supplier_id, branch_id | uuid, uuid | The supplier and the receiving site; never change (trigger `purchase_orders_lifecycle`) |
+| status | `purchase_order_status` | `draft` → `submitted` → `approved` → `issued` → `partially_received` → `received`; `submitted` → `draft` (returned); `cancelled` before anything is received; `closed` after part was received. Any other change is refused by the trigger |
+| expected_on, notes | date, text | Edited only while `draft`; notes 1-1000 characters |
+| created_by/at, updated_by/at | | Who drafted and last edited, and when |
+| submitted_by/at | | Set on submit, cleared when the approver returns the order |
+| approved_by/at | | Never the drafter or the submitter (`purchase_orders_second_person`); the application also excludes everyone who edited the order |
+| return_comment | text | The approver's reason the last time the order went back to draft |
+| issue_method, issue_reference, issued_by/at | text, text | How the order was sent (`email`, `phone`, `in_person`, `portal`, `other`), an optional note, who recorded it and when. Nothing is sent automatically |
+| ended_by/at, end_reason | | Who cancelled or closed it and why; present exactly when `cancelled` or `closed` (`purchase_orders_ended`) |
+| version | integer | `expected_version` for draft edits; steps take an `Idempotency-Key` instead |
+
+Rows are never deleted.
+
+### purchase_order_lines
+| Column | Type | Meaning |
+| --- | --- | --- |
+| line_no | smallint | 1-200, in the order given |
+| sku_id, supplier_item_id | uuid | An approved SKU and the supplier's active item for it in this unit; one line per SKU and unit (`purchase_order_lines_one_per_unit`) |
+| sku_uom_id, unit_code, conversion_version, factor_numerator, factor_denominator | | The approved purchase unit version and its factor when the line was written. Submission refuses a line whose unit version or supplier item has changed since (`LINE_OUT_OF_DATE`) |
+| quantity, base_quantity | bigint | Whole units in the unit's ordering multiple, and the same in base units, exactly (`purchase_order_lines_exact_conversion`) |
+| unit_price | numeric(14,2) | Agreed KES per unit, optional; a reference for the invoice, not a valuation (BD-07) |
+| received_quantity | bigint | Received so far in the line's unit (step 7.3); never more than `quantity`, never reduced, written only while the order is `issued` or `partially_received` |
+| bonus_quantity | bigint | Free goods received in the line's unit; never counted against `quantity` (BD-37) |
+
+Lines are written only while the order is a draft (trigger `purchase_order_lines_fixed`).
+
+## Goods receipts (increment 7.3)
+Migration `20261127000003_goods_receipts.sql`; decisions in ADR 0013. Written by `postgres/receiving.rs`; audit events `procurement.goods_receipt.created`, `.updated` and `.posted`, and `procurement.purchase_order.received` on the order when a receipt is posted; idempotency scopes `procurement.goods_receipt.create` and `procurement.goods_receipt.post`.
+
+### goods_receipt_numbers
+The last receipt number used per organization. Taken inside the receipt's transaction, so numbers have no gaps.
+
+### goods_receipts
+| Column | Type | Meaning |
+| --- | --- | --- |
+| number | bigint | Per organization, from 1; never changes |
+| purchase_order_id, branch_id | uuid, uuid | The order received against and its receiving site; never change (trigger `goods_receipts_fixed`) |
+| location_id | uuid | Where the goods were put: an active, non-transit location of the site |
+| supplier_document | text | The invoice or delivery note number, 1-100 characters; once per order, ignoring case and surrounding spaces (`goods_receipts_document_unique`) |
+| received_on | date | Not after today at the site |
+| notes | text | Optional, 1-1000 characters |
+| status | `goods_receipt_status` | `draft` → `posted`. A posted receipt never changes, and receipts are never deleted |
+| posting_id, posted_by, posted_at | uuid, uuid, timestamptz | The ledger receipt that put the goods into quarantine, who posted it and when; present exactly when `posted` (`goods_receipts_posted`) |
+| created_by/at, updated_by/at, version | | Who recorded and last edited the draft; `expected_version` for edits |
+
+### goods_receipt_lines
+| Column | Type | Meaning |
+| --- | --- | --- |
+| line_no | smallint | 1-200, in the order given |
+| purchase_order_id, order_line_no | uuid, smallint | The order line received against; always the receipt's own order |
+| quantity | bigint | Ordered goods received, in the order line's unit; counted against the order |
+| bonus_quantity | bigint | The supplier's free goods, in the same unit; not counted against the order (BD-37). A line has some of one or the other (`goods_receipt_lines_something`) |
+| lot_number, expires_on, expiry_precision, manufactured_on | | As printed; a month-only expiry is stored as its first day with precision `month`. One line per order line and lot (`goods_receipt_lines_one_per_lot`) |
+| batch_id | uuid | The ledger batch, set when posted |
+
+Lines change only while their receipt is a draft (trigger `goods_receipt_lines_fixed`).
+
+## Quality decisions (increment 7.4)
+Migration `20261127000004_quality_decisions.sql`; decisions in ADR 0013 §4. Written by `postgres/receiving.rs`; audit events `inventory.quality.released` and `inventory.quality.held` (with the reason) on the goods receipt; idempotency scope `procurement.quality_decision.create`.
+
+### quality_decisions
+| Column | Type | Meaning |
+| --- | --- | --- |
+| goods_receipt_id, receipt_line_no | uuid, smallint | The posted receipt line decided on |
+| branch_id | uuid | The receipt's site |
+| outcome | `quality_outcome` | `release` or `hold` |
+| bucket | `stock_bucket` | Where the stock went: `available` for a release; `damaged` or `expired` for a hold (`quality_decisions_bucket`) |
+| quantity, unit_code | bigint, text | As entered: the receipt line's unit, another approved unit of the SKU, or its base unit |
+| base_quantity | bigint | The same in base units. With the line's other decisions, never more than the line put into quarantine (trigger `quality_decisions_guard`) |
+| reason | text | 1-500 characters; required for a hold (`quality_decisions_hold_reason`) |
+| posting_id | uuid | The ledger bucket move whose source is this decision; one each |
+| decided_by, decided_at | uuid, timestamptz | Never the person who posted the receipt (trigger `quality_decisions_guard`) |
+
+Decisions are never changed or deleted.

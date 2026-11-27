@@ -13,7 +13,7 @@ use crate::shared::ids::{BrandId, FormulationId, IngredientId, ManufacturerId, P
 
 use super::CatalogueError;
 use super::classification::{DosageForm, ProductKind, ReleaseType, Route};
-use super::naming::normalize_name;
+use super::naming::{OriginalLabel, normalize_name};
 use super::strength::{MeasurementUnit, Strength};
 
 /// Most active ingredients in one formulation.
@@ -265,17 +265,31 @@ impl ProductShape {
     }
 }
 
-/// Possible-duplicate key for a product: shape + manufacturer + brand.
+/// Who makes a product: a known manufacturer, or not verified yet (ADR 0011).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Maker<'a> {
+    Manufacturer(ManufacturerId),
+    /// No manufacturer is known; the source wording identifies the product instead.
+    Unverified(&'a OriginalLabel),
+}
+
+/// Possible-duplicate key for a product: shape + maker + brand.
 ///
 /// `generic_name` is ignored for medicines (named by their formulation). Devices use it with
 /// their attributes: attributes alone ("sterile") would call a syringe and gloves the same.
+/// An unverified maker is keyed by the normalized source wording, so only products the
+/// source names alike are flagged as possible duplicates.
 pub fn product_key(
     shape: &ProductShape,
-    manufacturer: ManufacturerId,
+    maker: Maker<'_>,
     brand: Option<BrandId>,
     generic_name: &str,
 ) -> String {
     let brand = brand.map(|b| b.to_string()).unwrap_or_default();
+    let maker = match maker {
+        Maker::Manufacturer(m) => m.to_string(),
+        Maker::Unverified(label) => format!("unverified:{}", normalize_name(label.as_str())),
+    };
     let what = match shape {
         ProductShape::Medicine { formulation } => format!("medicine:{formulation}"),
         ProductShape::Device { attributes } => format!(
@@ -285,7 +299,7 @@ pub fn product_key(
         ),
         ProductShape::Other => format!("other:{}", normalize_name(generic_name)),
     };
-    format!("{what}|mfr={manufacturer}|brand={brand}")
+    format!("{what}|mfr={maker}|brand={brand}")
 }
 
 /// Possible-duplicate key for a SKU: product + presentation + contents.
@@ -498,10 +512,19 @@ mod tests {
         };
         let (m1, m2) = (ManufacturerId::new(), ManufacturerId::new());
         let brand = BrandId::new();
-        let generic = product_key(&shape, m1, None, "");
-        assert_eq!(generic, product_key(&shape, m1, None, ""));
-        assert_ne!(generic, product_key(&shape, m2, None, ""));
-        assert_ne!(generic, product_key(&shape, m1, Some(brand), ""));
+        let generic = product_key(&shape, Maker::Manufacturer(m1), None, "");
+        assert_eq!(
+            generic,
+            product_key(&shape, Maker::Manufacturer(m1), None, "")
+        );
+        assert_ne!(
+            generic,
+            product_key(&shape, Maker::Manufacturer(m2), None, "")
+        );
+        assert_ne!(
+            generic,
+            product_key(&shape, Maker::Manufacturer(m1), Some(brand), "")
+        );
 
         let sterile = ProductShape::Device {
             attributes: DeviceAttributes {
@@ -510,12 +533,17 @@ mod tests {
             },
         };
         assert_ne!(
-            product_key(&sterile, m1, None, "Syringe 5 mL"),
-            product_key(&sterile, m1, None, "Examination gloves")
+            product_key(&sterile, Maker::Manufacturer(m1), None, "Syringe 5 mL"),
+            product_key(
+                &sterile,
+                Maker::Manufacturer(m1),
+                None,
+                "Examination gloves"
+            )
         );
         assert_eq!(
-            product_key(&sterile, m1, None, "Syringe 5 mL"),
-            product_key(&sterile, m1, None, "syringe 5 ml")
+            product_key(&sterile, Maker::Manufacturer(m1), None, "Syringe 5 mL"),
+            product_key(&sterile, Maker::Manufacturer(m1), None, "syringe 5 ml")
         );
 
         let p = ProductId::new();
@@ -528,6 +556,28 @@ mod tests {
         assert_ne!(
             sku_key(p, "Bottle", Some(&bottle60)),
             sku_key(p, "Bottle", Some(&bottle100))
+        );
+    }
+
+    #[test]
+    fn an_unverified_maker_is_keyed_by_its_source_wording() {
+        let shape = ProductShape::Medicine {
+            formulation: FormulationId::new(),
+        };
+        let label = |raw: &str| OriginalLabel::parse(raw).unwrap();
+        let (amoxil, amoxil_again, generic) = (
+            label("AMOXIL 500MG CAPS 100S"),
+            label("Amoxil 500mg caps, 100s"),
+            label("AMOXICILLIN 500MG CAPS"),
+        );
+        let key = |l| product_key(&shape, Maker::Unverified(l), None, "");
+        assert_eq!(key(&amoxil), key(&amoxil_again));
+        assert_ne!(key(&amoxil), key(&generic));
+        // Never equal to a known manufacturer's key, whatever the wording.
+        let m = ManufacturerId::new();
+        assert_ne!(
+            key(&label(&m.to_string())),
+            product_key(&shape, Maker::Manufacturer(m), None, "")
         );
     }
 

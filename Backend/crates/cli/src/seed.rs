@@ -86,6 +86,38 @@ const USERS: &[(&str, &str, &[&str], &[&str])] = &[
         &["MAIN"],
     ),
     ("director@medina.test", "Dev Director", &["director"], &[]),
+    // The prototype walkthrough's people (`prototype.rs`): two stewards so one approves
+    // what the other drafts, a buyer, a receiving clerk and a verifier who is not the clerk.
+    (
+        "steward@medina.test",
+        "Dev Catalogue Steward",
+        &["catalogue_steward"],
+        &["MAIN"],
+    ),
+    (
+        "steward2@medina.test",
+        "Dev Catalogue Steward 2",
+        &["catalogue_steward"],
+        &["MAIN"],
+    ),
+    (
+        "buyer@medina.test",
+        "Dev Buyer",
+        &["procurement_officer"],
+        &["MAIN", "BR-A"],
+    ),
+    (
+        "receiving@medina.test",
+        "Dev Receiving Clerk",
+        &["receiving_clerk"],
+        &["MAIN", "BR-A"],
+    ),
+    (
+        "verifier@medina.test",
+        "Dev Receiving Verifier",
+        &["receiving_verifier"],
+        &["MAIN", "BR-A"],
+    ),
 ];
 
 fn skip_duplicate<T>(result: Result<T, AppError>) -> anyhow::Result<Option<T>> {
@@ -156,6 +188,7 @@ pub async fn run(store: &PgDirectory, actor: &Actor) -> anyhow::Result<()> {
             roles.join(", ")
         );
     }
+    crate::prototype::run(store, &org).await?;
     println!(
         "dev seed complete for organization {} ({})",
         org.code, org.id

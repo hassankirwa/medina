@@ -170,6 +170,52 @@ where
     })
 }
 
+/// Acts as a member of `organization` without a token, with the permissions of their roles
+/// and their branches. For operator tools run on the server only: the development seed acts
+/// as its synthetic users, so a maker and a checker stay two people. The API never calls
+/// this; every request is still authenticated by [`authenticate`].
+pub async fn act_as_member<S: IdentityStore>(
+    store: &S,
+    organization: &Organization,
+    user: UserId,
+) -> AppResult<Principal> {
+    let member = store
+        .get_member(organization.id, user)
+        .await?
+        .ok_or(AppError::NotFound("member"))?;
+    if !organization.active
+        || member.membership_status != MembershipStatus::Active
+        || member.user_status == UserStatus::Disabled
+    {
+        return Err(AppError::Forbidden("the membership is not active".into()));
+    }
+    let roles = store.list_roles().await?;
+    let permissions = roles
+        .iter()
+        .filter(|r| member.roles.contains(&r.code))
+        .flat_map(|r| &r.permissions)
+        .filter_map(|code| code.parse::<Permission>().ok());
+    let scope = if member.all_branches {
+        BranchScope::All
+    } else {
+        BranchScope::Only(member.branch_ids.iter().copied().collect())
+    };
+    let access = Access::new(permissions, scope);
+    Ok(Principal {
+        user_id: member.user_id,
+        email: member.email,
+        display_name: member.display_name,
+        organization: organization.clone(),
+        membership_id: member.membership_id,
+        roles: member.roles,
+        access,
+        issuer: "operator".into(),
+        session_id: None,
+        token_expires_at: OffsetDateTime::now_utc(),
+        stored_working_branch: None,
+    })
+}
+
 fn check_account(account: &AccountRecord, issued_at: OffsetDateTime) -> AppResult<()> {
     match account.status {
         UserStatus::Active => {}

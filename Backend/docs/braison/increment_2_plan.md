@@ -13,8 +13,8 @@ Each slice is its own PR into `main`, built in order. A slice is done when its g
 
 | Slice | Plan | Depends on | Status |
 | --- | --- | --- | --- |
-| 2a. Catalogue core | [increment_2a_catalogue_core.md](increment_2a_catalogue_core.md) | increment 1 | planned |
-| 2b. Packaging | [increment_2b_packaging.md](increment_2b_packaging.md) | 2a | planned |
+| 2a. Catalogue core | [increment_2a_catalogue_core.md](increment_2a_catalogue_core.md) | increment 1 | merged to `main` (PR #2) |
+| 2b. Packaging | [increment_2b_packaging.md](increment_2b_packaging.md) | 2a | done on `braison` (gate met); PR to `main` |
 | 2c. Search | [increment_2c_search.md](increment_2c_search.md) | 2a, 2b | planned |
 | 2d. Import staging | [increment_2d_import_staging.md](increment_2d_import_staging.md) | 2a, 2b; legacy workbook (live run only) | planned |
 
@@ -33,10 +33,11 @@ Status: `todo` → `doing` → `done`. Update this table in the same commit as t
 | 2a.7 | API routes, DTOs, error codes, OpenAPI. Routes under `/api/v1/catalogue/{collection}`; edits are `PUT` (whole draft + `expected_version`); added a duplicate-flags list route; `UNVERIFIED_SKU` waits for stock/sales | done |
 | 2a.8 | e2e tests (see test standard below). 17 API tests in `tests/e2e/tests/catalogue.rs`; four mutation checks | done |
 | 2a.9 | Data dictionary, status, `check.sh`, PR. Test-standard gaps closed (403 matrix, cross-org flag, concurrent review key, approve/reject race, name race) | done (PR from the desktop app) |
-| 2b.1 | Domain: inventory units, exact conversions, quantum rules | todo |
-| 2b.2 | Migration `catalogue_packaging` | todo |
-| 2b.3 | Application, infrastructure and API for UOMs, barcodes and aliases | todo |
-| 2b.4 | Tests, docs, PR | todo |
+| 2b.0 | Design decisions Q1–Q4 accepted ([ADR 0010](../adr/0010-packaging-units-and-conversions.md)): each item reviewed, org unit table, factor to base, barcode reuse after deactivation | done |
+| 2b.1 | Domain: inventory units, exact conversions, quantum rules | done |
+| 2b.2 | Migration `catalogue_packaging` | done |
+| 2b.3 | Application, infrastructure and API for UOMs, barcodes and aliases. Three more record kinds on 2a's routes (`uoms`, `barcodes`, `aliases`, `?parent_id=`); new versions supersede on approval; `GET /catalogue/conversions`; codes `INVALID_UOM`, `QUANTITY_PRECISION` (422), `DUPLICATE_BARCODE`, `BASE_UNIT_LOCKED`, `UNIT_IN_USE` (409). Review: parent-guard races answer 409 not 500, a barcode waiting on a superseded unit uses the new version, barcodes need an approved SKU | done |
+| 2b.4 | Tests, docs, PR. Eight API tests complete the test standard for units, barcodes and aliases (permissions, other organization, idempotency, racing creates, stale versions, audit, paging); gate met. Review: concurrent same-key approval of a new unit version | done |
 | 2c.1 | Migration `catalogue_search` (pg_trgm, normalized columns, indexes) | todo |
 | 2c.2 | Normalizer (domain) and ranked search query | todo |
 | 2c.3 | `GET /catalog/search` and tests | todo |

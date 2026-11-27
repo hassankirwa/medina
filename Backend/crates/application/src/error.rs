@@ -31,6 +31,14 @@ pub enum AppError {
     NotFound(&'static str),
     #[error("validation failed")]
     Validation(Vec<FieldError>),
+    /// A field breaks a rule with its own stable code (`QUANTITY_PRECISION`, `INVALID_UOM`),
+    /// so a client can tell it from a malformed value.
+    #[error("{message}")]
+    InvalidValue {
+        code: &'static str,
+        field: String,
+        message: String,
+    },
     /// Unique business key already used (code, email, membership).
     #[error("{message}")]
     Duplicate { code: &'static str, message: String },

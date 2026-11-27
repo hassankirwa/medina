@@ -5,7 +5,10 @@ use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
 use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
-use crate::routes::{audit, branches, catalogue, health, me, users};
+use crate::routes::{
+    audit, branches, catalogue, goods_receipts, health, imports, me, purchase_orders, search,
+    stock, suppliers, users,
+};
 
 struct BearerAuth;
 
@@ -36,8 +39,24 @@ impl Modify for BearerAuth {
         audit::list,
         catalogue::list, catalogue::create, catalogue::get, catalogue::replace,
         catalogue::review, catalogue::duplicate_flags, catalogue::resolve_flag,
+        catalogue::convert, search::search,
+        imports::stage, imports::list, imports::get, imports::rows, imports::parse,
+        imports::draft, imports::batch, imports::list_steps, imports::get_step,
+        imports::list_mappings, imports::propose_mapping, imports::review_mapping,
+        stock::balances, stock::postings, stock::reconciliation, stock::adjust,
+        stock::posting, stock::reverse,
+        suppliers::list, suppliers::create, suppliers::get, suppliers::update,
+        suppliers::list_items, suppliers::create_item, suppliers::update_item,
+        purchase_orders::list, purchase_orders::create, purchase_orders::get,
+        purchase_orders::update, purchase_orders::step,
+        goods_receipts::list, goods_receipts::create, goods_receipts::get,
+        goods_receipts::update, goods_receipts::post, goods_receipts::decide,
+        goods_receipts::decisions,
     ),
-    components(schemas(ErrorBody, catalogue::Collection, catalogue::ReviewStep)),
+    components(schemas(
+        ErrorBody, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
+        imports::MappingStep, crate::dto::purchase_orders::OrderStepPath,
+    )),
     modifiers(&BearerAuth),
     tags(
         (name = "health", description = "Liveness and readiness"),
@@ -45,7 +64,10 @@ impl Modify for BearerAuth {
         (name = "organization", description = "Branches and stock locations"),
         (name = "users", description = "Roles, user invitations, access and sessions"),
         (name = "audit", description = "Audit evidence"),
-        (name = "catalogue", description = "Medicines and products: drafts, maker-checker review, duplicate flags"),
+        (name = "catalogue", description = "Medicines and products, their units, barcodes and aliases: drafts, maker-checker review, duplicate flags"),
+        (name = "imports", description = "Import files: staging, dosage-form mappings, parsing, drafting and batch review"),
+        (name = "procurement", description = "Suppliers and what each sells; purchase orders approved by a second person; goods receipts into quarantine, released or held by a verifier"),
+        (name = "stock", description = "Stock ledger: balances, postings and reconciliation per site; reasoned adjustments and reversals"),
     )
 )]
 pub struct ApiDoc;

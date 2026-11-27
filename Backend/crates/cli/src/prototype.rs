@@ -1,0 +1,894 @@
+//! The prototype walkthrough's synthetic data (increment 7.5, ADR 0013): a small catalogue,
+//! two synthetic suppliers, and purchase orders in each state the demo shows, with stock
+//! received, released and held at the main warehouse and Branch A.
+//!
+//! Every step goes through the use cases as the dev user whose job it is (a steward drafts
+//! and another approves; a buyer orders and the director approves; a clerk receives and a
+//! verifier releases), so the audit trail and the ledger read as they would in use. All
+//! names are invented and marked; nothing comes from the knowledge-base files.
+//!
+//! Each step has a fixed idempotency key, so running the seed again replays what is done
+//! and finishes what is not.
+
+use anyhow::Context;
+use medina_api::dto::catalogue::DraftRequest;
+use medina_application::catalogue::{self, CatalogueInput};
+use medina_application::context::{IdempotencyKey, Page};
+use medina_application::identity::{self, Principal};
+use medina_application::ports::catalogue::CatalogueRecord;
+use medina_application::ports::store::{IdentityStore, Member, Organization, OrganizationStore};
+use medina_application::procurement::{self, ContactInput, ItemInput, SupplierInput};
+use medina_application::purchase_orders::{self, LineInput, OrderInput, StepInput};
+use medina_application::receiving::{self, QualityInput, ReceiptInput, ReceiptLineInput};
+use medina_domain::catalogue::lifecycle::ReviewAction;
+use medina_domain::procurement::order::OrderAction;
+use medina_domain::shared::ids::{
+    BranchId, GoodsReceiptId, LocationId, PurchaseOrderId, SkuId, SupplierId,
+};
+use medina_infrastructure::postgres::PgDirectory;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+
+/// The dev users who take each step; all are in `seed::USERS`.
+const STEWARD: &str = "steward@medina.test";
+const CHECKER: &str = "steward2@medina.test";
+const BUYER: &str = "buyer@medina.test";
+const DIRECTOR: &str = "director@medina.test";
+const CLERK: &str = "receiving@medina.test";
+const VERIFIER: &str = "verifier@medina.test";
+
+/// How far an order is taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Stage {
+    Draft,
+    Submitted,
+    Issued,
+}
+
+fn key(step: &str) -> IdempotencyKey {
+    let key = format!("dev-seed:{step}");
+    IdempotencyKey {
+        request_hash: hex::encode(Sha256::digest(key.as_bytes())),
+        key,
+    }
+}
+
+fn request() -> Option<String> {
+    Some("dev-seed".to_owned())
+}
+
+fn id(record: &CatalogueRecord) -> Uuid {
+    record.record_ref().uuid()
+}
+
+fn draft_request(collection: &str, body: Value) -> anyhow::Result<DraftRequest> {
+    Ok(match collection {
+        "ingredients" => DraftRequest::Ingredient(serde_json::from_value(body)?),
+        "manufacturers" => DraftRequest::Manufacturer(serde_json::from_value(body)?),
+        "formulations" => DraftRequest::Formulation(serde_json::from_value(body)?),
+        "products" => DraftRequest::Product(serde_json::from_value(body)?),
+        "skus" => DraftRequest::Sku(serde_json::from_value(body)?),
+        "uoms" => DraftRequest::SkuUom(serde_json::from_value(body)?),
+        other => anyhow::bail!("no seed drafts in {other}"),
+    })
+}
+
+async fn act_as(
+    store: &PgDirectory,
+    org: &Organization,
+    members: &[Member],
+    email: &str,
+) -> anyhow::Result<Principal> {
+    let member = members
+        .iter()
+        .find(|m| m.email.eq_ignore_ascii_case(email))
+        .with_context(|| format!("dev user {email} missing"))?;
+    Ok(identity::act_as_member(store, org, member.user_id).await?)
+}
+
+struct Seed<'a> {
+    store: &'a PgDirectory,
+    steward: Principal,
+    checker: Principal,
+    buyer: Principal,
+    director: Principal,
+    clerk: Principal,
+    verifier: Principal,
+}
+
+impl Seed<'_> {
+    /// A record drafted and submitted by one steward and approved by the other.
+    async fn approved(
+        &self,
+        step: &str,
+        collection: &str,
+        body: Value,
+    ) -> anyhow::Result<CatalogueRecord> {
+        let input = CatalogueInput::from(draft_request(collection, body)?);
+        let record = catalogue::create_draft(
+            self.store,
+            &self.steward,
+            request(),
+            key(&format!("{step}.draft")),
+            &input,
+        )
+        .await
+        .with_context(|| format!("{step}: draft"))?;
+        let target = record.record_ref();
+        catalogue::review_record(
+            self.store,
+            &self.steward,
+            request(),
+            key(&format!("{step}.submit")),
+            target,
+            ReviewAction::Submit,
+            None,
+        )
+        .await
+        .with_context(|| format!("{step}: submit"))?;
+        catalogue::review_record(
+            self.store,
+            &self.checker,
+            request(),
+            key(&format!("{step}.approve")),
+            target,
+            ReviewAction::Approve,
+            None,
+        )
+        .await
+        .with_context(|| format!("{step}: approve"))
+    }
+
+    /// An approved SKU of `product`, presented as a box, with its units
+    /// `(unit, base units in one, can sell, can purchase)`.
+    async fn sku(
+        &self,
+        step: &str,
+        product: Uuid,
+        base_unit: &str,
+        units: &[(&str, i64, bool, bool)],
+    ) -> anyhow::Result<SkuId> {
+        let sku = self
+            .approved(
+                &format!("{step}.sku"),
+                "skus",
+                json!({"product_id": product, "base_unit": base_unit, "presentation": "box"}),
+            )
+            .await?;
+        for (unit, numerator, sell, buy) in units {
+            self.approved(
+                &format!("{step}.uom.{unit}"),
+                "uoms",
+                json!({"sku_id": id(&sku), "unit_code": unit, "numerator": numerator,
+                       "can_sell": sell, "can_purchase": buy}),
+            )
+            .await?;
+        }
+        Ok(SkuId::from_uuid(id(&sku)))
+    }
+
+    /// A one-ingredient oral medicine, bought by the box of 100 and sold by the strip of 10.
+    async fn medicine(
+        &self,
+        name: &str,
+        strength_mg: &str,
+        form: &str,
+        manufacturer: Uuid,
+    ) -> anyhow::Result<SkuId> {
+        let step = name.to_lowercase();
+        let ingredient = self
+            .approved(
+                &format!("{step}.ingredient"),
+                "ingredients",
+                json!({"name": name}),
+            )
+            .await?;
+        let formulation = self
+            .approved(
+                &format!("{step}.formulation"),
+                "formulations",
+                json!({"ingredients": [{"ingredient_id": id(&ingredient),
+                                        "strength": {"amount": strength_mg, "unit": "mg"}}],
+                       "dosage_form": form, "route": "oral", "release_type": "immediate"}),
+            )
+            .await?;
+        let product = self
+            .approved(
+                &format!("{step}.product"),
+                "products",
+                json!({"kind": "medicine", "formulation_id": id(&formulation),
+                       "manufacturer_id": manufacturer}),
+            )
+            .await?;
+        self.sku(
+            &step,
+            id(&product),
+            form,
+            &[("box", 100, false, true), ("strip", 10, true, false)],
+        )
+        .await
+    }
+
+    async fn supplier(
+        &self,
+        code: &str,
+        name: &str,
+        payment_terms_days: i32,
+        contact_email: &str,
+        preferred: bool,
+        items: &[(SkuId, &str)],
+    ) -> anyhow::Result<SupplierId> {
+        let step = format!("supplier.{code}");
+        let supplier = procurement::create_supplier(
+            self.store,
+            &self.buyer,
+            request(),
+            key(&step),
+            &SupplierInput {
+                code: code.into(),
+                name: name.into(),
+                payment_terms_days: Some(payment_terms_days),
+                synthetic: true,
+                contacts: vec![ContactInput {
+                    name: "Orders desk (dev)".into(),
+                    role: Some("Orders".into()),
+                    phone: None,
+                    email: Some(contact_email.into()),
+                }],
+            },
+        )
+        .await
+        .with_context(|| step.clone())?;
+        for (sku, item_code) in items {
+            procurement::create_item(
+                self.store,
+                &self.buyer,
+                request(),
+                key(&format!("{step}.item.{item_code}")),
+                supplier.id,
+                &ItemInput {
+                    sku_id: *sku,
+                    unit_code: "box".into(),
+                    supplier_item_code: Some((*item_code).into()),
+                    preferred,
+                },
+            )
+            .await
+            .with_context(|| format!("{step}: item {item_code}"))?;
+        }
+        Ok(supplier.id)
+    }
+
+    async fn order_step(
+        &self,
+        step: &str,
+        by: &Principal,
+        order: PurchaseOrderId,
+        action: OrderAction,
+        input: StepInput,
+    ) -> anyhow::Result<()> {
+        purchase_orders::take_step(
+            self.store,
+            by,
+            request(),
+            key(&format!("{step}.{action}")),
+            order,
+            action,
+            &input,
+        )
+        .await
+        .with_context(|| format!("{step}: {action}"))?;
+        Ok(())
+    }
+
+    /// An order of `(sku, boxes, unit price)` lines, taken as far as `stage`.
+    async fn order(
+        &self,
+        step: &str,
+        supplier: SupplierId,
+        branch: BranchId,
+        lines: &[(SkuId, u64, &str)],
+        stage: Stage,
+    ) -> anyhow::Result<PurchaseOrderId> {
+        let order = purchase_orders::create_order(
+            self.store,
+            &self.buyer,
+            request(),
+            key(&format!("{step}.create")),
+            &OrderInput {
+                supplier_id: supplier,
+                branch_id: branch,
+                expected_on: None,
+                notes: Some("Synthetic prototype order (dev)".into()),
+                lines: lines
+                    .iter()
+                    .map(|(sku, boxes, price)| LineInput {
+                        sku_id: *sku,
+                        unit_code: "box".into(),
+                        quantity: *boxes,
+                        unit_price: Some((*price).into()),
+                    })
+                    .collect(),
+            },
+        )
+        .await
+        .with_context(|| format!("{step}: create"))?;
+        if stage >= Stage::Submitted {
+            self.order_step(
+                step,
+                &self.buyer,
+                order.id,
+                OrderAction::Submit,
+                StepInput::default(),
+            )
+            .await?;
+        }
+        if stage >= Stage::Issued {
+            self.order_step(
+                step,
+                &self.director,
+                order.id,
+                OrderAction::Approve,
+                StepInput::default(),
+            )
+            .await?;
+            self.order_step(
+                step,
+                &self.buyer,
+                order.id,
+                OrderAction::Issue,
+                StepInput {
+                    method: Some("phone".into()),
+                    ..StepInput::default()
+                },
+            )
+            .await?;
+        }
+        Ok(order.id)
+    }
+
+    /// A receipt of `(order line, boxes, lot)` lines, posted into quarantine at `location`.
+    async fn receive(
+        &self,
+        step: &str,
+        order: PurchaseOrderId,
+        location: LocationId,
+        document: &str,
+        lines: &[(i16, u64, &str)],
+    ) -> anyhow::Result<GoodsReceiptId> {
+        let today = OffsetDateTime::now_utc().date();
+        let expiry = (today + Duration::days(730)).to_string();
+        let receipt = receiving::create_receipt(
+            self.store,
+            &self.clerk,
+            request(),
+            key(&format!("{step}.receipt")),
+            &ReceiptInput {
+                purchase_order_id: order,
+                location_id: location,
+                supplier_document: document.into(),
+                received_on: today.to_string(),
+                notes: None,
+                lines: lines
+                    .iter()
+                    .map(|(line, boxes, lot)| ReceiptLineInput {
+                        order_line_no: *line,
+                        quantity: *boxes,
+                        bonus_quantity: 0,
+                        lot_number: (*lot).into(),
+                        expiry: expiry.clone(),
+                        manufactured_on: None,
+                    })
+                    .collect(),
+            },
+        )
+        .await
+        .with_context(|| format!("{step}: receipt"))?;
+        receiving::post_receipt(
+            self.store,
+            &self.clerk,
+            request(),
+            key(&format!("{step}.post")),
+            receipt.id,
+        )
+        .await
+        .with_context(|| format!("{step}: post"))?;
+        Ok(receipt.id)
+    }
+
+    /// Releases `boxes` of a receipt line, or holds them as damaged with `hold_reason`.
+    async fn decide(
+        &self,
+        step: &str,
+        receipt: GoodsReceiptId,
+        line: i16,
+        boxes: u64,
+        hold_reason: Option<&str>,
+    ) -> anyhow::Result<()> {
+        let outcome = if hold_reason.is_some() {
+            "hold"
+        } else {
+            "release"
+        };
+        receiving::decide_quality(
+            self.store,
+            &self.verifier,
+            request(),
+            key(&format!("{step}.line{line}.{outcome}")),
+            receipt,
+            line,
+            &QualityInput {
+                outcome: outcome.into(),
+                quantity: boxes,
+                unit_code: None,
+                bucket: None,
+                reason: hold_reason.map(str::to_owned),
+            },
+        )
+        .await
+        .with_context(|| format!("{step}: {outcome} line {line}"))?;
+        Ok(())
+    }
+}
+
+async fn location(
+    store: &PgDirectory,
+    org: &Organization,
+    branch_code: &str,
+    code: &str,
+) -> anyhow::Result<(BranchId, LocationId)> {
+    let branch = store
+        .list_branches(org.id)
+        .await?
+        .into_iter()
+        .find(|b| b.code == branch_code)
+        .with_context(|| format!("branch {branch_code} missing"))?;
+    let location = store
+        .list_locations(org.id, branch.id)
+        .await?
+        .into_iter()
+        .find(|l| l.code == code)
+        .with_context(|| format!("location {code} missing"))?;
+    Ok((branch.id, location.id))
+}
+
+/// Seeds the walkthrough's catalogue, suppliers, orders and stock. Needs the branches,
+/// locations and users from `seed::run`.
+pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> {
+    let members = store
+        .list_members(org.id, Page::new(Some(Page::MAX_LIMIT), None)?)
+        .await?
+        .items;
+    let seed = Seed {
+        store,
+        steward: act_as(store, org, &members, STEWARD).await?,
+        checker: act_as(store, org, &members, CHECKER).await?,
+        buyer: act_as(store, org, &members, BUYER).await?,
+        director: act_as(store, org, &members, DIRECTOR).await?,
+        clerk: act_as(store, org, &members, CLERK).await?,
+        verifier: act_as(store, org, &members, VERIFIER).await?,
+    };
+    let (main, main_wh) = location(store, org, "MAIN", "MAIN.WH").await?;
+    let (branch_a, branch_a_store) = location(store, org, "BR-A", "BR-A.STORE").await?;
+
+    // Catalogue.
+    let pharma = id(&seed
+        .approved(
+            "maker.synthetic-pharma",
+            "manufacturers",
+            json!({"name": "Synthetic Pharma Ltd (dev)"}),
+        )
+        .await?);
+    let devices = id(&seed
+        .approved(
+            "maker.testwell-devices",
+            "manufacturers",
+            json!({"name": "Testwell Devices Ltd (dev)"}),
+        )
+        .await?);
+    let synthamox = seed.medicine("Synthamox", "500", "capsule", pharma).await?;
+    let paratestamol = seed
+        .medicine("Paratestamol", "500", "tablet", pharma)
+        .await?;
+    let ibusynth = seed.medicine("Ibusynth", "200", "tablet", pharma).await?;
+    let syringe_product = id(&seed
+        .approved(
+            "syringe.product",
+            "products",
+            json!({"kind": "device", "manufacturer_id": devices, "name": "Synthetic Syringe 5 ml",
+                   "device_attributes": {"capacity": {"amount": "5", "unit": "ml"},
+                                         "sterile": true}}),
+        )
+        .await?);
+    let syringe = seed
+        .sku(
+            "syringe",
+            syringe_product,
+            "piece",
+            &[("box", 50, false, true), ("pack", 10, true, false)],
+        )
+        .await?;
+    println!("catalogue: Synthamox, Paratestamol, Ibusynth, Synthetic Syringe 5 ml");
+
+    // Suppliers.
+    let supplies = seed
+        .supplier(
+            "SYN-SUP-01",
+            "Synthetic Supplies Ltd (dev)",
+            30,
+            "orders@synthetic-supplies.test",
+            true,
+            &[
+                (synthamox, "SS-100"),
+                (paratestamol, "SS-200"),
+                (ibusynth, "SS-300"),
+                (syringe, "SS-900"),
+            ],
+        )
+        .await?;
+    let testwell = seed
+        .supplier(
+            "SYN-SUP-02",
+            "Testwell Distributors (dev)",
+            45,
+            "orders@testwell.test",
+            false,
+            &[(paratestamol, "TW-20"), (ibusynth, "TW-30")],
+        )
+        .await?;
+    println!("suppliers: SYN-SUP-01, SYN-SUP-02 (synthetic)");
+
+    // Stock at the main warehouse: received in full, released, one box held as damaged.
+    let order = seed
+        .order(
+            "po.main-stocked",
+            supplies,
+            main,
+            &[
+                (synthamox, 20, "1250.00"),
+                (paratestamol, 30, "480.00"),
+                (syringe, 10, "2100.00"),
+            ],
+            Stage::Issued,
+        )
+        .await?;
+    let receipt = seed
+        .receive(
+            "po.main-stocked",
+            order,
+            main_wh,
+            "SYN-INV-0001",
+            &[
+                (1, 20, "SYN-LOT-A1"),
+                (2, 30, "SYN-LOT-P1"),
+                (3, 10, "SYN-LOT-S1"),
+            ],
+        )
+        .await?;
+    seed.decide("po.main-stocked", receipt, 1, 20, None).await?;
+    seed.decide("po.main-stocked", receipt, 2, 29, None).await?;
+    seed.decide(
+        "po.main-stocked",
+        receipt,
+        2,
+        1,
+        Some("Carton crushed in transit (dev)"),
+    )
+    .await?;
+    seed.decide("po.main-stocked", receipt, 3, 10, None).await?;
+
+    // Stock at Branch A, where the telesales agent sells from.
+    let order = seed
+        .order(
+            "po.branch-a-stocked",
+            supplies,
+            branch_a,
+            &[
+                (synthamox, 5, "1250.00"),
+                (ibusynth, 4, "650.00"),
+                (syringe, 2, "2100.00"),
+            ],
+            Stage::Issued,
+        )
+        .await?;
+    let receipt = seed
+        .receive(
+            "po.branch-a-stocked",
+            order,
+            branch_a_store,
+            "SYN-INV-0002",
+            &[
+                (1, 5, "SYN-LOT-A2"),
+                (2, 4, "SYN-LOT-I2"),
+                (3, 2, "SYN-LOT-S2"),
+            ],
+        )
+        .await?;
+    for (line, boxes) in [(1, 5), (2, 4), (3, 2)] {
+        seed.decide("po.branch-a-stocked", receipt, line, boxes, None)
+            .await?;
+    }
+
+    // Partly received and still in quarantine: the verifier's queue.
+    let order = seed
+        .order(
+            "po.awaiting-release",
+            testwell,
+            main,
+            &[(ibusynth, 40, "640.00")],
+            Stage::Issued,
+        )
+        .await?;
+    seed.receive(
+        "po.awaiting-release",
+        order,
+        main_wh,
+        "TW-DN-0001",
+        &[(1, 30, "SYN-LOT-I1")],
+    )
+    .await?;
+
+    // Issued and waiting for goods; waiting for the director; still a draft.
+    seed.order(
+        "po.awaiting-goods",
+        testwell,
+        main,
+        &[(paratestamol, 25, "470.00")],
+        Stage::Issued,
+    )
+    .await?;
+    seed.order(
+        "po.awaiting-approval",
+        supplies,
+        main,
+        &[(synthamox, 15, "1250.00")],
+        Stage::Submitted,
+    )
+    .await?;
+    seed.order(
+        "po.draft",
+        testwell,
+        branch_a,
+        &[(paratestamol, 6, "470.00")],
+        Stage::Draft,
+    )
+    .await?;
+    println!(
+        "purchase orders: 2 received and released, 1 partly received awaiting release, \
+         1 issued, 1 awaiting approval, 1 draft"
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use medina_application::AppError;
+    use medina_application::catalogue::search;
+    use medina_application::context::Actor;
+    use medina_application::inventory;
+    use medina_application::ports::inventory::SkuStock;
+    use sqlx::PgPool;
+
+    use super::*;
+
+    /// The stock of the first SKU of the product `name` at `site`, as `who` finds it.
+    async fn stock(store: &PgDirectory, who: &Principal, site: BranchId, name: &str) -> SkuStock {
+        let found = search::search_products(store, who, Some(name), None)
+            .await
+            .expect("search");
+        let hit = found
+            .items
+            .iter()
+            .find(|h| h.display_label.starts_with(name))
+            .unwrap_or_else(|| panic!("{name} not found"));
+        let skus: Vec<SkuId> = hit.skus.iter().map(|s| s.id).collect();
+        assert_eq!(skus.len(), 1, "{name}");
+        inventory::site_stock(store, who, site, &skus)
+            .await
+            .expect("stock")[&skus[0]]
+    }
+
+    async fn counts(pool: &PgPool, sql: &str) -> Vec<(String, i64)> {
+        sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .fetch_all(pool)
+            .await
+            .expect(sql)
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn the_seed_stocks_what_search_shows_and_runs_again(pool: PgPool) {
+        let store = PgDirectory::new(pool.clone());
+        let operator = Actor::OperatorCli {
+            label: "cli:test".into(),
+        };
+        seed_twice(&store, &operator).await;
+
+        let org = store
+            .find_organization("MEDINA")
+            .await
+            .expect("organization")
+            .expect("organization");
+        let members = store
+            .list_members(
+                org.id,
+                Page::new(Some(Page::MAX_LIMIT), None).expect("page"),
+            )
+            .await
+            .expect("members")
+            .items;
+        let (main, _) = location(&store, &org, "MAIN", "MAIN.WH")
+            .await
+            .expect("MAIN");
+        let (branch_a, _) = location(&store, &org, "BR-A", "BR-A.STORE")
+            .await
+            .expect("BR-A");
+        let available = |available, on_hand| SkuStock { available, on_hand };
+
+        // Branch A's telesales agent finds what was released there, in base units.
+        let agent = act_as(&store, &org, &members, "agent.a@medina.test")
+            .await
+            .expect("agent");
+        assert_eq!(
+            stock(&store, &agent, branch_a, "Synthamox").await,
+            available(500, 500)
+        );
+        assert_eq!(
+            stock(&store, &agent, branch_a, "Ibusynth").await,
+            available(400, 400)
+        );
+        assert_eq!(
+            stock(&store, &agent, branch_a, "Synthetic Syringe").await,
+            available(100, 100)
+        );
+        assert_eq!(
+            stock(&store, &agent, branch_a, "Paratestamol").await,
+            available(0, 0)
+        );
+
+        // Acting as a member gives their roles' permissions at their branches, no more.
+        let skus = [SkuId::new()];
+        assert!(matches!(
+            inventory::site_stock(&store, &agent, main, &skus).await,
+            Err(AppError::NotFound(_))
+        ));
+        assert!(matches!(
+            procurement::list_suppliers(
+                &store,
+                &agent,
+                &Default::default(),
+                Page::new(None, None).expect("page")
+            )
+            .await,
+            Err(AppError::Forbidden(_))
+        ));
+        let auditor = members
+            .iter()
+            .find(|m| m.email == "auditor@medina.test")
+            .expect("auditor");
+        let head = members
+            .iter()
+            .find(|m| m.email == "head.a@medina.test")
+            .expect("head");
+        sqlx::query("UPDATE users SET status = 'disabled' WHERE id = $1")
+            .bind(auditor.user_id.as_uuid())
+            .execute(&pool)
+            .await
+            .expect("disable");
+        sqlx::query("UPDATE memberships SET status = 'suspended' WHERE id = $1")
+            .bind(head.membership_id.as_uuid())
+            .execute(&pool)
+            .await
+            .expect("suspend");
+        for (who, member) in [("disabled", auditor), ("suspended", head)] {
+            assert!(
+                matches!(
+                    identity::act_as_member(&store, &org, member.user_id).await,
+                    Err(AppError::Forbidden(_))
+                ),
+                "{who}"
+            );
+        }
+
+        // At the main warehouse one box is held as damaged, and the partial delivery of
+        // Ibusynth is on hand but in quarantine, so not sellable.
+        let warehouse = act_as(&store, &org, &members, "warehouse@medina.test")
+            .await
+            .expect("warehouse");
+        assert_eq!(
+            stock(&store, &warehouse, main, "Synthamox").await,
+            available(2000, 2000)
+        );
+        assert_eq!(
+            stock(&store, &warehouse, main, "Paratestamol").await,
+            available(2900, 3000)
+        );
+        assert_eq!(
+            stock(&store, &warehouse, main, "Ibusynth").await,
+            available(0, 3000)
+        );
+
+        // One of each state the demo shows, made once although the seed ran twice.
+        let orders = counts(
+            &pool,
+            "SELECT status::text, count(*) FROM purchase_orders GROUP BY 1 ORDER BY 1",
+        )
+        .await;
+        let expected = [
+            ("draft", 1),
+            ("issued", 1),
+            ("partially_received", 1),
+            ("received", 2),
+            ("submitted", 1),
+        ];
+        assert_eq!(
+            orders,
+            expected.map(|(s, n)| (s.to_owned(), n)).to_vec(),
+            "orders"
+        );
+        let decisions = counts(
+            &pool,
+            "SELECT outcome::text, count(*) FROM quality_decisions GROUP BY 1 ORDER BY 1",
+        )
+        .await;
+        assert_eq!(
+            decisions,
+            vec![("hold".to_owned(), 1), ("release".to_owned(), 6)]
+        );
+        let synthetic = counts(
+            &pool,
+            "SELECT synthetic::text, count(*) FROM suppliers GROUP BY 1",
+        )
+        .await;
+        assert_eq!(synthetic, vec![("true".to_owned(), 2)]);
+
+        // Each step was taken by the dev user whose job it is, never the operator.
+        let operator_events: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events
+             WHERE object_type IN ('purchase_order', 'goods_receipt', 'supplier')
+               AND actor_type <> 'user'",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("audit");
+        assert_eq!(operator_events, 0);
+    }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn nobody_is_acted_as_in_an_inactive_organization(pool: PgPool) {
+        let store = PgDirectory::new(pool.clone());
+        let operator = Actor::OperatorCli {
+            label: "cli:test".into(),
+        };
+        crate::seed::run(&store, &operator).await.expect("seed");
+        sqlx::query("UPDATE organizations SET active = false WHERE code = 'MEDINA'")
+            .execute(&pool)
+            .await
+            .expect("deactivate");
+        let org = store
+            .find_organization("MEDINA")
+            .await
+            .expect("organization")
+            .expect("organization");
+        let members = store
+            .list_members(
+                org.id,
+                Page::new(Some(Page::MAX_LIMIT), None).expect("page"),
+            )
+            .await
+            .expect("members")
+            .items;
+        assert!(matches!(
+            act_as(&store, &org, &members, BUYER)
+                .await
+                .map_err(|e| e.downcast::<AppError>()),
+            Err(Ok(AppError::Forbidden(_)))
+        ));
+    }
+
+    async fn seed_twice(store: &PgDirectory, operator: &Actor) {
+        crate::seed::run(store, operator).await.expect("first run");
+        crate::seed::run(store, operator).await.expect("second run");
+    }
+}

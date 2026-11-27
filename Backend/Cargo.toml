@@ -46,6 +46,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no
 sha2 = "0.11.1"
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std"] }
 hex = "0.4.3"
+csv = "1.4.0"
 # No serde feature: domain types parse and print decimals as strings, so a JSON number
 # can never be read through a float (ADR 0001).
 rust_decimal = { version = "1.43.0", default-features = false, features = ["std"] }

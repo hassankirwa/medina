@@ -1,6 +1,7 @@
 //! Operator CLI. Uses the same application services and migrations as the API.
 //! Every write is audited with actor type `operator_cli`.
 
+mod prototype;
 mod seed;
 
 use anyhow::{Context, bail};

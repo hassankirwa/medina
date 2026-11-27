@@ -2,6 +2,13 @@
 
 Tracker: [increment_2_plan.md](increment_2_plan.md). Depends on [2a](increment_2a_catalogue_core.md) and [2b](increment_2b_packaging.md). Sources: PRD §5 (Postgres search, no Elasticsearch), §9 FR-02; Agent Instructions §10; `KB/doc.md` §2.
 
+## Prototype step (done 2026-11-25): reduced 2c
+For the 5 Dec prototype (delivery order, step 2): find approved **products** by name, source wording, brand, generic name or ATC code. Built: migration `20261125000001_catalogue_search` (`products.atc_code`; search-form columns and functions; B-tree indexes over approved rows), the import keeping a row's one ATC code, and `GET /api/v1/catalogue/search` (see the data dictionary, "Catalogue search"). Tiers: ATC code, exact, prefix, all words; nothing fuzzy, a number is never cut. Each hit lists the product's approved SKUs (imported products have none yet; how SKUs are created for them is decided with purchase orders, increment 7). No stock fields: stock arrives with increment 3.
+
+Not built yet (rest of 2c, after the prototype): barcode, stock code, legacy code and alias tiers; trigram suggestions; filters and cursor; the p95 baseline. ATC cells with several codes or extra words (about 1,100 rows of the real list) are left without a code.
+
+Tests: `tests/e2e/tests/search.rs` (every tier, ordering, approved products and SKUs only, a number not cut, the ATC group, truncation, validation, permission), the import keeping the code (`import_drafting.rs`), ATC parsing (`domain::catalogue::atc`). 17 mutations, 16 fail a test; the survivor only changes which of `name` and `brand` is reported when both equal the query.
+
 ## Workflow delivered
 A telesales agent types what the caller says ("amoxil 500", a barcode, a legacy code like `A0119`) and gets the exact product first, then clearly labelled related products. Every result says **why** it matched. The system never picks a fuzzy match for them.
 

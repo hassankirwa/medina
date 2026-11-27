@@ -14,4 +14,4 @@ Background work uses the `jobs` table (migration `20261116000001`), not Redis or
 - Delivery is at least once, so handlers must be idempotent.
 
 ## Consequences
-The reservation-expiry worker (increment 5) and the outbox relay will be job handlers. Dead-lettered jobs need an operator view and a requeue command, planned with increment 11 monitoring.
+The first job kind is `imports.run_step` (increment 2d.R7): drafting and batch review of an import, run as the steward who asked. The reservation-expiry worker (increment 5) and the outbox relay will be job handlers. Dead-lettered jobs need an operator view and a requeue command, planned with increment 11 monitoring.

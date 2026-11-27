@@ -6,6 +6,7 @@
 use std::str::FromStr;
 
 use medina_domain::catalogue::CatalogueError;
+use medina_domain::catalogue::atc::AtcCode;
 use medina_domain::catalogue::classification::{DosageForm, ProductKind, ReleaseType, Route};
 use medina_domain::catalogue::identity::{
     Contents, DeviceAttributes, FormulationIdentity, ProductShape,
@@ -14,14 +15,24 @@ use medina_domain::catalogue::lifecycle::CatalogueEntity;
 use medina_domain::catalogue::naming::{
     MAX_NAME_CHARS, OriginalLabel, catalogue_text, normalize_name,
 };
+use medina_domain::catalogue::packaging::{
+    AliasOwner, AliasSource, Barcode, Conversion, Symbology, UnitCode, UnitRules,
+};
 use medina_domain::catalogue::strength::{MeasurementUnit, Strength};
 use medina_domain::shared::amount::PositiveAmount;
-use medina_domain::shared::ids::{BrandId, FormulationId, IngredientId, ManufacturerId, ProductId};
+use medina_domain::shared::ids::{
+    BrandId, FormulationId, IngredientId, ManufacturerId, ProductId, SkuId,
+};
+use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 use crate::ports::catalogue::{
-    CatalogueDraft, NewBrand, NewFormulation, NewIngredient, NewManufacturer, NewProduct, NewSku,
+    CatalogueDraft, NewAlias, NewBarcode, NewBrand, NewFormulation, NewIngredient, NewManufacturer,
+    NewProduct, NewSku, NewSkuUom,
 };
+
+/// Longest unit description (`sku_uoms.description` CHECK).
+pub const MAX_UNIT_DESCRIPTION_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IngredientInput {
@@ -81,11 +92,14 @@ pub struct DeviceAttributesInput {
 pub struct ProductInput {
     pub kind: String,
     pub formulation_id: Option<FormulationId>,
-    pub manufacturer_id: ManufacturerId,
+    /// Left out while the manufacturer is not verified (ADR 0011).
+    pub manufacturer_id: Option<ManufacturerId>,
     pub brand_id: Option<BrandId>,
     pub device_attributes: Option<DeviceAttributesInput>,
     pub name: Option<String>,
     pub original_label: Option<String>,
+    /// WHO ATC code; medicines only (2c).
+    pub atc_code: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,6 +108,35 @@ pub struct SkuInput {
     pub base_unit: String,
     pub presentation: String,
     pub contents: Option<ContentsInput>,
+}
+
+/// One unit of a SKU: one unit is `numerator / denominator` base units.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SkuUomInput {
+    pub sku_id: SkuId,
+    pub unit_code: String,
+    pub numerator: u64,
+    pub denominator: u64,
+    pub can_sell: bool,
+    pub can_purchase: bool,
+    pub order_multiple: u64,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BarcodeInput {
+    pub sku_id: SkuId,
+    pub unit_code: String,
+    pub barcode: String,
+    pub symbology: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AliasInput {
+    pub owner_type: String,
+    pub owner_id: Uuid,
+    pub alias: String,
+    pub source: String,
 }
 
 /// Input for creating or editing any record.
@@ -105,6 +148,9 @@ pub enum CatalogueInput {
     Formulation(FormulationInput),
     Product(ProductInput),
     Sku(SkuInput),
+    SkuUom(SkuUomInput),
+    Barcode(BarcodeInput),
+    Alias(AliasInput),
 }
 
 impl CatalogueInput {
@@ -116,6 +162,9 @@ impl CatalogueInput {
             CatalogueInput::Formulation(_) => CatalogueEntity::Formulation,
             CatalogueInput::Product(_) => CatalogueEntity::Product,
             CatalogueInput::Sku(_) => CatalogueEntity::Sku,
+            CatalogueInput::SkuUom(_) => CatalogueEntity::SkuUom,
+            CatalogueInput::Barcode(_) => CatalogueEntity::Barcode,
+            CatalogueInput::Alias(_) => CatalogueEntity::Alias,
         }
     }
 
@@ -157,6 +206,34 @@ impl CatalogueInput {
                     .map(|c| contents("contents", c))
                     .transpose()?,
             }),
+            CatalogueInput::SkuUom(u) => CatalogueDraft::SkuUom(NewSkuUom {
+                sku_id: u.sku_id,
+                unit_code: UnitCode::parse("unit_code", &u.unit_code)?,
+                // Every base unit is discrete in 2b, so a unit is a whole number of them.
+                conversion: Conversion::for_discrete_base(u.numerator, u.denominator)?,
+                rules: UnitRules::new(u.can_sell, u.can_purchase, u.order_multiple)?,
+                description: u
+                    .description
+                    .as_deref()
+                    .map(|d| catalogue_text("description", d, MAX_UNIT_DESCRIPTION_CHARS))
+                    .transpose()?,
+            }),
+            CatalogueInput::Barcode(b) => CatalogueDraft::Barcode(NewBarcode {
+                sku_id: b.sku_id,
+                unit_code: UnitCode::parse("unit_code", &b.unit_code)?,
+                barcode: Barcode::parse(Symbology::from_str(&b.symbology)?, &b.barcode)?,
+            }),
+            CatalogueInput::Alias(a) => {
+                let alias = catalogue_text("alias", &a.alias, MAX_NAME_CHARS)?;
+                let normalized_alias = comparison_form("alias", &alias)?;
+                CatalogueDraft::Alias(NewAlias {
+                    owner_type: AliasOwner::from_str(&a.owner_type)?,
+                    owner_id: a.owner_id,
+                    alias,
+                    normalized_alias,
+                    source: AliasSource::from_str(&a.source)?,
+                })
+            }
         })
     }
 }
@@ -174,14 +251,30 @@ fn at(field: String, error: impl Into<CatalogueError>) -> AppError {
     }
 }
 
-/// Display name plus its comparison form; the comparison form must not be empty.
+/// Display name plus its comparison form.
 fn name(raw: &str) -> AppResult<(String, String)> {
     let name = catalogue_text("name", raw, MAX_NAME_CHARS)?;
-    let normalized = normalize_name(&name);
-    if normalized.is_empty() {
-        return Err(AppError::field("name", "must contain a letter or digit"));
-    }
+    let normalized = comparison_form("name", &name)?;
     Ok((name, normalized))
+}
+
+/// `normalize_name(text)`, which must not be empty and must fit the same 200 characters as
+/// the text: lower-casing can lengthen it ("İ" becomes "i" plus a combining dot, folded to
+/// "i "), and the stored column is bounded.
+fn comparison_form(field: &str, text: &str) -> AppResult<String> {
+    let normalized = normalize_name(text);
+    if normalized.is_empty() {
+        return Err(AppError::field(field, "must contain a letter or digit"));
+    }
+    if normalized.chars().count() > MAX_NAME_CHARS {
+        return Err(AppError::field(
+            field,
+            format!(
+                "is too long once case and punctuation are folded (over {MAX_NAME_CHARS} characters)"
+            ),
+        ));
+    }
+    Ok(normalized)
 }
 
 /// ISO 3166-1 alpha-2, e.g. `KE`, `IN`. Lower case is accepted.
@@ -196,20 +289,9 @@ fn country_code(raw: &str) -> AppResult<String> {
     Ok(code)
 }
 
-/// Inventory unit code until increment 2b adds the unit table: `tablet`, `bottle`…
+/// Inventory unit code (`tablet`, `bottle`…), same format as 2b's unit table.
 fn base_unit(raw: &str) -> AppResult<String> {
-    let unit = raw.trim();
-    let mut chars = unit.chars();
-    let ok = unit.len() <= 30
-        && chars.next().is_some_and(|c| c.is_ascii_lowercase())
-        && chars.all(|c| c.is_ascii_lowercase() || c == '_');
-    if !ok {
-        return Err(AppError::field(
-            "base_unit",
-            "must be a lower-case unit code such as tablet or bottle",
-        ));
-    }
-    Ok(unit.to_owned())
+    Ok(UnitCode::parse("base_unit", raw)?.into())
 }
 
 fn amount(field: String, raw: &str) -> AppResult<PositiveAmount> {
@@ -315,16 +397,32 @@ fn product(p: &ProductInput) -> AppResult<NewProduct> {
             ));
         }
     };
+    let original_label = p
+        .original_label
+        .as_deref()
+        .map(OriginalLabel::parse)
+        .transpose()?;
+    // Without a manufacturer, the source wording is what identifies the product (ADR 0011).
+    if p.manufacturer_id.is_none() && original_label.is_none() {
+        return Err(AppError::field(
+            "original_label",
+            "is required while the manufacturer is not verified; give the source wording",
+        ));
+    }
+    let atc_code = p.atc_code.as_deref().map(AtcCode::parse).transpose()?;
+    if atc_code.is_some() && !matches!(shape, ProductShape::Medicine { .. }) {
+        return Err(AppError::field(
+            "atc_code",
+            "only a medicine has an ATC code",
+        ));
+    }
     Ok(NewProduct {
         shape,
         manufacturer_id: p.manufacturer_id,
         brand_id: p.brand_id,
         name,
-        original_label: p
-            .original_label
-            .as_deref()
-            .map(OriginalLabel::parse)
-            .transpose()?,
+        original_label,
+        atc_code,
     })
 }
 
@@ -368,11 +466,12 @@ mod tests {
         ProductInput {
             kind: kind.into(),
             formulation_id: None,
-            manufacturer_id: ManufacturerId::new(),
+            manufacturer_id: Some(ManufacturerId::new()),
             brand_id: None,
             device_attributes: None,
             name: None,
             original_label: None,
+            atc_code: None,
         }
     }
 
@@ -392,6 +491,32 @@ mod tests {
         );
         let punctuation_only = CatalogueInput::Ingredient(IngredientInput { name: "--".into() });
         assert_eq!(field_of(punctuation_only.validate()), "name");
+    }
+
+    #[test]
+    fn a_comparison_form_longer_than_the_column_is_refused() {
+        // 200 characters that fold to 399 ("i i i …"); the column holds 200.
+        let dotted = "\u{130}".repeat(MAX_NAME_CHARS);
+        assert_eq!(
+            normalize_name(&dotted).chars().count(),
+            2 * MAX_NAME_CHARS - 1
+        );
+        let ingredient = CatalogueInput::Ingredient(IngredientInput {
+            name: dotted.clone(),
+        });
+        assert_eq!(field_of(ingredient.validate()), "name");
+        let alias = CatalogueInput::Alias(AliasInput {
+            owner_type: "sku".into(),
+            owner_id: Uuid::now_v7(),
+            alias: dotted,
+            source: "staff".into(),
+        });
+        assert_eq!(field_of(alias.validate()), "alias");
+        // Exactly at the limit is fine.
+        let full = CatalogueInput::Ingredient(IngredientInput {
+            name: "a".repeat(MAX_NAME_CHARS),
+        });
+        assert!(full.validate().is_ok());
     }
 
     #[test]
@@ -495,6 +620,22 @@ mod tests {
     }
 
     #[test]
+    fn an_unverified_manufacturer_needs_the_source_wording() {
+        let mut gloves = product("other");
+        gloves.name = Some("Surgical gloves".into());
+        gloves.manufacturer_id = None;
+        assert_eq!(
+            field_of(CatalogueInput::Product(gloves.clone()).validate()),
+            "original_label"
+        );
+        gloves.original_label = Some("SURGICAL GLOVES STERILE 7.5".into());
+        let Ok(CatalogueDraft::Product(draft)) = CatalogueInput::Product(gloves).validate() else {
+            panic!("an unverified product with its source wording is a valid draft");
+        };
+        assert_eq!(draft.manufacturer_id, None);
+    }
+
+    #[test]
     fn device_attribute_errors_are_nested() {
         let mut syringe = product("device");
         syringe.name = Some("Syringe".into());
@@ -516,6 +657,97 @@ mod tests {
         assert_eq!(
             field_of(CatalogueInput::Product(syringe).validate()),
             "device_attributes.capacity.unit"
+        );
+    }
+
+    #[test]
+    fn units_are_whole_factors_with_trading_rules() {
+        let unit = |numerator, denominator, order_multiple| {
+            CatalogueInput::SkuUom(SkuUomInput {
+                sku_id: SkuId::new(),
+                unit_code: "pack".into(),
+                numerator,
+                denominator,
+                can_sell: true,
+                can_purchase: true,
+                order_multiple,
+                description: Some(" pack of 100 ".into()),
+            })
+        };
+        match unit(200, 2, 1).validate() {
+            Ok(CatalogueDraft::SkuUom(u)) => {
+                assert_eq!(u.conversion.numerator(), 100);
+                assert_eq!(u.conversion.denominator(), 1);
+                assert_eq!(u.unit_code.as_str(), "pack");
+                assert_eq!(u.description.as_deref(), Some("pack of 100"));
+            }
+            other => panic!("expected a unit draft, got {other:?}"),
+        }
+        assert_eq!(field_of(unit(3, 2, 1).validate()), "denominator");
+        assert_eq!(field_of(unit(0, 1, 1).validate()), "numerator");
+        assert_eq!(field_of(unit(100, 1, 0).validate()), "order_multiple");
+        let mut bad_code = unit(100, 1, 1);
+        if let CatalogueInput::SkuUom(u) = &mut bad_code {
+            u.unit_code = "Pack".into();
+        }
+        assert_eq!(field_of(bad_code.validate()), "unit_code");
+    }
+
+    #[test]
+    fn barcodes_keep_their_text_and_check_the_symbology() {
+        let barcode = |symbology: &str, text: &str| {
+            CatalogueInput::Barcode(BarcodeInput {
+                sku_id: SkuId::new(),
+                unit_code: "pack".into(),
+                barcode: text.into(),
+                symbology: symbology.into(),
+            })
+        };
+        match barcode("internal", " 00123 ").validate() {
+            Ok(CatalogueDraft::Barcode(b)) => assert_eq!(b.barcode.as_str(), "00123"),
+            other => panic!("expected a barcode draft, got {other:?}"),
+        }
+        assert_eq!(
+            field_of(barcode("gtin13", "4006381333932").validate()),
+            "barcode"
+        );
+        assert!(barcode("gtin13", "4006381333931").validate().is_ok());
+        assert_eq!(
+            field_of(barcode("ean", "4006381333931").validate()),
+            "symbology"
+        );
+    }
+
+    #[test]
+    fn aliases_get_a_comparison_form_and_known_vocabularies() {
+        let alias = |owner: &str, text: &str, source: &str| {
+            CatalogueInput::Alias(AliasInput {
+                owner_type: owner.into(),
+                owner_id: Uuid::now_v7(),
+                alias: text.into(),
+                source: source.into(),
+            })
+        };
+        match alias("ingredient", " Amoxy-500 ", "staff").validate() {
+            Ok(CatalogueDraft::Alias(a)) => {
+                assert_eq!(a.alias, "Amoxy-500");
+                assert_eq!(a.normalized_alias, normalize_name("Amoxy-500"));
+                assert_eq!(a.owner_type, AliasOwner::Ingredient);
+                assert_eq!(a.source, AliasSource::Staff);
+            }
+            other => panic!("expected an alias draft, got {other:?}"),
+        }
+        assert_eq!(
+            field_of(alias("ingredient", "--", "staff").validate()),
+            "alias"
+        );
+        assert_eq!(
+            field_of(alias("supplier", "Amoxy", "staff").validate()),
+            "owner_type"
+        );
+        assert_eq!(
+            field_of(alias("sku", "Amoxy", "whatsapp").validate()),
+            "source"
         );
     }
 

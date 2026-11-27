@@ -7,6 +7,7 @@
 
 use std::future::Future;
 
+use medina_domain::catalogue::atc::AtcCode;
 use medina_domain::catalogue::classification::{DosageForm, ProductKind, ReleaseType, Route};
 use medina_domain::catalogue::identity::{
     Contents, DeviceAttributes, FormulationIdentity, ProductShape,
@@ -15,10 +16,13 @@ use medina_domain::catalogue::lifecycle::{
     CatalogueEntity, CatalogueStatus, DuplicateResolution, ReviewAction,
 };
 use medina_domain::catalogue::naming::{OriginalLabel, StockCode};
+use medina_domain::catalogue::packaging::{
+    self, AliasOwner, AliasSource, Conversion, Symbology, UnitCode, UnitRules,
+};
 use medina_domain::catalogue::strength::Strength;
 use medina_domain::shared::ids::{
-    BrandId, DuplicateFlagId, FormulationId, IngredientId, ManufacturerId, OrganizationId,
-    ProductId, SkuId, UserId,
+    AliasId, BarcodeId, BrandId, DuplicateFlagId, FormulationId, IngredientId, ManufacturerId,
+    OrganizationId, ProductId, SkuId, SkuUomId, UserId,
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -101,12 +105,16 @@ pub struct Product {
     pub id: ProductId,
     pub kind: ProductKind,
     pub formulation_id: Option<FormulationId>,
-    pub manufacturer_id: ManufacturerId,
+    /// `None` while the manufacturer is not verified (ADR 0011).
+    pub manufacturer_id: Option<ManufacturerId>,
     pub brand_id: Option<BrandId>,
     pub device_attributes: Option<DeviceAttributes>,
     /// Devices and other goods only; a medicine is named by its formulation.
     pub name: Option<String>,
     pub original_label: Option<OriginalLabel>,
+    /// WHO ATC code, medicines only (2c).
+    #[serde(default)]
+    pub atc_code: Option<AtcCode>,
     pub display_label: String,
     #[serde(flatten)]
     pub state: RecordState,
@@ -125,6 +133,58 @@ pub struct Sku {
     pub state: RecordState,
 }
 
+/// One version of a SKU's unit: one unit is `numerator / denominator` base units (ADR 0010
+/// §3). A new factor is a new version; old versions stay readable.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkuUom {
+    pub id: SkuUomId,
+    pub sku_id: SkuId,
+    pub unit_code: String,
+    pub conversion_version: i32,
+    pub numerator: u32,
+    pub denominator: u32,
+    pub can_sell: bool,
+    pub can_purchase: bool,
+    pub order_multiple: u32,
+    pub description: Option<String>,
+    #[serde(flatten)]
+    pub state: RecordState,
+}
+
+/// A barcode printed on one unit of a SKU. `barcode` is the text as printed (`00123`);
+/// `lookup_key` is what a scan is matched on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Barcode {
+    pub id: BarcodeId,
+    pub sku_id: SkuId,
+    pub unit_code: String,
+    pub barcode: String,
+    pub symbology: Symbology,
+    pub lookup_key: String,
+    #[serde(flatten)]
+    pub state: RecordState,
+}
+
+/// Another name staff search by. May repeat across owners (ADR 0010).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Alias {
+    pub id: AliasId,
+    pub owner_type: AliasOwner,
+    pub owner_id: uuid::Uuid,
+    pub alias: String,
+    pub source: AliasSource,
+    #[serde(flatten)]
+    pub state: RecordState,
+}
+
+/// An approved unit of an approved SKU, with the SKU's base unit: what a quantity in that
+/// unit converts with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovedUnit {
+    pub base_unit: String,
+    pub uom: SkuUom,
+}
+
 /// Any catalogue record. Serialized for audit events and idempotent replays.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "entity", content = "record", rename_all = "snake_case")]
@@ -135,6 +195,9 @@ pub enum CatalogueRecord {
     Formulation(Formulation),
     Product(Product),
     Sku(Sku),
+    SkuUom(SkuUom),
+    Barcode(Barcode),
+    Alias(Alias),
 }
 
 impl CatalogueRecord {
@@ -146,6 +209,9 @@ impl CatalogueRecord {
             CatalogueRecord::Formulation(r) => &r.state,
             CatalogueRecord::Product(r) => &r.state,
             CatalogueRecord::Sku(r) => &r.state,
+            CatalogueRecord::SkuUom(r) => &r.state,
+            CatalogueRecord::Barcode(r) => &r.state,
+            CatalogueRecord::Alias(r) => &r.state,
         }
     }
 
@@ -157,6 +223,9 @@ impl CatalogueRecord {
             CatalogueRecord::Formulation(r) => RecordRef::Formulation(r.id),
             CatalogueRecord::Product(r) => RecordRef::Product(r.id),
             CatalogueRecord::Sku(r) => RecordRef::Sku(r.id),
+            CatalogueRecord::SkuUom(r) => RecordRef::SkuUom(r.id),
+            CatalogueRecord::Barcode(r) => RecordRef::Barcode(r.id),
+            CatalogueRecord::Alias(r) => RecordRef::Alias(r.id),
         }
     }
 }
@@ -170,6 +239,9 @@ pub enum RecordRef {
     Formulation(FormulationId),
     Product(ProductId),
     Sku(SkuId),
+    SkuUom(SkuUomId),
+    Barcode(BarcodeId),
+    Alias(AliasId),
 }
 
 impl RecordRef {
@@ -181,6 +253,9 @@ impl RecordRef {
             RecordRef::Formulation(_) => CatalogueEntity::Formulation,
             RecordRef::Product(_) => CatalogueEntity::Product,
             RecordRef::Sku(_) => CatalogueEntity::Sku,
+            RecordRef::SkuUom(_) => CatalogueEntity::SkuUom,
+            RecordRef::Barcode(_) => CatalogueEntity::Barcode,
+            RecordRef::Alias(_) => CatalogueEntity::Alias,
         }
     }
 
@@ -192,6 +267,24 @@ impl RecordRef {
             RecordRef::Formulation(id) => id.as_uuid(),
             RecordRef::Product(id) => id.as_uuid(),
             RecordRef::Sku(id) => id.as_uuid(),
+            RecordRef::SkuUom(id) => id.as_uuid(),
+            RecordRef::Barcode(id) => id.as_uuid(),
+            RecordRef::Alias(id) => id.as_uuid(),
+        }
+    }
+
+    /// The reference for a record of `entity` with this ID.
+    pub fn new(entity: CatalogueEntity, id: uuid::Uuid) -> Self {
+        match entity {
+            CatalogueEntity::Ingredient => RecordRef::Ingredient(IngredientId::from_uuid(id)),
+            CatalogueEntity::Manufacturer => RecordRef::Manufacturer(ManufacturerId::from_uuid(id)),
+            CatalogueEntity::Brand => RecordRef::Brand(BrandId::from_uuid(id)),
+            CatalogueEntity::Formulation => RecordRef::Formulation(FormulationId::from_uuid(id)),
+            CatalogueEntity::Product => RecordRef::Product(ProductId::from_uuid(id)),
+            CatalogueEntity::Sku => RecordRef::Sku(SkuId::from_uuid(id)),
+            CatalogueEntity::SkuUom => RecordRef::SkuUom(SkuUomId::from_uuid(id)),
+            CatalogueEntity::Barcode => RecordRef::Barcode(BarcodeId::from_uuid(id)),
+            CatalogueEntity::Alias => RecordRef::Alias(AliasId::from_uuid(id)),
         }
     }
 }
@@ -253,11 +346,13 @@ pub struct NewFormulation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewProduct {
     pub shape: ProductShape,
-    pub manufacturer_id: ManufacturerId,
+    /// `None` while the manufacturer is not verified; `original_label` is then required.
+    pub manufacturer_id: Option<ManufacturerId>,
     pub brand_id: Option<BrandId>,
     /// Required for devices and other goods; a medicine is named by its formulation.
     pub name: Option<String>,
     pub original_label: Option<OriginalLabel>,
+    pub atc_code: Option<AtcCode>,
 }
 
 /// The stock code comes from the database sequence; the label from the product's.
@@ -269,6 +364,34 @@ pub struct NewSku {
     pub contents: Option<Contents>,
 }
 
+/// The store numbers the version (one more than the unit's last) and checks the SKU: it must
+/// be approved, and its base unit's own row must be 1 / 1.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewSkuUom {
+    pub sku_id: SkuId,
+    pub unit_code: UnitCode,
+    pub conversion: Conversion,
+    pub rules: UnitRules,
+    pub description: Option<String>,
+}
+
+/// The store refuses a code already approved or pending in the organization.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewBarcode {
+    pub sku_id: SkuId,
+    pub unit_code: UnitCode,
+    pub barcode: packaging::Barcode,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewAlias {
+    pub owner_type: AliasOwner,
+    pub owner_id: uuid::Uuid,
+    pub alias: String,
+    pub normalized_alias: String,
+    pub source: AliasSource,
+}
+
 /// A validated draft of any record: what create stores, and what an edit replaces.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CatalogueDraft {
@@ -278,6 +401,9 @@ pub enum CatalogueDraft {
     Formulation(NewFormulation),
     Product(NewProduct),
     Sku(NewSku),
+    SkuUom(NewSkuUom),
+    Barcode(NewBarcode),
+    Alias(NewAlias),
 }
 
 impl CatalogueDraft {
@@ -289,6 +415,9 @@ impl CatalogueDraft {
             CatalogueDraft::Formulation(_) => CatalogueEntity::Formulation,
             CatalogueDraft::Product(_) => CatalogueEntity::Product,
             CatalogueDraft::Sku(_) => CatalogueEntity::Sku,
+            CatalogueDraft::SkuUom(_) => CatalogueEntity::SkuUom,
+            CatalogueDraft::Barcode(_) => CatalogueEntity::Barcode,
+            CatalogueDraft::Alias(_) => CatalogueEntity::Alias,
         }
     }
 }
@@ -340,8 +469,9 @@ pub trait CatalogueStore: Send + Sync {
         draft: &CatalogueDraft,
     ) -> impl Future<Output = AppResult<CatalogueRecord>> + Send;
 
-    /// Replaces a draft's fields. Locks the row, then: `NotFound`, `VersionConflict`, and
-    /// `catalogue::ensure_draft(status)` before writing. Recomputes label, key and flags.
+    /// Replaces a draft's fields. Locks the row, then: `NotFound`, `VersionConflict`,
+    /// `catalogue::decide_base_unit_change` for a SKU, and `catalogue::ensure_draft(status)`
+    /// before writing. Recomputes label, key and flags. A unit version keeps its SKU and unit.
     fn update_draft(
         &self,
         meta: &CommandMeta,
@@ -367,14 +497,25 @@ pub trait CatalogueStore: Send + Sync {
         target: RecordRef,
     ) -> impl Future<Output = AppResult<Option<CatalogueRecord>>> + Send;
 
-    /// Records of one kind whose status is in `statuses`, oldest first by ID.
+    /// Records of one kind whose status is in `statuses`, oldest first by ID. `parent` is the
+    /// SKU of units and barcodes, or the owner of aliases
+    /// (`catalogue::accepts_parent_filter`).
     fn list(
         &self,
         organization: OrganizationId,
         entity: CatalogueEntity,
         statuses: &[CatalogueStatus],
+        parent: Option<uuid::Uuid>,
         page: Page,
     ) -> impl Future<Output = AppResult<Paged<CatalogueRecord>>> + Send;
+
+    /// The approved version of `unit` on `sku`, if both are approved.
+    fn approved_unit(
+        &self,
+        organization: OrganizationId,
+        sku: SkuId,
+        unit: &UnitCode,
+    ) -> impl Future<Output = AppResult<Option<ApprovedUnit>>> + Send;
 
     /// Flags where the record is either side, newest first.
     fn list_duplicate_flags(

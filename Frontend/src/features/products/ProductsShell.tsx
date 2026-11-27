@@ -12,7 +12,7 @@ import { useCatalogueAccess } from "./access";
 import type { RecordStatus } from "./api";
 import { STATUS_LABEL, STATUS_TONE } from "./labels";
 
-type Tab = "browse" | "catalogue" | "review";
+type Tab = "browse" | "catalogue" | "review" | "import";
 
 export function ProductsShell({
   crumbs,
@@ -24,24 +24,32 @@ export function ProductsShell({
   children: ReactNode;
 }) {
   const access = useCatalogueAccess();
+  const importing = access.importStage || access.importApprove;
   const all: Crumb[] = [
     { label: "Workspace", to: "/workspace" },
     { label: "Products", to: "/products" },
   ];
   return (
     <AppShell crumbs={crumbs ? [...all, ...crumbs] : all}>
-      {access.steward && (
+      {(access.steward || importing) && (
         <nav aria-label="Products" className="mb-6 flex justify-center">
-          <ul className="glass inline-flex gap-1 rounded-full p-1">
+          <ul className="glass inline-flex max-w-full min-w-0 gap-1 overflow-x-auto rounded-full p-1">
             <PillLink to="/products" active={tab === "browse"}>
               Browse
             </PillLink>
-            <PillLink to="/products/catalogue" active={tab === "catalogue"}>
-              Catalogue
-            </PillLink>
+            {access.steward && (
+              <PillLink to="/products/catalogue" active={tab === "catalogue"}>
+                Catalogue
+              </PillLink>
+            )}
             {access.approve && (
               <PillLink to="/products/review" active={tab === "review"}>
                 Review queue
+              </PillLink>
+            )}
+            {importing && (
+              <PillLink to="/products/import" active={tab === "import"}>
+                Import
               </PillLink>
             )}
           </ul>
@@ -57,7 +65,7 @@ function PillLink({
   active,
   children,
 }: {
-  to: "/products" | "/products/catalogue" | "/products/review";
+  to: "/products" | "/products/catalogue" | "/products/review" | "/products/import";
   active: boolean;
   children: ReactNode;
 }) {
@@ -67,7 +75,7 @@ function PillLink({
         to={to}
         aria-current={active ? "page" : undefined}
         className={clsx(
-          "inline-flex min-h-11 items-center rounded-full px-4 font-semibold transition sm:px-5",
+          "inline-flex min-h-11 shrink-0 items-center rounded-full px-4 font-semibold transition sm:px-5",
           active
             ? "bg-gradient-to-b from-brand-500 to-brand-700 text-white shadow-sm"
             : "text-ink-muted hover:bg-brand-50 hover:text-brand-700",

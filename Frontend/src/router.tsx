@@ -27,7 +27,10 @@ import { isCollection } from "./features/products/labels";
 import {
   CataloguePage,
   EditDraftPage,
+  ImportPage,
+  ImportRunPage,
   Loading,
+  MappingsPage,
   NewDraftPage,
   ProductBrowserPage,
   ProductDetailPage,
@@ -119,6 +122,8 @@ const moduleRoute = createRoute({
   path: "/m/$moduleId",
   beforeLoad: ({ params }) => {
     if (params.moduleId === "products") throw redirect({ to: "/products" });
+    // Data Import was a module of its own until 2026-11-27; it is now Products → Import.
+    if (params.moduleId === "data-import") throw redirect({ to: "/products/import" });
   },
   component: function ModuleRoute() {
     return <ModulePage moduleId={moduleRoute.useParams().moduleId} />;
@@ -236,6 +241,52 @@ const reviewQueue = createRoute({
   },
 });
 
+// Catalogue import lives in Products (it only imports the catalogue today).
+const importHome = createRoute({
+  getParentRoute: () => app,
+  path: "/products/import",
+  component: function ImportRoute() {
+    return (
+      <Loading>
+        <ImportPage />
+      </Loading>
+    );
+  },
+});
+
+const importMappings = createRoute({
+  getParentRoute: () => app,
+  path: "/products/import/mappings",
+  validateSearch: (s: Record<string, unknown>): { wording?: string } => ({
+    wording: typeof s.wording === "string" && s.wording !== "" ? s.wording : undefined,
+  }),
+  component: function MappingsRoute() {
+    return (
+      <Loading>
+        <MappingsPage wording={importMappings.useSearch().wording} />
+      </Loading>
+    );
+  },
+});
+
+const importRun = createRoute({
+  getParentRoute: () => app,
+  path: "/products/import/$runId",
+  validateSearch: (s: Record<string, unknown>): { existing?: boolean; reason?: string } => ({
+    existing: s.existing === true || s.existing === "true" ? true : undefined,
+    reason: typeof s.reason === "string" && s.reason !== "" ? s.reason : undefined,
+  }),
+  component: function ImportRunRoute() {
+    const { runId } = importRun.useParams();
+    const { existing, reason } = importRun.useSearch();
+    return (
+      <Loading>
+        <ImportRunPage key={runId} runId={runId} existing={existing} reason={reason} />
+      </Loading>
+    );
+  },
+});
+
 const routeTree = root.addChildren([
   index,
   signIn,
@@ -256,6 +307,9 @@ const routeTree = root.addChildren([
     record,
     editDraft,
     reviewQueue,
+    importHome,
+    importMappings,
+    importRun,
   ]),
 ]);
 

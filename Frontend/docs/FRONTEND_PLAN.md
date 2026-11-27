@@ -51,7 +51,7 @@ The values below were sampled from the PNGs. **The brand owner must confirm them
 
 The **workspace screen** is the home: a module grid with search (`Ctrl K`). The design shows 16 modules: Telesales, Sales Orders, Customers, Products, Pricing & Margins, Inventory, Warehouse, Procurement, Suppliers, Branch Transfers, Dispatch & Delivery, Accounts & Finance, Payments, Reports, User Administration, System Settings.
 
-As built, the grid also has five modules the design lacks: **My Tasks** (one inbox for every approval), **Data Import**, **Quality**, **Planning** and **Audit Trail**. Each one gives a role that the access model defines a home of its own. Accounts & Finance and Payments are out of the current scope, so they appear only to finance readers, as muted "later phase" tiles. Only modules the user's permissions allow appear (section 6).
+As built, the grid also has four modules the design lacks: **My Tasks** (one inbox for every approval), **Quality**, **Planning** and **Audit Trail**. Catalogue import was a fifth, **Data Import**, until 2026-11-27: it imports only the catalogue, its users are the stewards, and this plan already listed its screens under Products, so it became the **Import** tab of Products. Opening balances (the director's `imports.commit`) will be built in Inventory. Each one gives a role that the access model defines a home of its own. Accounts & Finance and Payments are out of the current scope, so they appear only to finance readers, as muted "later phase" tiles. Only modules the user's permissions allow appear (section 6).
 
 ### 2.4 Shared building blocks seen across screens
 
@@ -414,10 +414,10 @@ Brainstormed from the workspace's 16 modules, the PRD increments, the access mod
 | Duplicate flags | Compare flagged record with candidate side by side; answer duplicate / not duplicate | Catalogue steward | Inc 2a | ✏️ | D |
 | Packaging | Units, conversions, barcodes, aliases on a SKU | Catalogue steward | Inc 2b | ✏️ | D |
 | Record history | Review and audit trail of one record | Catalogue steward, Auditor | Inc 2a | ✏️ | D |
-| Import: upload | Upload the legacy workbook; shows the existing run if the same file was uploaded before | Catalogue steward | Inc 2d | ✏️ | D |
-| Import: run detail | Status, row counts by class, progress | Catalogue steward | Inc 2d | ✏️ | D |
-| Import: review queue | Uncertain rows by reason (unit, strength, duplicate, manufacturer) | Catalogue steward | Inc 2d | ✏️ | D |
-| Import: mapping | Map a legacy code to an approved SKU or create a draft; approve the source unit | Catalogue steward | Inc 2d | ✏️ | D |
+| Import: upload | Upload the legacy workbook; shows the existing run if the same file was uploaded before | Catalogue steward | Inc 2d | 🟢 Products → Import | D |
+| Import: run detail | Status, row counts by class, progress | Catalogue steward | Inc 2d | 🟢 Products → Import | D |
+| Import: review queue | Uncertain rows by reason (unit, strength, duplicate, manufacturer) | Catalogue steward | Inc 2d | 🟢 Products → Import | D |
+| Import: mapping | Map a legacy code to an approved SKU or create a draft; approve the source unit | Catalogue steward | Inc 2d | ✏️ (not in the backend yet; the dosage-form mappings 2d needs are 🟢 Products → Import → Dosage-form mappings) | D |
 | Import: dry-run reconciliation | Counts and differences before approval; review export | Catalogue steward, `imports.approve` | Inc 2d | ✏️ | D |
 
 ### A.6 Pricing & margins

@@ -71,6 +71,8 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 | F2.8 | Product browser with search and branch stock | done | `/products?q=`: approved products when empty; search tiers and "matched on" shown; available and on-hand per SKU at the working branch with `inventory.stock.read`. This is F3.1's search without the filters and tags (2c reduced) |
 | F2.9 | Barcode lookup (scan to open) | blocked | The 2c barcode search tier is "left for later" in the backend |
 | F2.10 | Record history | done | Audit trail for `audit.read`; everyone else sees the review timeline (drafted, submitted, approved, by "you" or "another steward") |
+| F2.11 | Catalogue import as a Products tab (Appendix A.5 import screens) | done | Replaces the Data Import module (`/m/data-import` redirects). `/products/import`: upload a CSV (same file opens its existing run), runs; `/products/import/:run`: progress, read and read again, what reading found (ready, in review by reason, wordings to map), make drafts, submit and approve in the background with polling, left-out records, rows by reason with paging; `/products/import/mappings`: propose, approve (not the proposer), retire. Shown to `imports.stage` / `imports.approve` |
+| F2.12 | Import: dry-run reconciliation and review export | todo | The backend has no reconciliation report for the catalogue list; opening balances (Inventory, director commits) come with that work |
 
 ## Screens built in the previous slice
 
@@ -100,6 +102,9 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 | Draft forms (nine record types), new and edit | `/products/catalogue/:collection/new`, `…/:id/edit` | ✓ | ✓ | ✓ |
 | Catalogue record: review, flags, packaging, history | `/products/catalogue/:collection/:id` | ✓ | ✓ | ✓ |
 | Catalogue review queue | `/products/review` | ✓ | ✓ | ✓ |
+| Import: upload and runs | `/products/import` | ✓ | ✓ | ✓ |
+| Import: run detail and row review | `/products/import/:runId` | ✓ | ✓ | ✓ |
+| Import: dosage-form mappings | `/products/import/mappings` | ✓ | ✓ | ✓ |
 
 ## Next
 
@@ -132,3 +137,4 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 | 2026-11-27 | Claude Code | Record pickers search as you type: backend `?q=` on catalogue lists (word-start match in search form, SKUs also by stock code); `RecordPicker` combobox replaces the dropdowns; 57 unit/integration tests, 41 e2e runs, real-stack walkthrough 20 steps green |
 | 2026-11-27 | Claude Code | SKUs list by product (`?parent_id=` on `skus`, backend and frontend); product page and product record no longer load every SKU |
 | 2026-11-27 | Claude Code | Admins are also catalogue stewards (product-owner decision): mock admin persona holds both roles; workspace tests updated. Real-stack walkthrough passes with admin@ drafting and admin2@ approving |
+| 2026-11-27 | Claude Code | Data Import module folded into Products → Import (F2.11): upload, runs, run detail with background steps, row review by reason, dosage-form mappings with four eyes. Products tab bar scrolls on phones. 62 unit/integration tests, 44 e2e runs; real-stack import walkthrough (admin@ and admin2@) 14 steps green |

@@ -11,6 +11,10 @@ export interface CatalogueAccess {
   stock: boolean;
   batches: boolean;
   audit: boolean;
+  /** Catalogue import: stage files, parse, draft (`imports.stage`). */
+  importStage: boolean;
+  /** Catalogue import: approve dosage-form mappings (`imports.approve`). */
+  importApprove: boolean;
 }
 
 export function catalogueAccess(me: Me): CatalogueAccess {
@@ -25,6 +29,8 @@ export function catalogueAccess(me: Me): CatalogueAccess {
     stock: p.has("inventory.stock.read"),
     batches: p.has("inventory.batch.read"),
     audit: p.has("audit.read"),
+    importStage: p.has("imports.stage"),
+    importApprove: p.has("imports.approve"),
   };
 }
 

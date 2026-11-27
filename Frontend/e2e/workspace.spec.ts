@@ -7,7 +7,6 @@ test("modules follow the user's permissions", async ({ page }) => {
   await expect(grid.getByRole("link")).toHaveText([
     "My Tasks",
     "Products",
-    "Data Import",
     "User Administration",
     "Audit Trail",
     "System Settings",
@@ -39,7 +38,7 @@ test("switching branch changes the working branch", async ({ page }) => {
 
 test("a module page explains what is coming and links back", async ({ page }) => {
   await signInAs(page, "Fatma Ali");
-  await page.getByRole("link", { name: "Data Import" }).click();
+  await page.getByRole("link", { name: "My Tasks" }).click();
   await expect(page.getByText(/Not built yet/)).toBeVisible();
   await expectNoHorizontalScroll(page);
   await page.getByRole("link", { name: "Back to workspace" }).click();

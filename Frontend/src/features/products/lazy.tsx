@@ -39,3 +39,12 @@ export const RecordPage = lazy(() =>
 export const ReviewQueuePage = lazy(() =>
   import("./ReviewQueuePage").then((m) => ({ default: m.ReviewQueuePage })),
 );
+export const ImportPage = lazy(() =>
+  import("./ImportPage").then((m) => ({ default: m.ImportPage })),
+);
+export const ImportRunPage = lazy(() =>
+  import("./ImportRunPage").then((m) => ({ default: m.ImportRunPage })),
+);
+export const MappingsPage = lazy(() =>
+  import("./MappingsPage").then((m) => ({ default: m.MappingsPage })),
+);

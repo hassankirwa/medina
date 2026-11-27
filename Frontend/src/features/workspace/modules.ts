@@ -1,9 +1,10 @@
 //! The workspace modules from "Borderless Medina Workspace Dashboard".
 //! A module shows when the user holds any of its permissions in the working
 //! branch or organization. Modules added beyond the design (My Tasks, Planning,
-//! Quality, Data Import, Audit Trail) come from the access model and
-//! FRONTEND_PLAN Appendix A. Accounts & Finance and Payments are out of the
-//! current scope (SCOPE.md): they show as muted "later" tiles to finance users.
+//! Quality, Audit Trail) come from the access model and FRONTEND_PLAN Appendix A.
+//! Catalogue import is a tab of Products, not a module (2026-11-27); opening
+//! balances will belong to Inventory. Accounts & Finance and Payments are out of
+//! the current scope (SCOPE.md): they show as muted "later" tiles to finance users.
 
 import {
   ArrowLeftRight,
@@ -14,7 +15,6 @@ import {
   ClipboardCheck,
   ClipboardList,
   CreditCard,
-  FileUp,
   Handshake,
   Headset,
   Pill,
@@ -106,21 +106,26 @@ export const modules: ModuleDef[] = [
     label: "Products",
     icon: Pill,
     description: "The approved catalogue: medicines, packs, barcodes and their review.",
-    permissions: ["catalogue.read", "catalogue.draft", "catalogue.approve"],
-    keywords: ["catalogue", "medicine", "sku", "barcode", "brand"],
+    // Catalogue import is a tab of Products (stewards), not a module of its own.
+    permissions: [
+      "catalogue.read",
+      "catalogue.draft",
+      "catalogue.approve",
+      "imports.stage",
+      "imports.approve",
+    ],
+    keywords: [
+      "catalogue",
+      "medicine",
+      "sku",
+      "barcode",
+      "brand",
+      "import",
+      "legacy",
+      "pharmacore",
+    ],
     arrivesWith: "Increment 2 (catalogue): the API is ready; screens are next",
     planned: ["Product browser", "Catalogue management", "Review queue", "Duplicate flags"],
-  },
-  {
-    id: "data-import",
-    label: "Data Import",
-    icon: FileUp,
-    description:
-      "Bring legacy Pharmacore data in safely: staged, reviewed and mapped, never posted blindly.",
-    permissions: ["imports.approve", "imports.commit"],
-    keywords: ["import", "legacy", "pharmacore", "migration", "excel", "mapping"],
-    arrivesWith: "Increment 2d (import staging); opening balances with increment 3",
-    planned: ["Upload workbook", "Review queue", "Code mapping", "Dry-run reconciliation"],
   },
   {
     id: "pricing",

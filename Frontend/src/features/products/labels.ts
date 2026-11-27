@@ -155,3 +155,28 @@ export function actionLabel(action: string): string {
   const last = action.split(".").pop() ?? action;
   return humanize(last);
 }
+
+/** Why an import row needs a person (stable codes from the API, backend `ReviewReason`). */
+export const REVIEW_REASON: Record<string, string> = {
+  blank_row: "Blank row",
+  name_missing: "No product name",
+  name_too_long: "Name too long",
+  form_unmapped: "Dosage form not mapped yet",
+  form_needs_review: "Dosage form too vague",
+  generic_missing: "No generic name",
+  ingredient_unreadable: "Generic name unreadable",
+  strength_missing: "No strength",
+  strength_unreadable: "Strength unreadable",
+  unit_unknown: "Unknown strength unit",
+  unit_ambiguous: "Ambiguous strength unit",
+  strength_count_mismatch: "Strengths don't match the ingredients",
+  release_type_in_name: "Release type only in the name",
+  device_attributes_missing: "Device without a size",
+  code_missing: "No code",
+  code_repeated: "Code repeated",
+  name_repeated: "Name repeated",
+};
+
+export function reasonLabel(code: string): string {
+  return REVIEW_REASON[code] ?? humanize(code);
+}

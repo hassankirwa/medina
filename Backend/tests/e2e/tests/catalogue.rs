@@ -617,6 +617,60 @@ async fn lists_find_records_by_typed_text(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn skus_list_by_product(pool: PgPool) {
+    let w = World::new(pool).await;
+    let (m, c) = stewards(&w).await;
+    let (maker, checker) = (act(&w, &m), act(&w, &c));
+    let agent_user = w
+        .user("agent@example.test", &["telesales_agent"], &[w.br_a.id])
+        .await;
+    let agent = act(&w, &agent_user);
+    let ids = |page: &Value| -> Vec<Value> {
+        page["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|r| r["id"].clone())
+            .collect()
+    };
+
+    let medicine = approved_product(&maker, &checker).await;
+    let device = approved(
+        &maker,
+        &checker,
+        "products",
+        json!({
+            "kind": "device",
+            "name": "Synthetic Syringe 5 ml",
+            "manufacturer_id": medicine["manufacturer_id"],
+            "device_attributes": {"capacity": {"amount": "5", "unit": "ml"}},
+        }),
+    )
+    .await;
+    let sku = |product: &Value, presentation: &str| json!({"product_id": product["id"], "base_unit": "piece", "presentation": presentation});
+    let boxed = approved(&maker, &checker, "skus", sku(&medicine, "box")).await;
+    let (_, bottle) = maker.create("skus", sku(&medicine, "bottle")).await;
+    let syringe = approved(&maker, &checker, "skus", sku(&device, "box")).await;
+
+    let (status, page) = maker
+        .get(&format!("skus?parent_id={}", id(&medicine)))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(ids(&page), [boxed["id"].clone(), bottle["id"].clone()]);
+    let (_, page) = maker.get(&format!("skus?parent_id={}", id(&device))).await;
+    assert_eq!(ids(&page), [syringe["id"].clone()]);
+    // A reader still sees approved SKUs only.
+    let (_, page) = agent
+        .get(&format!("skus?parent_id={}", id(&medicine)))
+        .await;
+    assert_eq!(ids(&page), [boxed["id"].clone()]);
+    let (_, page) = maker
+        .get(&format!("skus?parent_id={}", uuid::Uuid::now_v7()))
+        .await;
+    assert_eq!(page["items"], json!([]));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn every_route_checks_its_permission(pool: PgPool) {
     let w = World::new(pool).await;
     let admin_user = w.admin("admin@example.test").await;

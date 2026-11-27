@@ -1124,7 +1124,7 @@
           {
             "name": "parent_id",
             "in": "query",
-            "description": "`uoms` and `barcodes`: only this SKU's. `aliases`: only this owner's. Refused for\nother collections.",
+            "description": "`skus`: only this product's. `uoms` and `barcodes`: only this SKU's. `aliases`: only\nthis owner's. Refused for other collections.",
             "required": false,
             "schema": {
               "type": "string",

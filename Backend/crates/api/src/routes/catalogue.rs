@@ -146,8 +146,8 @@ pub struct ListQuery {
     pub limit: Option<u32>,
     /// `next_cursor` from the previous page.
     pub after: Option<Uuid>,
-    /// `uoms` and `barcodes`: only this SKU's. `aliases`: only this owner's. Refused for
-    /// other collections.
+    /// `skus`: only this product's. `uoms` and `barcodes`: only this SKU's. `aliases`: only
+    /// this owner's. Refused for other collections.
     pub parent_id: Option<Uuid>,
     /// Typed text, for pickers: records whose name has a word starting with it, ignoring
     /// case and punctuation (`amox` finds "Co-Amoxiclav", not "Hydroxyamoxine"). Names are

@@ -4072,8 +4072,8 @@ export interface operations {
         /** @description `next_cursor` from the previous page. */
         after?: string;
         /**
-         * @description `uoms` and `barcodes`: only this SKU's. `aliases`: only this owner's. Refused for
-         *     other collections.
+         * @description `skus`: only this product's. `uoms` and `barcodes`: only this SKU's. `aliases`: only
+         *     this owner's. Refused for other collections.
          */
         parent_id?: string;
         /**

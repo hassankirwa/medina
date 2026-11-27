@@ -76,6 +76,7 @@ fn table(entity: CatalogueEntity) -> &'static str {
 /// Column a list can be narrowed by: the SKU of a unit or barcode, the owner of an alias.
 fn parent_column(entity: CatalogueEntity) -> Option<&'static str> {
     match entity {
+        CatalogueEntity::Sku => Some("product_id"),
         CatalogueEntity::SkuUom | CatalogueEntity::Barcode => Some("sku_id"),
         CatalogueEntity::Alias => Some("owner_id"),
         _ => None,
@@ -1957,11 +1958,20 @@ mod tests {
     }
 
     #[test]
-    fn only_packaging_lists_have_a_parent_column() {
+    fn only_child_lists_have_a_parent_column() {
+        assert_eq!(parent_column(CatalogueEntity::Sku), Some("product_id"));
         assert_eq!(parent_column(CatalogueEntity::SkuUom), Some("sku_id"));
         assert_eq!(parent_column(CatalogueEntity::Barcode), Some("sku_id"));
         assert_eq!(parent_column(CatalogueEntity::Alias), Some("owner_id"));
-        assert_eq!(parent_column(CatalogueEntity::Sku), None);
+        assert_eq!(parent_column(CatalogueEntity::Formulation), None);
+        // The store filters exactly the lists the application lets through.
+        for entity in CatalogueEntity::ALL {
+            assert_eq!(
+                parent_column(*entity).is_some(),
+                medina_application::catalogue::accepts_parent_filter(*entity),
+                "{entity}"
+            );
+        }
         assert!(!has_identity_key(CatalogueEntity::Barcode));
     }
 

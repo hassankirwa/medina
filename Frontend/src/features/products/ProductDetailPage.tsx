@@ -157,8 +157,8 @@ function Identity({ product: p }: { product: Product }) {
 }
 
 function Skus({ product }: { product: Product }) {
-  const skus = useAllRecords<Sku>("skus");
-  const mine = skus.data?.filter((s) => s.product_id === product.id) ?? [];
+  const skus = useAllRecords<Sku>("skus", { parent_id: product.id });
+  const mine = skus.data ?? [];
   return (
     <section aria-labelledby="skus-heading" className="space-y-3">
       <h2 id="skus-heading" className="text-xl font-bold">

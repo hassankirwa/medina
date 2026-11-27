@@ -524,7 +524,10 @@ export const catalogueHandlers = [
     );
     if (parent)
       rows = rows.filter(
-        (r) => ("sku_id" in r && r.sku_id === parent) || ("owner_id" in r && r.owner_id === parent),
+        (r) =>
+          (r.entity === "sku" && r.product_id === parent) ||
+          ("sku_id" in r && r.sku_id === parent) ||
+          ("owner_id" in r && r.owner_id === parent),
       );
     if (q) {
       if (!/[\p{L}\p{N}]/u.test(q))

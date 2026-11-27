@@ -228,7 +228,7 @@ pub async fn list_records<S: CatalogueStore>(
     if parent.is_some() && !accepts_parent_filter(entity) {
         return Err(AppError::field(
             "parent_id",
-            "filters units and barcodes by SKU, and aliases by owner",
+            "filters SKUs by product, units and barcodes by SKU, and aliases by owner",
         ));
     }
     let visible = visible_statuses(&principal.access);
@@ -791,14 +791,14 @@ mod tests {
             let refused = list_records(
                 &store,
                 &reader(),
-                CatalogueEntity::Sku,
+                CatalogueEntity::Formulation,
                 None,
                 parent,
                 None,
                 page,
             )
             .await
-            .expect_err("skus have no parent filter");
+            .expect_err("formulations have no parent filter");
             assert!(
                 matches!(&refused, AppError::Validation(f) if f[0].field == "parent_id"),
                 "{refused:?}"
@@ -815,6 +815,18 @@ mod tests {
             )
             .await
             .expect("barcodes filter by SKU");
+            assert!(store.listed.lock().expect("lock").take().is_some());
+            list_records(
+                &store,
+                &reader(),
+                CatalogueEntity::Sku,
+                None,
+                parent,
+                None,
+                page,
+            )
+            .await
+            .expect("SKUs filter by product");
             assert!(store.listed.lock().expect("lock").take().is_some());
         }
 

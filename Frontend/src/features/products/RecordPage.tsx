@@ -619,7 +619,7 @@ function Children({ record }: { record: CatalogueRecord }) {
         <ChildList
           title="SKUs"
           collection="skus"
-          match={(r) => r.entity === "sku" && r.product_id === record.id}
+          filter={{ parent_id: record.id }}
           add={{ product_id: record.id }}
         />
         <ChildList
@@ -648,18 +648,16 @@ function ChildList({
   title,
   collection,
   filter = {},
-  match,
   add,
 }: {
   title: string;
   collection: Collection;
   filter?: { parent_id?: string };
-  match?: (r: CatalogueRecord) => boolean;
   add: Record<string, string>;
 }) {
   const access = useCatalogueAccess();
   const list = useAllRecords(collection, filter);
-  const items = (list.data ?? []).filter((r) => (match ? match(r) : true));
+  const items = list.data ?? [];
   return (
     <section className="glass px-5 py-5">
       <div className="mb-3 flex items-center justify-between gap-2">

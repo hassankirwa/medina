@@ -1,0 +1,420 @@
+//! Stock ledger rules (increment 3, ADR 0012). Pure rules only; no I/O.
+//!
+//! The database holds the same rules (migration `stock_ledger`) so that no writer can break
+//! them; these give clear, field-level answers before anything is written.
+
+use std::collections::BTreeMap;
+
+use time::{Date, Month};
+
+use crate::catalogue::catalogue_enum;
+
+catalogue_enum!(
+    /// Physical state of stock. A unit is in exactly one bucket.
+    StockBucket, "bucket" {
+        Available => "available",
+        Quarantine => "quarantine",
+        Damaged => "damaged",
+        Expired => "expired",
+    }
+);
+
+catalogue_enum!(
+    /// What a posting does (ADR 0012 §3).
+    PostingKind, "kind" {
+        Receipt => "receipt",
+        Issue => "issue",
+        BucketMove => "bucket_move",
+        Adjustment => "adjustment",
+        Reversal => "reversal",
+    }
+);
+
+catalogue_enum!(
+    /// How precisely an expiry was given.
+    ExpiryPrecision, "expiry_precision" {
+        Day => "day",
+        Month => "month",
+    }
+);
+
+/// Why stock input was refused. `field` is relative to the line (`quantity`, `bucket`) or the
+/// posting (`lines`, `reason`); the application adds the line's position.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{field}: {message}")]
+pub struct InventoryError {
+    pub field: &'static str,
+    pub message: &'static str,
+}
+
+fn invalid(field: &'static str, message: &'static str) -> InventoryError {
+    InventoryError { field, message }
+}
+
+/// Most lines in one posting (the `line_no` CHECK).
+pub const MAX_LINES: usize = 500;
+/// Largest base quantity on one line; far above any real stock, far below `i64` limits.
+pub const MAX_QUANTITY: i64 = 1_000_000_000_000;
+
+/// A lot number as printed: 1-100 characters, printable ASCII and single spaces between
+/// words after trimming. Restricted to ASCII so the database key (`batch_lot_key`) and this
+/// one always agree.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct LotNumber(String);
+
+impl LotNumber {
+    pub fn parse(raw: &str) -> Result<Self, InventoryError> {
+        let lot = raw.trim_matches(' ');
+        if lot.is_empty() || lot.len() > 100 {
+            return Err(invalid("lot_number", "must be 1-100 characters"));
+        }
+        if !lot.bytes().all(|b| b == b' ' || b.is_ascii_graphic()) {
+            return Err(invalid(
+                "lot_number",
+                "may only hold letters, digits, punctuation and spaces as printed",
+            ));
+        }
+        Ok(Self(lot.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Comparison key: upper case, runs of spaces as one (as `batch_lot_key` in SQL).
+    pub fn key(&self) -> String {
+        let mut key = String::with_capacity(self.0.len());
+        for word in self.0.split(' ').filter(|w| !w.is_empty()) {
+            if !key.is_empty() {
+                key.push(' ');
+            }
+            key.push_str(&word.to_ascii_uppercase());
+        }
+        key
+    }
+}
+
+impl TryFrom<String> for LotNumber {
+    type Error = InventoryError;
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value)
+    }
+}
+
+impl From<LotNumber> for String {
+    fn from(lot: LotNumber) -> Self {
+        lot.0
+    }
+}
+
+/// A batch's expiry. A month-only expiry is held as the first day of that month: the
+/// conservative reading (ADR 0012 §7; BD-09 open).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+pub struct Expiry {
+    pub expires_on: Date,
+    pub precision: ExpiryPrecision,
+}
+
+impl Expiry {
+    /// `2027-03-31` (a day) or `2027-03` (a month). Nothing else is read: "03/27" could mean
+    /// two different things.
+    pub fn parse(raw: &str) -> Result<Self, InventoryError> {
+        let bad = || invalid("expiry", "must be a date (2027-03-31) or a month (2027-03)");
+        let raw = raw.trim();
+        let parts: Vec<&str> = raw.split('-').collect();
+        let number = |text: &str, digits: usize| -> Result<u32, InventoryError> {
+            if text.len() != digits || !text.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(bad());
+            }
+            text.parse().map_err(|_| bad())
+        };
+        let (year, month) = match parts.as_slice() {
+            [y, m] | [y, m, _] => (number(y, 4)?, number(m, 2)?),
+            _ => return Err(bad()),
+        };
+        let year = i32::try_from(year).map_err(|_| bad())?;
+        let month = u8::try_from(month)
+            .ok()
+            .and_then(|m| Month::try_from(m).ok())
+            .ok_or_else(bad)?;
+        let (day, precision) = match parts.as_slice() {
+            [_, _, d] => (number(d, 2)?, ExpiryPrecision::Day),
+            _ => (1, ExpiryPrecision::Month),
+        };
+        let day = u8::try_from(day).map_err(|_| bad())?;
+        let expires_on = Date::from_calendar_date(year, month, day).map_err(|_| bad())?;
+        Ok(Self {
+            expires_on,
+            precision,
+        })
+    }
+
+    /// Usable on `local_date` (the site's date): only before the expiry date.
+    pub fn usable_on(self, local_date: Date) -> bool {
+        local_date < self.expires_on
+    }
+}
+
+/// Whether a line of `kind` may change `bucket` in this direction (`quantity` is signed).
+pub fn check_line(
+    kind: PostingKind,
+    bucket: StockBucket,
+    quantity: i64,
+) -> Result<(), InventoryError> {
+    if quantity == 0 {
+        return Err(invalid("quantity", "must not be zero"));
+    }
+    if quantity.unsigned_abs() > MAX_QUANTITY.unsigned_abs() {
+        return Err(invalid("quantity", "is larger than any stock can be"));
+    }
+    match kind {
+        PostingKind::Receipt if quantity < 0 => {
+            Err(invalid("quantity", "a receipt only adds stock"))
+        }
+        PostingKind::Receipt
+            if !matches!(bucket, StockBucket::Available | StockBucket::Quarantine) =>
+        {
+            Err(invalid(
+                "bucket",
+                "a receipt adds to available or quarantine",
+            ))
+        }
+        PostingKind::Issue if quantity > 0 => Err(invalid("quantity", "an issue only takes stock")),
+        PostingKind::Issue if bucket != StockBucket::Available => {
+            Err(invalid("bucket", "an issue takes from available stock"))
+        }
+        PostingKind::Reversal => Err(invalid(
+            "kind",
+            "a reversal is made from the posting it reverses",
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Rules over all of a posting's lines, in base units, once each line's batch is known:
+/// 1 to [`MAX_LINES`] lines, one line per balance, and a bucket move that keeps the quantity
+/// of each location, SKU and batch. `K` is the balance key without the bucket.
+pub fn check_lines<K: Ord + Clone>(
+    kind: PostingKind,
+    lines: &[(K, StockBucket, i64)],
+) -> Result<(), InventoryError> {
+    if lines.is_empty() || lines.len() > MAX_LINES {
+        return Err(invalid("lines", "a posting has 1-500 lines"));
+    }
+    let mut seen = BTreeMap::new();
+    let mut moved: BTreeMap<K, i128> = BTreeMap::new();
+    for (key, bucket, quantity) in lines {
+        if seen.insert((key.clone(), *bucket), ()).is_some() {
+            return Err(invalid(
+                "lines",
+                "a posting has one line per location, SKU, batch and bucket",
+            ));
+        }
+        *moved.entry(key.clone()).or_default() += i128::from(*quantity);
+    }
+    if kind == PostingKind::BucketMove && moved.values().any(|total| *total != 0) {
+        return Err(invalid(
+            "lines",
+            "a bucket move keeps the quantity of each location, SKU and batch",
+        ));
+    }
+    Ok(())
+}
+
+/// The permission-relevant sides of a reason: required for adjustments (and reversals), at
+/// most 500 characters, never blank.
+pub fn check_reason(kind: PostingKind, reason: Option<&str>) -> Result<(), InventoryError> {
+    match reason.map(str::trim) {
+        Some("") => Err(invalid("reason", "must not be blank")),
+        Some(text) if text.chars().count() > 500 => {
+            Err(invalid("reason", "must be at most 500 characters"))
+        }
+        None if matches!(kind, PostingKind::Adjustment | PostingKind::Reversal) => {
+            Err(invalid("reason", "is required for this kind of posting"))
+        }
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn date(y: i32, m: u8, d: u8) -> Date {
+        Date::from_calendar_date(y, Month::try_from(m).expect("month"), d).expect("date")
+    }
+
+    #[test]
+    fn a_lot_is_kept_as_printed_and_compared_by_its_key() {
+        let lot = LotNumber::parse("  ab  12-x ").expect("lot");
+        assert_eq!(lot.as_str(), "ab  12-x");
+        assert_eq!(lot.key(), "AB 12-X");
+        assert_ne!(
+            LotNumber::parse("AB12").expect("lot").key(),
+            LotNumber::parse("AB 12").expect("lot").key()
+        );
+        for bad in ["", "   ", "AB\t12", "AB\n12", "Ä12", &"9".repeat(101)] {
+            assert_eq!(
+                LotNumber::parse(bad).map_err(|e| e.field),
+                Err("lot_number"),
+                "{bad:?}"
+            );
+        }
+        assert!(LotNumber::parse(&"9".repeat(100)).is_ok());
+    }
+
+    #[test]
+    fn an_expiry_is_a_day_or_a_month_read_conservatively() {
+        assert_eq!(
+            Expiry::parse("2027-03-31"),
+            Ok(Expiry {
+                expires_on: date(2027, 3, 31),
+                precision: ExpiryPrecision::Day
+            })
+        );
+        assert_eq!(
+            Expiry::parse(" 2027-03 "),
+            Ok(Expiry {
+                expires_on: date(2027, 3, 1),
+                precision: ExpiryPrecision::Month
+            })
+        );
+        for bad in [
+            "",
+            "03/2027",
+            "2027/03",
+            "27-03",
+            "2027-3",
+            "2027-13",
+            "2027-02-30",
+            "2027-03-1",
+            "2027-03-31-1",
+            "2027-03-31T00:00",
+            "+027-03",
+        ] {
+            assert_eq!(
+                Expiry::parse(bad).map_err(|e| e.field),
+                Err("expiry"),
+                "{bad:?}"
+            );
+        }
+        let month = Expiry::parse("2027-03").expect("month");
+        assert!(month.usable_on(date(2027, 2, 28)));
+        assert!(
+            !month.usable_on(date(2027, 3, 1)),
+            "expired from the month's start"
+        );
+        let day = Expiry::parse("2027-03-31").expect("day");
+        assert!(day.usable_on(date(2027, 3, 30)));
+        assert!(!day.usable_on(date(2027, 3, 31)), "expired on its date");
+    }
+
+    #[test]
+    fn each_kind_changes_its_own_buckets_in_its_own_direction() {
+        use PostingKind::*;
+        use StockBucket::*;
+        for (kind, bucket, quantity) in [
+            (Receipt, Available, 5),
+            (Receipt, Quarantine, 5),
+            (Issue, Available, -5),
+            (BucketMove, Damaged, 5),
+            (BucketMove, Available, -5),
+            (Adjustment, Expired, -5),
+            (Adjustment, Available, 5),
+        ] {
+            assert_eq!(
+                check_line(kind, bucket, quantity),
+                Ok(()),
+                "{kind} {bucket} {quantity}"
+            );
+        }
+        for (kind, bucket, quantity, field) in [
+            (Receipt, Available, -5, "quantity"),
+            (Receipt, Damaged, 5, "bucket"),
+            (Receipt, Expired, 5, "bucket"),
+            (Issue, Available, 5, "quantity"),
+            (Issue, Quarantine, -5, "bucket"),
+            (Adjustment, Available, 0, "quantity"),
+            (Adjustment, Available, MAX_QUANTITY + 1, "quantity"),
+            (Adjustment, Available, -MAX_QUANTITY - 1, "quantity"),
+            (Reversal, Available, -5, "kind"),
+        ] {
+            let error = check_line(kind, bucket, quantity).expect_err("refused");
+            assert_eq!(error.field, field, "{kind} {bucket} {quantity}");
+        }
+        assert_eq!(check_line(Adjustment, Available, MAX_QUANTITY), Ok(()));
+    }
+
+    #[test]
+    fn a_posting_has_one_line_per_balance_and_a_move_conserves_stock() {
+        use StockBucket::*;
+        let release = [(1, Quarantine, -3), (1, Available, 3)];
+        assert_eq!(check_lines(PostingKind::BucketMove, &release), Ok(()));
+        assert_eq!(
+            check_lines(
+                PostingKind::BucketMove,
+                &[(1, Quarantine, -3), (1, Available, 2)]
+            )
+            .map_err(|e| e.field),
+            Err("lines")
+        );
+        assert_eq!(
+            check_lines(
+                PostingKind::BucketMove,
+                &[(1, Quarantine, -3), (2, Quarantine, 3)]
+            )
+            .map_err(|e| e.field),
+            Err("lines"),
+            "a move between locations is a transfer, not a bucket move"
+        );
+        assert_eq!(
+            check_lines(
+                PostingKind::Adjustment,
+                &[(1, Quarantine, -3), (2, Damaged, 1)]
+            ),
+            Ok(()),
+            "only a move must balance"
+        );
+        assert_eq!(
+            check_lines(
+                PostingKind::Receipt,
+                &[(1, Available, 3), (1, Available, 2)]
+            )
+            .map_err(|e| e.message),
+            Err("a posting has one line per location, SKU, batch and bucket")
+        );
+        let none: [(i32, StockBucket, i64); 0] = [];
+        assert!(check_lines(PostingKind::Receipt, &none).is_err());
+        let many: Vec<_> = (0..=MAX_LINES as i32).map(|k| (k, Available, 1)).collect();
+        assert!(check_lines(PostingKind::Receipt, &many).is_err());
+        assert!(check_lines(PostingKind::Receipt, &many[..MAX_LINES]).is_ok());
+    }
+
+    #[test]
+    fn adjustments_and_reversals_need_a_reason() {
+        assert_eq!(check_reason(PostingKind::Receipt, None), Ok(()));
+        assert_eq!(
+            check_reason(PostingKind::Receipt, Some("Delivery note 12")),
+            Ok(())
+        );
+        for kind in [PostingKind::Adjustment, PostingKind::Reversal] {
+            assert!(check_reason(kind, None).is_err());
+            assert!(check_reason(kind, Some("  ")).is_err());
+            assert_eq!(check_reason(kind, Some("Found on the shelf")), Ok(()));
+        }
+        assert!(check_reason(PostingKind::Adjustment, Some(&"x".repeat(501))).is_err());
+        assert!(check_reason(PostingKind::Adjustment, Some(&"x".repeat(500))).is_ok());
+    }
+
+    #[test]
+    fn stored_text_round_trips() {
+        for bucket in StockBucket::ALL {
+            assert_eq!(bucket.as_str().parse::<StockBucket>(), Ok(*bucket));
+        }
+        for kind in PostingKind::ALL {
+            assert_eq!(kind.as_str().parse::<PostingKind>(), Ok(*kind));
+        }
+        assert!("reserved".parse::<StockBucket>().is_err());
+    }
+}

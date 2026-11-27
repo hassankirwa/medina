@@ -1,0 +1,196 @@
+//! Purchase order routes (increment 7.2, ADR 0013): draft, approval by a second person,
+//! issue, cancel and close.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use medina_application::context::Page;
+use medina_application::ports::procurement::OrderFilter;
+use medina_application::purchase_orders::{self, OrderEdit, OrderInput, StepInput};
+use medina_domain::procurement::order::OrderAction;
+use medina_domain::shared::ids::{BranchId, PurchaseOrderId, SupplierId};
+use serde::Deserialize;
+use utoipa::IntoParams;
+use uuid::Uuid;
+
+use crate::bootstrap::AppState;
+use crate::dto::purchase_orders::{
+    OrderStepPath, OrderStepRequest, PurchaseOrderDto, PurchaseOrderPage, PurchaseOrderPatch,
+    PurchaseOrderRequest, PurchaseOrderStatusDto,
+};
+use crate::errors::{ApiError, ErrorBody, RequestContext};
+use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct OrderQuery {
+    pub status: Option<PurchaseOrderStatusDto>,
+    pub supplier_id: Option<Uuid>,
+    /// The receiving site.
+    pub branch_id: Option<Uuid>,
+    /// 1-200, default 50.
+    pub limit: Option<u32>,
+    /// `next_cursor` from the previous page.
+    pub after: Option<Uuid>,
+}
+
+/// Purchase orders, newest first. Requires `procurement.po.read`.
+#[utoipa::path(get, path = "/api/v1/purchase-orders", tag = "procurement", security(("bearer" = [])),
+    params(OrderQuery),
+    responses(
+        (status = 200, body = PurchaseOrderPage),
+        (status = 403, body = ErrorBody),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn list(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<OrderQuery>,
+) -> Result<Json<PurchaseOrderPage>, ApiError> {
+    let page = Page::new(q.limit, q.after).map_err(|e| ctx.err(e))?;
+    let filter = OrderFilter {
+        status: q.status.map(Into::into),
+        supplier: q.supplier_id.map(SupplierId::from_uuid),
+        branch: q.branch_id.map(BranchId::from_uuid),
+    };
+    let result = purchase_orders::list_orders(&state.directory, &p, &filter, page)
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(PurchaseOrderPage {
+        items: result.items.into_iter().map(Into::into).collect(),
+        next_cursor: result.next_cursor,
+    }))
+}
+
+/// Drafts an order. Requires `procurement.po.draft` and an `Idempotency-Key`. The supplier
+/// must take orders, and each line needs an approved SKU in an approved purchase unit that
+/// the supplier sells (an active supplier item).
+#[utoipa::path(post, path = "/api/v1/purchase-orders", tag = "procurement", security(("bearer" = [])),
+    params(("Idempotency-Key" = String, Header)),
+    request_body = PurchaseOrderRequest,
+    responses(
+        (status = 201, body = PurchaseOrderDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody, description = "The supplier or site is not found"),
+        (status = 409, body = ErrorBody, description = "SUPPLIER_BLOCKED, SUPPLIER_INACTIVE, UNVERIFIED_SKU, NOT_SUPPLIED or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED naming each field, or INVALID_UOM: not an approved purchase unit, or not its ordering multiple"),
+    ))]
+pub async fn create(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiJson(req): ApiJson<PurchaseOrderRequest>,
+) -> Result<(StatusCode, Json<PurchaseOrderDto>), ApiError> {
+    let key = idempotency_key(
+        &headers,
+        &ctx,
+        "procurement.purchase_order.create",
+        "",
+        &req,
+    )?;
+    let order = purchase_orders::create_order(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        key,
+        &OrderInput::from(&req),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok((StatusCode::CREATED, Json(order.into())))
+}
+
+/// One order with its lines. Requires `procurement.po.read`.
+#[utoipa::path(get, path = "/api/v1/purchase-orders/{order_id}", tag = "procurement", security(("bearer" = [])),
+    params(("order_id" = Uuid, Path)),
+    responses(
+        (status = 200, body = PurchaseOrderDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+    ))]
+pub async fn get(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<PurchaseOrderDto>, ApiError> {
+    let order = purchase_orders::get_order(&state.directory, &p, PurchaseOrderId::from_uuid(id))
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(order.into()))
+}
+
+/// Edits a draft: expected date, notes, or every line. Requires `procurement.po.draft`.
+#[utoipa::path(patch, path = "/api/v1/purchase-orders/{order_id}", tag = "procurement", security(("bearer" = [])),
+    params(("order_id" = Uuid, Path)),
+    request_body = PurchaseOrderPatch,
+    responses(
+        (status = 200, body = PurchaseOrderDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT, INVALID_STATE (not a draft), UNVERIFIED_SKU or NOT_SUPPLIED"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED or INVALID_UOM"),
+    ))]
+pub async fn update(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<PurchaseOrderPatch>,
+) -> Result<Json<PurchaseOrderDto>, ApiError> {
+    let order = purchase_orders::update_order(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        PurchaseOrderId::from_uuid(id),
+        req.expected_version,
+        &OrderEdit::from(&req),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(order.into()))
+}
+
+/// Takes a lifecycle step. Requires an `Idempotency-Key`; `approve` and `return` need
+/// `procurement.po.approve`, the others `procurement.po.draft`. Submit re-checks every line,
+/// and submit, approve and issue need a supplier that takes orders.
+#[utoipa::path(post, path = "/api/v1/purchase-orders/{order_id}/{step}", tag = "procurement", security(("bearer" = [])),
+    params(
+        ("order_id" = Uuid, Path),
+        ("step" = OrderStepPath, Path),
+        ("Idempotency-Key" = String, Header),
+    ),
+    request_body = OrderStepRequest,
+    responses(
+        (status = 200, body = PurchaseOrderDto),
+        (status = 403, body = ErrorBody, description = "FORBIDDEN, or SELF_APPROVAL: the approver drafted, edited or submitted the order"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE, SUPPLIER_BLOCKED, SUPPLIER_INACTIVE, UNVERIFIED_SKU, NOT_SUPPLIED, LINE_OUT_OF_DATE or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody, description = "A reason or issue method is missing, or given where it does not belong"),
+    ))]
+pub async fn step(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiPath((id, step)): ApiPath<(Uuid, OrderStepPath)>,
+    ApiJson(req): ApiJson<OrderStepRequest>,
+) -> Result<Json<PurchaseOrderDto>, ApiError> {
+    let action = OrderAction::from(step);
+    let operation = format!("procurement.purchase_order.{action}");
+    let key = idempotency_key(&headers, &ctx, &operation, &id.to_string(), &req)?;
+    let order = purchase_orders::take_step(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        key,
+        PurchaseOrderId::from_uuid(id),
+        action,
+        &StepInput::from(&req),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(order.into()))
+}

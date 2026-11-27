@@ -7,8 +7,13 @@ pub mod context;
 pub mod error;
 pub mod health;
 pub mod identity;
+pub mod imports;
+pub mod inventory;
 pub mod jobs;
 pub mod organization;
 pub mod ports;
+pub mod procurement;
+pub mod purchase_orders;
+pub mod receiving;
 
 pub use error::{AppError, AppResult};

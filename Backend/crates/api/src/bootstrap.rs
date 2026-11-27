@@ -25,11 +25,14 @@ pub struct AppState {
     pub directory: PgDirectory,
 }
 
-/// JSON bodies above this size are rejected (413).
+/// JSON bodies above this size are rejected (413). Import files have their own limit.
 const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
-    use routes::{audit, branches, catalogue, me, users};
+    use routes::{
+        audit, branches, catalogue, goods_receipts, imports, me, purchase_orders, search, stock,
+        suppliers, users,
+    };
     Router::new()
         .route("/me", get(me::me))
         .route("/me/branches", get(me::my_branches))
@@ -43,6 +46,63 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/branches/{branch_id}/locations",
             get(branches::list_locations).post(branches::create_location),
+        )
+        .route("/branches/{branch_id}/stock/balances", get(stock::balances))
+        .route("/branches/{branch_id}/stock/postings", get(stock::postings))
+        .route(
+            "/branches/{branch_id}/stock/reconciliation",
+            get(stock::reconciliation),
+        )
+        .route(
+            "/branches/{branch_id}/stock/adjustments",
+            post(stock::adjust),
+        )
+        .route("/stock/postings/{posting_id}", get(stock::posting))
+        .route("/stock/postings/{posting_id}/reverse", post(stock::reverse))
+        .route("/suppliers", get(suppliers::list).post(suppliers::create))
+        .route(
+            "/suppliers/{supplier_id}",
+            get(suppliers::get).patch(suppliers::update),
+        )
+        .route(
+            "/suppliers/{supplier_id}/items",
+            get(suppliers::list_items).post(suppliers::create_item),
+        )
+        .route(
+            "/suppliers/{supplier_id}/items/{item_id}",
+            axum::routing::patch(suppliers::update_item),
+        )
+        .route(
+            "/purchase-orders",
+            get(purchase_orders::list).post(purchase_orders::create),
+        )
+        .route(
+            "/purchase-orders/{order_id}",
+            get(purchase_orders::get).patch(purchase_orders::update),
+        )
+        .route(
+            "/purchase-orders/{order_id}/{step}",
+            post(purchase_orders::step),
+        )
+        .route(
+            "/goods-receipts",
+            get(goods_receipts::list).post(goods_receipts::create),
+        )
+        .route(
+            "/goods-receipts/{receipt_id}",
+            get(goods_receipts::get).patch(goods_receipts::update),
+        )
+        .route(
+            "/goods-receipts/{receipt_id}/post",
+            post(goods_receipts::post),
+        )
+        .route(
+            "/goods-receipts/{receipt_id}/decisions",
+            get(goods_receipts::decisions),
+        )
+        .route(
+            "/goods-receipts/{receipt_id}/lines/{line_no}/decisions",
+            post(goods_receipts::decide),
         )
         .route("/roles", get(users::roles))
         .route("/users", get(users::list).post(users::invite))
@@ -60,6 +120,8 @@ fn api_v1() -> Router<AppState> {
             "/catalogue/duplicate-flags/{flag_id}/resolve",
             post(catalogue::resolve_flag),
         )
+        .route("/catalogue/conversions", get(catalogue::convert))
+        .route("/catalogue/search", get(search::search))
         .route(
             "/catalogue/{collection}",
             get(catalogue::list).post(catalogue::create),
@@ -76,6 +138,30 @@ fn api_v1() -> Router<AppState> {
             "/catalogue/{collection}/{id}/{step}",
             post(catalogue::review),
         )
+        .route(
+            "/imports",
+            get(imports::list)
+                .post(imports::stage)
+                .layer(DefaultBodyLimit::max(
+                    medina_application::imports::MAX_FILE_BYTES,
+                )),
+        )
+        // Static segments win over `{run_id}`.
+        .route(
+            "/imports/form-mappings",
+            get(imports::list_mappings).post(imports::propose_mapping),
+        )
+        .route(
+            "/imports/form-mappings/{mapping_id}/{step}",
+            post(imports::review_mapping),
+        )
+        .route("/imports/{run_id}", get(imports::get))
+        .route("/imports/{run_id}/rows", get(imports::rows))
+        .route("/imports/{run_id}/parse", post(imports::parse))
+        .route("/imports/{run_id}/draft", post(imports::draft))
+        .route("/imports/{run_id}/steps", get(imports::list_steps))
+        .route("/imports/{run_id}/steps/{step_id}", get(imports::get_step))
+        .route("/imports/{run_id}/{step}", post(imports::batch))
 }
 
 pub fn router(state: AppState, request_timeout: Duration) -> Router {

@@ -93,6 +93,30 @@ typed_id!(
     /// Possible-duplicate flag between two catalogue records.
     DuplicateFlagId
 );
+typed_id!(
+    /// One version of a SKU's unit of measure and its factor to the base unit.
+    SkuUomId
+);
+typed_id!(
+    /// A barcode printed on one unit of a SKU.
+    BarcodeId
+);
+typed_id!(
+    /// A search alias of an ingredient, brand, product or SKU.
+    AliasId
+);
+typed_id!(
+    /// One staged import file and its raw rows (increment 2d).
+    ImportRunId
+);
+typed_id!(
+    /// A reviewed meaning of one dosage-form wording in imported lists (increment 2d).
+    FormMappingId
+);
+typed_id!(
+    /// One long import step (draft, submit, approve) queued for the worker (increment 2d).
+    ImportStepId
+);
 
 #[cfg(test)]
 mod tests {
@@ -104,3 +128,37 @@ mod tests {
         assert_eq!(JobId::from_uuid(id.as_uuid()), id);
     }
 }
+
+typed_id!(
+    /// One manufacturer lot of one SKU (increment 3).
+    BatchId
+);
+typed_id!(
+    /// One posted stock change (increment 3).
+    PostingId
+);
+typed_id!(
+    /// A supplier (increment 7).
+    SupplierId
+);
+typed_id!(
+    /// A contact person at a supplier (increment 7).
+    SupplierContactId
+);
+typed_id!(
+    /// One SKU a supplier sells, in one purchase unit (increment 7).
+    SupplierItemId
+);
+typed_id!(
+    /// An order to a supplier for one receiving site (increment 7).
+    PurchaseOrderId
+);
+typed_id!(
+    /// What arrived against one purchase order (increment 7).
+    GoodsReceiptId
+);
+
+typed_id!(
+    /// A verifier's release or hold of part of a receipt line (increment 7.4).
+    QualityDecisionId
+);

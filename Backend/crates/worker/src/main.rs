@@ -4,9 +4,10 @@
 use std::time::Duration;
 
 use anyhow::Context;
+use medina_application::imports::ImportStepHandler;
 use medina_application::jobs::{JobRunner, RunnerConfig, TickOutcome};
 use medina_infrastructure::config::{DatabaseConfig, LogConfig, WorkerConfig};
-use medina_infrastructure::postgres::{self, jobs::PgJobQueue};
+use medina_infrastructure::postgres::{self, PgDirectory, jobs::PgJobQueue};
 use medina_infrastructure::{observability, shutdown};
 use tokio::sync::watch;
 
@@ -22,7 +23,7 @@ async fn main() -> anyhow::Result<()> {
         .context("cannot connect to database")?;
     let worker_id = format!("worker-{}", uuid::Uuid::now_v7());
 
-    // No job kinds exist yet. Unknown kinds are dead-lettered, never marked successful.
+    // Unknown kinds are dead-lettered, never marked successful.
     let runner = JobRunner::new(
         PgJobQueue::new(pool.clone()),
         RunnerConfig {
@@ -31,7 +32,9 @@ async fn main() -> anyhow::Result<()> {
             heartbeat: cfg.heartbeat,
             retry: Default::default(),
         },
-    );
+    )
+    // Drafting and batch review of imports, as the steward who asked (2d.R7).
+    .register(ImportStepHandler::new(PgDirectory::new(pool.clone())));
     tracing::info!(%worker_id, kinds = ?runner.registered_kinds(), "medina-worker started");
 
     let (stop_tx, mut stop_rx) = watch::channel(false);

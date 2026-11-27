@@ -228,6 +228,81 @@
       ]
     },
     {
+      "username": "steward@medina.test",
+      "email": "steward@medina.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Dev",
+      "lastName": "Catalogue Steward",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "medina-dev-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "steward2@medina.test",
+      "email": "steward2@medina.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Dev",
+      "lastName": "Catalogue Steward 2",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "medina-dev-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "buyer@medina.test",
+      "email": "buyer@medina.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Dev",
+      "lastName": "Buyer",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "medina-dev-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "receiving@medina.test",
+      "email": "receiving@medina.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Dev",
+      "lastName": "Receiving Clerk",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "medina-dev-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "verifier@medina.test",
+      "email": "verifier@medina.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Dev",
+      "lastName": "Receiving Verifier",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "medina-dev-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
       "username": "outsider@medina.test",
       "email": "outsider@medina.test",
       "emailVerified": true,

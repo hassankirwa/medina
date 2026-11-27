@@ -92,6 +92,19 @@ impl ApiError {
                 )
                 .with_details(details)
             }
+            AppError::InvalidValue {
+                code,
+                field,
+                message,
+            } => {
+                let details = serde_json::json!({
+                    "fields": [medina_application::error::FieldError {
+                        field,
+                        message: message.clone(),
+                    }],
+                });
+                Self::new(S::UNPROCESSABLE_ENTITY, code, message, ctx).with_details(details)
+            }
             AppError::Duplicate { code, message } => Self::new(S::CONFLICT, code, message, ctx),
             e @ AppError::VersionConflict => {
                 Self::new(S::CONFLICT, "VERSION_CONFLICT", e.to_string(), ctx)

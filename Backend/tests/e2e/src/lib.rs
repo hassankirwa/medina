@@ -16,6 +16,8 @@ use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header};
 use medina_api::{AppState, router};
 use medina_application::context::{Actor, CommandMeta};
 use medina_application::identity::members::{self, AccessInput};
+use medina_application::imports::ImportStepHandler;
+use medina_application::jobs::{JobRunner, RunnerConfig, TickOutcome};
 use medina_application::organization;
 use medina_application::ports::store::{Branch, Organization, OrganizationStore};
 use medina_domain::organization::{BranchKind, Code};
@@ -23,6 +25,7 @@ use medina_domain::shared::ids::{BranchId, UserId};
 use medina_infrastructure::config::AuthConfig;
 use medina_infrastructure::oidc::JwtVerifier;
 use medina_infrastructure::postgres::PgDirectory;
+use medina_infrastructure::postgres::jobs::PgJobQueue;
 use medina_infrastructure::postgres::readiness::PgReadiness;
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -52,13 +55,18 @@ pub fn verifier() -> JwtVerifier {
 }
 
 pub fn app(pool: PgPool) -> Router {
+    app_with_timeout(pool, Duration::from_secs(10))
+}
+
+/// The app with another request timeout (the rehearsal uses the production default).
+pub fn app_with_timeout(pool: PgPool, request_timeout: Duration) -> Router {
     router(
         AppState {
             readiness: PgReadiness::new(pool.clone()),
             verifier: verifier(),
             directory: PgDirectory::new(pool),
         },
-        Duration::from_secs(10),
+        request_timeout,
     )
 }
 
@@ -131,6 +139,8 @@ pub struct Call<'a> {
     path: String,
     token: Option<&'a str>,
     body: Option<Value>,
+    /// A non-JSON body with its content type (a CSV upload).
+    raw: Option<(&'static str, Vec<u8>)>,
     headers: Vec<(String, String)>,
 }
 
@@ -141,6 +151,7 @@ impl<'a> Call<'a> {
             path: path.into(),
             token: None,
             body: None,
+            raw: None,
             headers: vec![],
         }
     }
@@ -164,6 +175,11 @@ impl<'a> Call<'a> {
         self.body = Some(body);
         self
     }
+    /// A CSV file as the body (`text/csv`).
+    pub fn csv(mut self, bytes: &[u8]) -> Self {
+        self.raw = Some(("text/csv", bytes.to_vec()));
+        self
+    }
     pub fn header(mut self, name: &str, value: &str) -> Self {
         self.headers.push((name.into(), value.into()));
         self
@@ -180,11 +196,14 @@ impl<'a> Call<'a> {
         for (name, value) in &self.headers {
             builder = builder.header(name.as_str(), value.as_str());
         }
-        let request = match self.body {
-            Some(body) => builder
+        let request = match (self.body, self.raw) {
+            (Some(body), _) => builder
                 .header("content-type", "application/json")
                 .body(Body::from(body.to_string())),
-            None => builder.body(Body::empty()),
+            (None, Some((content_type, bytes))) => builder
+                .header("content-type", content_type)
+                .body(Body::from(bytes)),
+            (None, None) => builder.body(Body::empty()),
         }
         .expect("request");
         let response = send(app.clone(), request).await;
@@ -196,6 +215,7 @@ impl<'a> Call<'a> {
 /// Two organizations with branches and users, created through application services.
 pub struct World {
     pub app: Router,
+    pub pool: PgPool,
     pub directory: PgDirectory,
     pub org: Organization,
     pub main: Branch,
@@ -306,7 +326,8 @@ impl World {
         let br_a = b.pop().expect("BR-A");
         let main = b.pop().expect("MAIN");
         Self {
-            app: app(pool),
+            app: app(pool.clone()),
+            pool,
             directory,
             org,
             main,
@@ -314,6 +335,28 @@ impl World {
             br_b,
             other_branch: ob.pop().expect("O-MAIN"),
             other_org,
+        }
+    }
+
+    /// Runs queued jobs as the worker does, until none is left; returns how many ran.
+    pub async fn run_jobs(&self) -> usize {
+        let runner = JobRunner::new(
+            PgJobQueue::new(self.pool.clone()),
+            RunnerConfig {
+                worker_id: "e2e-worker".into(),
+                lease: Duration::from_secs(60),
+                heartbeat: Duration::from_secs(20),
+                retry: Default::default(),
+            },
+        )
+        .register(ImportStepHandler::new(self.directory.clone()));
+        let mut ran = 0;
+        loop {
+            match runner.tick().await.expect("job queue") {
+                TickOutcome::Idle => return ran,
+                TickOutcome::Succeeded(_) => ran += 1,
+                other => panic!("a job did not succeed: {other:?}"),
+            }
         }
     }
 
@@ -351,5 +394,102 @@ impl World {
             .await
             .expect("invite admin");
         TestUser::new(email)
+    }
+}
+
+/// Catalogue records made over HTTP: drafted by one steward and approved by another.
+pub struct Catalogue<'a> {
+    pub w: &'a World,
+    pub maker: TestUser,
+    pub checker: TestUser,
+}
+
+impl<'a> Catalogue<'a> {
+    /// Two `catalogue_steward`s at MAIN.
+    pub async fn new(w: &'a World) -> Self {
+        let main = [w.main.id];
+        Self {
+            maker: w
+                .user("maker@example.test", &["catalogue_steward"], &main)
+                .await,
+            checker: w
+                .user("checker@example.test", &["catalogue_steward"], &main)
+                .await,
+            w,
+        }
+    }
+
+    /// A draft record.
+    pub async fn draft(&self, collection: &str, body: Value) -> Value {
+        let (status, record) = Call::post(format!("/api/v1/catalogue/{collection}"))
+            .token(&self.maker.token)
+            .idempotency(&uuid::Uuid::new_v4().to_string())
+            .json(body)
+            .send(&self.w.app)
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{record}");
+        record
+    }
+
+    async fn step(&self, user: &TestUser, collection: &str, record: &Value, step: &str) {
+        let (status, body) = Call::post(format!(
+            "/api/v1/catalogue/{collection}/{}/{step}",
+            record["id"].as_str().expect("id")
+        ))
+        .token(&user.token)
+        .idempotency(&uuid::Uuid::new_v4().to_string())
+        .json(json!({}))
+        .send(&self.w.app)
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+
+    /// A record drafted, submitted and approved.
+    pub async fn approved(&self, collection: &str, body: Value) -> Value {
+        let record = self.draft(collection, body).await;
+        self.step(&self.maker, collection, &record, "submit").await;
+        self.step(&self.checker, collection, &record, "approve")
+            .await;
+        record
+    }
+
+    /// An approved SKU counted in `capsule`, bought by the `box` of 100 and sold by the
+    /// `strip` of 10, and a draft SKU of the same product. Returns `(approved, draft)` ids.
+    pub async fn boxed_sku(&self, name: &str) -> (uuid::Uuid, uuid::Uuid) {
+        let mf = self
+            .approved(
+                "manufacturers",
+                json!({"name": format!("{name} Maker Ltd")}),
+            )
+            .await;
+        let product = self
+            .approved(
+                "products",
+                json!({"kind": "other", "manufacturer_id": mf["id"], "name": name}),
+            )
+            .await;
+        let sku = self
+            .approved(
+                "skus",
+                json!({"product_id": product["id"], "base_unit": "capsule", "presentation": "box"}),
+            )
+            .await;
+        let draft = self
+            .draft(
+                "skus",
+                json!({"product_id": product["id"], "base_unit": "capsule", "presentation": "tin"}),
+            )
+            .await;
+        for (unit, numerator, sell, buy) in [("box", 100, false, true), ("strip", 10, true, false)]
+        {
+            self.approved(
+                "uoms",
+                json!({"sku_id": sku["id"], "unit_code": unit, "numerator": numerator,
+                       "can_sell": sell, "can_purchase": buy}),
+            )
+            .await;
+        }
+        let id = |v: &Value| v["id"].as_str().expect("id").parse().expect("uuid");
+        (id(&sku), id(&draft))
     }
 }

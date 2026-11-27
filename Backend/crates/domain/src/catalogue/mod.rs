@@ -3,10 +3,14 @@
 //! Hierarchy: ingredient → formulation → product → SKU. Every record follows one review
 //! lifecycle, and approved identity is never rewritten. Pure rules only; no I/O.
 
+pub mod atc;
 pub mod classification;
 pub mod identity;
 pub mod lifecycle;
+pub mod list_import;
+pub mod manufacturer_import;
 pub mod naming;
+pub mod packaging;
 pub mod strength;
 
 use crate::shared::amount::AmountError;

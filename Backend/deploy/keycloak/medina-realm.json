@@ -109,6 +109,21 @@
       ]
     },
     {
+      "username": "admin2@medina.test",
+      "email": "admin2@medina.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Dev",
+      "lastName": "Admin 2",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "medina-dev-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
       "username": "agent.a@medina.test",
       "email": "agent.a@medina.test",
       "emailVerified": true,

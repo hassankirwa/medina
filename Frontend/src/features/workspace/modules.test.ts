@@ -21,7 +21,14 @@ describe("visibleModules", () => {
   });
 
   it("shows an administrator administration and audit, not operations or reports", () => {
-    expect(ids("admin")).toEqual(["user-admin", "audit", "settings"]);
+    expect(ids("admin")).toEqual([
+      "my-tasks",
+      "products",
+      "data-import",
+      "user-admin",
+      "audit",
+      "settings",
+    ]);
   });
 
   it("gives approvers a My Tasks inbox", () => {

@@ -5,6 +5,9 @@ test("modules follow the user's permissions", async ({ page }) => {
   await signInAs(page, "Hassan Kirwa");
   const grid = page.getByRole("list", { name: "Modules" });
   await expect(grid.getByRole("link")).toHaveText([
+    "My Tasks",
+    "Products",
+    "Data Import",
     "User Administration",
     "Audit Trail",
     "System Settings",

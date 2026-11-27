@@ -131,3 +131,4 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 | 2026-11-27 | Claude Code | Fixed the two OpenAPI slips in the backend annotations (unique operation IDs, query parameters) with tests on both sides; `gen-api.mjs` guards instead of repairing |
 | 2026-11-27 | Claude Code | Record pickers search as you type: backend `?q=` on catalogue lists (word-start match in search form, SKUs also by stock code); `RecordPicker` combobox replaces the dropdowns; 57 unit/integration tests, 41 e2e runs, real-stack walkthrough 20 steps green |
 | 2026-11-27 | Claude Code | SKUs list by product (`?parent_id=` on `skus`, backend and frontend); product page and product record no longer load every SKU |
+| 2026-11-27 | Claude Code | Admins are also catalogue stewards (product-owner decision): mock admin persona holds both roles; workspace tests updated. Real-stack walkthrough passes with admin@ drafting and admin2@ approving |

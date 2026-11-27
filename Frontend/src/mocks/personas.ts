@@ -174,14 +174,20 @@ export const personas: Persona[] = [
     id: "admin",
     name: "Hassan Kirwa",
     email: "admin@medina.test",
-    roleLabel: "System administrator · organization only",
+    roleLabel: "System administrator and catalogue steward · organization only",
     me: me(
       "a3",
       "Hassan Kirwa",
       "admin@medina.test",
-      ["system_admin"],
+      // Admins are also the catalogue stewards (product owner, 2026-11-27).
+      ["system_admin", "catalogue_steward"],
       [
         "audit.read",
+        "catalogue.approve",
+        "catalogue.draft",
+        "catalogue.read",
+        "imports.approve",
+        "imports.stage",
         "identity.session.revoke",
         "identity.user.manage",
         "identity.user.read",

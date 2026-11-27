@@ -76,6 +76,113 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/branches/{branch_id}/stock/adjustments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Posts a reasoned correction at the site: each line adds to or takes from one balance
+     *     (any bucket), in the SKU's base unit or an approved unit. Requires
+     *     `inventory.adjust.post` at the site and an `Idempotency-Key`; a retry with the same key
+     *     and body returns the same posting. Stock is taken only from recorded batches, and never
+     *     below zero.
+     */
+    post: operations["adjust"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/branches/{branch_id}/stock/balances": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A site's stock on hand by SKU, location, batch and bucket, in base units. Requires
+     *     `inventory.stock.read` at the site; lot numbers and expiry dates also need
+     *     `inventory.batch.read` (otherwise `batch` is null). `usable` is what can be sold:
+     *     `available` stock of a batch not expired at the site's local date.
+     */
+    get: operations["balances"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/branches/{branch_id}/stock/postings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A site's postings, newest first (by the site's sequence number), without their lines.
+     *     Requires `inventory.stock.read` at the site.
+     */
+    get: operations["postings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/branches/{branch_id}/stock/reconciliation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Compares every balance at the site with the sum of its ledger entries. `balanced` is
+     *     false only if something wrote around the ledger; report it. Requires
+     *     `inventory.stock.read` at the site.
+     */
+    get: operations["reconciliation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/catalogue/conversions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Converts a quantity in one of a SKU's units to base units, exactly, with the unit's
+     *     approved version. Requires `catalogue.read`. Nothing is rounded: a fraction, a unit not
+     *     allowed for the use, or a quantity off the ordering multiple is refused.
+     */
+    get: operations["convert"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/catalogue/duplicate-flags/{flag_id}/resolve": {
     parameters: {
       query?: never;
@@ -96,6 +203,29 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/catalogue/search": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Finds approved products by ATC code, name, source wording, brand or generic name.
+     *     Requires `catalogue.read`. Matches are exact or by prefix only, best first, each saying
+     *     how it matched; nothing fuzzy is returned. With `branch_id`, each SKU carries its stock
+     *     there: `available` (sellable now: available bucket, batch not expired at the branch's
+     *     date) and `on_hand` (every bucket), and each product the sum of its SKUs' `available`.
+     */
+    get: operations["search"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/catalogue/{collection}": {
     parameters: {
       query?: never;
@@ -109,6 +239,10 @@ export interface paths {
     /**
      * Draft a new record. Requires `catalogue.draft` and an `Idempotency-Key`. The body takes
      *     the shape of the collection (an ingredient for `ingredients`, …).
+     * @description `uoms`: the SKU must be approved; posting a unit the SKU already has drafts its next
+     *     conversion version, which replaces the approved one when approved. `barcodes`: the code
+     *     must not be approved or pending elsewhere in the organization, and the SKU must have the
+     *     unit.
      */
     post: operations["create"];
     delete?: never;
@@ -172,9 +306,313 @@ export interface paths {
     put?: never;
     /**
      * Submit, approve, reject or deactivate. Requires an `Idempotency-Key`. Approval also needs
-     *     a complete record, approved parents and no unresolved duplicate flags.
+     *     a complete record, approved parents and no unresolved duplicate flags. Approving a unit
+     *     version retires the version it replaces; a barcode needs an approved version of its unit.
      */
     post: operations["review"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/goods-receipts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Goods receipts, newest first. Requires `procurement.po.read`. */
+    get: operations["list"];
+    put?: never;
+    /**
+     * Records a draft receipt against an issued purchase order. Requires
+     *     `inventory.receive.post` at the order's receiving site and an `Idempotency-Key`.
+     */
+    post: operations["create"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/goods-receipts/{receipt_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One receipt with its lines. Requires `procurement.po.read`. */
+    get: operations["get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Edits a draft receipt. Requires `inventory.receive.post` at its site. */
+    patch: operations["update"];
+    trace?: never;
+  };
+  "/api/v1/goods-receipts/{receipt_id}/decisions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A receipt's releases and holds, oldest first. Requires `procurement.po.read`. */
+    get: operations["decisions"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/goods-receipts/{receipt_id}/lines/{line_no}/decisions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Releases part of a posted receipt line to `available`, or holds it as `damaged` or
+     *     `expired` with a reason: one ledger bucket move out of quarantine. Requires
+     *     `inventory.quality.release` at the receipt's site and an `Idempotency-Key`; the person who
+     *     posted the receipt is refused. Released plus held never exceeds what the line received.
+     */
+    post: operations["decide"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/goods-receipts/{receipt_id}/post": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Posts a draft receipt: everything goes into quarantine at its location through one ledger
+     *     receipt, the order's received quantities and status move, all in one transaction.
+     *     Requires `inventory.receive.post` at the site and an `Idempotency-Key`; a receipt posts
+     *     once.
+     */
+    post: operations["post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/imports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Runs of the organization, newest first. Requires `imports.stage`. */
+    get: operations["list"];
+    put?: never;
+    /**
+     * Stage a CSV file: every row kept as read, nothing parsed yet. Requires `imports.stage`.
+     *     The body is the file itself (UTF-8 CSV with a header row, up to 20 MiB and 50,000
+     *     rows); Excel files must be saved as "CSV UTF-8" first. The same file again returns the
+     *     run it made the first time (200) and writes nothing.
+     */
+    post: operations["stage"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/imports/form-mappings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Dosage-form mappings of the organization. Requires `imports.stage`. */
+    get: operations["list_mappings"];
+    put?: never;
+    /**
+     * Propose what rows with one dosage-form wording are. Requires `imports.stage` and an
+     *     `Idempotency-Key`. A second steward approves it before parsing uses it.
+     */
+    post: operations["propose_mapping"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/imports/form-mappings/{mapping_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Approve or retire a mapping. Requires `imports.approve`. */
+    post: operations["review_mapping"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/imports/{run_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One run, with its parse and draft summaries. Requires `imports.stage`. */
+    get: operations["get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/imports/{run_id}/draft": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ask for catalogue drafts from a parsed run's clean rows, linking records the catalogue
+     *     already has. Requires `imports.stage` and `catalogue.draft`; the drafts are the caller's.
+     *     Done once per run. Answers `202` with the queued step: the worker drafts, as the caller,
+     *     and the step's `draft_summary` has the counts once `done`. When the step runs it checks
+     *     the version again: a run changed meanwhile fails the step with `VERSION_CONFLICT`.
+     */
+    post: operations["draft"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/imports/{run_id}/parse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Parse a staged or parsed run with the dosage-form mappings approved now. Requires
+     *     `imports.stage`. A run can be parsed again until drafts are made from it.
+     */
+    post: operations["parse"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/imports/{run_id}/rows": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A run's rows in file order, each with its latest parse: the review list. Requires
+     *     `imports.stage`.
+     */
+    get: operations["rows"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/imports/{run_id}/steps": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A run's draft, submit and approve steps, newest first: a client that lost track of a
+     *     step finds it here. Requires `imports.stage`.
+     */
+    get: operations["list_steps"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/imports/{run_id}/steps/{step_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One step of a run: poll it until it is `done` or `failed`. Requires `imports.stage`. */
+    get: operations["get_step"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/imports/{run_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ask to submit or approve every record a drafted run created, parents first, each
+     *     through the catalogue's own review. Requires an `Idempotency-Key`; the same key returns
+     *     the same step, as it is now. Answers `202` with the queued step; once `done`, its
+     *     `batch` says what was reviewed. A record refused for itself alone (an open duplicate
+     *     flag, a parent not approved, its own maker approving, the wrong status) is left as it
+     *     was and listed in `left_out`; settle it and ask for the step again. Records already
+     *     past the step are counted in `already`.
+     */
+    post: operations["batch"];
     delete?: never;
     options?: never;
     head?: never;
@@ -253,6 +691,67 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/purchase-orders": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Purchase orders, newest first. Requires `procurement.po.read`. */
+    get: operations["list"];
+    put?: never;
+    /**
+     * Drafts an order. Requires `procurement.po.draft` and an `Idempotency-Key`. The supplier
+     *     must take orders, and each line needs an approved SKU in an approved purchase unit that
+     *     the supplier sells (an active supplier item).
+     */
+    post: operations["create"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/purchase-orders/{order_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One order with its lines. Requires `procurement.po.read`. */
+    get: operations["get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Edits a draft: expected date, notes, or every line. Requires `procurement.po.draft`. */
+    patch: operations["update"];
+    trace?: never;
+  };
+  "/api/v1/purchase-orders/{order_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Takes a lifecycle step. Requires an `Idempotency-Key`; `approve` and `return` need
+     *     `procurement.po.approve`, the others `procurement.po.draft`. Submit re-checks every line,
+     *     and submit, approve and issue need a supplier that takes orders.
+     */
+    post: operations["step"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/roles": {
     parameters: {
       query?: never;
@@ -268,6 +767,124 @@ export interface paths {
     options?: never;
     head?: never;
     patch?: never;
+    trace?: never;
+  };
+  "/api/v1/stock/postings/{posting_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One posting with its lines. Requires `inventory.stock.read` at its site; lot numbers and
+     *     expiry dates also need `inventory.batch.read`.
+     */
+    get: operations["posting"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/stock/postings/{posting_id}/reverse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Posts the exact negation of a posting, with a reason. A posting is reversed at most once,
+     *     and a reversal is never reversed (post an adjustment instead). Requires
+     *     `inventory.adjust.post` at its site and an `Idempotency-Key`.
+     */
+    post: operations["reverse"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/suppliers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Suppliers by code. Requires `procurement.supplier.manage` or `procurement.po.read`. */
+    get: operations["list"];
+    put?: never;
+    /** Adds a supplier. Requires `procurement.supplier.manage` and an `Idempotency-Key`. */
+    post: operations["create"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/suppliers/{supplier_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One supplier with its contacts. */
+    get: operations["get"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Edits, blocks or unblocks a supplier. Requires `procurement.supplier.manage`. */
+    patch: operations["update"];
+    trace?: never;
+  };
+  "/api/v1/suppliers/{supplier_id}/items": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** What a supplier sells. Requires `procurement.supplier.manage` or `procurement.po.read`. */
+    get: operations["list_items"];
+    put?: never;
+    /**
+     * Adds a SKU the supplier sells, in one of its approved purchase units. Requires
+     *     `procurement.supplier.manage` and an `Idempotency-Key`.
+     */
+    post: operations["create_item"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/suppliers/{supplier_id}/items/{item_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Changes an item's code, preference or whether it is still sold. Requires
+     *     `procurement.supplier.manage`.
+     */
+    patch: operations["update_item"];
     trace?: never;
   };
   "/api/v1/users": {
@@ -421,6 +1038,95 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** @description One line of an adjustment. */
+    AdjustmentLineRequest: {
+      /**
+       * Format: uuid
+       * @description A recorded batch of the SKU. Give this, or `lot_number` and `expiry`.
+       */
+      batch_id?: string | null;
+      bucket: components["schemas"]["StockBucketDto"];
+      /**
+       * @description `2027-03-31` or `2027-03` (month only). Required with `lot_number`.
+       * @example 2027-03
+       */
+      expiry?: string | null;
+      /**
+       * Format: uuid
+       * @description A location of the site, active and not transit.
+       */
+      location_id: string;
+      /**
+       * @description A lot as printed: only for a line that adds stock. Recorded if new.
+       * @example SYN-001
+       */
+      lot_number?: string | null;
+      /** @description `2025-03-31`, optional with `lot_number`. */
+      manufactured_on?: string | null;
+      /**
+       * Format: int64
+       * @description Signed whole quantity of `unit`: positive adds, negative takes. Never 0.
+       * @example -2
+       */
+      quantity: number;
+      /** Format: uuid */
+      sku_id: string;
+      /**
+       * @description The SKU's base unit or one of its approved units.
+       * @example strip
+       */
+      unit: string;
+    };
+    /** @description A reasoned stock correction at one site (`inventory.adjust.post`). */
+    AdjustmentRequest: {
+      /** @description 1-500 lines. */
+      lines: components["schemas"]["AdjustmentLineRequest"][];
+      /**
+       * @description Why: 1-500 characters, kept with the posting and in the audit trail.
+       * @example Two strips found damaged on the shelf
+       */
+      reason: string;
+    };
+    AliasDto: components["schemas"]["ReviewStateDto"] & {
+      alias: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      owner_id: string;
+      /**
+       * @description Kind of record the alias names
+       * @enum {string}
+       */
+      owner_type: "ingredient" | "brand" | "product" | "sku";
+      /**
+       * @description Where the alias came from
+       * @enum {string}
+       */
+      source: "staff" | "legacy_import" | "supplier";
+    };
+    AliasRequest: {
+      /**
+       * @description 1-200 characters. Unique per owner, ignoring case and punctuation; may repeat across
+       *     owners.
+       * @example Amoxy
+       */
+      alias: string;
+      /**
+       * Format: uuid
+       * @description The ingredient, brand, product or SKU the alias names.
+       */
+      owner_id: string;
+      /**
+       * @description Kind of record the alias names
+       * @enum {string}
+       */
+      owner_type: "ingredient" | "brand" | "product" | "sku";
+      /**
+       * @description Where the alias came from
+       * @enum {string}
+       */
+      source: "staff" | "legacy_import" | "supplier";
+    };
     AuditEventDto: {
       /** @example identity.member.access_changed */
       action: string;
@@ -446,6 +1152,113 @@ export interface components {
       /** Format: uuid */
       next_cursor?: string | null;
     };
+    BalanceDto: {
+      batch?: components["schemas"]["BatchDetailDto"] | null;
+      /** Format: uuid */
+      batch_id: string;
+      bucket: components["schemas"]["StockBucketDto"];
+      /** @description The batch has expired at the site's local date. */
+      expired: boolean;
+      /** Format: uuid */
+      last_posting_id: string;
+      /** @example MAIN.STORE */
+      location_code: string;
+      /** Format: uuid */
+      location_id: string;
+      /**
+       * Format: int64
+       * @description On hand, in the SKU's base unit.
+       */
+      quantity: number;
+      /** Format: uuid */
+      sku_id: string;
+      /** Format: date-time */
+      updated_at: string;
+      /** @description Can be sold: `available` and not expired. */
+      usable: boolean;
+    };
+    BalancePage: {
+      items: components["schemas"]["BalanceDto"][];
+      /** @description Pass as `after` for the next page; null on the last page. */
+      next_cursor?: string | null;
+    };
+    BarcodeDto: components["schemas"]["ReviewStateDto"] & {
+      /**
+       * @description As printed.
+       * @example 00123
+       */
+      barcode: string;
+      /** Format: uuid */
+      id: string;
+      /** @description What a scan is matched on: a valid GTIN as 14 digits, other codes as printed. */
+      lookup_key: string;
+      /** Format: uuid */
+      sku_id: string;
+      /**
+       * @description gtin8/12/13/14 (digits and GS1 check digit) or internal (1-48 visible ASCII characters)
+       * @enum {string}
+       */
+      symbology: "gtin8" | "gtin12" | "gtin13" | "gtin14" | "internal";
+      unit_code: string;
+    };
+    BarcodeRequest: {
+      /**
+       * @description As printed; leading zeros are kept.
+       * @example 4006381333931
+       */
+      barcode: string;
+      /** Format: uuid */
+      sku_id: string;
+      /**
+       * @description gtin8/12/13/14 (digits and GS1 check digit) or internal (1-48 visible ASCII characters)
+       * @enum {string}
+       */
+      symbology: "gtin8" | "gtin12" | "gtin13" | "gtin14" | "internal";
+      /**
+       * @description The unit the code is printed on; the SKU must have it.
+       * @example pack
+       */
+      unit_code: string;
+    };
+    /** @description Lot and expiry of a batch: shown with `inventory.batch.read` at the site, otherwise null. */
+    BatchDetailDto: {
+      /**
+       * @description The first day the batch may not be used. A month-only expiry is its first day.
+       * @example 2027-03-01
+       */
+      expires_on: string;
+      /**
+       * @description `day` or `month`: how precisely the pack gave the expiry.
+       * @example month
+       */
+      expiry_precision: string;
+      /** @example SYN-001 */
+      lot_number: string;
+      manufactured_on?: string | null;
+    };
+    BatchReviewDto: {
+      /** @description `submit` or `approve`. */
+      action: string;
+      /**
+       * Format: int64
+       * @description Records already past the step, left alone.
+       */
+      already: number;
+      /** @description Records left as they were, in the order tried; settle them and run the step again. */
+      left_out: components["schemas"]["LeftOutDto"][];
+      /** @description Records the step was taken on, by kind. */
+      reviewed: {
+        [key: string]: number;
+      };
+      /** Format: uuid */
+      run_id: string;
+    };
+    /**
+     * @description A batch step over a drafted run's records.
+     * @enum {string}
+     */
+    BatchStep: "submit" | "approve";
+    BatchStepRequest: Record<string, never>;
     BranchAccessDto: {
       branch: components["schemas"]["BranchDto"];
       /**
@@ -528,12 +1341,46 @@ export interface components {
       | (components["schemas"]["SkuDto"] & {
           /** @enum {string} */
           entity: "sku";
+        })
+      | (components["schemas"]["SkuUomDto"] & {
+          /** @enum {string} */
+          entity: "sku_uom";
+        })
+      | (components["schemas"]["BarcodeDto"] & {
+          /** @enum {string} */
+          entity: "barcode";
+        })
+      | (components["schemas"]["AliasDto"] & {
+          /** @enum {string} */
+          entity: "alias";
         });
     /**
      * @description The kind of catalogue record a route works on.
      * @enum {string}
      */
-    Collection: "ingredients" | "manufacturers" | "brands" | "formulations" | "products" | "skus";
+    Collection:
+      | "ingredients"
+      | "manufacturers"
+      | "brands"
+      | "formulations"
+      | "products"
+      | "skus"
+      | "uoms"
+      | "barcodes"
+      | "aliases";
+    ContactDto: {
+      /** @example orders@example.test */
+      email?: string | null;
+      /** @example Synthetic Sales Desk */
+      name: string;
+      /**
+       * @description Digits, spaces, `( ) -` and a leading `+`.
+       * @example +254 700 000 000
+       */
+      phone?: string | null;
+      /** @example orders */
+      role?: string | null;
+    };
     /** @description An amount of mass or volume, e.g. 60 ml in a bottle. Information only. */
     ContentsDto: {
       /** @example 60 */
@@ -543,6 +1390,45 @@ export interface components {
        * @enum {string}
        */
       unit: "mcg" | "mg" | "g" | "ml";
+    };
+    /** @description A quantity converted exactly to base units. */
+    ConversionDto: {
+      /**
+       * Format: int64
+       * @example 1000
+       */
+      base_quantity: number;
+      /** @example capsule */
+      base_unit: string;
+      /**
+       * Format: int32
+       * @description The unit version used; stock documents will record it.
+       */
+      conversion_version: number;
+      /**
+       * Format: int32
+       * @example 1
+       */
+      denominator: number;
+      /**
+       * Format: int32
+       * @example 100
+       */
+      numerator: number;
+      /**
+       * Format: int64
+       * @example 10
+       */
+      quantity: number;
+      /** Format: uuid */
+      sku_id: string;
+      /** @example pack */
+      unit_code: string;
+      /**
+       * @description sale or purchase
+       * @enum {string}
+       */
+      unit_use: "sale" | "purchase";
     };
     CreateBranchRequest: {
       /**
@@ -597,7 +1483,31 @@ export interface components {
       | components["schemas"]["BrandRequest"]
       | components["schemas"]["FormulationRequest"]
       | components["schemas"]["ProductRequest"]
-      | components["schemas"]["SkuRequest"];
+      | components["schemas"]["SkuRequest"]
+      | components["schemas"]["SkuUomRequest"]
+      | components["schemas"]["BarcodeRequest"]
+      | components["schemas"]["AliasRequest"];
+    DraftSummaryDto: {
+      /** @description New drafts by kind, ingredients and formulations included. */
+      created: {
+        [key: string]: number;
+      };
+      /**
+       * Format: int64
+       * @description Rows whose own record (manufacturer or product) is a new draft.
+       */
+      drafted: number;
+      /**
+       * Format: int64
+       * @description Rows left in review.
+       */
+      in_review: number;
+      /**
+       * Format: int64
+       * @description Rows whose record was already in the catalogue, linked instead.
+       */
+      linked: number;
+    };
     DuplicateFlagDto: {
       /**
        * Format: uuid
@@ -610,7 +1520,16 @@ export interface components {
        * @description Record kind
        * @enum {string}
        */
-      entity: "ingredient" | "manufacturer" | "brand" | "formulation" | "product" | "sku";
+      entity:
+        | "ingredient"
+        | "manufacturer"
+        | "brand"
+        | "formulation"
+        | "product"
+        | "sku"
+        | "sku_uom"
+        | "barcode"
+        | "alias";
       /**
        * Format: uuid
        * @description The record the flag was raised on; only this side is blocked from approval.
@@ -641,11 +1560,71 @@ export interface components {
       message: string;
       request_id?: string | null;
     };
+    /** @description The version you last read, for a step that changes a run or a mapping. */
+    ExpectedVersion: {
+      /** Format: int32 */
+      expected_version: number;
+    };
     /**
      * @description How a duplicate flag was answered.
      * @enum {string}
      */
     FlagAnswer: "not_duplicate" | "duplicate";
+    FormMappingDto: {
+      /** Format: date-time */
+      approved_at?: string | null;
+      /** Format: uuid */
+      approved_by?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      dosage_form?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** @description `medicine`, `device`, `other` or `review`. */
+      outcome: string;
+      release_type?: string | null;
+      route?: string | null;
+      status: components["schemas"]["FormMappingStatusDto"];
+      /**
+       * Format: int32
+       * @description Send back as `expected_version` to approve or retire.
+       */
+      version: number;
+      wording: string;
+      /** @description The wording as compared: case, spaces and punctuation ignored. */
+      wording_key: string;
+    };
+    FormMappingPage: {
+      items: components["schemas"]["FormMappingDto"][];
+      /**
+       * Format: uuid
+       * @description Pass as `after` for the next page; absent on the last page.
+       */
+      next_cursor?: string | null;
+    };
+    /** @description What rows with one dosage-form wording are. */
+    FormMappingRequest: {
+      /** @description Medicines only, e.g. `tablet`. */
+      dosage_form?: string | null;
+      /**
+       * @description `medicine`, `device`, `other` or `review` (too vague: every such row needs a person).
+       * @example medicine
+       */
+      outcome: string;
+      /** @description Medicines only: `immediate`, `modified`, `extended`, `delayed`… */
+      release_type?: string | null;
+      /** @description Medicines only, e.g. `oral`. */
+      route?: string | null;
+      /**
+       * @description The wording as it appears in the file; case, spaces and punctuation are ignored.
+       * @example TABLET
+       */
+      wording: string;
+    };
+    /** @enum {string} */
+    FormMappingStatusDto: "proposed" | "approved" | "retired";
     FormulationDto: components["schemas"]["ReviewStateDto"] & {
       /** @example Amoxicillin 500 mg + Clavulanic acid 125 mg tablet */
       display_label: string;
@@ -765,6 +1744,211 @@ export interface components {
         | "rectal"
         | "vaginal";
     };
+    GoodsReceiptDto: {
+      /**
+       * Format: uuid
+       * @description The order's receiving site.
+       */
+      branch_id: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      /** Format: uuid */
+      id: string;
+      lines: components["schemas"]["ReceiptLineDto"][];
+      /** Format: uuid */
+      location_id: string;
+      notes?: string | null;
+      /**
+       * Format: int64
+       * @description Per organization, from 1, without gaps.
+       */
+      number: number;
+      /** Format: date-time */
+      posted_at?: string | null;
+      /** Format: uuid */
+      posted_by?: string | null;
+      /**
+       * Format: uuid
+       * @description The ledger posting that put the goods into quarantine.
+       */
+      posting_id?: string | null;
+      /** Format: uuid */
+      purchase_order_id: string;
+      received_on: string;
+      status: components["schemas"]["ReceiptStatusDto"];
+      supplier_document: string;
+      /** Format: date-time */
+      updated_at: string;
+      /** Format: uuid */
+      updated_by: string;
+      /**
+       * Format: int32
+       * @description Send back as `expected_version` when editing.
+       */
+      version: number;
+    };
+    GoodsReceiptPage: {
+      /** @description Newest first. */
+      items: components["schemas"]["GoodsReceiptDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @description Changes to a draft. Absent fields stay; `null` clears `notes`. */
+    GoodsReceiptPatch: {
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      /** @description Replaces every line. */
+      lines?: components["schemas"]["ReceiptLineRequest"][] | null;
+      /** Format: uuid */
+      location_id?: string | null;
+      notes?: string | null;
+      received_on?: string | null;
+      supplier_document?: string | null;
+    };
+    /** @description A new draft receipt. */
+    GoodsReceiptRequest: {
+      /** @description 1-200 lines: one per order line and lot. */
+      lines: components["schemas"]["ReceiptLineRequest"][];
+      /**
+       * Format: uuid
+       * @description An active, non-transit location of the order's receiving site.
+       */
+      location_id: string;
+      notes?: string | null;
+      /**
+       * Format: uuid
+       * @description An issued (or partly received) purchase order.
+       */
+      purchase_order_id: string;
+      /**
+       * @description Not after today at the site, `YYYY-MM-DD`.
+       * @example 2026-11-26
+       */
+      received_on: string;
+      /**
+       * @description The supplier's invoice or delivery note number; once per order.
+       * @example SYN-INV-0042
+       */
+      supplier_document: string;
+    };
+    /**
+     * @description What a file holds.
+     * @enum {string}
+     */
+    ImportKindDto: "catalogue_list" | "manufacturer_list";
+    ImportRowDto: {
+      /**
+       * @description What the row was read as (`kind`: `medicine`, `device`, `other` or
+       *     `manufacturer`), when it was read completely.
+       */
+      candidate?: Record<string, never> | null;
+      /** @description Cells as read, in header order. */
+      cells: string[];
+      /**
+       * Format: int32
+       * @description File line the record starts on.
+       */
+      line: number;
+      /** @description false until the run is parsed. */
+      parsed: boolean;
+      /** @description Why a person must look at the row, when it was not. */
+      reasons: string[];
+      /**
+       * Format: int32
+       * @description 1 is the first record after the header.
+       */
+      row_number: number;
+    };
+    ImportRowPage: {
+      items: components["schemas"]["ImportRowDto"][];
+      /**
+       * Format: int32
+       * @description Row number to pass as `after` for the next page; absent on the last page.
+       */
+      next_after?: number | null;
+    };
+    ImportRunDto: {
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      draft_summary?: components["schemas"]["DraftSummaryDto"] | null;
+      file_name: string;
+      header: string[];
+      /** Format: uuid */
+      id: string;
+      kind: components["schemas"]["ImportKindDto"];
+      parse_summary?: components["schemas"]["ParseSummaryDto"] | null;
+      /** Format: int32 */
+      row_count: number;
+      /** @description SHA-256 of the file as uploaded (hex). One run per file, kind and organization. */
+      sha256: string;
+      /** Format: int64 */
+      size_bytes: number;
+      status: components["schemas"]["ImportRunStatusDto"];
+      /**
+       * Format: int32
+       * @description Send back as `expected_version` to parse or draft.
+       */
+      version: number;
+    };
+    ImportRunPage: {
+      items: components["schemas"]["ImportRunDto"][];
+      /**
+       * Format: uuid
+       * @description Pass as `after` for the next page; absent on the last page.
+       */
+      next_cursor?: string | null;
+    };
+    /** @enum {string} */
+    ImportRunStatusDto: "staged" | "parsed" | "drafted";
+    /**
+     * @description A draft, submit or approve step: poll `GET /api/v1/imports/{run_id}/steps/{id}` until
+     *     it is no longer `queued`.
+     */
+    ImportStepDto: {
+      batch?: components["schemas"]["BatchReviewDto"] | null;
+      draft_summary?: components["schemas"]["DraftSummaryDto"] | null;
+      error?: components["schemas"]["StepErrorDto"] | null;
+      /** Format: date-time */
+      finished_at?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      requested_at: string;
+      /**
+       * Format: uuid
+       * @description The steward who asked; the worker acted as them.
+       */
+      requested_by: string;
+      /** Format: uuid */
+      run_id: string;
+      status: components["schemas"]["ImportStepStatusDto"];
+      step: components["schemas"]["ImportStepKindDto"];
+    };
+    /**
+     * @description A long step over a run, run in the background.
+     * @enum {string}
+     */
+    ImportStepKindDto: "draft" | "submit" | "approve";
+    ImportStepPage: {
+      items: components["schemas"]["ImportStepDto"][];
+      /**
+       * Format: uuid
+       * @description Pass as `after` for the next page; absent on the last page.
+       */
+      next_cursor?: string | null;
+    };
+    /**
+     * @description `queued` until the worker has run the step; then `done` or `failed`, for good.
+     * @enum {string}
+     */
+    ImportStepStatusDto: "queued" | "done" | "failed";
     IngredientDto: components["schemas"]["ReviewStateDto"] & {
       /** Format: uuid */
       id: string;
@@ -794,6 +1978,40 @@ export interface components {
        *     ]
        */
       roles: string[];
+    };
+    /**
+     * @description How the order reached the supplier.
+     * @enum {string}
+     */
+    IssueMethodDto: "email" | "phone" | "in_person" | "portal" | "other";
+    LedgerDifferenceDto: {
+      /** Format: int64 */
+      balance_quantity: number;
+      /** Format: uuid */
+      batch_id: string;
+      bucket: components["schemas"]["StockBucketDto"];
+      /**
+       * @description Sum of the ledger entries, as a decimal string (it is not bounded like a balance).
+       * @example 120
+       */
+      ledger_quantity: string;
+      /** Format: uuid */
+      location_id: string;
+      /** Format: uuid */
+      sku_id: string;
+    };
+    /** @description A record a batch step left as it was. */
+    LeftOutDto: {
+      /**
+       * @description `DUPLICATE_UNRESOLVED`, `INCOMPLETE_RECORD` (a record it depends on is not
+       *     approved), `SELF_APPROVAL` or `INVALID_STATE`.
+       */
+      code: string;
+      /** @description `manufacturer`, `ingredient`, `formulation` or `product`. */
+      entity: string;
+      message: string;
+      /** Format: uuid */
+      record_id: string;
     };
     LiveResponse: {
       /** @description Always `ok` when the process can answer. */
@@ -833,6 +2051,21 @@ export interface components {
       /** @example Cosmos Ltd */
       name: string;
     };
+    /**
+     * @description A review step on a mapping.
+     * @enum {string}
+     */
+    MappingStep: "approve" | "retire";
+    /**
+     * @description How strongly a product matched, best first; results come in this order.
+     * @enum {string}
+     */
+    MatchTierDto: "atc_code" | "exact" | "prefix" | "words";
+    /**
+     * @description Which text matched.
+     * @enum {string}
+     */
+    MatchedOnDto: "atc_code" | "name" | "source_label" | "brand" | "generic" | "words";
     /** @description The signed-in user's workspace. */
     MeResponse: {
       /** @description True when the user may work in every branch, including future ones. */
@@ -887,13 +2120,176 @@ export interface components {
     };
     /** @enum {string} */
     MembershipStatusDto: "active" | "suspended";
+    OrderLineRequest: {
+      /**
+       * Format: int64
+       * @description Whole units, in the unit's ordering multiple.
+       * @example 10
+       */
+      quantity: number;
+      /**
+       * Format: uuid
+       * @description An approved SKU the supplier sells in `unit_code` (an active supplier item).
+       */
+      sku_id: string;
+      /**
+       * @description An approved purchase unit of the SKU.
+       * @example box
+       */
+      unit_code: string;
+      /**
+       * @description Agreed KES per unit, whole cents; a reference for the invoice, not a valuation.
+       * @example 1250.50
+       */
+      unit_price?: string | null;
+    };
+    /**
+     * @description A step on an order.
+     * @enum {string}
+     */
+    OrderStepPath: "submit" | "approve" | "return" | "issue" | "cancel" | "close";
+    /** @description What a step carries. */
+    OrderStepRequest: {
+      method?: components["schemas"]["IssueMethodDto"] | null;
+      /**
+       * @description Required to return, cancel or close; refused otherwise. 1-500 characters.
+       * @example Supplier cannot deliver before January
+       */
+      reason?: string | null;
+      /**
+       * @description Optional with issue: an email subject, a call note or a portal number.
+       * @example Emailed to the orders desk
+       */
+      reference?: string | null;
+    };
     OrganizationDto: {
       code: string;
       /** Format: uuid */
       id: string;
       name: string;
     };
+    ParseSummaryDto: {
+      /** Format: int64 */
+      candidates: number;
+      /** Format: int64 */
+      in_review: number;
+      /** @description Rows per review reason code (a row may have several). */
+      reasons: {
+        [key: string]: number;
+      };
+      /** @description Dosage-form wordings with no approved mapping, most rows first: what to map next. */
+      unmapped_forms: components["schemas"]["UnmappedFormDto"][];
+    };
+    /** @description No body is needed to post a receipt. */
+    PostReceiptRequest: Record<string, never>;
+    PostedLineDto: {
+      batch?: components["schemas"]["BatchDetailDto"] | null;
+      /** Format: uuid */
+      batch_id: string;
+      bucket: components["schemas"]["StockBucketDto"];
+      /**
+       * Format: int64
+       * @description As entered, in `entered_unit` (always positive).
+       */
+      entered_quantity: number;
+      /** @example strip */
+      entered_unit: string;
+      /** Format: int32 */
+      factor_denominator: number;
+      /**
+       * Format: int32
+       * @description Base units per entered unit: `factor_numerator / factor_denominator`.
+       */
+      factor_numerator: number;
+      /** Format: int32 */
+      line_no: number;
+      /** Format: uuid */
+      location_id: string;
+      /**
+       * Format: int64
+       * @description Signed, in the SKU's base unit: positive added, negative taken.
+       */
+      quantity: number;
+      /** Format: uuid */
+      sku_id: string;
+      /**
+       * Format: uuid
+       * @description The approved unit version used; null for the base unit.
+       */
+      sku_uom_id?: string | null;
+    };
+    PostingDto: {
+      /** Format: uuid */
+      branch_id: string;
+      /** Format: uuid */
+      id: string;
+      kind: components["schemas"]["PostingKindDto"];
+      lines: components["schemas"]["PostedLineDto"][];
+      /** Format: date-time */
+      posted_at: string;
+      /** Format: uuid */
+      posted_by: string;
+      reason?: string | null;
+      /**
+       * Format: uuid
+       * @description The reversal of this posting, if it was reversed.
+       */
+      reversed_by_posting_id?: string | null;
+      /**
+       * Format: uuid
+       * @description For a reversal: the posting it reverses.
+       */
+      reverses_posting_id?: string | null;
+      /**
+       * Format: int64
+       * @description The site's number for this posting: 1, 2, 3… without gaps.
+       */
+      site_seq: number;
+      /** Format: uuid */
+      source_id: string;
+      /** @example stock_adjustment */
+      source_type: string;
+    };
+    /**
+     * @description What a posting did.
+     * @enum {string}
+     */
+    PostingKindDto: "receipt" | "issue" | "bucket_move" | "adjustment" | "reversal";
+    PostingPage: {
+      /** @description Newest first. */
+      items: components["schemas"]["PostingSummaryDto"][];
+      /**
+       * Format: int64
+       * @description Pass as `before` for the next (older) page; null on the last page.
+       */
+      next_before?: number | null;
+    };
+    PostingSummaryDto: {
+      /** Format: uuid */
+      branch_id: string;
+      /** Format: uuid */
+      id: string;
+      kind: components["schemas"]["PostingKindDto"];
+      /** Format: int64 */
+      line_count: number;
+      /** Format: date-time */
+      posted_at: string;
+      /** Format: uuid */
+      posted_by: string;
+      reason?: string | null;
+      /** Format: uuid */
+      reversed_by_posting_id?: string | null;
+      /** Format: uuid */
+      reverses_posting_id?: string | null;
+      /** Format: int64 */
+      site_seq: number;
+      /** Format: uuid */
+      source_id: string;
+      source_type: string;
+    };
     ProductDto: components["schemas"]["ReviewStateDto"] & {
+      /** @description WHO ATC code; medicines only. */
+      atc_code?: string | null;
       /** Format: uuid */
       brand_id?: string | null;
       device_attributes?: components["schemas"]["DeviceAttributesDto"] | null;
@@ -908,12 +2304,22 @@ export interface components {
        * @enum {string}
        */
       kind: "medicine" | "device" | "other";
-      /** Format: uuid */
-      manufacturer_id: string;
+      /**
+       * Format: uuid
+       * @description `null` while the manufacturer is not verified.
+       */
+      manufacturer_id?: string | null;
+      /** @description False while the manufacturer is not verified; screens should say so (ADR 0011). */
+      manufacturer_verified: boolean;
       name?: string | null;
       original_label?: string | null;
     };
     ProductRequest: {
+      /**
+       * @description WHO ATC code at level 2 to 5 (`J01` to `J01CA04`); medicines only.
+       * @example J01CA04
+       */
+      atc_code?: string | null;
       /** Format: uuid */
       brand_id?: string | null;
       device_attributes?: components["schemas"]["DeviceAttributesDto"] | null;
@@ -927,20 +2333,338 @@ export interface components {
        * @enum {string}
        */
       kind: "medicine" | "device" | "other";
-      /** Format: uuid */
-      manufacturer_id: string;
+      /**
+       * Format: uuid
+       * @description Left out while the manufacturer is not verified; `original_label` is then required
+       *     and identifies the product (ADR 0011).
+       */
+      manufacturer_id?: string | null;
       /**
        * @description Devices and other goods only; a medicine is named by its formulation.
        * @example Disposable syringe 5 ml
        */
       name?: string | null;
-      /** @description Source wording kept verbatim, e.g. a supplier's description. */
+      /**
+       * @description Source wording kept verbatim, e.g. a supplier's description. Required without a
+       *     manufacturer.
+       */
       original_label?: string | null;
     };
+    PurchaseOrderDto: {
+      /** Format: date-time */
+      approved_at?: string | null;
+      /** Format: uuid */
+      approved_by?: string | null;
+      /**
+       * Format: uuid
+       * @description The receiving site.
+       */
+      branch_id: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      end_reason?: string | null;
+      /** Format: date-time */
+      ended_at?: string | null;
+      /**
+       * Format: uuid
+       * @description Who cancelled or closed it, and why.
+       */
+      ended_by?: string | null;
+      expected_on?: string | null;
+      /** Format: uuid */
+      id: string;
+      issue_method?: components["schemas"]["IssueMethodDto"] | null;
+      issue_reference?: string | null;
+      /** Format: date-time */
+      issued_at?: string | null;
+      /** Format: uuid */
+      issued_by?: string | null;
+      lines: components["schemas"]["PurchaseOrderLineDto"][];
+      notes?: string | null;
+      /**
+       * Format: int64
+       * @description Per organization, from 1, without gaps.
+       */
+      number: number;
+      /** @description Why the approver last sent it back to draft. */
+      return_comment?: string | null;
+      status: components["schemas"]["PurchaseOrderStatusDto"];
+      /** Format: date-time */
+      submitted_at?: string | null;
+      /** Format: uuid */
+      submitted_by?: string | null;
+      /** Format: uuid */
+      supplier_id: string;
+      /**
+       * @description Sum of the line totals, KES, when every line has a price.
+       * @example 12505.00
+       */
+      total?: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      /** Format: uuid */
+      updated_by: string;
+      /**
+       * Format: int32
+       * @description Send back as `expected_version` when editing.
+       */
+      version: number;
+    };
+    PurchaseOrderLineDto: {
+      /**
+       * Format: int64
+       * @description In the SKU's base unit.
+       */
+      base_quantity: number;
+      /**
+       * Format: int64
+       * @description Free goods received; not counted against `quantity`.
+       */
+      bonus_quantity: number;
+      /** Format: int32 */
+      conversion_version: number;
+      /** Format: int32 */
+      denominator: number;
+      /** Format: int32 */
+      line_no: number;
+      /**
+       * @description `quantity` × `unit_price`, KES.
+       * @example 12505.00
+       */
+      line_total?: string | null;
+      /**
+       * Format: int32
+       * @description One unit is `numerator / denominator` base units.
+       */
+      numerator: number;
+      /**
+       * Format: int64
+       * @description Still to come: `quantity` − `received_quantity`.
+       */
+      outstanding_quantity: number;
+      /**
+       * Format: int64
+       * @description In `unit_code`.
+       */
+      quantity: number;
+      /** Format: int64 */
+      received_quantity: number;
+      /** Format: uuid */
+      sku_id: string;
+      /**
+       * Format: uuid
+       * @description The unit version the line was written with.
+       */
+      sku_uom_id: string;
+      /** Format: uuid */
+      supplier_item_id: string;
+      unit_code: string;
+      /**
+       * @description KES per unit.
+       * @example 1250.50
+       */
+      unit_price?: string | null;
+    };
+    PurchaseOrderPage: {
+      /** @description Newest first. */
+      items: components["schemas"]["PurchaseOrderDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @description Changes to a draft. Absent fields stay; `null` clears `expected_on` or `notes`. */
+    PurchaseOrderPatch: {
+      expected_on?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      /** @description Replaces every line. */
+      lines?: components["schemas"]["OrderLineRequest"][] | null;
+      notes?: string | null;
+    };
+    /** @description A new draft order. */
+    PurchaseOrderRequest: {
+      /**
+       * Format: uuid
+       * @description The receiving site: an active branch or the main warehouse.
+       */
+      branch_id: string;
+      /**
+       * @description When the goods are expected, `YYYY-MM-DD`.
+       * @example 2026-12-03
+       */
+      expected_on?: string | null;
+      /** @description 1-200 lines, one per SKU and unit. */
+      lines: components["schemas"]["OrderLineRequest"][];
+      notes?: string | null;
+      /**
+       * Format: uuid
+       * @description Active and not blocked.
+       */
+      supplier_id: string;
+    };
+    /** @enum {string} */
+    PurchaseOrderStatusDto:
+      | "draft"
+      | "submitted"
+      | "approved"
+      | "issued"
+      | "partially_received"
+      | "received"
+      | "cancelled"
+      | "closed";
+    QualityDecisionDto: {
+      /** Format: int64 */
+      base_quantity: number;
+      /** Format: uuid */
+      branch_id: string;
+      /** @description Where the stock went. */
+      bucket: components["schemas"]["StockBucketDto"];
+      /** Format: date-time */
+      decided_at: string;
+      /** Format: uuid */
+      decided_by: string;
+      /** Format: uuid */
+      goods_receipt_id: string;
+      /** Format: uuid */
+      id: string;
+      outcome: components["schemas"]["QualityOutcomeDto"];
+      /**
+       * Format: uuid
+       * @description The ledger bucket move.
+       */
+      posting_id: string;
+      /** Format: int64 */
+      quantity: number;
+      reason?: string | null;
+      /** Format: int32 */
+      receipt_line_no: number;
+      unit_code: string;
+    };
+    QualityDecisionList: {
+      /** @description Oldest first. */
+      items: components["schemas"]["QualityDecisionDto"][];
+    };
+    /** @description Release or hold part of a posted receipt line. */
+    QualityDecisionRequest: {
+      bucket?: components["schemas"]["StockBucketDto"] | null;
+      outcome: components["schemas"]["QualityOutcomeDto"];
+      /**
+       * Format: int64
+       * @description How many, in `unit_code`.
+       * @example 4
+       */
+      quantity: number;
+      /**
+       * @description Required for a hold, 1-500 characters.
+       * @example Crushed carton
+       */
+      reason?: string | null;
+      /**
+       * @description The receipt line's unit when absent; any approved unit of the SKU, or its base unit
+       *     (for part of a pack).
+       * @example box
+       */
+      unit_code?: string | null;
+    };
+    /** @enum {string} */
+    QualityOutcomeDto: "release" | "hold";
     ReadyResponse: {
       checks: components["schemas"]["DependencyCheckDto"][];
       /** @description `ready` or `not_ready`. */
       status: string;
+    };
+    ReceiptLineDto: {
+      /**
+       * Format: uuid
+       * @description The ledger batch, once posted.
+       */
+      batch_id?: string | null;
+      /** Format: int64 */
+      bonus_quantity: number;
+      /** @description The first day of the month when only a month was printed. */
+      expires_on: string;
+      /** @description `day` or `month`. */
+      expiry_precision: string;
+      /**
+       * Format: int64
+       * @description Held as `damaged` or `expired`, in base units.
+       */
+      held_base_quantity: number;
+      /** Format: int32 */
+      line_no: number;
+      lot_number: string;
+      manufactured_on?: string | null;
+      /** Format: int32 */
+      order_line_no: number;
+      /** Format: int64 */
+      quantity: number;
+      /**
+       * Format: int64
+       * @description What the line put into quarantine, in the SKU's base unit (ordered plus bonus); 0
+       *     until posted.
+       */
+      received_base_quantity: number;
+      /**
+       * Format: int64
+       * @description Released to `available`, in base units.
+       */
+      released_base_quantity: number;
+      /** Format: uuid */
+      sku_id: string;
+      /**
+       * Format: int64
+       * @description Still in quarantine from this line, waiting for a release or hold.
+       */
+      undecided_base_quantity: number;
+      /** @description The order line's unit. */
+      unit_code: string;
+    };
+    ReceiptLineRequest: {
+      /**
+       * Format: int64
+       * @description The supplier's free goods, in the same unit; not counted against the order.
+       * @example 1
+       */
+      bonus_quantity?: number;
+      /**
+       * @description `2027-03-31`, or `2027-03` when the pack shows only a month.
+       * @example 2028-06
+       */
+      expiry: string;
+      /**
+       * @description As printed on the pack.
+       * @example SYN-LOT-001
+       */
+      lot_number: string;
+      /** @example 2025-06-01 */
+      manufactured_on?: string | null;
+      /**
+       * Format: int32
+       * @description The purchase order line received against.
+       * @example 1
+       */
+      order_line_no: number;
+      /**
+       * Format: int64
+       * @description Ordered goods received, in the order line's unit. Never more than is outstanding.
+       * @example 6
+       */
+      quantity?: number;
+    };
+    /** @enum {string} */
+    ReceiptStatusDto: "draft" | "posted";
+    ReconciliationDto: {
+      /** @description True when every balance equals the sum of its ledger entries. */
+      balanced: boolean;
+      /** Format: uuid */
+      branch_id: string;
+      /** Format: date-time */
+      checked_at: string;
+      differences: components["schemas"]["LedgerDifferenceDto"][];
     };
     /** @description Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`. */
     ReplaceDraftRequest:
@@ -1043,6 +2767,11 @@ export interface components {
             | "vaginal";
         }
       | {
+          /**
+           * @description WHO ATC code at level 2 to 5 (`J01` to `J01CA04`); medicines only.
+           * @example J01CA04
+           */
+          atc_code?: string | null;
           /** Format: uuid */
           brand_id?: string | null;
           device_attributes?: components["schemas"]["DeviceAttributesDto"] | null;
@@ -1061,14 +2790,21 @@ export interface components {
            * @enum {string}
            */
           kind: "medicine" | "device" | "other";
-          /** Format: uuid */
-          manufacturer_id: string;
+          /**
+           * Format: uuid
+           * @description Left out while the manufacturer is not verified; `original_label` is then required
+           *     and identifies the product (ADR 0011).
+           */
+          manufacturer_id?: string | null;
           /**
            * @description Devices and other goods only; a medicine is named by its formulation.
            * @example Disposable syringe 5 ml
            */
           name?: string | null;
-          /** @description Source wording kept verbatim, e.g. a supplier's description. */
+          /**
+           * @description Source wording kept verbatim, e.g. a supplier's description. Required without a
+           *     manufacturer.
+           */
           original_label?: string | null;
         }
       | {
@@ -1087,6 +2823,101 @@ export interface components {
           presentation: string;
           /** Format: uuid */
           product_id: string;
+        }
+      | {
+          can_purchase: boolean;
+          can_sell: boolean;
+          /**
+           * Format: int64
+           * @description Must be 1 while base units are discrete (no half tablets). Default 1.
+           * @example 1
+           */
+          denominator?: number;
+          /**
+           * @description How staff know it, e.g. "carton of 20 packs". Information only.
+           * @example pack of 100
+           */
+          description?: string | null;
+          /**
+           * Format: int32
+           * @description The `version` you last read. A mismatch returns `VERSION_CONFLICT`.
+           */
+          expected_version: number;
+          /**
+           * Format: int64
+           * @description Base units in one of this unit, 1 to 2147483647.
+           * @example 100
+           */
+          numerator: number;
+          /**
+           * Format: int64
+           * @description Quantities in this unit must be a multiple of it. Default 1.
+           * @example 1
+           */
+          order_multiple?: number;
+          /**
+           * Format: uuid
+           * @description An approved SKU.
+           */
+          sku_id: string;
+          /**
+           * @description A code from the organization's unit list. The SKU's base unit needs a row too
+           *     (numerator 1), which carries its sale rules.
+           * @example pack
+           */
+          unit_code: string;
+        }
+      | {
+          /**
+           * @description As printed; leading zeros are kept.
+           * @example 4006381333931
+           */
+          barcode: string;
+          /**
+           * Format: int32
+           * @description The `version` you last read. A mismatch returns `VERSION_CONFLICT`.
+           */
+          expected_version: number;
+          /** Format: uuid */
+          sku_id: string;
+          /**
+           * @description gtin8/12/13/14 (digits and GS1 check digit) or internal (1-48 visible ASCII characters)
+           * @enum {string}
+           */
+          symbology: "gtin8" | "gtin12" | "gtin13" | "gtin14" | "internal";
+          /**
+           * @description The unit the code is printed on; the SKU must have it.
+           * @example pack
+           */
+          unit_code: string;
+        }
+      | {
+          /**
+           * @description 1-200 characters. Unique per owner, ignoring case and punctuation; may repeat across
+           *     owners.
+           * @example Amoxy
+           */
+          alias: string;
+          /**
+           * Format: int32
+           * @description The `version` you last read. A mismatch returns `VERSION_CONFLICT`.
+           */
+          expected_version: number;
+          /**
+           * Format: uuid
+           * @description The ingredient, brand, product or SKU the alias names.
+           */
+          owner_id: string;
+          /**
+           * @description Kind of record the alias names
+           * @enum {string}
+           */
+          owner_type: "ingredient" | "brand" | "product" | "sku";
+          /**
+           * @description Where the alias came from
+           * @enum {string}
+           */
+          source: "staff" | "legacy_import" | "supplier";
         };
     ResolveFlagRequest: {
       /**
@@ -1097,6 +2928,14 @@ export interface components {
       /** @example Different pack size; checked against the supplier list */
       note?: string | null;
       resolution: components["schemas"]["FlagAnswer"];
+    };
+    /** @description Reverse a posting. */
+    ReversalRequest: {
+      /**
+       * @description Why: 1-500 characters.
+       * @example Posted against the wrong batch
+       */
+      reason: string;
     };
     /** @description Review state shared by every catalogue record. */
     ReviewStateDto: {
@@ -1146,6 +2985,110 @@ export interface components {
       name: string;
       permissions: string[];
     };
+    SearchHitDto: {
+      /** @example J01CA04 */
+      atc_code?: string | null;
+      /**
+       * Format: int64
+       * @description Sum of the SKUs' `available` at the branch searched for; null without a branch.
+       */
+      available?: number | null;
+      brand_name?: string | null;
+      /** @example Amoxil (Amoxicillin 500 mg capsule) */
+      display_label: string;
+      /**
+       * @description Dosage form
+       * @enum {string}
+       */
+      dosage_form?:
+        | "tablet"
+        | "capsule"
+        | "syrup"
+        | "suspension"
+        | "solution"
+        | "powder"
+        | "injection"
+        | "cream"
+        | "ointment"
+        | "gel"
+        | "lotion"
+        | "drops"
+        | "spray"
+        | "inhaler"
+        | "suppository"
+        | "pessary"
+        | "patch"
+        | "lozenge"
+        | "granules";
+      /** @description Active ingredients, alphabetically; empty for devices and other goods. */
+      generic_names: string[];
+      /**
+       * @description medicine (needs formulation_id), device (needs device_attributes) or other
+       * @enum {string}
+       */
+      kind: "medicine" | "device" | "other";
+      /** @description `null` while the manufacturer is not verified; screens should say so. */
+      manufacturer_name?: string | null;
+      manufacturer_verified: boolean;
+      matched_on: components["schemas"]["MatchedOnDto"];
+      /** @description The wording the product came with, verbatim. */
+      original_label?: string | null;
+      /** Format: uuid */
+      product_id: string;
+      /**
+       * @description Release type
+       * @enum {string}
+       */
+      release_type?: "immediate" | "extended" | "delayed" | "modified" | "not_applicable";
+      /**
+       * @description Route of administration
+       * @enum {string}
+       */
+      route?:
+        | "oral"
+        | "sublingual"
+        | "buccal"
+        | "topical"
+        | "transdermal"
+        | "ophthalmic"
+        | "otic"
+        | "nasal"
+        | "inhalation"
+        | "intravenous"
+        | "intramuscular"
+        | "subcutaneous"
+        | "rectal"
+        | "vaginal";
+      /**
+       * @description Approved SKUs by stock code. Empty until one is added: products imported from a
+       *     list have none yet.
+       */
+      skus: components["schemas"]["SearchSkuDto"][];
+      tier: components["schemas"]["MatchTierDto"];
+    };
+    /**
+     * @description Search results. With `branch_id`, each SKU carries its stock at that branch; without,
+     *     stock is null (never shown as zero).
+     */
+    SearchResultsDto: {
+      /**
+       * Format: uuid
+       * @description The branch whose stock is shown, if one was asked for.
+       */
+      branch_id?: string | null;
+      items: components["schemas"]["SearchHitDto"][];
+      /** @description More products matched than `limit`: narrow the query. */
+      truncated: boolean;
+    };
+    SearchSkuDto: {
+      base_unit: string;
+      display_label: string;
+      /** Format: uuid */
+      id: string;
+      stock?: components["schemas"]["SkuStockDto"] | null;
+      /** @example SKU-000123 */
+      stock_code: string;
+    };
     SelectWorkingBranchRequest: {
       /** Format: uuid */
       branch_id: string;
@@ -1185,12 +3128,109 @@ export interface components {
       /** Format: uuid */
       product_id: string;
     };
+    /** @description One SKU's stock at the branch searched for, in its base unit. */
+    SkuStockDto: {
+      /**
+       * Format: int64
+       * @description Can be sold now: `available` stock of batches not expired at the branch's date.
+       */
+      available: number;
+      /**
+       * Format: int64
+       * @description Everything on hand, in any bucket (quarantine, damaged, expired included).
+       */
+      on_hand: number;
+    };
+    /** @description One version of a SKU's unit. Superseded versions stay readable as `inactive`. */
+    SkuUomDto: components["schemas"]["ReviewStateDto"] & {
+      can_purchase: boolean;
+      can_sell: boolean;
+      /**
+       * Format: int32
+       * @description 1 for the unit's first version; each new factor is the next.
+       */
+      conversion_version: number;
+      /**
+       * Format: int32
+       * @example 1
+       */
+      denominator: number;
+      description?: string | null;
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: int32
+       * @description One unit is `numerator / denominator` base units.
+       * @example 100
+       */
+      numerator: number;
+      /** Format: int32 */
+      order_multiple: number;
+      /** Format: uuid */
+      sku_id: string;
+      /** @example pack */
+      unit_code: string;
+    };
+    /**
+     * @description One unit of a SKU and its exact factor to the base unit: one unit is
+     *     `numerator / denominator` base units. A carton of 20 packs of 100 capsules is 2000.
+     */
+    SkuUomRequest: {
+      can_purchase: boolean;
+      can_sell: boolean;
+      /**
+       * Format: int64
+       * @description Must be 1 while base units are discrete (no half tablets). Default 1.
+       * @example 1
+       */
+      denominator?: number;
+      /**
+       * @description How staff know it, e.g. "carton of 20 packs". Information only.
+       * @example pack of 100
+       */
+      description?: string | null;
+      /**
+       * Format: int64
+       * @description Base units in one of this unit, 1 to 2147483647.
+       * @example 100
+       */
+      numerator: number;
+      /**
+       * Format: int64
+       * @description Quantities in this unit must be a multiple of it. Default 1.
+       * @example 1
+       */
+      order_multiple?: number;
+      /**
+       * Format: uuid
+       * @description An approved SKU.
+       */
+      sku_id: string;
+      /**
+       * @description A code from the organization's unit list. The SKU's base unit needs a row too
+       *     (numerator 1), which carries its sale rules.
+       * @example pack
+       */
+      unit_code: string;
+    };
     StatusChangeRequest: {
       /** Format: int32 */
       expected_version: number;
       /** @description Recorded on the audit event. */
       reason?: string | null;
     };
+    /** @description Why a step failed: the code and message the request would have had, had it run then. */
+    StepErrorDto: {
+      /** @description As for any request: `VERSION_CONFLICT`, `INVALID_STATE`, `INTERNAL`… */
+      code: string;
+      message: string;
+    };
+    /**
+     * @description Physical state of stock. A unit is in exactly one bucket; only `available` stock of an
+     *     unexpired batch can be sold.
+     * @enum {string}
+     */
+    StockBucketDto: "available" | "quarantine" | "damaged" | "expired";
     /** @description `500 mg`, or `250 mg` per `5 ml`. Amounts are decimal strings, kept exactly. */
     StrengthDto: {
       /** @example 250 */
@@ -1207,6 +3247,130 @@ export interface components {
        * @enum {string}
        */
       unit: "mcg" | "mg" | "g" | "ml" | "iu" | "mmol" | "percent";
+    };
+    SupplierDto: {
+      active: boolean;
+      blocked: boolean;
+      blocked_reason?: string | null;
+      /** @description Can be sent a new purchase order: active and not blocked. */
+      can_order: boolean;
+      code: string;
+      contacts: components["schemas"]["ContactDto"][];
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /** Format: int32 */
+      payment_terms_days?: number | null;
+      /** @description A made-up supplier: screens should say so. */
+      synthetic: boolean;
+      /** Format: date-time */
+      updated_at: string;
+      /**
+       * Format: int32
+       * @description Send back as `expected_version` when editing.
+       */
+      version: number;
+    };
+    SupplierItemDto: {
+      active: boolean;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      id: string;
+      preferred: boolean;
+      /** Format: uuid */
+      sku_id: string;
+      /** Format: uuid */
+      supplier_id: string;
+      supplier_item_code?: string | null;
+      unit_code: string;
+      /** Format: date-time */
+      updated_at: string;
+      /** Format: int32 */
+      version: number;
+    };
+    SupplierItemPage: {
+      items: components["schemas"]["SupplierItemDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    SupplierItemPatch: {
+      /** @description Reactivating checks the unit can still be bought. */
+      active?: boolean | null;
+      /** Format: int32 */
+      expected_version: number;
+      preferred?: boolean | null;
+      supplier_item_code?: string | null;
+    };
+    /** @description A SKU the supplier sells, in one purchase unit. */
+    SupplierItemRequest: {
+      /** @description The supplier to order this SKU and unit from by default; one per SKU and unit. */
+      preferred?: boolean;
+      /**
+       * Format: uuid
+       * @description An approved SKU.
+       */
+      sku_id: string;
+      /**
+       * @description The supplier's own code, as on their invoices.
+       * @example SS-4410
+       */
+      supplier_item_code?: string | null;
+      /**
+       * @description One of the SKU's approved units that can be bought.
+       * @example box
+       */
+      unit_code: string;
+    };
+    SupplierPage: {
+      /** @description By code. */
+      items: components["schemas"]["SupplierDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @description Changes to a supplier; absent fields stay as they are. Code and `synthetic` never change. */
+    SupplierPatch: {
+      active?: boolean | null;
+      /** @description A blocked supplier gets no new purchase order; `blocked_reason` is required with true. */
+      blocked?: boolean | null;
+      blocked_reason?: string | null;
+      /** @description Replaces every contact; `[]` removes them all. */
+      contacts?: components["schemas"]["ContactDto"][] | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      name?: string | null;
+      /** Format: int32 */
+      payment_terms_days?: number | null;
+    };
+    /** @description A new supplier. */
+    SupplierRequest: {
+      /**
+       * @description Unique in the organization: `A-Z0-9_-`, up to 20 characters, upper-cased.
+       * @example SYN-SUP-01
+       */
+      code: string;
+      /** @description Up to 20, in order. */
+      contacts?: components["schemas"]["ContactDto"][];
+      /** @example Synthetic Supplies Ltd */
+      name: string;
+      /**
+       * Format: int32
+       * @description 0 (cash) to 365.
+       */
+      payment_terms_days?: number | null;
+      /** @description A made-up supplier (all prototype suppliers). Never changes after creation. */
+      synthetic: boolean;
+    };
+    UnmappedFormDto: {
+      /** Format: int64 */
+      rows: number;
+      /** @description As first seen in the file. */
+      wording: string;
     };
     UpdateBranchRequest: {
       /** @description Deactivating hides the branch from workspaces; history is kept. */
@@ -1521,6 +3685,259 @@ export interface operations {
       };
     };
   };
+  adjust: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AdjustmentRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PostingDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description The branch, or a location, SKU or batch of a line, is not found in the caller's organization */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INSUFFICIENT_STOCK, BATCH_EXPIRED, BATCH_MISMATCH, UNVERIFIED_SKU or IDEMPOTENCY_CONFLICT, naming the line */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED, INVALID_UOM or QUANTITY_PRECISION, naming the field */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  balances: {
+    parameters: {
+      query?: {
+        sku_id?: string;
+        location_id?: string;
+        bucket?: components["schemas"]["StockBucketDto"];
+        /** @description Also rows at zero (stock that was there and is gone). Default false. */
+        include_empty?: boolean;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_cursor` from the previous page. */
+        after?: string;
+      };
+      header?: never;
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BalancePage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description The branch does not exist or is outside the caller's branches */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  postings: {
+    parameters: {
+      query?: {
+        kind?: components["schemas"]["PostingKindDto"];
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_before` from the previous page: postings numbered below it. */
+        before?: number;
+      };
+      header?: never;
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PostingPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  reconciliation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReconciliationDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  convert: {
+    parameters: {
+      query: {
+        sku_id: string;
+        /** @description Unit code the quantity is in, e.g. `pack`. */
+        unit: string;
+        /** @description Whole number of units, e.g. `10`. `2.5` is `QUANTITY_PRECISION`. */
+        quantity: string;
+        /**
+         * @description `sale` or `purchase`; checked against the unit's `can_sell` / `can_purchase` and
+         *     ordering multiple.
+         */
+        unit_use: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ConversionDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_UOM (no approved unit, use not allowed, off the ordering multiple), QUANTITY_PRECISION or VALIDATION_FAILED */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   resolve_flag: {
     parameters: {
       query?: never;
@@ -1580,6 +3997,65 @@ export interface operations {
       };
     };
   };
+  search: {
+    parameters: {
+      query?: {
+        /**
+         * @description What was typed: a name, generic, brand, the source wording, or an ATC code or group
+         *     (`J01CA04`, `J01`). At most 100 characters, with at least two letters or digits.
+         */
+        q?: string;
+        /** @description 1-50, default 20. */
+        limit?: number;
+        /**
+         * @description Show each SKU's stock at this branch (needs `inventory.stock.read` there). Usually the
+         *     caller's working branch.
+         */
+        branch_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SearchResultsDto"];
+        };
+      };
+      /** @description No `catalogue.read`, or no `inventory.stock.read` at `branch_id` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description `branch_id` is not one of the caller's branches */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `q` too short or long, or `limit` out of range */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list: {
     parameters: {
       query?: never;
@@ -1595,6 +4071,11 @@ export interface operations {
         limit: number | null;
         /** @description `next_cursor` from the previous page. */
         after: string | null;
+        /**
+         * @description `uoms` and `barcodes`: only this SKU's. `aliases`: only this owner's. Refused for
+         *     other collections.
+         */
+        parent_id: string | null;
       };
       cookie?: never;
     };
@@ -1668,7 +4149,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description DUPLICATE_CODE or IDEMPOTENCY_CONFLICT */
+      /** @description DUPLICATE_CODE, DUPLICATE_BARCODE, INCOMPLETE_RECORD (unit on an unapproved SKU) or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;
@@ -1677,7 +4158,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description VALIDATION_FAILED, naming the field */
+      /** @description VALIDATION_FAILED or INVALID_UOM, naming the field */
       422: {
         headers: {
           [name: string]: unknown;
@@ -1767,7 +4248,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description VERSION_CONFLICT, INVALID_STATE (not a draft) or DUPLICATE_CODE */
+      /** @description VERSION_CONFLICT, INVALID_STATE (not a draft), BASE_UNIT_LOCKED (SKU base unit after the SKU left draft), DUPLICATE_CODE or DUPLICATE_BARCODE */
       409: {
         headers: {
           [name: string]: unknown;
@@ -1776,6 +4257,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
+      /** @description VALIDATION_FAILED or INVALID_UOM, naming the field */
       422: {
         headers: {
           [name: string]: unknown;
@@ -1868,7 +4350,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description INVALID_STATE, INCOMPLETE_RECORD, DUPLICATE_UNRESOLVED or IDEMPOTENCY_CONFLICT */
+      /** @description INVALID_STATE, INCOMPLETE_RECORD, DUPLICATE_UNRESOLVED, DUPLICATE_BARCODE, UNIT_IN_USE (deactivating a unit that still has approved barcodes) or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;
@@ -1879,6 +4361,954 @@ export interface operations {
       };
       /** @description A comment is required */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list: {
+    parameters: {
+      query?: {
+        purchase_order_id?: string;
+        status?: components["schemas"]["ReceiptStatusDto"];
+        /** @description The receiving site. */
+        branch_id?: string;
+        /**
+         * @description `true`: posted receipts with stock still in quarantine (the verifier's queue);
+         *     `false`: posted receipts with none left.
+         */
+        awaiting_release?: boolean;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_cursor` from the previous page. */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GoodsReceiptPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GoodsReceiptRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GoodsReceiptDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description The purchase order is not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (the order is not issued), OVER_RECEIPT, DUPLICATE_DOCUMENT or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each field: the location, the date, an order line, a lot or expiry */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GoodsReceiptDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GoodsReceiptPatch"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GoodsReceiptDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (posted), OVER_RECEIPT or DUPLICATE_DOCUMENT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  decisions: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QualityDecisionList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  decide: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        receipt_id: string;
+        line_no: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["QualityDecisionRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["QualityDecisionDto"];
+        };
+      };
+      /** @description FORBIDDEN, or SELF_APPROVAL: you posted this receipt */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description The receipt or its line is not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (not posted), OVER_RELEASE, INSUFFICIENT_STOCK, BATCH_EXPIRED (an expired batch is held, not released) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: quantity, unit_code, bucket or reason */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  post: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        receipt_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PostReceiptRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GoodsReceiptDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (posted already, or the order is no longer issued), OVER_RECEIPT, UNIT_CHANGED, BATCH_MISMATCH (a lot already recorded with another expiry) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_cursor` from the previous page. */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportRunPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  stage: {
+    parameters: {
+      query: {
+        kind: components["schemas"]["ImportKindDto"];
+        /**
+         * @description The file's name, kept with the run (1-255 characters).
+         * @example catalogue.csv
+         */
+        file_name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "text/csv": string;
+      };
+    };
+    responses: {
+      /** @description This file was staged before */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportRunDto"];
+        };
+      };
+      /** @description Staged */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 20 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description MALFORMED_CSV, TOO_MANY_ROWS or TOO_MANY_COLUMNS, or VALIDATION_FAILED for the file name */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_mappings: {
+    parameters: {
+      query?: {
+        /** @description Only mappings in this status; all by default. */
+        status?: components["schemas"]["FormMappingStatusDto"];
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_cursor` from the previous page. */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FormMappingPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  propose_mapping: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FormMappingRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FormMappingDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description FORM_MAPPING_EXISTS (a live mapping for this wording) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED, naming the field */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  review_mapping: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        mapping_id: string;
+        step: components["schemas"]["MappingStep"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ExpectedVersion"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FormMappingDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  draft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ExpectedVersion"];
+      };
+    };
+    responses: {
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportStepDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (not parsed, or already drafted) or STEP_IN_PROGRESS */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  parse: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ExpectedVersion"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE (already drafted) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description MISSING_COLUMNS: the header lacks a needed column */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  rows: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_after` from the previous page (a row number). */
+        after?: number;
+        /** @description Only rows with this review reason, e.g. `form_unmapped`. */
+        reason?: string;
+      };
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportRowPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Unknown reason, or a bad page */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_steps: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_cursor` from the previous page. */
+        after?: string;
+      };
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportStepPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_step: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+        step_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportStepDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  batch: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        run_id: string;
+        step: components["schemas"]["BatchStep"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BatchStepRequest"];
+      };
+    };
+    responses: {
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportStepDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (the run is not drafted), STEP_IN_PROGRESS or IDEMPOTENCY_CONFLICT */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -2028,6 +5458,269 @@ export interface operations {
       };
     };
   };
+  list: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["PurchaseOrderStatusDto"];
+        supplier_id?: string;
+        /** @description The receiving site. */
+        branch_id?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_cursor` from the previous page. */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PurchaseOrderPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PurchaseOrderRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PurchaseOrderDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description The supplier or site is not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description SUPPLIER_BLOCKED, SUPPLIER_INACTIVE, UNVERIFIED_SKU, NOT_SUPPLIED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each field, or INVALID_UOM: not an approved purchase unit, or not its ordering multiple */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PurchaseOrderDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PurchaseOrderPatch"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PurchaseOrderDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (not a draft), UNVERIFIED_SKU or NOT_SUPPLIED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED or INVALID_UOM */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        order_id: string;
+        step: components["schemas"]["OrderStepPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OrderStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PurchaseOrderDto"];
+        };
+      };
+      /** @description FORBIDDEN, or SELF_APPROVAL: the approver drafted, edited or submitted the order */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE, SUPPLIER_BLOCKED, SUPPLIER_INACTIVE, UNVERIFIED_SKU, NOT_SUPPLIED, LINE_OUT_OF_DATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description A reason or issue method is missing, or given where it does not belong */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   roles: {
     parameters: {
       query?: never;
@@ -2046,6 +5739,447 @@ export interface operations {
         };
       };
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  posting: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        posting_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PostingDto"];
+        };
+      };
+      /** @description Not found, or at a site the caller cannot read */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  reverse: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        posting_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReversalRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PostingDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description ALREADY_REVERSED, INSUFFICIENT_STOCK (the stock it added is gone), BATCH_EXPIRED, INVALID_STATE (a reversal) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description A reason is required */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list: {
+    parameters: {
+      query?: {
+        active?: boolean;
+        blocked?: boolean;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_cursor` from the previous page. */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SupplierRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description DUPLICATE_CODE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED, naming each field */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        supplier_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        supplier_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SupplierPatch"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_items: {
+    parameters: {
+      query?: {
+        sku_id?: string;
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path: {
+        supplier_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierItemPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_item: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        supplier_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SupplierItemRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierItemDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description The supplier or SKU is not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description UNVERIFIED_SKU, DUPLICATE_SUPPLIER_ITEM, DUPLICATE_CODE, PREFERRED_SUPPLIER_EXISTS or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED, or INVALID_UOM: not an approved purchase unit of the SKU */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_item: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        supplier_id: string;
+        item_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SupplierItemPatch"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierItemDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, DUPLICATE_SUPPLIER_ITEM, DUPLICATE_CODE or PREFERRED_SUPPLIER_EXISTS */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
         headers: {
           [name: string]: unknown;
         };

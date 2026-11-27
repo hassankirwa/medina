@@ -237,6 +237,21 @@ export const personas: Persona[] = [
     ),
   },
   {
+    id: "steward2",
+    name: "Omar Said",
+    email: "steward2@medina.test",
+    roleLabel: "Catalogue steward (second reviewer)",
+    me: me(
+      "a7",
+      "Omar Said",
+      "steward2@medina.test",
+      ["catalogue_steward"],
+      ["catalogue.approve", "catalogue.draft", "catalogue.read", "imports.approve"],
+      [],
+      null,
+    ),
+  },
+  {
     id: "outsider",
     name: "Outside User",
     email: "outsider@medina.test",

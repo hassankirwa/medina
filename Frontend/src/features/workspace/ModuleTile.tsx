@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import type { ModuleDef } from "./modules";
+import { moduleLink, type ModuleDef } from "./modules";
 
 /** A blue tile with a white line icon and the module name under it. Later-phase modules are muted. */
 export function ModuleTile({
@@ -14,8 +14,7 @@ export function ModuleTile({
   const later = m.phase === "later";
   return (
     <Link
-      to="/m/$moduleId"
-      params={{ moduleId: m.id }}
+      {...moduleLink(m.id)}
       data-highlighted={highlighted || undefined}
       className="group flex flex-col items-center gap-3 rounded-2xl p-2 text-center outline-none focus-visible:outline-2 focus-visible:outline-brand-500"
     >

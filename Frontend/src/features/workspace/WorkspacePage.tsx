@@ -7,7 +7,7 @@ import { AppShell } from "../../layout/AppShell";
 import { useCurrentMe } from "../me/MeContext";
 import { effectivePermissions } from "../me/access";
 import { ModuleTile } from "./ModuleTile";
-import { matchModules, visibleModules, type ModuleDef } from "./modules";
+import { matchModules, moduleLink, visibleModules, type ModuleDef } from "./modules";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -65,7 +65,7 @@ export function WorkspacePage() {
             onSubmit={(e) => {
               e.preventDefault();
               const first = shown[0];
-              if (first) void navigate({ to: "/m/$moduleId", params: { moduleId: first.id } });
+              if (first) void navigate(moduleLink(first.id));
             }}
           >
             <label className="glass flex min-h-14 items-center gap-3 rounded-2xl px-4 focus-within:ring-2 focus-within:ring-brand-400">

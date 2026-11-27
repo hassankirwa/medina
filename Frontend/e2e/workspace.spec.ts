@@ -36,8 +36,8 @@ test("switching branch changes the working branch", async ({ page }) => {
 
 test("a module page explains what is coming and links back", async ({ page }) => {
   await signInAs(page, "Fatma Ali");
-  await page.getByRole("link", { name: "Products" }).click();
-  await expect(page.getByText(/the API is ready; screens are next/)).toBeVisible();
+  await page.getByRole("link", { name: "Data Import" }).click();
+  await expect(page.getByText(/Not built yet/)).toBeVisible();
   await expectNoHorizontalScroll(page);
   await page.getByRole("link", { name: "Back to workspace" }).click();
   await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible();

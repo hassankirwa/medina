@@ -22,6 +22,18 @@ import { SelectBranchPage } from "./features/me/SelectBranchPage";
 import { ModulePage } from "./features/workspace/ModulePage";
 import { WorkspacePage } from "./features/workspace/WorkspacePage";
 import { NotFoundPage } from "./layout/NotFoundPage";
+import type { Collection } from "./features/products/api";
+import { isCollection } from "./features/products/labels";
+import {
+  CataloguePage,
+  EditDraftPage,
+  Loading,
+  NewDraftPage,
+  ProductBrowserPage,
+  ProductDetailPage,
+  RecordPage,
+  ReviewQueuePage,
+} from "./features/products/lazy";
 
 type RedirectSearch = { redirect?: string };
 const redirectSearch = (s: Record<string, unknown>): RedirectSearch => ({
@@ -105,8 +117,122 @@ const workspace = createRoute({
 const moduleRoute = createRoute({
   getParentRoute: () => app,
   path: "/m/$moduleId",
+  beforeLoad: ({ params }) => {
+    if (params.moduleId === "products") throw redirect({ to: "/products" });
+  },
   component: function ModuleRoute() {
     return <ModulePage moduleId={moduleRoute.useParams().moduleId} />;
+  },
+});
+
+// Products module (F2). Filters and prefills live in the URL so a view can be
+// reloaded or shared.
+const products = createRoute({
+  getParentRoute: () => app,
+  path: "/products",
+  validateSearch: (s: Record<string, unknown>): { q?: string } => ({
+    q: typeof s.q === "string" && s.q !== "" ? s.q : undefined,
+  }),
+  component: function ProductsRoute() {
+    return (
+      <Loading>
+        <ProductBrowserPage q={products.useSearch().q} />
+      </Loading>
+    );
+  },
+});
+
+const productDetail = createRoute({
+  getParentRoute: () => app,
+  path: "/products/p/$productId",
+  component: function ProductDetailRoute() {
+    return (
+      <Loading>
+        <ProductDetailPage productId={productDetail.useParams().productId} />
+      </Loading>
+    );
+  },
+});
+
+const STATUSES = ["draft", "in_review", "approved", "inactive"] as const;
+const catalogue = createRoute({
+  getParentRoute: () => app,
+  path: "/products/catalogue",
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { collection?: Collection; status?: (typeof STATUSES)[number] } => ({
+    collection:
+      typeof s.collection === "string" && isCollection(s.collection) ? s.collection : undefined,
+    status: STATUSES.find((x) => x === s.status),
+  }),
+  component: function CatalogueRoute() {
+    const { collection, status } = catalogue.useSearch();
+    return (
+      <Loading>
+        <CataloguePage collection={collection ?? "products"} status={status} />
+      </Loading>
+    );
+  },
+});
+
+const PREFILL_KEYS = ["product_id", "sku_id", "owner_type", "owner_id"] as const;
+type Prefill = Partial<Record<(typeof PREFILL_KEYS)[number], string>>;
+const newDraft = createRoute({
+  getParentRoute: () => app,
+  path: "/products/catalogue/$collection/new",
+  validateSearch: (s: Record<string, unknown>): Prefill =>
+    Object.fromEntries(
+      PREFILL_KEYS.filter((k) => typeof s[k] === "string").map((k) => [k, s[k] as string]),
+    ),
+  component: function NewDraftRoute() {
+    const { collection } = newDraft.useParams();
+    const prefill = newDraft.useSearch();
+    if (!isCollection(collection)) return <NotFoundPage />;
+    return (
+      <Loading>
+        <NewDraftPage key={collection} collection={collection} prefill={prefill} />
+      </Loading>
+    );
+  },
+});
+
+const record = createRoute({
+  getParentRoute: () => app,
+  path: "/products/catalogue/$collection/$recordId",
+  component: function RecordRoute() {
+    const { collection, recordId } = record.useParams();
+    if (!isCollection(collection)) return <NotFoundPage />;
+    return (
+      <Loading>
+        <RecordPage key={recordId} collection={collection} recordId={recordId} />
+      </Loading>
+    );
+  },
+});
+
+const editDraft = createRoute({
+  getParentRoute: () => app,
+  path: "/products/catalogue/$collection/$recordId/edit",
+  component: function EditDraftRoute() {
+    const { collection, recordId } = editDraft.useParams();
+    if (!isCollection(collection)) return <NotFoundPage />;
+    return (
+      <Loading>
+        <EditDraftPage key={recordId} collection={collection} recordId={recordId} />
+      </Loading>
+    );
+  },
+});
+
+const reviewQueue = createRoute({
+  getParentRoute: () => app,
+  path: "/products/review",
+  component: function ReviewQueueRoute() {
+    return (
+      <Loading>
+        <ReviewQueuePage />
+      </Loading>
+    );
   },
 });
 
@@ -119,7 +245,18 @@ const routeTree = root.addChildren([
   sessionExpired,
   notSetUp,
   suspended,
-  app.addChildren([selectBranch, workspace, moduleRoute]),
+  app.addChildren([
+    selectBranch,
+    workspace,
+    moduleRoute,
+    products,
+    productDetail,
+    catalogue,
+    newDraft,
+    record,
+    editDraft,
+    reviewQueue,
+  ]),
 ]);
 
 export function createAppRouter() {

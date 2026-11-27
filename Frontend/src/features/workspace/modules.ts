@@ -302,3 +302,10 @@ export function matchModules(list: ModuleDef[], query: string): ModuleDef[] {
 export function findModule(id: string): ModuleDef | undefined {
   return modules.find((m) => m.id === id);
 }
+
+/** Built modules open their own screens; the rest open their placeholder page. */
+export function moduleLink(id: string) {
+  return id === "products"
+    ? ({ to: "/products" } as const)
+    : ({ to: "/m/$moduleId", params: { moduleId: id } } as const);
+}

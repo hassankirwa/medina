@@ -4,7 +4,15 @@ Plan: [FRONTEND_PLAN.md](FRONTEND_PLAN.md). Branch: `HassanFrontend`. Started 20
 
 Status: `todo` → `doing` → `done` (or `blocked`). Update this file in the same commit as the work. IDs match plan §7.
 
-## Current slice: foundation, sign-in and workspace
+## Current slice: F2 Products and catalogue
+
+Goal: everyone with catalogue access finds approved products and sees stock at their working branch; catalogue stewards draft every record type and a second steward reviews it, in the browser. Built against the real API (increments 2a–2c and 3), with mock mode for tests.
+
+**Gate (plan §7 F2):** met on 2026-11-27.
+- Two different stewards take a synthetic product from draft to approved in the browser: ingredient → formulation → product → SKU → unit → barcode → alias, including a rejection with a comment and an edit of the returned draft. The maker's own Approve is disabled with the reason. Telesales (`agent.a@`) finds the product only after approval. Checked by a hand-run headed Playwright walkthrough against the local stack (20 steps, all passing).
+- `npm run check` is green: 54 unit and integration tests, and 41 end-to-end runs (14 specs × 3 widths; one keyboard spec skipped on phone).
+
+## Previous slice: foundation, sign-in and workspace
 
 Goal: every user can sign in, land in the right branch, see only the modules their roles open, and sign out. Every screen works at phone, tablet and desktop width. Built against the real Keycloak and API (increment 1), with a mock mode for UI work.
 
@@ -49,7 +57,22 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 | F1.11 | Module placeholder pages | done | Each module explains what it does, the increment it waits for, and its first planned screens |
 | F1.12 | More modules as placeholders | done | Added My Tasks (any approval permission), Data Import (`imports.*`), Quality (`inventory.quality.release`), Planning (`planning.*`), Audit Trail (`audit.read`). Accounts & Finance and Payments return as muted "later phase" tiles for `accounts.read` holders. Reports now gated to managers, not `audit.read` |
 
-## Screens built in this slice
+### F2. Products and catalogue
+
+| ID | Task | Status | Notes |
+| --- | --- | --- | --- |
+| F2.1 | Design catalogue screens (list, detail, draft form, review) | done | Designed in code in the workspace's visual language; no design file yet |
+| F2.2 | Catalogue list per collection with status filter and cursor paging | done | `/products/catalogue?collection=&status=`. Sidebar of record types on desktop, select on phone and tablet. "Show more" pages with `next_cursor` |
+| F2.3 | Draft forms per record type, nested field errors | done | All nine types. Formulation lines with exact strengths (and per-volume), device attributes, units with whole-number factors. Field errors from `VALIDATION_FAILED` land under their field, including `ingredients[0].strength.amount`. One `Idempotency-Key` per intent; edits send `expected_version` and explain `VERSION_CONFLICT` |
+| F2.4 | Review actions: submit, approve, reject (comment required), deactivate; self-approval disabled with reason | done | Record page and review queue (`/products/review`): "Waiting for you" and "Your submissions" apart |
+| F2.5 | Duplicate flags: list on a record, resolve | done | Side by side with the candidate; "Not a duplicate" / "Is a duplicate" with a note |
+| F2.6 | Packaging: units, conversions, barcodes, aliases | done | On the SKU's record and the product page; "Add" opens the form prefilled with the SKU or owner |
+| F2.7 | Product detail view | done | `/products/p/:id`: identity, strength, packs, units, barcodes, aliases, stock by location and batch at the working branch, history for `audit.read` |
+| F2.8 | Product browser with search and branch stock | done | `/products?q=`: approved products when empty; search tiers and "matched on" shown; available and on-hand per SKU at the working branch with `inventory.stock.read`. This is F3.1's search without the filters and tags (2c reduced) |
+| F2.9 | Barcode lookup (scan to open) | blocked | The 2c barcode search tier is "left for later" in the backend |
+| F2.10 | Record history | done | Audit trail for `audit.read`; everyone else sees the review timeline (drafted, submitted, approved, by "you" or "another steward") |
+
+## Screens built in the previous slice
 
 | Screen (Appendix A) | Route | Phone | Tablet | Desktop |
 | --- | --- | --- | --- | --- |
@@ -67,18 +90,35 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 | Medina can't be reached | any signed-in route | ✓ | ✓ | ✓ |
 | Page not found | any unknown route | ✓ | ✓ | ✓ |
 
+## Screens built in this slice
+
+| Screen (Appendix A.5) | Route | Phone | Tablet | Desktop |
+| --- | --- | --- | --- | --- |
+| Product browser and search | `/products` | ✓ | ✓ | ✓ |
+| Product detail | `/products/p/:productId` | ✓ | ✓ | ✓ |
+| Catalogue management | `/products/catalogue` | ✓ | ✓ | ✓ |
+| Draft forms (nine record types), new and edit | `/products/catalogue/:collection/new`, `…/:id/edit` | ✓ | ✓ | ✓ |
+| Catalogue record: review, flags, packaging, history | `/products/catalogue/:collection/:id` | ✓ | ✓ | ✓ |
+| Catalogue review queue | `/products/review` | ✓ | ✓ | ✓ |
+
 ## Next
 
 1. F0.1 ADR, and F0.2/F0.3 decisions with the team.
-2. F0.8 remaining components and F0.9 catalogue: the catalogue and admin screens need tables, forms and tabs.
-3. F2 Products (catalogue API merged) and F1.6 user administration (API ready), once designed.
+2. Procurement screens in the order of the 5 Dec demo story (backend increment 7 is merged): suppliers, purchase orders with second-person approval, goods receiving, quality release.
+3. F1.6 user administration and F1.7 audit log (APIs ready).
+4. F0.8 remaining components (table → card list, toast, stepper) as those screens need them.
 
 ## Known limitations
 
-- The main bundle is 546 kB (170 kB gzip), above Vite's 500 kB warning. Split by route when the first module lands.
+- The main bundle is 560 kB (174 kB gzip), above Vite's 500 kB warning. Product screens now load per route (lazy chunks); the rest is React, the router, TanStack Query and the OIDC client. Next: a vendor chunk.
 - "Remember me" from the design is hidden: the realm has it off. Turning it on lengthens sessions, so it's a security decision (plan §8).
 - Tile icons are single-colour line icons. The design's 3D icons with red details need an icon set (F0.7).
 - The working branch is chosen per session through the API. Nothing is cached offline (ADR 0006 is later).
+- **Backend spec slips, repaired at generation time** (`scripts/gen-api.mjs`): operation IDs repeat across modules (`list`, `get`, `create`, `update`), so the generated types gave the catalogue the audit-event and branch types; and the list filters of `/catalogue/{collection}` and `/audit-events` are declared as path parameters. The script prefixes repeated IDs with their tag and declares those filters as query parameters. Fix both in the backend's utoipa annotations, then the script's repairs become no-ops.
+- Reference pickers (formulation, brand, SKU…) load the whole collection. Fine for hundreds of records; a search-as-you-type picker is needed before the 1,870 imported products are approved.
+- Product pages find a product's SKUs by loading the SKU list (`parent_id` is refused for `skus`). Same scale note.
+- Unit codes are suggestions from the seeded list: the API has no unit-list endpoint yet.
+- Users show as "you" or "another steward": stewards can't read the user list (`identity.user.read`), and audit events carry no actor name.
 
 ## Work log
 
@@ -86,3 +126,5 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 | --- | --- | --- |
 | 2026-11-21 | Claude Code | F0.4–F0.6, F0.11, F1.1–F1.5, F1.10, F1.11: scaffold, auth, Keycloak theme, shell, workspace, tests, CI |
 | 2026-11-21 | Claude Code | F1.12: five new modules and the later-phase group; 27 unit tests, 32 e2e runs green. `E2E_BASE_URL` lets e2e use an already-running mock server |
+| 2026-11-27 | Claude Code | Merged main (increments 2b–2d, 3, 7); regenerated API types; module grid in fixed columns |
+| 2026-11-27 | Claude Code | F2 Products and catalogue: browser and search with branch stock, product detail, catalogue lists, draft forms for nine record types, review actions and queue, duplicate flags, packaging, history. API type generation repairs duplicate operation IDs and misdeclared query parameters. Mock catalogue for tests; 54 unit/integration tests, 41 e2e runs; headed walkthrough against the local stack, 20 steps green |

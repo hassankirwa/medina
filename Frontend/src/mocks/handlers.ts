@@ -3,6 +3,7 @@
 
 import { http, HttpResponse, delay } from "msw";
 import type { Me } from "../api/client";
+import { catalogueHandlers, resetCatalogue } from "./catalogue";
 import { personas } from "./personas";
 
 // Working-branch choices made during this browser session, per persona.
@@ -10,6 +11,7 @@ const working = new Map<string, string | null>();
 
 export function resetMockState(): void {
   working.clear();
+  resetCatalogue();
 }
 
 function err(status: number, code: string, message: string) {
@@ -60,4 +62,6 @@ export const handlers = [
   }),
 
   http.post("*/api/v1/me/sign-out", () => new HttpResponse(null, { status: 204 })),
+
+  ...catalogueHandlers,
 ];

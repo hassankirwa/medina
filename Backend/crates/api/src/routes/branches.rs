@@ -16,7 +16,7 @@ use crate::extract::{ApiJson, ApiPath, Auth, idempotency_key};
 
 /// Branches visible to the caller: all of them with `organization.branch.manage`,
 /// otherwise only branches in the caller's scope. Main warehouse first.
-#[utoipa::path(get, path = "/api/v1/branches", tag = "organization", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/branches", operation_id = "list_branches", tag = "organization", security(("bearer" = [])),
     responses((status = 200, body = Vec<BranchDto>), (status = 401, body = ErrorBody)))]
 pub async fn list(
     State(state): State<AppState>,
@@ -29,7 +29,7 @@ pub async fn list(
     Ok(Json(branches.into_iter().map(Into::into).collect()))
 }
 
-#[utoipa::path(get, path = "/api/v1/branches/{branch_id}", tag = "organization", security(("bearer" = [])),
+#[utoipa::path(get, path = "/api/v1/branches/{branch_id}", operation_id = "get_branch", tag = "organization", security(("bearer" = [])),
     params(("branch_id" = Uuid, Path)),
     responses(
         (status = 200, body = BranchDto),
@@ -61,7 +61,7 @@ pub struct CreateBranchRequest {
 }
 
 /// Create a branch. Requires `organization.branch.manage` and an `Idempotency-Key`.
-#[utoipa::path(post, path = "/api/v1/branches", tag = "organization", security(("bearer" = [])),
+#[utoipa::path(post, path = "/api/v1/branches", operation_id = "create_branch", tag = "organization", security(("bearer" = [])),
     request_body = CreateBranchRequest,
     params(("Idempotency-Key" = String, Header, description = "Unique per logical request; retries reuse it")),
     responses(
@@ -104,7 +104,7 @@ pub struct UpdateBranchRequest {
 }
 
 /// Edit branch name, time zone or active flag. Code and kind cannot change.
-#[utoipa::path(patch, path = "/api/v1/branches/{branch_id}", tag = "organization", security(("bearer" = [])),
+#[utoipa::path(patch, path = "/api/v1/branches/{branch_id}", operation_id = "update_branch", tag = "organization", security(("bearer" = [])),
     params(("branch_id" = Uuid, Path)),
     request_body = UpdateBranchRequest,
     responses(

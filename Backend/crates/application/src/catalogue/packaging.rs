@@ -122,12 +122,15 @@ pub fn ensure_barcode_free(others: &[CatalogueStatus]) -> AppResult<()> {
     Ok(())
 }
 
-/// Kinds whose list can be narrowed to one parent: units and barcodes by SKU, aliases by
-/// owner.
+/// Kinds whose list can be narrowed to one parent: SKUs by product, units and barcodes by
+/// SKU, aliases by owner.
 pub fn accepts_parent_filter(entity: CatalogueEntity) -> bool {
     matches!(
         entity,
-        CatalogueEntity::SkuUom | CatalogueEntity::Barcode | CatalogueEntity::Alias
+        CatalogueEntity::Sku
+            | CatalogueEntity::SkuUom
+            | CatalogueEntity::Barcode
+            | CatalogueEntity::Alias
     )
 }
 
@@ -376,14 +379,18 @@ mod tests {
     }
 
     #[test]
-    fn only_packaging_lists_filter_by_parent() {
+    fn only_child_lists_filter_by_parent() {
         for entity in CatalogueEntity::ALL {
             assert_eq!(
                 accepts_parent_filter(*entity),
                 matches!(
                     entity,
-                    CatalogueEntity::SkuUom | CatalogueEntity::Barcode | CatalogueEntity::Alias
-                )
+                    CatalogueEntity::Sku
+                        | CatalogueEntity::SkuUom
+                        | CatalogueEntity::Barcode
+                        | CatalogueEntity::Alias
+                ),
+                "{entity}"
             );
         }
     }

@@ -506,6 +506,7 @@ pub trait CatalogueStore: Send + Sync {
         entity: CatalogueEntity,
         statuses: &[CatalogueStatus],
         parent: Option<uuid::Uuid>,
+        text: Option<&str>,
         page: Page,
     ) -> impl Future<Output = AppResult<Paged<CatalogueRecord>>> + Send;
 

@@ -8,6 +8,8 @@ Today the business runs on Pharmacore plus phone calls, WhatsApp, paper and Exce
 
 This README is the starting point for new collaborators. It explains how the repository is organized, which documents to read and in what order, and how work moves from an idea to merged code.
 
+> **Frontend progress:** see [Frontend/docs/TASKS.md](Frontend/docs/TASKS.md) for what is built, what is next and known limitations, and [Frontend/docs/FRONTEND_PLAN.md](Frontend/docs/FRONTEND_PLAN.md) for the plan, the design review and the full screen inventory. Summary in [§7](#frontend-status).
+
 ---
 
 ## Contents
@@ -37,7 +39,7 @@ Medina/
 │   ├── deploy/         Docker Compose (Postgres + Keycloak), Dockerfile, Keycloak dev realm
 │   ├── scripts/        check.sh (same as CI), openapi.sh
 │   └── docs/           Status, business decisions, ADRs, data dictionary, API spec, runbooks
-├── Frontend/           Screen designs (PNG) and brand assets. No frontend code yet
+├── Frontend/           Web app (React + TypeScript + Vite), screen designs and brand assets
 └── .github/workflows/  CI: fmt, clippy, migrations, tests, OpenAPI drift check
 ```
 
@@ -45,7 +47,7 @@ Medina/
 | --- | --- | --- |
 | [KB/](KB/) | Business context and product requirements | [PRD and implementation plan](KB/Medina_Rust_Backend_PRD_Implementation_Plan.md) |
 | [Backend/](Backend/) | Rust modular monolith (Axum, Tokio, PostgreSQL/SQLx, Keycloak) | [Backend/README.md](Backend/README.md) |
-| [Frontend/](Frontend/) | UI designs the backend must support | [Frontend/assets/Designs/](Frontend/assets/Designs/) |
+| [Frontend/](Frontend/) | Web app, its plan and the UI designs | [Frontend/README.md](Frontend/README.md) |
 | [.github/workflows/](.github/workflows/) | Continuous integration | [ci.yml](.github/workflows/ci.yml) |
 
 ---
@@ -123,11 +125,11 @@ Every significant technical or policy decision is an ADR in [Backend/docs/adr/](
 
 ## 6. Frontend designs
 
-[Frontend/assets/Designs/](Frontend/assets/Designs/) holds the screen designs. There is no frontend code yet. The designs show which workflows and data the API must support. [SCOPE.md §2](Backend/SCOPE.md) maps each increment to the screens it unblocks.
+[Frontend/assets/Designs/](Frontend/assets/Designs/) holds the screen designs. The web app is being built from them: see the [frontend plan](Frontend/docs/FRONTEND_PLAN.md) (design review and full screen inventory) and the [task tracker](Frontend/docs/TASKS.md). The designs also show which workflows and data the API must support. [SCOPE.md §2](Backend/SCOPE.md) maps each increment to the screens it unblocks.
 
 | Area | Screens |
 | --- | --- |
-| Sign-in and home | [Sign-in](<Frontend/assets/Designs/Centered Medina Remedies Sign-In.png>) (to become a Keycloak login theme), [Workspace dashboard](<Frontend/assets/Designs/Borderless Medina Workspace Dashboard.png>) |
+| Sign-in and home | [Sign-in](<Frontend/assets/Designs/Centered Medina Remedies Sign-In.png>) (built as the Keycloak login theme in `Backend/deploy/keycloak/themes/medina`), [Workspace dashboard](<Frontend/assets/Designs/Borderless Medina Workspace Dashboard.png>) |
 | Telesales | [Call desk](<Frontend/assets/Designs/Medina Remedies Telesales Call Desk.png>), [Incoming call order](<Frontend/assets/Designs/Incoming Call Medicine Sales Order.png>), [Incoming call: Coast Care](<Frontend/assets/Designs/Incoming call for Coast Care Pharmacy.png>), [Active call order entry](<Frontend/assets/Designs/Active call medicine order entry.png>), [Callback workspace](<Frontend/assets/Designs/Connected callback order workspace.png>), [Sales rep assisted order](<Frontend/assets/Designs/Sales rep assisted medicine order.png>) |
 | Other order sources | [WhatsApp order entry](<Frontend/assets/Designs/WhatsApp manual order entry workspace.png>), [WhatsApp source setup](<Frontend/assets/Designs/Sales order setup with WhatsApp source.png>), [WhatsApp order review](<Frontend/assets/Designs/WhatsApp order review and confirmation.png>), [Email order entry](<Frontend/assets/Designs/Manual email order entry workspace.png>) |
 | Orders | [Sales orders workspace](<Frontend/assets/Designs/Medina sales orders workspace.png>), [Order review](<Frontend/assets/Designs/Medina order review and confirmation.png>), [Allocation pending](<Frontend/assets/Designs/Corrected order confirmation with allocation pending.png>), [Warehouse handoff](<Frontend/assets/Designs/Confirmed Order Warehouse Handoff.png>) |
@@ -162,6 +164,20 @@ We build in **increments**, in order. Each increment delivers a complete workflo
 **Out of scope:** general ledger, payroll, M-Pesa and payments, invoicing, telephony integration, supplier messaging automation, native mobile, ML forecasting, automatic clinical substitution. We also do not add microservices, Kafka, Redis or Elasticsearch.
 
 The live source of truth for progress is always [IMPLEMENTATION_STATUS.md](Backend/docs/IMPLEMENTATION_STATUS.md). The table above is a summary.
+
+### Frontend status
+
+The web app follows the backend increments: each module's screens are built when its API exists. **Live progress: [Frontend/docs/TASKS.md](Frontend/docs/TASKS.md).** Plan, design review and screen inventory: [Frontend/docs/FRONTEND_PLAN.md](Frontend/docs/FRONTEND_PLAN.md).
+
+| Area | Status |
+| --- | --- |
+| Foundation: React 19 + TypeScript + Vite, design tokens, typed API client generated from `openapi.json`, CI (`frontend-ci`) | ✅ Done |
+| Sign-in: Keycloak login theme from the sign-in design, plus signed out, session expired, account not set up or suspended, choose working branch | ✅ Done, tested against the real Keycloak and API |
+| Workspace: module grid filtered by permissions, search (`Ctrl/⌘ K`), branch switcher, user menu, placeholders for all 19 modules | ✅ Done |
+| Responsive: every screen at phone, tablet and desktop; Playwright runs each flow at all three | ✅ Done for the screens above |
+| Next: shared components (tables, forms, tabs), then User Administration and Audit Trail (API ready), then Products/catalogue and My Tasks | ⏭ Next |
+
+Run it: `cd Frontend && npm install && npm run dev:mock` (no backend needed) or `npm run dev` with the backend running. Details in [Frontend/README.md](Frontend/README.md).
 
 ---
 

@@ -29,6 +29,8 @@ Provided by the product owner (BD-25). Main and every branch use the same roles;
 
 Other roles kept from the PRD: `system_admin` (users, branches and sessions only), `sales_supervisor`, `catalogue_steward`, `stock_planner`, `quality_officer`, `branch_operator`, `auditor`.
 
+**Catalogue stewardship is done by the admins** (product owner, 2026-11-27). Each admin is given both `system_admin` and `catalogue_steward`; the roles stay separate, so stewardship can later move to other staff by changing role grants, not code. The four-eyes rule (ADR 0009) still applies: an admin never approves a catalogue record they drafted, edited or submitted, so approving catalogue records needs at least two admins.
+
 ### Who approves what (maker–checker)
 
 | Action | Recorded or requested by | Approved by |

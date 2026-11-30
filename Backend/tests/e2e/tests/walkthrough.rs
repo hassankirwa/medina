@@ -3,8 +3,14 @@
 //! it is, and each check that stops one person doing it all.
 //!
 //! Medicines, suppliers, lots and documents here are made up ("Synthamox", "SYN-…").
+//!
+//! Each response also names who and what it points at (people, supplier, SKU, order,
+//! location), so screens show names to people who may not read those records themselves.
 
 use std::collections::BTreeSet;
+
+use medina_application::ports::names::{NameRequest, NameStore};
+use medina_domain::shared::ids::{LocationId, PurchaseOrderId, SkuId, SupplierId, UserId};
 
 use axum::http::StatusCode;
 use medina_e2e::*;
@@ -36,6 +42,15 @@ fn id(v: &Value) -> &str {
     v["id"].as_str().expect("id")
 }
 
+fn uuid_of(v: &Value) -> uuid::Uuid {
+    id(v).parse().expect("uuid")
+}
+
+/// A line's (stock code, label).
+fn sku_of(line: &Value) -> (Value, Value) {
+    (line["stock_code"].clone(), line["sku_label"].clone())
+}
+
 /// The one SKU's stock in a search for `q` at MAIN, as `(available, on_hand)`.
 async fn found(w: &World, agent: &TestUser, q: &str) -> (Value, Value) {
     let (status, body) = get(
@@ -61,16 +76,17 @@ async fn from_a_new_supplier_to_stock_in_search(pool: PgPool) {
     let w = World::new(pool).await;
     let main = [w.main.id];
     let admin = w.admin("admin@example.test").await;
-    let buyer = w
-        .user("buyer@example.test", &["procurement_officer"], &main)
-        .await;
-    let director = w.user("director@example.test", &["director"], &main).await;
-    let clerk = w
-        .user("clerk@example.test", &["receiving_clerk"], &main)
-        .await;
-    let verifier = w
-        .user("verifier@example.test", &["receiving_verifier"], &main)
-        .await;
+    let named =
+        async |email, name, role| w.named_user_in(&w.org, email, name, &[role], &main).await;
+    let buyer = named("buyer@example.test", "Dee Buyer", "procurement_officer").await;
+    let director = named("director@example.test", "Dana Director", "director").await;
+    let clerk = named("clerk@example.test", "Cal Clerk", "receiving_clerk").await;
+    let verifier = named(
+        "verifier@example.test",
+        "Vic Verifier",
+        "receiving_verifier",
+    )
+    .await;
     let agent = w
         .user("agent@example.test", &["telesales_agent"], &main)
         .await;
@@ -136,13 +152,27 @@ async fn from_a_new_supplier_to_stock_in_search(pool: PgPool) {
                "payment_terms_days": 30}),
     )
     .await;
-    ok(
+    let item = ok(
         &w,
         &buyer,
         &format!("/api/v1/suppliers/{}/items", id(&supplier)),
         json!({"sku_id": sku["id"], "unit_code": "box", "preferred": true}),
     )
     .await;
+    // Each SKU is shown by its stock code and label, as the catalogue shows it.
+    let sku_name = (sku["stock_code"].clone(), sku["display_label"].clone());
+    assert!(
+        sku_name.0.as_str().is_some_and(|c| c.starts_with("SKU-")),
+        "{sku}"
+    );
+    assert_eq!(sku_of(&item), sku_name);
+    let (_, items) = get(
+        &w,
+        &buyer,
+        &format!("/api/v1/suppliers/{}/items", id(&supplier)),
+    )
+    .await;
+    assert_eq!(sku_of(&items["items"][0]), sku_name, "{items}");
 
     // 4. The buyer orders 12 boxes and submits; only the director approves; the buyer
     //    issues it by phone.
@@ -169,6 +199,45 @@ async fn from_a_new_supplier_to_stock_in_search(pool: PgPool) {
     .await;
     assert_eq!(issued["status"], "issued");
 
+    // The order names its supplier, its SKU and each person, also to the buyer, who may
+    // not read other users.
+    let named_order = |o: &Value| {
+        assert_eq!(o["supplier_code"], "SYN-SUP-01", "{o}");
+        assert_eq!(o["supplier_name"], "Synthetic Supplies", "{o}");
+        assert_eq!(sku_of(&o["lines"][0]), sku_name, "{o}");
+        assert_eq!(o["created_by_name"], "Dee Buyer", "{o}");
+        assert_eq!(o["submitted_by_name"], "Dee Buyer", "{o}");
+        assert_eq!(o["approved_by_name"], "Dana Director", "{o}");
+        assert_eq!(o["issued_by_name"], "Dee Buyer", "{o}");
+        assert_eq!(o["updated_by_name"], "Dee Buyer", "{o}");
+        assert_eq!(o["ended_by_name"], Value::Null, "{o}");
+    };
+    named_order(&issued);
+    let (_, listed) = get(&w, &buyer, "/api/v1/purchase-orders?status=issued").await;
+    named_order(&listed["items"][0]);
+    let approver = issued["approved_by"].as_str().expect("approver");
+    let (status, _) = get(&w, &buyer, &format!("/api/v1/users/{approver}")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "the buyer reads no users");
+
+    // A second order, cancelled: it names who ended it.
+    let spare = ok(
+        &w,
+        &buyer,
+        "/api/v1/purchase-orders",
+        json!({"supplier_id": id(&supplier), "branch_id": w.main.id.as_uuid(),
+               "lines": [{"sku_id": sku["id"], "unit_code": "box", "quantity": 1}]}),
+    )
+    .await;
+    assert_eq!(spare["approved_by_name"], Value::Null, "{spare}");
+    let cancelled = ok(
+        &w,
+        &buyer,
+        &format!("/api/v1/purchase-orders/{}/cancel", id(&spare)),
+        json!({"reason": "Ordered twice"}),
+    )
+    .await;
+    assert_eq!(cancelled["ended_by_name"], "Dee Buyer", "{cancelled}");
+
     // 5. The clerk records the delivery and posts it: on hand, but in quarantine, so not
     //    yet sellable.
     let receipt = ok(
@@ -182,8 +251,32 @@ async fn from_a_new_supplier_to_stock_in_search(pool: PgPool) {
     )
     .await;
     let receipt_path = format!("/api/v1/goods-receipts/{}", id(&receipt));
+    assert_eq!(receipt["posted_by_name"], Value::Null, "{receipt}");
     let posted = ok(&w, &clerk, &format!("{receipt_path}/post"), json!({})).await;
     assert_eq!(posted["status"], "posted");
+
+    // The receipt names its order, the order's supplier, where the goods went and who
+    // received them.
+    let named_receipt = |r: &Value| {
+        assert_eq!(r["purchase_order_number"], order["number"], "{r}");
+        assert_eq!(r["supplier_id"], supplier["id"], "{r}");
+        assert_eq!(r["supplier_code"], "SYN-SUP-01", "{r}");
+        assert_eq!(r["supplier_name"], "Synthetic Supplies", "{r}");
+        assert_eq!(r["location_code"], "MAIN.STORE", "{r}");
+        assert_eq!(r["location_name"], "Main store room", "{r}");
+        assert_eq!(sku_of(&r["lines"][0]), sku_name, "{r}");
+        assert_eq!(r["created_by_name"], "Cal Clerk", "{r}");
+        assert_eq!(r["updated_by_name"], "Cal Clerk", "{r}");
+        assert_eq!(r["posted_by_name"], "Cal Clerk", "{r}");
+    };
+    named_receipt(&posted);
+    let (_, queue) = get(
+        &w,
+        &verifier,
+        "/api/v1/goods-receipts?awaiting_release=true",
+    )
+    .await;
+    named_receipt(&queue["items"][0]);
     assert_eq!(
         found(&w, &agent, "synthamox").await,
         (json!(0), json!(1200))
@@ -202,13 +295,14 @@ async fn from_a_new_supplier_to_stock_in_search(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
-    ok(
+    let released = ok(
         &w,
         &verifier,
         &decide,
         json!({"outcome": "release", "quantity": 11}),
     )
     .await;
+    assert_eq!(released["decided_by_name"], "Vic Verifier", "{released}");
     ok(
         &w,
         &verifier,
@@ -225,6 +319,15 @@ async fn from_a_new_supplier_to_stock_in_search(pool: PgPool) {
     );
     let (_, line) = get(&w, &clerk, &receipt_path).await;
     assert_eq!(line["lines"][0]["undecided_base_quantity"], 0, "{line}");
+    named_receipt(&line);
+    let (_, decisions) = get(&w, &clerk, &format!("{receipt_path}/decisions")).await;
+    let deciders: Vec<&Value> = decisions["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|d| &d["decided_by_name"])
+        .collect();
+    assert_eq!(deciders, [&json!("Vic Verifier"), &json!("Vic Verifier")]);
 
     // 8. The auditor sees who did what to the receipt: the clerk posted it and someone else
     //    released and held it.
@@ -266,4 +369,50 @@ async fn from_a_new_supplier_to_stock_in_search(pool: PgPool) {
         by("inventory.quality.held")
     );
     assert!(poster.is_disjoint(&by("inventory.quality.released")));
+
+    // Names never cross organizations: another organization's store names none of these,
+    // and someone who is only a member elsewhere is not named here.
+    let outsider = w
+        .named_user_in(
+            &w.other_org,
+            "outsider@example.test",
+            "Otto Outsider",
+            &["auditor"],
+            &[],
+        )
+        .await;
+    let request = NameRequest {
+        users: [buyer.user_id(&w.app).await].into(),
+        skus: [SkuId::from_uuid(uuid_of(&sku))].into(),
+        suppliers: [SupplierId::from_uuid(uuid_of(&supplier))].into(),
+        locations: [LocationId::from_uuid(uuid_of(&store))].into(),
+        orders: [PurchaseOrderId::from_uuid(uuid_of(&order))].into(),
+    };
+    let here = w.directory.names(w.org.id, &request).await.expect("names");
+    let counts = |n: &medina_application::ports::names::Names| {
+        [
+            n.users.len(),
+            n.skus.len(),
+            n.suppliers.len(),
+            n.locations.len(),
+            n.orders.len(),
+        ]
+    };
+    assert_eq!(counts(&here), [1; 5]);
+    let elsewhere = w
+        .directory
+        .names(w.other_org.id, &request)
+        .await
+        .expect("names");
+    assert_eq!(counts(&elsewhere), [0; 5]);
+    let stranger = NameRequest {
+        users: [
+            outsider.user_id(&w.app).await,
+            UserId::from_uuid(uuid::Uuid::now_v7()),
+        ]
+        .into(),
+        ..NameRequest::default()
+    };
+    let named = w.directory.names(w.org.id, &stranger).await.expect("names");
+    assert!(named.users.is_empty(), "{named:?}");
 }

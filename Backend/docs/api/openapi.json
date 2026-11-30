@@ -6657,15 +6657,23 @@
           "id",
           "number",
           "purchase_order_id",
+          "purchase_order_number",
+          "supplier_id",
+          "supplier_code",
+          "supplier_name",
           "branch_id",
           "location_id",
+          "location_code",
+          "location_name",
           "supplier_document",
           "received_on",
           "status",
           "lines",
           "created_by",
+          "created_by_name",
           "created_at",
           "updated_by",
+          "updated_by_name",
           "updated_at",
           "version"
         ],
@@ -6683,6 +6691,9 @@
             "type": "string",
             "format": "uuid"
           },
+          "created_by_name": {
+            "type": "string"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -6693,9 +6704,15 @@
               "$ref": "#/components/schemas/ReceiptLineDto"
             }
           },
+          "location_code": {
+            "type": "string"
+          },
           "location_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "location_name": {
+            "type": "string"
           },
           "notes": {
             "type": [
@@ -6722,6 +6739,13 @@
             ],
             "format": "uuid"
           },
+          "posted_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display names of the people in the `*_by` fields."
+          },
           "posting_id": {
             "type": [
               "string",
@@ -6734,13 +6758,28 @@
             "type": "string",
             "format": "uuid"
           },
+          "purchase_order_number": {
+            "type": "integer",
+            "format": "int64"
+          },
           "received_on": {
             "type": "string"
           },
           "status": {
             "$ref": "#/components/schemas/ReceiptStatusDto"
           },
+          "supplier_code": {
+            "type": "string"
+          },
           "supplier_document": {
+            "type": "string"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The order's supplier."
+          },
+          "supplier_name": {
             "type": "string"
           },
           "updated_at": {
@@ -6750,6 +6789,9 @@
           "updated_by": {
             "type": "string",
             "format": "uuid"
+          },
+          "updated_by_name": {
+            "type": "string"
           },
           "version": {
             "type": "integer",
@@ -8214,12 +8256,16 @@
           "id",
           "number",
           "supplier_id",
+          "supplier_code",
+          "supplier_name",
           "branch_id",
           "status",
           "lines",
           "created_by",
+          "created_by_name",
           "created_at",
           "updated_by",
+          "updated_by_name",
           "updated_at",
           "version"
         ],
@@ -8238,6 +8284,12 @@
             ],
             "format": "uuid"
           },
+          "approved_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "branch_id": {
             "type": "string",
             "format": "uuid",
@@ -8250,6 +8302,10 @@
           "created_by": {
             "type": "string",
             "format": "uuid"
+          },
+          "created_by_name": {
+            "type": "string",
+            "description": "Display names of the people in the `*_by` fields."
           },
           "end_reason": {
             "type": [
@@ -8271,6 +8327,12 @@
             ],
             "format": "uuid",
             "description": "Who cancelled or closed it, and why."
+          },
+          "ended_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "expected_on": {
             "type": [
@@ -8311,6 +8373,12 @@
               "null"
             ],
             "format": "uuid"
+          },
+          "issued_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "lines": {
             "type": "array",
@@ -8353,9 +8421,21 @@
             ],
             "format": "uuid"
           },
+          "submitted_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplier_code": {
+            "type": "string"
+          },
           "supplier_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "supplier_name": {
+            "type": "string"
           },
           "total": {
             "type": [
@@ -8373,6 +8453,9 @@
             "type": "string",
             "format": "uuid"
           },
+          "updated_by_name": {
+            "type": "string"
+          },
           "version": {
             "type": "integer",
             "format": "int32",
@@ -8385,6 +8468,8 @@
         "required": [
           "line_no",
           "sku_id",
+          "stock_code",
+          "sku_label",
           "supplier_item_id",
           "sku_uom_id",
           "unit_code",
@@ -8451,10 +8536,19 @@
             "type": "string",
             "format": "uuid"
           },
+          "sku_label": {
+            "type": "string",
+            "description": "The SKU's catalogue label."
+          },
           "sku_uom_id": {
             "type": "string",
             "format": "uuid",
             "description": "The unit version the line was written with."
+          },
+          "stock_code": {
+            "type": "string",
+            "description": "The SKU's stock code.",
+            "example": "SKU-000004"
           },
           "supplier_item_id": {
             "type": "string",
@@ -8602,6 +8696,7 @@
           "base_quantity",
           "posting_id",
           "decided_by",
+          "decided_by_name",
           "decided_at"
         ],
         "properties": {
@@ -8624,6 +8719,9 @@
           "decided_by": {
             "type": "string",
             "format": "uuid"
+          },
+          "decided_by_name": {
+            "type": "string"
           },
           "goods_receipt_id": {
             "type": "string",
@@ -8755,6 +8853,8 @@
           "line_no",
           "order_line_no",
           "sku_id",
+          "stock_code",
+          "sku_label",
           "unit_code",
           "quantity",
           "bonus_quantity",
@@ -8826,6 +8926,13 @@
           "sku_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string",
+            "example": "SKU-000004"
           },
           "undecided_base_quantity": {
             "type": "integer",
@@ -10191,6 +10298,8 @@
           "id",
           "supplier_id",
           "sku_id",
+          "stock_code",
+          "sku_label",
           "unit_code",
           "preferred",
           "active",
@@ -10216,6 +10325,13 @@
           "sku_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string",
+            "example": "SKU-000004"
           },
           "supplier_id": {
             "type": "string",

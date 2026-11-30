@@ -1,5 +1,6 @@
 //! Purchase order shapes (increment 7.2, ADR 0013).
 
+use medina_application::ports::names::Names;
 use medina_application::ports::procurement::{PurchaseOrder, PurchaseOrderLine};
 use medina_application::purchase_orders::{LineInput, OrderEdit, OrderInput, StepInput};
 use medina_domain::procurement::order::{IssueMethod, OrderAction, PurchaseOrderStatus};
@@ -239,6 +240,11 @@ impl From<&OrderStepRequest> for StepInput {
 pub struct PurchaseOrderLineDto {
     pub line_no: i16,
     pub sku_id: Uuid,
+    /// The SKU's stock code.
+    #[schema(example = "SKU-000004")]
+    pub stock_code: String,
+    /// The SKU's catalogue label.
+    pub sku_label: String,
     pub supplier_item_id: Uuid,
     /// The unit version the line was written with.
     pub sku_uom_id: Uuid,
@@ -264,9 +270,12 @@ pub struct PurchaseOrderLineDto {
     pub bonus_quantity: i64,
 }
 
-impl From<PurchaseOrderLine> for PurchaseOrderLineDto {
-    fn from(l: PurchaseOrderLine) -> Self {
+impl PurchaseOrderLineDto {
+    fn named(l: PurchaseOrderLine, names: &Names) -> Self {
+        let (stock_code, sku_label) = names.sku(l.sku_id);
         Self {
+            stock_code,
+            sku_label,
             outstanding_quantity: l.outstanding(),
             line_total: l
                 .unit_price
@@ -294,6 +303,8 @@ pub struct PurchaseOrderDto {
     /// Per organization, from 1, without gaps.
     pub number: i64,
     pub supplier_id: Uuid,
+    pub supplier_code: String,
+    pub supplier_name: String,
     /// The receiving site.
     pub branch_id: Uuid,
     pub status: PurchaseOrderStatusDto,
@@ -304,15 +315,20 @@ pub struct PurchaseOrderDto {
     #[schema(example = "12505.00")]
     pub total: Option<String>,
     pub created_by: Uuid,
+    /// Display names of the people in the `*_by` fields.
+    pub created_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     pub updated_by: Uuid,
+    pub updated_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
     pub submitted_by: Option<Uuid>,
+    pub submitted_by_name: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub submitted_at: Option<OffsetDateTime>,
     pub approved_by: Option<Uuid>,
+    pub approved_by_name: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub approved_at: Option<OffsetDateTime>,
     /// Why the approver last sent it back to draft.
@@ -320,10 +336,12 @@ pub struct PurchaseOrderDto {
     pub issue_method: Option<IssueMethodDto>,
     pub issue_reference: Option<String>,
     pub issued_by: Option<Uuid>,
+    pub issued_by_name: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub issued_at: Option<OffsetDateTime>,
     /// Who cancelled or closed it, and why.
     pub ended_by: Option<Uuid>,
+    pub ended_by_name: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub ended_at: Option<OffsetDateTime>,
     pub end_reason: Option<String>,
@@ -331,8 +349,9 @@ pub struct PurchaseOrderDto {
     pub version: i32,
 }
 
-impl From<PurchaseOrder> for PurchaseOrderDto {
-    fn from(o: PurchaseOrder) -> Self {
+impl PurchaseOrderDto {
+    /// `names` from `medina_application::names::for_orders`.
+    pub fn named(o: PurchaseOrder, names: &Names) -> Self {
         let total = o
             .lines
             .iter()
@@ -340,30 +359,43 @@ impl From<PurchaseOrder> for PurchaseOrderDto {
             .sum::<Option<Decimal>>()
             .filter(|_| !o.lines.is_empty())
             .map(|t| format!("{t:.2}"));
+        let supplier = names.supplier(o.supplier_id);
         Self {
             id: o.id.as_uuid(),
             number: o.number,
             supplier_id: o.supplier_id.as_uuid(),
+            supplier_code: supplier.code,
+            supplier_name: supplier.name,
             branch_id: o.branch_id.as_uuid(),
             status: o.status.into(),
             expected_on: o.expected_on.map(|d| d.to_string()),
             notes: o.notes,
-            lines: o.lines.into_iter().map(Into::into).collect(),
+            lines: o
+                .lines
+                .into_iter()
+                .map(|l| PurchaseOrderLineDto::named(l, names))
+                .collect(),
             total,
             created_by: o.created_by.as_uuid(),
+            created_by_name: names.user(o.created_by),
             created_at: o.created_at,
             updated_by: o.updated_by.as_uuid(),
+            updated_by_name: names.user(o.updated_by),
             updated_at: o.updated_at,
             submitted_by: o.submitted_by.map(|u| u.as_uuid()),
+            submitted_by_name: names.user_opt(o.submitted_by),
             submitted_at: o.submitted_at,
             approved_by: o.approved_by.map(|u| u.as_uuid()),
+            approved_by_name: names.user_opt(o.approved_by),
             approved_at: o.approved_at,
             return_comment: o.return_comment,
             issue_method: o.issue_method.map(Into::into),
             issue_reference: o.issue_reference,
             issued_by: o.issued_by.map(|u| u.as_uuid()),
+            issued_by_name: names.user_opt(o.issued_by),
             issued_at: o.issued_at,
             ended_by: o.ended_by.map(|u| u.as_uuid()),
+            ended_by_name: names.user_opt(o.ended_by),
             ended_at: o.ended_at,
             end_reason: o.end_reason,
             version: o.version,

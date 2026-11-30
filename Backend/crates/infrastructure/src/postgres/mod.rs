@@ -6,6 +6,7 @@ mod identity;
 mod imports;
 mod inventory;
 pub mod jobs;
+mod names;
 mod organization;
 mod procurement;
 mod purchase_orders;

@@ -5,7 +5,9 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use medina_application::context::Page;
-use medina_application::ports::procurement::OrderFilter;
+use medina_application::identity::Principal;
+use medina_application::names;
+use medina_application::ports::procurement::{OrderFilter, PurchaseOrder};
 use medina_application::purchase_orders::{self, OrderEdit, OrderInput, StepInput};
 use medina_domain::procurement::order::OrderAction;
 use medina_domain::shared::ids::{BranchId, PurchaseOrderId, SupplierId};
@@ -20,6 +22,19 @@ use crate::dto::purchase_orders::{
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
+
+/// One order as returned, with the names it points at.
+async fn named(
+    state: &AppState,
+    ctx: &RequestContext,
+    p: &Principal,
+    order: PurchaseOrder,
+) -> Result<PurchaseOrderDto, ApiError> {
+    let names = names::for_orders(&state.directory, p, std::slice::from_ref(&order))
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(PurchaseOrderDto::named(order, &names))
+}
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -57,8 +72,15 @@ pub async fn list(
     let result = purchase_orders::list_orders(&state.directory, &p, &filter, page)
         .await
         .map_err(|e| ctx.err(e))?;
+    let names = names::for_orders(&state.directory, &p, &result.items)
+        .await
+        .map_err(|e| ctx.err(e))?;
     Ok(Json(PurchaseOrderPage {
-        items: result.items.into_iter().map(Into::into).collect(),
+        items: result
+            .items
+            .into_iter()
+            .map(|o| PurchaseOrderDto::named(o, &names))
+            .collect(),
         next_cursor: result.next_cursor,
     }))
 }
@@ -99,7 +121,10 @@ pub async fn create(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    Ok((StatusCode::CREATED, Json(order.into())))
+    Ok((
+        StatusCode::CREATED,
+        Json(named(&state, &ctx, &p, order).await?),
+    ))
 }
 
 /// One order with its lines. Requires `procurement.po.read`.
@@ -119,7 +144,7 @@ pub async fn get(
     let order = purchase_orders::get_order(&state.directory, &p, PurchaseOrderId::from_uuid(id))
         .await
         .map_err(|e| ctx.err(e))?;
-    Ok(Json(order.into()))
+    Ok(Json(named(&state, &ctx, &p, order).await?))
 }
 
 /// Edits a draft: expected date, notes, or every line. Requires `procurement.po.draft`.
@@ -150,7 +175,7 @@ pub async fn update(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    Ok(Json(order.into()))
+    Ok(Json(named(&state, &ctx, &p, order).await?))
 }
 
 /// Takes a lifecycle step. Requires an `Idempotency-Key`; `approve` and `return` need
@@ -192,5 +217,5 @@ pub async fn step(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    Ok(Json(order.into()))
+    Ok(Json(named(&state, &ctx, &p, order).await?))
 }

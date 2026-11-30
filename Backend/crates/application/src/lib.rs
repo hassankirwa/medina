@@ -10,6 +10,7 @@ pub mod identity;
 pub mod imports;
 pub mod inventory;
 pub mod jobs;
+pub mod names;
 pub mod organization;
 pub mod ports;
 pub mod procurement;

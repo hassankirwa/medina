@@ -372,12 +372,25 @@ impl World {
         roles: &[&str],
         branches: &[BranchId],
     ) -> TestUser {
+        self.named_user_in(org, email, "Test User", roles, branches)
+            .await
+    }
+
+    /// A user in `org` with a display name of their own, for tests that check who did what.
+    pub async fn named_user_in(
+        &self,
+        org: &Organization,
+        email: &str,
+        display_name: &str,
+        roles: &[&str],
+        branches: &[BranchId],
+    ) -> TestUser {
         let access = AccessInput {
             roles: roles.iter().map(|r| (*r).to_owned()).collect(),
             all_branches: false,
             branch_ids: branches.to_vec(),
         };
-        members::invite_member(&self.directory, &meta(org), email, "Test User", &access)
+        members::invite_member(&self.directory, &meta(org), email, display_name, &access)
             .await
             .expect("invite");
         TestUser::new(email)

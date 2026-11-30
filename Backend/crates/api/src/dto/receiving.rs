@@ -1,5 +1,6 @@
 //! Goods receipt shapes (increment 7.3, ADR 0013), with quality decisions (7.4).
 
+use medina_application::ports::names::Names;
 use medina_application::ports::receiving::{GoodsReceipt, QualityDecision, ReceiptLine};
 use medina_application::receiving::{QualityInput, ReceiptEdit, ReceiptInput, ReceiptLineInput};
 use medina_domain::inventory::ExpiryPrecision;
@@ -147,6 +148,9 @@ pub struct ReceiptLineDto {
     pub line_no: i16,
     pub order_line_no: i16,
     pub sku_id: Uuid,
+    #[schema(example = "SKU-000004")]
+    pub stock_code: String,
+    pub sku_label: String,
     /// The order line's unit.
     pub unit_code: String,
     pub quantity: i64,
@@ -170,10 +174,13 @@ pub struct ReceiptLineDto {
     pub undecided_base_quantity: i64,
 }
 
-impl From<ReceiptLine> for ReceiptLineDto {
-    fn from(l: ReceiptLine) -> Self {
+impl ReceiptLineDto {
+    fn named(l: ReceiptLine, names: &Names) -> Self {
         let undecided = l.undecided_base_quantity();
+        let (stock_code, sku_label) = names.sku(l.sku_id);
         Self {
+            stock_code,
+            sku_label,
             line_no: l.line_no,
             order_line_no: l.order_line_no,
             sku_id: l.sku_id.as_uuid(),
@@ -203,9 +210,16 @@ pub struct GoodsReceiptDto {
     /// Per organization, from 1, without gaps.
     pub number: i64,
     pub purchase_order_id: Uuid,
+    pub purchase_order_number: i64,
+    /// The order's supplier.
+    pub supplier_id: Uuid,
+    pub supplier_code: String,
+    pub supplier_name: String,
     /// The order's receiving site.
     pub branch_id: Uuid,
     pub location_id: Uuid,
+    pub location_code: String,
+    pub location_name: String,
     pub supplier_document: String,
     pub received_on: String,
     pub notes: Option<String>,
@@ -214,37 +228,61 @@ pub struct GoodsReceiptDto {
     /// The ledger posting that put the goods into quarantine.
     pub posting_id: Option<Uuid>,
     pub posted_by: Option<Uuid>,
+    /// Display names of the people in the `*_by` fields.
+    pub posted_by_name: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub posted_at: Option<OffsetDateTime>,
     pub created_by: Uuid,
+    pub created_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     pub updated_by: Uuid,
+    pub updated_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
     /// Send back as `expected_version` when editing.
     pub version: i32,
 }
 
-impl From<GoodsReceipt> for GoodsReceiptDto {
-    fn from(r: GoodsReceipt) -> Self {
+impl GoodsReceiptDto {
+    /// `names` from `medina_application::names::for_receipts`.
+    pub fn named(r: GoodsReceipt, names: &Names) -> Self {
+        let order = names.order(r.purchase_order_id).cloned();
+        let supplier = order
+            .as_ref()
+            .map(|o| names.supplier(o.supplier_id))
+            .unwrap_or_default();
+        let location = names.location(r.location_id);
         Self {
             id: r.id.as_uuid(),
             number: r.number,
             purchase_order_id: r.purchase_order_id.as_uuid(),
+            purchase_order_number: order.as_ref().map_or(0, |o| o.number),
+            supplier_id: order.map_or(Uuid::nil(), |o| o.supplier_id.as_uuid()),
+            supplier_code: supplier.code,
+            supplier_name: supplier.name,
             branch_id: r.branch_id.as_uuid(),
             location_id: r.location_id.as_uuid(),
+            location_code: location.code,
+            location_name: location.name,
             supplier_document: r.supplier_document,
             received_on: r.received_on.to_string(),
             notes: r.notes,
             status: r.status.into(),
-            lines: r.lines.into_iter().map(Into::into).collect(),
+            lines: r
+                .lines
+                .into_iter()
+                .map(|l| ReceiptLineDto::named(l, names))
+                .collect(),
             posting_id: r.posting_id.map(|p| p.as_uuid()),
             posted_by: r.posted_by.map(|u| u.as_uuid()),
+            posted_by_name: names.user_opt(r.posted_by),
             posted_at: r.posted_at,
             created_by: r.created_by.as_uuid(),
+            created_by_name: names.user(r.created_by),
             created_at: r.created_at,
             updated_by: r.updated_by.as_uuid(),
+            updated_by_name: names.user(r.updated_by),
             updated_at: r.updated_at,
             version: r.version,
         }
@@ -341,13 +379,16 @@ pub struct QualityDecisionDto {
     /// The ledger bucket move.
     pub posting_id: Uuid,
     pub decided_by: Uuid,
+    pub decided_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub decided_at: OffsetDateTime,
 }
 
-impl From<QualityDecision> for QualityDecisionDto {
-    fn from(d: QualityDecision) -> Self {
+impl QualityDecisionDto {
+    /// `names` from `medina_application::names::for_decisions`.
+    pub fn named(d: QualityDecision, names: &Names) -> Self {
         Self {
+            decided_by_name: names.user(d.decided_by),
             id: d.id.as_uuid(),
             goods_receipt_id: d.goods_receipt_id.as_uuid(),
             receipt_line_no: d.receipt_line_no,

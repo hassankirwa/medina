@@ -26,6 +26,7 @@ Procurement keeps suppliers and what each sells, in which pack. A procurement of
 | 7.3 | Goods receipts: posting the ledger inside a document's transaction; draft, post to quarantine, partial and bonus receipt, no over-receipt, races and retries; API | done 2026-11-26 |
 | 7.4 | Quality release and hold (bucket moves) with separation from the receiver; API | done 2026-11-26 |
 | 7.5 | Prototype walkthrough: synthetic seed and one end-to-end test from supplier to stock in search | done 2026-11-27 |
+| 7.6 | Names in procurement responses, for the procurement screens: people, supplier, SKU, order and location next to each ID (no schema change) | done 2026-11-30 |
 
 ## Gate (core)
 

@@ -1757,11 +1757,14 @@ export interface components {
       created_at: string;
       /** Format: uuid */
       created_by: string;
+      created_by_name: string;
       /** Format: uuid */
       id: string;
       lines: components["schemas"]["ReceiptLineDto"][];
+      location_code: string;
       /** Format: uuid */
       location_id: string;
+      location_name: string;
       notes?: string | null;
       /**
        * Format: int64
@@ -1772,6 +1775,8 @@ export interface components {
       posted_at?: string | null;
       /** Format: uuid */
       posted_by?: string | null;
+      /** @description Display names of the people in the `*_by` fields. */
+      posted_by_name?: string | null;
       /**
        * Format: uuid
        * @description The ledger posting that put the goods into quarantine.
@@ -1779,13 +1784,23 @@ export interface components {
       posting_id?: string | null;
       /** Format: uuid */
       purchase_order_id: string;
+      /** Format: int64 */
+      purchase_order_number: number;
       received_on: string;
       status: components["schemas"]["ReceiptStatusDto"];
+      supplier_code: string;
       supplier_document: string;
+      /**
+       * Format: uuid
+       * @description The order's supplier.
+       */
+      supplier_id: string;
+      supplier_name: string;
       /** Format: date-time */
       updated_at: string;
       /** Format: uuid */
       updated_by: string;
+      updated_by_name: string;
       /**
        * Format: int32
        * @description Send back as `expected_version` when editing.
@@ -2358,6 +2373,7 @@ export interface components {
       approved_at?: string | null;
       /** Format: uuid */
       approved_by?: string | null;
+      approved_by_name?: string | null;
       /**
        * Format: uuid
        * @description The receiving site.
@@ -2367,6 +2383,8 @@ export interface components {
       created_at: string;
       /** Format: uuid */
       created_by: string;
+      /** @description Display names of the people in the `*_by` fields. */
+      created_by_name: string;
       end_reason?: string | null;
       /** Format: date-time */
       ended_at?: string | null;
@@ -2375,6 +2393,7 @@ export interface components {
        * @description Who cancelled or closed it, and why.
        */
       ended_by?: string | null;
+      ended_by_name?: string | null;
       expected_on?: string | null;
       /** Format: uuid */
       id: string;
@@ -2384,6 +2403,7 @@ export interface components {
       issued_at?: string | null;
       /** Format: uuid */
       issued_by?: string | null;
+      issued_by_name?: string | null;
       lines: components["schemas"]["PurchaseOrderLineDto"][];
       notes?: string | null;
       /**
@@ -2398,8 +2418,11 @@ export interface components {
       submitted_at?: string | null;
       /** Format: uuid */
       submitted_by?: string | null;
+      submitted_by_name?: string | null;
+      supplier_code: string;
       /** Format: uuid */
       supplier_id: string;
+      supplier_name: string;
       /**
        * @description Sum of the line totals, KES, when every line has a price.
        * @example 12505.00
@@ -2409,6 +2432,7 @@ export interface components {
       updated_at: string;
       /** Format: uuid */
       updated_by: string;
+      updated_by_name: string;
       /**
        * Format: int32
        * @description Send back as `expected_version` when editing.
@@ -2456,11 +2480,18 @@ export interface components {
       received_quantity: number;
       /** Format: uuid */
       sku_id: string;
+      /** @description The SKU's catalogue label. */
+      sku_label: string;
       /**
        * Format: uuid
        * @description The unit version the line was written with.
        */
       sku_uom_id: string;
+      /**
+       * @description The SKU's stock code.
+       * @example SKU-000004
+       */
+      stock_code: string;
       /** Format: uuid */
       supplier_item_id: string;
       unit_code: string;
@@ -2530,6 +2561,7 @@ export interface components {
       decided_at: string;
       /** Format: uuid */
       decided_by: string;
+      decided_by_name: string;
       /** Format: uuid */
       goods_receipt_id: string;
       /** Format: uuid */
@@ -2618,6 +2650,9 @@ export interface components {
       released_base_quantity: number;
       /** Format: uuid */
       sku_id: string;
+      sku_label: string;
+      /** @example SKU-000004 */
+      stock_code: string;
       /**
        * Format: int64
        * @description Still in quarantine from this line, waiting for a release or hold.
@@ -3285,6 +3320,9 @@ export interface components {
       preferred: boolean;
       /** Format: uuid */
       sku_id: string;
+      sku_label: string;
+      /** @example SKU-000004 */
+      stock_code: string;
       /** Format: uuid */
       supplier_id: string;
       supplier_item_code?: string | null;

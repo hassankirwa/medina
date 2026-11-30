@@ -90,6 +90,12 @@ Dummy suppliers carry `synthetic = true`. A development seed (not a migration) c
 - The names come from one batched lookup per response (`application::names`, port `NameStore`), made after the use case has read the records with the caller's permission. Only IDs in those records are named, so a buyer sees who approved their order without needing `identity.user.read`; the display name is what the audit trail already shows to readers of the record.
 - Every lookup is scoped to the organization; a user is named only as a member of it. A record a record points at always exists (foreign keys), so a missing name is an internal error, never a blank.
 
+## Implementation notes (step 7.7, 2026-11-30)
+
+- `GET /suppliers?q=` finds suppliers with a word of their code or name starting with the typed text; `GET /purchase-orders?q=` finds orders by number (exactly) or by a word of their supplier's code or name. Both combine with the other filters and paging.
+- The text is checked and compared as on catalogue lists (`catalogue::list_text`, `catalogue_search_text` on both sides): trimmed, at most 100 characters, at least one letter or digit, case and punctuation ignored, a match starts a word. Pickers behave the same across the app.
+- No index: the lists are small (tens of suppliers, hundreds of orders). An expression index can be added if they grow.
+
 ## Consequences
 
 - Stock enters through one audited path: approved order → receipt in quarantine → release by a second person → available and visible in search (ADR 0012 step 3.4).

@@ -43,6 +43,10 @@ pub struct OrderQuery {
     pub supplier_id: Option<Uuid>,
     /// The receiving site.
     pub branch_id: Option<Uuid>,
+    /// Typed text: the order number (`12`), or a word starting the supplier's code or
+    /// name, ignoring case and punctuation. At most 100 characters, with a letter or
+    /// digit; blank means no filter.
+    pub q: Option<String>,
     /// 1-200, default 50.
     pub limit: Option<u32>,
     /// `next_cursor` from the previous page.
@@ -68,6 +72,7 @@ pub async fn list(
         status: q.status.map(Into::into),
         supplier: q.supplier_id.map(SupplierId::from_uuid),
         branch: q.branch_id.map(BranchId::from_uuid),
+        text: q.q,
     };
     let result = purchase_orders::list_orders(&state.directory, &p, &filter, page)
         .await

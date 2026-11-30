@@ -72,6 +72,9 @@ impl SupplierChanges {
 pub struct SupplierFilter {
     pub active: Option<bool>,
     pub blocked: Option<bool>,
+    /// Typed text, checked by the application: suppliers whose code or name has a word
+    /// starting with it, in search form.
+    pub text: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -311,6 +314,9 @@ pub struct OrderFilter {
     pub status: Option<PurchaseOrderStatus>,
     pub supplier: Option<SupplierId>,
     pub branch: Option<BranchId>,
+    /// Typed text, checked by the application: the order number, or a word starting the
+    /// supplier's code or name, in search form.
+    pub text: Option<String>,
 }
 
 pub trait PurchaseOrderStore: Send + Sync {

@@ -39,13 +39,18 @@ async fn named_item(
 pub struct SupplierQuery {
     pub active: Option<bool>,
     pub blocked: Option<bool>,
+    /// Typed text, for pickers: suppliers whose code or name has a word starting with it,
+    /// ignoring case and punctuation (`syn sup` finds `SYN-SUP-01`). At most 100
+    /// characters, with a letter or digit; blank means no filter.
+    pub q: Option<String>,
     /// 1-200, default 50.
     pub limit: Option<u32>,
     /// `next_cursor` from the previous page.
     pub after: Option<Uuid>,
 }
 
-/// Suppliers by code. Requires `procurement.supplier.manage` or `procurement.po.read`.
+/// Suppliers by code, optionally filtered by status or typed text. Requires
+/// `procurement.supplier.manage` or `procurement.po.read`.
 #[utoipa::path(get, path = "/api/v1/suppliers", operation_id = "list_suppliers", tag = "procurement", security(("bearer" = [])),
     params(SupplierQuery),
     responses(
@@ -63,6 +68,7 @@ pub async fn list(
     let filter = SupplierFilter {
         active: q.active,
         blocked: q.blocked,
+        text: q.q,
     };
     let result = procurement::list_suppliers(&state.directory, &p, &filter, page)
         .await

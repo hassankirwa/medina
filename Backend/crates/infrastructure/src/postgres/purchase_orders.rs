@@ -658,6 +658,12 @@ impl PurchaseOrderStore for PgDirectory {
                AND ($5::uuid IS NULL
                     OR number < (SELECT number FROM purchase_orders
                                  WHERE organization_id = $1 AND id = $5))
+               AND ($7::text IS NULL
+                    OR number::text = $7
+                    OR EXISTS (SELECT 1 FROM suppliers s
+                               WHERE s.id = purchase_orders.supplier_id
+                                 AND (' ' || catalogue_search_text(s.code || ' ' || s.name))
+                                     LIKE '% ' || catalogue_search_text($7) || '%'))
              ORDER BY number DESC LIMIT $6"
         )))
         .bind(organization.as_uuid())
@@ -666,6 +672,7 @@ impl PurchaseOrderStore for PgDirectory {
         .bind(filter.branch.map(|b| b.as_uuid()))
         .bind(page.after)
         .bind(i64::from(page.limit) + 1)
+        .bind(filter.text.as_deref())
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;

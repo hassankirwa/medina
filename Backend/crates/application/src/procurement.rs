@@ -11,6 +11,7 @@ use medina_domain::procurement::{
 };
 use medina_domain::shared::ids::{SkuId, SupplierId, SupplierItemId};
 
+use crate::catalogue::list_text;
 use crate::context::{IdempotencyKey, Page, Paged};
 use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
@@ -236,8 +237,12 @@ pub async fn list_suppliers<S: ProcurementStore>(
     page: Page,
 ) -> AppResult<Paged<Supplier>> {
     require_read(principal)?;
+    let filter = SupplierFilter {
+        text: list_text(filter.text.as_deref())?.map(str::to_owned),
+        ..filter.clone()
+    };
     store
-        .list_suppliers(principal.organization_id(), filter, page)
+        .list_suppliers(principal.organization_id(), &filter, page)
         .await
 }
 

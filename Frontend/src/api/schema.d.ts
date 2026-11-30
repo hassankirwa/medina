@@ -820,7 +820,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Suppliers by code. Requires `procurement.supplier.manage` or `procurement.po.read`. */
+    /**
+     * Suppliers by code, optionally filtered by status or typed text. Requires
+     *     `procurement.supplier.manage` or `procurement.po.read`.
+     */
     get: operations["list_suppliers"];
     put?: never;
     /** Adds a supplier. Requires `procurement.supplier.manage` and an `Idempotency-Key`. */
@@ -5514,6 +5517,12 @@ export interface operations {
         supplier_id?: string;
         /** @description The receiving site. */
         branch_id?: string;
+        /**
+         * @description Typed text: the order number (`12`), or a word starting the supplier's code or
+         *     name, ignoring case and punctuation. At most 100 characters, with a letter or
+         *     digit; blank means no filter.
+         */
+        q?: string;
         /** @description 1-200, default 50. */
         limit?: number;
         /** @description `next_cursor` from the previous page. */
@@ -5893,6 +5902,12 @@ export interface operations {
       query?: {
         active?: boolean;
         blocked?: boolean;
+        /**
+         * @description Typed text, for pickers: suppliers whose code or name has a word starting with it,
+         *     ignoring case and punctuation (`syn sup` finds `SYN-SUP-01`). At most 100
+         *     characters, with a letter or digit; blank means no filter.
+         */
+        q?: string;
         /** @description 1-200, default 50. */
         limit?: number;
         /** @description `next_cursor` from the previous page. */

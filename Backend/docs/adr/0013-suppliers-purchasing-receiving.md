@@ -84,6 +84,12 @@ Dummy suppliers carry `synthetic = true`. A development seed (not a migration) c
 - `medina dev seed` (development only) adds the same story as synthetic data, with orders left in each state the demo shows. It acts as the dev users through `identity::act_as_member`, which gives a member their roles' permissions at their branches without a token. Only the operator CLI calls it; the API still authenticates every request.
 - The seed uses fixed idempotency keys, so a second run replays every step and creates nothing. All of its names are invented and marked; it uses no knowledge-base data.
 
+## Implementation notes (step 7.6, 2026-11-30)
+
+- Procurement responses name what their IDs point at, for the procurement screens: suppliers' items and order lines give the SKU's stock code and label; orders give the supplier's code and name; receipts give the order number, the order's supplier and the location; every `*_by` field has a `*_by_name` with the person's display name. The IDs stay, so existing clients keep working.
+- The names come from one batched lookup per response (`application::names`, port `NameStore`), made after the use case has read the records with the caller's permission. Only IDs in those records are named, so a buyer sees who approved their order without needing `identity.user.read`; the display name is what the audit trail already shows to readers of the record.
+- Every lookup is scoped to the organization; a user is named only as a member of it. A record a record points at always exists (foreign keys), so a missing name is an internal error, never a blank.
+
 ## Consequences
 
 - Stock enters through one audited path: approved order → receipt in quarantine → release by a second person → available and visible in search (ADR 0012 step 3.4).

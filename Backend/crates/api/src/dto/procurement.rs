@@ -1,5 +1,6 @@
 //! Supplier shapes (increment 7, ADR 0013).
 
+use medina_application::ports::names::Names;
 use medina_application::ports::procurement::{Supplier, SupplierItem};
 use medina_application::procurement::{ContactInput, ItemInput, SupplierEdit, SupplierInput};
 use medina_domain::procurement::Contact;
@@ -199,6 +200,9 @@ pub struct SupplierItemDto {
     pub id: Uuid,
     pub supplier_id: Uuid,
     pub sku_id: Uuid,
+    #[schema(example = "SKU-000004")]
+    pub stock_code: String,
+    pub sku_label: String,
     pub unit_code: String,
     pub supplier_item_code: Option<String>,
     pub preferred: bool,
@@ -210,9 +214,13 @@ pub struct SupplierItemDto {
     pub updated_at: OffsetDateTime,
 }
 
-impl From<SupplierItem> for SupplierItemDto {
-    fn from(i: SupplierItem) -> Self {
+impl SupplierItemDto {
+    /// `names` from `medina_application::names::for_supplier_items`.
+    pub fn named(i: SupplierItem, names: &Names) -> Self {
+        let (stock_code, sku_label) = names.sku(i.sku_id);
         Self {
+            stock_code,
+            sku_label,
             id: i.id.as_uuid(),
             supplier_id: i.supplier_id.as_uuid(),
             sku_id: i.sku_id.as_uuid(),

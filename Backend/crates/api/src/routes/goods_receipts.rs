@@ -5,7 +5,9 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use medina_application::context::Page;
-use medina_application::ports::receiving::ReceiptFilter;
+use medina_application::identity::Principal;
+use medina_application::names;
+use medina_application::ports::receiving::{GoodsReceipt, ReceiptFilter};
 use medina_application::receiving::{self, QualityInput, ReceiptEdit, ReceiptInput};
 use medina_domain::shared::ids::{BranchId, GoodsReceiptId, PurchaseOrderId};
 use serde::{Deserialize, Serialize};
@@ -19,6 +21,19 @@ use crate::dto::receiving::{
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
+
+/// One receipt as returned, with the names it points at.
+async fn named(
+    state: &AppState,
+    ctx: &RequestContext,
+    p: &Principal,
+    receipt: GoodsReceipt,
+) -> Result<GoodsReceiptDto, ApiError> {
+    let names = names::for_receipts(&state.directory, p, std::slice::from_ref(&receipt))
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(GoodsReceiptDto::named(receipt, &names))
+}
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -60,8 +75,15 @@ pub async fn list(
     let result = receiving::list_receipts(&state.directory, &p, &filter, page)
         .await
         .map_err(|e| ctx.err(e))?;
+    let names = names::for_receipts(&state.directory, &p, &result.items)
+        .await
+        .map_err(|e| ctx.err(e))?;
     Ok(Json(GoodsReceiptPage {
-        items: result.items.into_iter().map(Into::into).collect(),
+        items: result
+            .items
+            .into_iter()
+            .map(|r| GoodsReceiptDto::named(r, &names))
+            .collect(),
         next_cursor: result.next_cursor,
     }))
 }
@@ -95,7 +117,10 @@ pub async fn create(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    Ok((StatusCode::CREATED, Json(receipt.into())))
+    Ok((
+        StatusCode::CREATED,
+        Json(named(&state, &ctx, &p, receipt).await?),
+    ))
 }
 
 /// One receipt with its lines. Requires `procurement.po.read`.
@@ -115,7 +140,7 @@ pub async fn get(
     let receipt = receiving::get_receipt(&state.directory, &p, GoodsReceiptId::from_uuid(id))
         .await
         .map_err(|e| ctx.err(e))?;
-    Ok(Json(receipt.into()))
+    Ok(Json(named(&state, &ctx, &p, receipt).await?))
 }
 
 /// Edits a draft receipt. Requires `inventory.receive.post` at its site.
@@ -146,7 +171,7 @@ pub async fn update(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    Ok(Json(receipt.into()))
+    Ok(Json(named(&state, &ctx, &p, receipt).await?))
 }
 
 /// No body is needed to post a receipt.
@@ -192,7 +217,7 @@ pub async fn post(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    Ok(Json(receipt.into()))
+    Ok(Json(named(&state, &ctx, &p, receipt).await?))
 }
 
 /// Releases part of a posted receipt line to `available`, or holds it as `damaged` or
@@ -235,7 +260,13 @@ pub async fn decide(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    Ok((StatusCode::CREATED, Json(decision.into())))
+    let names = names::for_decisions(&state.directory, &p, std::slice::from_ref(&decision))
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(QualityDecisionDto::named(decision, &names)),
+    ))
 }
 
 /// A receipt's releases and holds, oldest first. Requires `procurement.po.read`.
@@ -255,7 +286,13 @@ pub async fn decisions(
     let items = receiving::list_decisions(&state.directory, &p, GoodsReceiptId::from_uuid(id))
         .await
         .map_err(|e| ctx.err(e))?;
+    let names = names::for_decisions(&state.directory, &p, &items)
+        .await
+        .map_err(|e| ctx.err(e))?;
     Ok(Json(QualityDecisionList {
-        items: items.into_iter().map(Into::into).collect(),
+        items: items
+            .into_iter()
+            .map(|d| QualityDecisionDto::named(d, &names))
+            .collect(),
     }))
 }

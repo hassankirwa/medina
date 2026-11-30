@@ -4,7 +4,9 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use medina_application::context::Page;
-use medina_application::ports::procurement::SupplierFilter;
+use medina_application::identity::Principal;
+use medina_application::names;
+use medina_application::ports::procurement::{SupplierFilter, SupplierItem};
 use medina_application::procurement::{self, ItemInput, SupplierEdit, SupplierInput};
 use medina_domain::shared::ids::{SkuId, SupplierId, SupplierItemId};
 use serde::Deserialize;
@@ -18,6 +20,19 @@ use crate::dto::procurement::{
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
+
+/// One supplier item as returned, with its SKU's stock code and label.
+async fn named_item(
+    state: &AppState,
+    ctx: &RequestContext,
+    p: &Principal,
+    item: SupplierItem,
+) -> Result<SupplierItemDto, ApiError> {
+    let names = names::for_supplier_items(&state.directory, p, std::slice::from_ref(&item))
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(SupplierItemDto::named(item, &names))
+}
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -172,8 +187,15 @@ pub async fn list_items(
     )
     .await
     .map_err(|e| ctx.err(e))?;
+    let names = names::for_supplier_items(&state.directory, &p, &result.items)
+        .await
+        .map_err(|e| ctx.err(e))?;
     Ok(Json(SupplierItemPage {
-        items: result.items.into_iter().map(Into::into).collect(),
+        items: result
+            .items
+            .into_iter()
+            .map(|i| SupplierItemDto::named(i, &names))
+            .collect(),
         next_cursor: result.next_cursor,
     }))
 }
@@ -215,7 +237,10 @@ pub async fn create_item(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    Ok((StatusCode::CREATED, Json(item.into())))
+    Ok((
+        StatusCode::CREATED,
+        Json(named_item(&state, &ctx, &p, item).await?),
+    ))
 }
 
 /// Changes an item's code, preference or whether it is still sold. Requires
@@ -250,5 +275,5 @@ pub async fn update_item(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    Ok(Json(item.into()))
+    Ok(Json(named_item(&state, &ctx, &p, item).await?))
 }

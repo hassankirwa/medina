@@ -1,10 +1,14 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { setupServer } from "msw/node";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { handlers, resetMockState } from "../mocks/handlers";
 
 export const server = setupServer(...handlers);
+
+// Each screen test renders the whole app (session, /me, lazy route, queries); with
+// every test file running in parallel that can take longer than the 1 s default.
+configure({ asyncUtilTimeout: 3000 });
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(() => {

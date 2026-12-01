@@ -270,6 +270,46 @@ export const personas: Persona[] = [
     ),
   },
   {
+    id: "buyer",
+    name: "Brian Kiptoo",
+    email: "buyer@medina.test",
+    roleLabel: "Procurement officer",
+    me: me(
+      "a8",
+      "Brian Kiptoo",
+      "buyer@medina.test",
+      ["procurement_officer"],
+      [
+        "catalogue.read",
+        "procurement.po.draft",
+        "procurement.po.read",
+        "procurement.supplier.manage",
+      ],
+      [[branches.main, ["inventory.stock.read"]]],
+      branches.main,
+    ),
+  },
+  {
+    id: "verifier",
+    name: "Ruth Njeri",
+    email: "verifier@medina.test",
+    roleLabel: "Receiving verifier · Nairobi HQ",
+    me: me(
+      "a9",
+      "Ruth Njeri",
+      "verifier@medina.test",
+      ["receiving_verifier"],
+      ["catalogue.read", "procurement.po.read"],
+      [
+        [
+          branches.main,
+          ["inventory.batch.read", "inventory.quality.release", "inventory.stock.read"],
+        ],
+      ],
+      branches.main,
+    ),
+  },
+  {
     id: "outsider",
     name: "Outside User",
     email: "outsider@medina.test",

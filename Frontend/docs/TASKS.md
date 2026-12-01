@@ -105,11 +105,15 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 | Import: upload and runs | `/products/import` | ✓ | ✓ | ✓ |
 | Import: run detail and row review | `/products/import/:runId` | ✓ | ✓ | ✓ |
 | Import: dosage-form mappings | `/products/import/mappings` | ✓ | ✓ | ✓ |
+| Purchase orders (list, form, order page) | `/procurement`, `/procurement/orders/new`, `…/:orderId`, `…/:orderId/edit` | ✓ | ✓ | ✓ |
+| Suppliers (list, supplier page) | `/procurement/suppliers`, `…/:supplierId` | ✓ | ✓ | ✓ |
+| Goods receipts and receiving stepper | `/procurement/receipts`, `…/new?order=`, `…/:receiptId`, `…/:receiptId/edit` | ✓ | ✓ | ✓ |
+| Quarantine release queue | `/procurement/quarantine` | ✓ | ✓ | ✓ |
 
 ## Next
 
 1. F0.1 ADR, and F0.2/F0.3 decisions with the team.
-2. Procurement screens in the order of the 5 Dec demo story (backend increment 7 is merged): suppliers, purchase orders with second-person approval, goods receiving, quality release.
+2. ~~Procurement screens for the 5 Dec demo~~ built 2026-12-01 (F6.4–F6.7, branch `BraisonFrontend`). Walked through on the local stack with the demo data on 2026-12-01 (draft → approve → send → receive on a phone → hold and release). Still to do: the Playwright browsers on Braison's machine to run `e2e/procurement.spec.ts`.
 3. F1.6 user administration and F1.7 audit log (APIs ready).
 4. F0.8 remaining components (table → card list, toast, stepper) as those screens need them.
 
@@ -123,7 +127,28 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 - ~~Reference pickers load the whole collection~~ fixed 2026-11-27: pickers search as you type (`RecordPicker`, WAI-ARIA combobox) with the new server-side `?q=` on catalogue lists, fetching 20 matches at a time.
 - ~~Product pages load the whole SKU list~~ fixed 2026-11-27: `GET /catalogue/skus?parent_id=<product>` (indexed on `skus (organization_id, product_id)`).
 - Unit codes are suggestions from the seeded list: the API has no unit-list endpoint yet.
+- Procurement: the quarantine queue lists receipts, which needs `procurement.po.read`; the `quality_officer` role has release but not that read, so it sees the screen's error until the role gets it or the queue gets its own read. Receiving verifiers and clerks have it.
+- Procurement: a supplier's items load 200 at a time with no paging on the supplier page and order form (demo suppliers have about 100).
+- Procurement: Approve is disabled for the order's drafter, last editor and submitter; the API also refuses anyone else who edited it earlier.
 - Users show as "you" or "another steward": stewards can't read the user list (`identity.user.read`), and audit events carry no actor name.
+
+### F6. Procurement (prototype screens for the 5 Dec demo)
+
+Built on branch `BraisonFrontend` against increment 7 (steps 7.1–7.7). One Procurement module with tabs; Planning and Requests show as "Soon" (they wait on increment 8).
+
+| ID | Task | Status | Notes |
+| --- | --- | --- | --- |
+| F6.1 | Purchase planning | todo | Shown as a disabled "Soon" tab |
+| F6.2 | Purchase request | todo | Shown as a disabled "Soon" tab |
+| F6.3 | Request approval | todo | Comes with F6.2 |
+| F6.4 | Purchase order: supplier, items, terms; record sent manually | done (PDF and sending later) | `/procurement`: list with status chips and type-to-search, `?supplier=` filter. `/procurement/orders/new` and `…/:id/edit`: supplier (blocked and inactive left out), deliver-to branch, expected date, notes, items chosen from the supplier's items with quantity and unit price; field errors per line. Order page: submit, approve or return with a reason (the maker's Approve is disabled with the reason), record as sent (method and reference), cancel and close with a reason, lines with received and still to come, receipts against it. "Send by email or WhatsApp" and "Download PDF" are labelled "Soon" (plan §4.3) |
+| F6.4a | Suppliers: list, new, edit, block, items | done | `/procurement/suppliers`: search, Can order / Blocked / Inactive. New supplier dialog (code, name, payment terms, contacts, dummy flag); supplier page: contacts, terms, block with a reason and unblock, make inactive, items bought (find a stock item, choose a buyable unit, their code, preferred) |
+| F6.5 | Phone receiving | done (no photos or scan) | `/procurement/receipts`: expected deliveries at the working branch and receipts list. `/procurement/receipts/new?order=`: stepper Items → Review → Post, built for a phone (action bar pinned at the bottom): delivery note, date, put-away location, per item one or more batches (received, free/bonus, lot, expiry by month or day). Over-receipt is caught before sending. Review saves the draft; Post puts it into quarantine. Drafts reopen at `…/:id/edit`. "Add photos" labelled "Soon"; inspection checklist and PO scan later |
+| F6.6 | Quality release | done (supervisor GRN review later) | `/procurement/quarantine`: posted receipts with stock waiting at the working branch; per batch Release all, Release part, Hold as damaged or expired with a reason. Whoever posted the receipt sees why they can't decide |
+| F6.7 | Posted goods receipt | done (summary only) | `/procurement/receipts/:id`: delivery, lines with released / held / waiting, quality decisions with who and why, links to the order. Traceability PR → PO → GRN, attachments and event history later |
+| F6.8 | File upload component | todo | Needs the storage ADR |
+
+Tiles: Procurement opens `/procurement`, Suppliers `/procurement/suppliers`, Warehouse `/procurement/receipts`, Quality `/procurement/quarantine` (`/m/procurement`, `/m/suppliers`, `/m/quality` redirect).
 
 ## Work log
 
@@ -138,3 +163,5 @@ Goal: every user can sign in, land in the right branch, see only the modules the
 | 2026-11-27 | Claude Code | SKUs list by product (`?parent_id=` on `skus`, backend and frontend); product page and product record no longer load every SKU |
 | 2026-11-27 | Claude Code | Admins are also catalogue stewards (product-owner decision): mock admin persona holds both roles; workspace tests updated. Real-stack walkthrough passes with admin@ drafting and admin2@ approving |
 | 2026-11-27 | Claude Code | Data Import module folded into Products → Import (F2.11): upload, runs, run detail with background steps, row review by reason, dosage-form mappings with four eyes. Products tab bar scrolls on phones. 62 unit/integration tests, 44 e2e runs; real-stack import walkthrough (admin@ and admin2@) 14 steps green |
+| 2026-12-01 | Braison (Claude Code) | F6.4–F6.7 procurement screens (branch `BraisonFrontend`): one Procurement module (purchase orders, goods receipts, suppliers, quarantine; Planning and Requests as "Soon"), order lifecycle with four eyes, phone receiving stepper into quarantine, quality release and hold. Mock suppliers, orders and receipts with two new personas (buyer, verifier); 10 new integration tests, 72 in all; Testing Library waits up to 3 s (whole-app renders were timing out with every file in parallel). New `e2e/procurement.spec.ts` not yet run (Playwright browsers not installed here) |
+| 2026-12-01 | Braison (Claude Code) | F6 real-stack walkthrough (buyer@, director@, receiving@, verifier@): PO-00023 drafted, edited, submitted (buyer@), approved (director@), recorded as sent (buyer@); received at phone width (receiving@: 6 boxes + 1 free, one batch, month expiry), posted to quarantine; verifier@ held 1 box as damaged with a reason and released the rest; the order shows part received. Fixed: expiry chosen from Month/Year (and optional Day) lists instead of a month input that could not be typed into and does not exist in Firefox or desktop Safari; the Post step works out base units from the order's pack sizes (the API fills them in only at post, so it said 0); month expiries read "Sept 2028"; searching "PO-00023" finds order 23 (the API matches the bare number); the phone back link moved out of the sticky header so pages no longer scroll under it (Products had the same overlap). 11 procurement tests, 73 in all |

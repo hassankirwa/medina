@@ -32,7 +32,7 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 /// The dev users who take each step; all are in `seed::USERS`.
-const STEWARD: &str = "steward@medina.test";
+pub(crate) const STEWARD: &str = "steward@medina.test";
 const CHECKER: &str = "steward2@medina.test";
 const BUYER: &str = "buyer@medina.test";
 const DIRECTOR: &str = "director@medina.test";
@@ -47,19 +47,16 @@ enum Stage {
     Issued,
 }
 
-fn key(step: &str) -> IdempotencyKey {
-    let key = format!("dev-seed:{step}");
+/// The fixed idempotency key of one step under `prefix` (`dev-seed`, `demo-data`).
+pub(crate) fn prefixed_key(prefix: &str, step: &str) -> IdempotencyKey {
+    let key = format!("{prefix}:{step}");
     IdempotencyKey {
         request_hash: hex::encode(Sha256::digest(key.as_bytes())),
         key,
     }
 }
 
-fn request() -> Option<String> {
-    Some("dev-seed".to_owned())
-}
-
-fn id(record: &CatalogueRecord) -> Uuid {
+pub(crate) fn id(record: &CatalogueRecord) -> Uuid {
     record.record_ref().uuid()
 }
 
@@ -75,7 +72,7 @@ fn draft_request(collection: &str, body: Value) -> anyhow::Result<DraftRequest> 
     })
 }
 
-async fn act_as(
+pub(crate) async fn act_as(
     store: &PgDirectory,
     org: &Organization,
     members: &[Member],
@@ -88,19 +85,51 @@ async fn act_as(
     Ok(identity::act_as_member(store, org, member.user_id).await?)
 }
 
-struct Seed<'a> {
-    store: &'a PgDirectory,
-    steward: Principal,
-    checker: Principal,
-    buyer: Principal,
-    director: Principal,
-    clerk: Principal,
-    verifier: Principal,
+/// The dev users who take each step, and the prefix that keeps one seed's idempotency keys
+/// apart from another's.
+pub(crate) struct Seed<'a> {
+    pub(crate) store: &'a PgDirectory,
+    prefix: &'static str,
+    pub(crate) steward: Principal,
+    pub(crate) checker: Principal,
+    pub(crate) buyer: Principal,
+    pub(crate) director: Principal,
+    pub(crate) clerk: Principal,
+    pub(crate) verifier: Principal,
 }
 
-impl Seed<'_> {
+impl<'a> Seed<'a> {
+    pub(crate) async fn new(
+        store: &'a PgDirectory,
+        org: &Organization,
+        prefix: &'static str,
+    ) -> anyhow::Result<Self> {
+        let members = store
+            .list_members(org.id, Page::new(Some(Page::MAX_LIMIT), None)?)
+            .await?
+            .items;
+        Ok(Self {
+            store,
+            prefix,
+            steward: act_as(store, org, &members, STEWARD).await?,
+            checker: act_as(store, org, &members, CHECKER).await?,
+            buyer: act_as(store, org, &members, BUYER).await?,
+            director: act_as(store, org, &members, DIRECTOR).await?,
+            clerk: act_as(store, org, &members, CLERK).await?,
+            verifier: act_as(store, org, &members, VERIFIER).await?,
+        })
+    }
+
+    pub(crate) fn key(&self, step: &str) -> IdempotencyKey {
+        prefixed_key(self.prefix, step)
+    }
+
+    pub(crate) fn request(&self) -> Option<String> {
+        Some(self.prefix.to_owned())
+    }
+
     /// A record drafted and submitted by one steward and approved by the other.
-    async fn approved(
+    pub(crate) async fn approved(
         &self,
         step: &str,
         collection: &str,
@@ -110,8 +139,8 @@ impl Seed<'_> {
         let record = catalogue::create_draft(
             self.store,
             &self.steward,
-            request(),
-            key(&format!("{step}.draft")),
+            self.request(),
+            self.key(&format!("{step}.draft")),
             &input,
         )
         .await
@@ -120,8 +149,8 @@ impl Seed<'_> {
         catalogue::review_record(
             self.store,
             &self.steward,
-            request(),
-            key(&format!("{step}.submit")),
+            self.request(),
+            self.key(&format!("{step}.submit")),
             target,
             ReviewAction::Submit,
             None,
@@ -131,8 +160,8 @@ impl Seed<'_> {
         catalogue::review_record(
             self.store,
             &self.checker,
-            request(),
-            key(&format!("{step}.approve")),
+            self.request(),
+            self.key(&format!("{step}.approve")),
             target,
             ReviewAction::Approve,
             None,
@@ -224,8 +253,8 @@ impl Seed<'_> {
         let supplier = procurement::create_supplier(
             self.store,
             &self.buyer,
-            request(),
-            key(&step),
+            self.request(),
+            self.key(&step),
             &SupplierInput {
                 code: code.into(),
                 name: name.into(),
@@ -245,8 +274,8 @@ impl Seed<'_> {
             procurement::create_item(
                 self.store,
                 &self.buyer,
-                request(),
-                key(&format!("{step}.item.{item_code}")),
+                self.request(),
+                self.key(&format!("{step}.item.{item_code}")),
                 supplier.id,
                 &ItemInput {
                     sku_id: *sku,
@@ -261,7 +290,7 @@ impl Seed<'_> {
         Ok(supplier.id)
     }
 
-    async fn order_step(
+    pub(crate) async fn order_step(
         &self,
         step: &str,
         by: &Principal,
@@ -272,8 +301,8 @@ impl Seed<'_> {
         purchase_orders::take_step(
             self.store,
             by,
-            request(),
-            key(&format!("{step}.{action}")),
+            self.request(),
+            self.key(&format!("{step}.{action}")),
             order,
             action,
             &input,
@@ -295,8 +324,8 @@ impl Seed<'_> {
         let order = purchase_orders::create_order(
             self.store,
             &self.buyer,
-            request(),
-            key(&format!("{step}.create")),
+            self.request(),
+            self.key(&format!("{step}.create")),
             &OrderInput {
                 supplier_id: supplier,
                 branch_id: branch,
@@ -363,8 +392,8 @@ impl Seed<'_> {
         let receipt = receiving::create_receipt(
             self.store,
             &self.clerk,
-            request(),
-            key(&format!("{step}.receipt")),
+            self.request(),
+            self.key(&format!("{step}.receipt")),
             &ReceiptInput {
                 purchase_order_id: order,
                 location_id: location,
@@ -389,8 +418,8 @@ impl Seed<'_> {
         receiving::post_receipt(
             self.store,
             &self.clerk,
-            request(),
-            key(&format!("{step}.post")),
+            self.request(),
+            self.key(&format!("{step}.post")),
             receipt.id,
         )
         .await
@@ -399,7 +428,7 @@ impl Seed<'_> {
     }
 
     /// Releases `boxes` of a receipt line, or holds them as damaged with `hold_reason`.
-    async fn decide(
+    pub(crate) async fn decide(
         &self,
         step: &str,
         receipt: GoodsReceiptId,
@@ -415,8 +444,8 @@ impl Seed<'_> {
         receiving::decide_quality(
             self.store,
             &self.verifier,
-            request(),
-            key(&format!("{step}.line{line}.{outcome}")),
+            self.request(),
+            self.key(&format!("{step}.line{line}.{outcome}")),
             receipt,
             line,
             &QualityInput {
@@ -433,7 +462,7 @@ impl Seed<'_> {
     }
 }
 
-async fn location(
+pub(crate) async fn location(
     store: &PgDirectory,
     org: &Organization,
     branch_code: &str,
@@ -457,19 +486,7 @@ async fn location(
 /// Seeds the walkthrough's catalogue, suppliers, orders and stock. Needs the branches,
 /// locations and users from `seed::run`.
 pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> {
-    let members = store
-        .list_members(org.id, Page::new(Some(Page::MAX_LIMIT), None)?)
-        .await?
-        .items;
-    let seed = Seed {
-        store,
-        steward: act_as(store, org, &members, STEWARD).await?,
-        checker: act_as(store, org, &members, CHECKER).await?,
-        buyer: act_as(store, org, &members, BUYER).await?,
-        director: act_as(store, org, &members, DIRECTOR).await?,
-        clerk: act_as(store, org, &members, CLERK).await?,
-        verifier: act_as(store, org, &members, VERIFIER).await?,
-    };
+    let seed = Seed::new(store, org, "dev-seed").await?;
     let (main, main_wh) = location(store, org, "MAIN", "MAIN.WH").await?;
     let (branch_a, branch_a_store) = location(store, org, "BR-A", "BR-A.STORE").await?;
 

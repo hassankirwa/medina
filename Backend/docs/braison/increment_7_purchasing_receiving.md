@@ -28,6 +28,7 @@ Procurement keeps suppliers and what each sells, in which pack. A procurement of
 | 7.5 | Prototype walkthrough: synthetic seed and one end-to-end test from supplier to stock in search | done 2026-11-27 |
 | 7.6 | Names in procurement responses, for the procurement screens: people, supplier, SKU, order and location next to each ID (no schema change) | done 2026-11-30 |
 | 7.7 | Type-to-search on suppliers (code or name) and purchase orders (number or supplier), `?q=` as on catalogue lists (no schema change) | done 2026-11-30 |
+| 7.8 | Demo data for the 5 Dec demo (BD-39): `medina dev demo-data` imports the client's list from a local path, gives about 300 commonly sold medicines DEMO packs and prices, and stocks MAIN and BR-A through the procurement flow; procurement screens (frontend) follow | done 2026-11-30 (screens to do) |
 
 ## Gate (core)
 

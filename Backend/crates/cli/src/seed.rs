@@ -12,7 +12,7 @@ use medina_domain::organization::{BranchKind, Code, LocationType};
 use medina_domain::shared::ids::BranchId;
 use medina_infrastructure::postgres::PgDirectory;
 
-const ORG_CODE: &str = "MEDINA";
+pub const ORG_CODE: &str = "MEDINA";
 
 struct SeedBranch {
     code: &'static str,

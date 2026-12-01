@@ -1,8 +1,11 @@
 //! Operator CLI. Uses the same application services and migrations as the API.
 //! Every write is audited with actor type `operator_cli`.
 
+mod demo;
 mod prototype;
 mod seed;
+
+use std::path::PathBuf;
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand, ValueEnum};
@@ -96,6 +99,14 @@ enum DevAction {
     /// Create a synthetic organization, branches, locations and users matching the dev
     /// Keycloak realm. Safe to re-run.
     Seed,
+    /// The 5 Dec demo (BD-39): runs `seed`, imports the client's product list from a local
+    /// file, gives common medicines demo packs and prices, and stocks the main warehouse
+    /// and Branch A through purchase orders and receiving. Safe to re-run.
+    DemoData {
+        /// The product list CSV. Confidential: read from this machine only, never committed.
+        #[arg(long, default_value = "../KB/pharmacy_catalog_normalized.csv")]
+        catalogue: PathBuf,
+    },
 }
 
 fn operator() -> Actor {
@@ -191,13 +202,25 @@ async fn main() -> anyhow::Result<()> {
                 member.user_id
             );
         }
-        Command::Dev {
-            action: DevAction::Seed,
-        } => {
+        Command::Dev { action } => {
             if AppEnv::from_env()? != AppEnv::Development {
                 bail!("refusing to seed: APP_ENV must be 'development'");
             }
-            seed::run(&directory().await?, &operator()).await?;
+            let store = directory().await?;
+            seed::run(&store, &operator()).await?;
+            if let DevAction::DemoData { catalogue } = action {
+                let bytes = std::fs::read(&catalogue)
+                    .with_context(|| format!("cannot read {}", catalogue.display()))?;
+                let file_name = catalogue
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .context("the catalogue path names no file")?;
+                let Some(org) = store.find_organization(seed::ORG_CODE).await? else {
+                    bail!("organization {} not found after seeding", seed::ORG_CODE);
+                };
+                let report = demo::run(&store, &org, file_name, &bytes).await?;
+                println!("{report}");
+            }
         }
     }
     Ok(())

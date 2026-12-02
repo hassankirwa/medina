@@ -1,0 +1,5 @@
+# sqlx records a SHA-384 checksum of each migration file when it is applied.
+# If core.autocrlf rewrites a migration to CRLF on checkout, the bytes change and
+# sqlx refuses to start ("migration was previously applied but has been modified").
+# Keep SQL files LF on every platform so the checksum never depends on the OS.
+*.sql text eol=lf

@@ -357,6 +357,9 @@ impl ProcurementStore for PgDirectory {
                AND ($4::uuid IS NULL
                     OR code > (SELECT code FROM suppliers
                                WHERE organization_id = $1 AND id = $4))
+               AND ($6::text IS NULL
+                    OR (' ' || catalogue_search_text(code || ' ' || name))
+                       LIKE '% ' || catalogue_search_text($6) || '%')
              ORDER BY code LIMIT $5"
         )))
         .bind(organization.as_uuid())
@@ -364,6 +367,7 @@ impl ProcurementStore for PgDirectory {
         .bind(filter.blocked)
         .bind(page.after)
         .bind(i64::from(page.limit) + 1)
+        .bind(filter.text.as_deref())
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;

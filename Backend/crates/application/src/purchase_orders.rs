@@ -16,7 +16,7 @@ use medina_domain::procurement::order::{
 use medina_domain::shared::ids::{BranchId, PurchaseOrderId, SkuId, SupplierId, UserId};
 use time::{Date, Month};
 
-use crate::catalogue::quantity_error;
+use crate::catalogue::{list_text, quantity_error};
 use crate::context::{IdempotencyKey, Page, Paged};
 use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
@@ -379,8 +379,12 @@ pub async fn list_orders<S: PurchaseOrderStore>(
     page: Page,
 ) -> AppResult<Paged<PurchaseOrder>> {
     principal.require(Permission::PurchaseOrderRead)?;
+    let filter = OrderFilter {
+        text: list_text(filter.text.as_deref())?.map(str::to_owned),
+        ..filter.clone()
+    };
     store
-        .list_orders(principal.organization_id(), filter, page)
+        .list_orders(principal.organization_id(), &filter, page)
         .await
 }
 

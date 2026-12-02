@@ -3296,6 +3296,15 @@
             }
           },
           {
+            "name": "q",
+            "in": "query",
+            "description": "Typed text: the order number (`12`), or a word starting the supplier's code or\nname, ignoring case and punctuation. At most 100 characters, with a letter or\ndigit; blank means no filter.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "description": "1-200, default 50.",
@@ -3852,7 +3861,7 @@
         "tags": [
           "procurement"
         ],
-        "summary": "Suppliers by code. Requires `procurement.supplier.manage` or `procurement.po.read`.",
+        "summary": "Suppliers by code, optionally filtered by status or typed text. Requires\n`procurement.supplier.manage` or `procurement.po.read`.",
         "operationId": "list_suppliers",
         "parameters": [
           {
@@ -3869,6 +3878,15 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Typed text, for pickers: suppliers whose code or name has a word starting with it,\nignoring case and punctuation (`syn sup` finds `SYN-SUP-01`). At most 100\ncharacters, with a letter or digit; blank means no filter.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {

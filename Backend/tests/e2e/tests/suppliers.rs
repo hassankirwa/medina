@@ -578,3 +578,88 @@ async fn a_supplier_sells_approved_skus_in_purchase_units(pool: PgPool) {
         assert!(sqlx::query(sql).execute(&pool).await.is_err(), "{sql}");
     }
 }
+
+/// Codes from a supplier search for `q` (already URL-encoded), and the page's cursor.
+async fn search(d: &Desk, user: &TestUser, query: &str) -> (Vec<String>, Value) {
+    let (status, body) = d.get(user, &format!("/api/v1/suppliers?{query}")).await;
+    assert_eq!(status, StatusCode::OK, "{query}: {body}");
+    let codes = body["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|s| s["code"].as_str().expect("code").to_owned())
+        .collect();
+    (codes, body["next_cursor"].clone())
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn typed_text_finds_suppliers_by_a_word_of_their_code_or_name(pool: PgPool) {
+    let d = Desk::new(pool).await;
+    for (code, name) in [
+        ("SYN-ALPHA", "Alpha Pharma Ltd"),
+        ("SYN-BETA", "Beta Medical Supplies"),
+        ("SYN-GAMMA", "Gammalab"),
+    ] {
+        let (status, body) = d
+            .post(
+                &d.officer,
+                "/api/v1/suppliers",
+                &Uuid::new_v4().to_string(),
+                json!({"code": code, "name": name, "synthetic": true}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+    }
+    // Another organization's supplier is never found.
+    let elsewhere =
+        d.w.user_in(
+            &d.w.other_org,
+            "buyer@elsewhere.test",
+            &["procurement_officer"],
+            &[d.w.other_branch.id],
+        )
+        .await;
+    let (status, body) = d
+        .post(
+            &elsewhere,
+            "/api/v1/suppliers",
+            &Uuid::new_v4().to_string(),
+            json!({"code": "SYN-ALPHA-X", "name": "Alpha Elsewhere", "synthetic": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    let all = ["SYN-ALPHA", "SYN-BETA", "SYN-GAMMA"];
+    for (q, expected) in [
+        ("q=alpha", &all[..1]),
+        ("q=ALP", &all[..1]),
+        ("q=%20%20pharma%20", &all[..1]),
+        // A word of the name, not the start of the name.
+        ("q=supplies", &all[1..2]),
+        ("q=medical%20sup", &all[1..2]),
+        // Punctuation is ignored: the code's words are found too.
+        ("q=syn-gam", &all[2..]),
+        ("q=syn", &all[..]),
+        // Only the start of a word matches.
+        ("q=lab", &[][..]),
+        ("q=pharma%20alpha", &[][..]),
+        // Blank is no filter.
+        ("q=%20%20", &all[..]),
+    ] {
+        assert_eq!(search(&d, &d.officer, q).await.0, expected, "{q}");
+    }
+    // A reader of orders searches too, page by page.
+    let (first, cursor) = search(&d, &d.director, "q=syn&limit=2").await;
+    assert_eq!(first, &all[..2]);
+    let cursor = cursor.as_str().expect("more");
+    let (rest, end) = search(&d, &d.director, &format!("q=syn&limit=2&after={cursor}")).await;
+    assert_eq!((rest, end), (vec![all[2].to_owned()], Value::Null));
+
+    for q in ["q=--%20/", &format!("q={}", "a".repeat(101))] {
+        let (status, body) = d.get(&d.officer, &format!("/api/v1/suppliers?{q}")).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{q}: {body}");
+        assert_eq!(fields(&body), ["q"], "{body}");
+    }
+    let (status, _) = d.get(&d.seller, "/api/v1/suppliers?q=alpha").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}

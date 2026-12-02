@@ -863,3 +863,65 @@ async fn the_database_keeps_the_order_lifecycle(pool: PgPool) {
     .await;
     assert!(r.is_err(), "received went down");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn typed_text_finds_orders_by_number_or_supplier(pool: PgPool) {
+    let d = Desk::new(pool).await;
+    let cat = Catalogue::new(&d.w).await;
+    let (sku, _) = cat.boxed_sku("Synthamox").await;
+    let first = d.supplier("SYN-SUP-01", &[(sku, "box")]).await;
+    let second = d.supplier("SYN-SUP-02", &[(sku, "box")]).await;
+    let main = d.w.main.id.as_uuid();
+    let mut orders = Vec::new();
+    for supplier in [&first, &second, &first] {
+        let (status, order) = d
+            .post(
+                &d.buyer,
+                ORDERS,
+                json!({"supplier_id": id(supplier), "branch_id": main,
+                       "lines": [{"sku_id": sku, "unit_code": "box", "quantity": 1}]}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{order}");
+        orders.push(order);
+    }
+    assert_eq!(
+        orders
+            .iter()
+            .map(|o| o["number"].clone())
+            .collect::<Vec<_>>(),
+        [json!(1), json!(2), json!(3)]
+    );
+    d.step(&d.buyer, &orders[2], "submit", json!({})).await;
+
+    let numbers = async |query: &str| -> Vec<i64> {
+        let (status, body) = d.get(&d.clerk, &format!("{ORDERS}?{query}")).await;
+        assert_eq!(status, StatusCode::OK, "{query}: {body}");
+        body["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|o| o["number"].as_i64().expect("number"))
+            .collect()
+    };
+    for (q, expected) in [
+        // The order number, as typed.
+        ("q=2", vec![2]),
+        ("q=%201%20", vec![1]),
+        ("q=9", vec![]),
+        // A word of the supplier's code or name, newest first.
+        ("q=sup%2001", vec![3, 1]),
+        ("q=SYN-SUP-02", vec![2]),
+        ("q=synthetic", vec![3, 2, 1]),
+        ("q=thetic", vec![]),
+        // With the other filters.
+        ("q=sup%2001&status=draft", vec![1]),
+        ("q=sup%2001&status=submitted", vec![3]),
+        (&format!("q=synthetic&supplier_id={}", id(&second)), vec![2]),
+    ] {
+        assert_eq!(numbers(q).await, expected, "{q}");
+    }
+    let (status, body) = d.get(&d.clerk, &format!("{ORDERS}?q=--")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(fields(&body), ["q"], "{body}");
+}

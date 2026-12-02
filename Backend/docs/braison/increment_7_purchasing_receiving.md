@@ -27,6 +27,7 @@ Procurement keeps suppliers and what each sells, in which pack. A procurement of
 | 7.4 | Quality release and hold (bucket moves) with separation from the receiver; API | done 2026-11-26 |
 | 7.5 | Prototype walkthrough: synthetic seed and one end-to-end test from supplier to stock in search | done 2026-11-27 |
 | 7.6 | Names in procurement responses, for the procurement screens: people, supplier, SKU, order and location next to each ID (no schema change) | done 2026-11-30 |
+| 7.7 | Type-to-search on suppliers (code or name) and purchase orders (number or supplier), `?q=` as on catalogue lists (no schema change) | done 2026-11-30 |
 
 ## Gate (core)
 

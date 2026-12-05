@@ -1001,7 +1001,9 @@ export const productsModuleHandlers = [
             ? d >= 1 && d <= 30
             : expiry === "within_31_to_90_days"
               ? d >= 31 && d <= 90
-              : d >= 1 && d <= 90;
+              : expiry === "short_dated"
+                ? d <= 90
+                : false;
       });
     rows.sort((a, b) => a.expires_on.localeCompare(b.expires_on) || a.lot.localeCompare(b.lot));
     const limit = Math.min(200, Math.max(1, Number(sp.get("limit") ?? 50)));

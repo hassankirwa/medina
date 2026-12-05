@@ -16,6 +16,7 @@ import { STATUS_LABEL, STATUS_TONE } from "./labels";
 export type ProductsTab =
   | "browse"
   | "batches"
+  | "lookup"
   | "prices"
   | "adjustments"
   | "stocktake"
@@ -44,6 +45,7 @@ const PRODUCT_SECTIONS: Section[] = [
     to: "/products/batches",
     show: (a) => a.stock && a.batches,
   },
+  { tab: "lookup", label: "Lookup", to: "/products/lookup", show: (a) => a.stock },
   { tab: "prices", label: "Price lists", to: "/products/price-lists", show: () => true },
   {
     tab: "adjustments",

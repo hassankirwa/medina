@@ -57,3 +57,9 @@ export const NewProductPage = lazy(() =>
 export const EditProductPage = lazy(() =>
   import("./ProductFormPage").then((m) => ({ default: m.EditProductPage })),
 );
+export const BatchesPage = lazy(() =>
+  import("./BatchesPage").then((m) => ({ default: m.BatchesPage })),
+);
+export const LookupPage = lazy(() =>
+  import("./LookupPage").then((m) => ({ default: m.LookupPage })),
+);

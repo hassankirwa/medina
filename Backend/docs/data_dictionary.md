@@ -554,3 +554,48 @@ Migration `20261127000004_quality_decisions.sql`; decisions in ADR 0013 §4. Wri
 | decided_by, decided_at | uuid, timestamptz | Never the person who posted the receipt (trigger `quality_decisions_guard`) |
 
 Decisions are never changed or deleted.
+
+## Products module, phase 1 (product owner, 2026-12-05)
+Migrations `20261205000002_product_profiles.sql` and `20261205000003_reorder_rules.sql`. Written by `postgres/products.rs`; audit events `products.category.created`, `products.profile.updated` (object: the product; before and after), `inventory.reorder_rule.set` and `inventory.reorder_rule.removed` (object: the SKU, with `branch_id`); idempotency scopes `products.category.create`, `products.profile.write`, `products.reorder_rule.set` and `products.reorder_rule.remove`. No prices, costs or values: those arrive with pricing (phase 2).
+
+### product_categories
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | One organization's own list |
+| name | text | 1-100 characters, trimmed, runs of spaces kept as one |
+| name_key | text, generated | `lower(name)`; unique per organization (`product_categories_name_unique`), so "Analgesics" and "ANALGESICS" are one category |
+| created_by, created_at | uuid, timestamptz | |
+
+Categories are added by holders of `catalogue.draft` and read with `catalogue.read`. Not renamed or removed yet.
+
+### product_profiles
+Non-identity facts of a product (ADR 0009 §3 freezes identity, not these). At most one row per product; a product without a row has an empty profile (version 0 to the API). Kept apart from `products` so a profile edit never changes the product's version, never makes the editor a maker of the product for the four-eyes rule, and cannot reach the identity guard. No approval step in phase 1 (BD-41, provisional).
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| organization_id, product_id | uuid | Primary key; the product of the same organization |
+| category_id | uuid, nullable | A category of the same organization (composite foreign key) |
+| schedule | `product_schedule`, nullable | `otc` or `rx`; further classes wait for BD-34 |
+| ppb_registration_number | text, nullable | Pharmacy and Poisons Board registration number as printed, 1-50 characters |
+| storage_instructions | text, nullable | 1-500 characters |
+| cold_chain | boolean | Kept at 2-8°C |
+| version | integer | Starts at 1; each write adds 1 (`expected_version` on the API) |
+| updated_by, updated_at | uuid, timestamptz | The last writer |
+
+Written while the product is `draft` or `approved` (read under `FOR SHARE` in the write's transaction); refused in review or inactive.
+
+### reorder_rules
+| Column | Type | Meaning |
+| --- | --- | --- |
+| organization_id, branch_id, sku_id | uuid | Primary key: one rule per SKU per branch, both of the same organization |
+| reorder_at | bigint | Base units, 0 or more. Sellable stock (`available`, batch not expired at the branch's local date) at or below it is below the reorder level |
+| max_quantity | bigint | Base units, above `reorder_at` (`reorder_rules_max_above_level`), at most 10^12 |
+| version | integer | Starts at 1; each change adds 1 |
+| created_by, created_at, updated_by, updated_at | | |
+
+Read with `inventory.stock.read` at the branch; set and removed with `inventory.rules.manage` there (held by `branch_manager`, `director` and, through the trigger of BD-40, `super_admin`). An inactive SKU takes no new rule.
+
+### Derived stock figures (no table)
+- **SKU status at a branch**: `out_of_stock` with no sellable stock; `below_reorder` at or below the rule; otherwise `in_stock`.
+- **Product stock status** over the branches read (approved SKUs only): `no_sku` without an approved SKU; `out_of_stock` when their sellable stock sums to zero; `below_reorder` when any SKU is at or below its rule at a branch; otherwise `in_stock`.
+- **Days left** of a batch: its `expires_on` minus the branch's local date; 0 or less is expired. Windows: expired, 1-30 days, 31-90 days.

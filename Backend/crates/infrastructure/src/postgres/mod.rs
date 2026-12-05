@@ -9,6 +9,7 @@ pub mod jobs;
 mod names;
 mod organization;
 mod procurement;
+mod products;
 mod purchase_orders;
 pub mod readiness;
 mod receiving;

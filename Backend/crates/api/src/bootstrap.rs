@@ -30,8 +30,8 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, goods_receipts, imports, me, purchase_orders, search, stock,
-        suppliers, users,
+        audit, branches, catalogue, goods_receipts, imports, me, products, purchase_orders, search,
+        stock, suppliers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -58,6 +58,23 @@ fn api_v1() -> Router<AppState> {
             post(stock::adjust),
         )
         .route("/stock/postings/{posting_id}", get(stock::posting))
+        .route("/stock/batches", get(products::batches))
+        .route(
+            "/product-categories",
+            get(products::list_categories).post(products::create_category),
+        )
+        .route("/products", get(products::list))
+        .route("/products/overview", get(products::overview))
+        .route(
+            "/products/{product_id}/profile",
+            get(products::get_profile).put(products::update_profile),
+        )
+        .route("/skus/{sku_id}/stock", get(products::sku_stock))
+        .route("/skus/{sku_id}/movements", get(products::movements))
+        .route(
+            "/skus/{sku_id}/reorder-rules/{branch_id}",
+            put(products::set_rule).delete(products::remove_rule),
+        )
         .route("/stock/postings/{posting_id}/reverse", post(stock::reverse))
         .route("/suppliers", get(suppliers::list).post(suppliers::create))
         .route(

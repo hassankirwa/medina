@@ -108,6 +108,7 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `inventory.quality.release` | branch |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  | ✓ |
 | `inventory.receive.post` | branch |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |  | ✓ |
 | `inventory.reserve` | branch |  |  |  | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `inventory.rules.manage` | branch |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `inventory.stock.read` | branch |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ |
 | `inventory.writeoff.post` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `pricing.override` | branch |  |  | ✓ |  |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |

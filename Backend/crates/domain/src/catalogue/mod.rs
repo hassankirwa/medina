@@ -11,6 +11,7 @@ pub mod list_import;
 pub mod manufacturer_import;
 pub mod naming;
 pub mod packaging;
+pub mod profile;
 pub mod strength;
 
 use crate::shared::amount::AmountError;

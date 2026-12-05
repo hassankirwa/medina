@@ -17,3 +17,6 @@ Medicine identity is the base for search, pricing, stock and planning (PRD §7, 
 - Operational queries (search, stock, sales, planning) use approved records only; an inactive SKU stays readable for history.
 - Increment 3 can rely on a SKU's base unit never changing after approval.
 - Planning (ADR 0008) keys every number to an approved SKU; see [planning_design.md](../planning_design.md) §15.
+
+## Amendment (2026-12-05, products module phase 1)
+A product's **profile** (category, schedule `otc`/`rx`, PPB registration number, storage instructions, cold chain) is non-identity and lives in `product_profiles`, apart from the product row. Holders of `catalogue.draft` write it while the product is a draft or approved, with `expected_version` and an `Idempotency-Key`; every change is audited. Phase 1 has no approval step for it (BD-41, provisional, product owner to confirm). Because it is a separate row, a profile edit never bumps the product's version and never makes the editor a maker of the product for decision 2.

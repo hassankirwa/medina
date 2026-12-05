@@ -38,6 +38,7 @@ import {
   ReviewQueuePage,
 } from "./features/products/lazy";
 import * as Procurement from "./features/procurement/lazy";
+import * as ProductsLazy from "./features/products/lazy";
 import { ORDER_STATUSES } from "./features/procurement/labels";
 import type { OrderStatus } from "./features/procurement/api";
 import type { SupplierView } from "./features/procurement/SuppliersPage";
@@ -294,6 +295,46 @@ const importRun = createRoute({
   },
 });
 
+// Stock adjustment (StockAdjust design): branch and pack in the URL.
+const stockAdjust = createRoute({
+  getParentRoute: () => app,
+  path: "/products/p/$productId/adjust",
+  validateSearch: (s: Record<string, unknown>): { branch?: string; sku?: string } => ({
+    branch: typeof s.branch === "string" && s.branch !== "" ? s.branch : undefined,
+    sku: typeof s.sku === "string" && s.sku !== "" ? s.sku : undefined,
+  }),
+  component: function StockAdjustRoute() {
+    const { productId } = stockAdjust.useParams();
+    const { branch, sku } = stockAdjust.useSearch();
+    return (
+      <Loading>
+        <ProductsLazy.StockAdjustPage
+          key={productId}
+          productId={productId}
+          branch={branch}
+          sku={sku}
+        />
+      </Loading>
+    );
+  },
+});
+
+const adjustments = createRoute({
+  getParentRoute: () => app,
+  path: "/products/adjustments",
+  validateSearch: (s: Record<string, unknown>): { branch?: string } => ({
+    branch: typeof s.branch === "string" && s.branch !== "" ? s.branch : undefined,
+  }),
+  component: function AdjustmentsRoute() {
+    const { branch } = adjustments.useSearch();
+    return (
+      <Loading>
+        <ProductsLazy.AdjustmentsPage key={branch ?? ""} branch={branch} />
+      </Loading>
+    );
+  },
+});
+
 // Procurement module (F6): purchase orders, goods receipts, suppliers and the
 // quarantine queue. Filters live in the URL.
 const str = (v: unknown) => (typeof v === "string" && v !== "" ? v : undefined);
@@ -478,6 +519,8 @@ const routeTree = root.addChildren([
     importHome,
     importMappings,
     importRun,
+    stockAdjust,
+    adjustments,
     orders,
     newOrder,
     order,

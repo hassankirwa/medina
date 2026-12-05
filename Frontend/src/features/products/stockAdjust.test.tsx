@@ -1,0 +1,95 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import { App } from "../../App";
+import { createMockSession } from "../../mocks/mockSession";
+
+function signInAs(persona: string, path: string) {
+  window.sessionStorage.setItem("medina.mock.persona", persona);
+  window.history.replaceState(null, "", path);
+  return render(<App session={createMockSession()} />);
+}
+
+async function openAdjust() {
+  await userEvent.type(await screen.findByLabelText("Find a product to adjust"), "amox");
+  const list = await screen.findByRole("list", { name: "Products to adjust" });
+  await userEvent.click(within(list).getByRole("link", { name: /Amoxicillin/ }));
+  await screen.findByRole("heading", { level: 1, name: "Stock adjustment" });
+}
+
+async function chooseBatch(name: RegExp) {
+  const select = await screen.findByLabelText("Batch");
+  await waitFor(() => expect(within(select).getByRole("option", { name })).toBeInTheDocument());
+  await userEvent.selectOptions(select, within(select).getByRole("option", { name }));
+}
+
+describe("stock adjustment", () => {
+  it("posts a damage write-off and lists it, and the user can reverse it", async () => {
+    signInAs("head", "/products/adjustments");
+    await openAdjust();
+    expect(screen.getByText("Arrives with pricing (phase 2)")).toBeVisible();
+    expect(screen.getByText(/Arrives with uploads/)).toBeVisible();
+
+    await chooseBatch(/SYN-LOT-1 · MSA\.ST/);
+    await userEvent.click(screen.getByRole("button", { name: "Increase" }));
+    await userEvent.click(screen.getByRole("button", { name: "Increase" }));
+    expect(
+      screen.getByText((_, el) => el?.tagName === "P" && /^240 → 237/.test(el.textContent ?? "")),
+    ).toBeVisible();
+    await userEvent.type(screen.getByLabelText("Note"), "Cartons crushed in unloading");
+    await userEvent.click(screen.getByRole("button", { name: "Post adjustment" }));
+
+    expect(await screen.findByText(/Posted as #00013/)).toBeVisible();
+    const recent = await screen.findByRole("list", { name: "Recent adjustments" });
+    await waitFor(() => expect(within(recent).getByText(/#00013/)).toBeVisible());
+    expect(within(recent).getAllByText(/by you/).length).toBeGreaterThan(0);
+
+    await userEvent.click(screen.getByRole("link", { name: "All adjustments" }));
+    const list = await screen.findByRole("list", { name: "Adjustments" });
+    await userEvent.click(within(list).getByRole("button", { name: /#00013/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Reverse" }));
+    const post = screen.getByRole("button", { name: "Post reversal" });
+    expect(post).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("Why reverse it?"), "Wrong batch");
+    await userEvent.click(post);
+    await waitFor(() =>
+      expect(within(list).getByText("Reversed", { selector: ".chip" })).toBeVisible(),
+    );
+  });
+
+  it("shows the API's refusal to add to an expired batch", async () => {
+    signInAs("head", "/products/adjustments");
+    await openAdjust();
+    await userEvent.click(screen.getByRole("radio", { name: /Found stock/ }));
+    await chooseBatch(/SYN-LOT-0/);
+    expect(screen.getByText(/has expired, so the API won/)).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Post adjustment" }));
+    expect(await screen.findByText(/stock can't be added to its available stock/)).toBeVisible();
+  });
+
+  it("won't take more than the batch holds", async () => {
+    signInAs("head", "/products/adjustments");
+    await openAdjust();
+    await chooseBatch(/SYN-LOT-0/);
+    const qty = screen.getByLabelText(/Quantity/);
+    await userEvent.clear(qty);
+    await userEvent.type(qty, "31");
+    expect(screen.getByRole("button", { name: "Post adjustment" })).toBeDisabled();
+    expect(screen.getByText("That is more than the batch holds.")).toBeVisible();
+  });
+
+  it("lets people who only read stock see adjustments but not post them", async () => {
+    signInAs("director", "/products/adjustments");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Stock adjustments" }),
+    ).toBeVisible();
+    expect(screen.queryByLabelText("Find a product to adjust")).toBeNull();
+  });
+
+  it("keeps adjustments from people without stock access", async () => {
+    signInAs("steward", "/products/adjustments");
+    expect(
+      await screen.findByRole("heading", { name: "No access to stock adjustments" }),
+    ).toBeVisible();
+  });
+});

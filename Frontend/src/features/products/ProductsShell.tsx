@@ -12,7 +12,7 @@ import { useCatalogueAccess } from "./access";
 import type { RecordStatus } from "./api";
 import { STATUS_LABEL, STATUS_TONE } from "./labels";
 
-type Tab = "browse" | "catalogue" | "review" | "import";
+type Tab = "browse" | "catalogue" | "review" | "import" | "adjustments";
 
 export function ProductsShell({
   crumbs,
@@ -31,7 +31,7 @@ export function ProductsShell({
   ];
   return (
     <AppShell crumbs={crumbs ? [...all, ...crumbs] : all}>
-      {(access.steward || importing) && (
+      {(access.steward || importing || access.stock) && (
         <nav aria-label="Products" className="mb-6 flex justify-center">
           <ul className="glass inline-flex max-w-full min-w-0 gap-1 overflow-x-auto rounded-full p-1">
             <PillLink to="/products" active={tab === "browse"}>
@@ -52,6 +52,11 @@ export function ProductsShell({
                 Import
               </PillLink>
             )}
+            {access.stock && (
+              <PillLink to="/products/adjustments" active={tab === "adjustments"}>
+                Adjustments
+              </PillLink>
+            )}
           </ul>
         </nav>
       )}
@@ -65,7 +70,12 @@ function PillLink({
   active,
   children,
 }: {
-  to: "/products" | "/products/catalogue" | "/products/review" | "/products/import";
+  to:
+    | "/products"
+    | "/products/catalogue"
+    | "/products/review"
+    | "/products/import"
+    | "/products/adjustments";
   active: boolean;
   children: ReactNode;
 }) {

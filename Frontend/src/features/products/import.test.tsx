@@ -46,7 +46,8 @@ describe("catalogue import (Products → Import)", () => {
     expect(
       await screen.findByRole("heading", { name: "No access to catalogue import" }),
     ).toBeVisible();
-    expect(screen.queryByRole("navigation", { name: "Products" })).toBeNull();
+    // Stock readers see the Adjustments tab, but no Import tab.
+    expect(screen.queryByRole("link", { name: "Import" })).toBeNull();
   });
 
   it("uploads, reads, and opens the existing run for the same file", async () => {

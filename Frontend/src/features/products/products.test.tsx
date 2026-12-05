@@ -50,7 +50,9 @@ describe("product browser", () => {
     expect(
       await screen.findByRole("heading", { name: "No access to catalogue management" }),
     ).toBeVisible();
-    expect(screen.queryByRole("navigation", { name: "Products" })).toBeNull();
+    // A head of branch keeps the Adjustments tab, but no catalogue management.
+    expect(screen.queryByRole("link", { name: "Catalogue" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Review queue" })).toBeNull();
   });
 });
 

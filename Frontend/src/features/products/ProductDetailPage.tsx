@@ -24,6 +24,7 @@ import { History } from "./History";
 import { formatQty, formatStrength, humanize, unitFactor } from "./labels";
 import { Facts, Loading, ProductsShell, StatusBadge } from "./ProductsShell";
 import { useCatalogueAccess } from "./access";
+import { canAt } from "./stockAdjust";
 
 export function ProductDetailPage({ productId }: { productId: string }) {
   const product = useRecord<Product>("products", productId);
@@ -275,6 +276,16 @@ function SkuStock({ sku }: { sku: Sku }) {
       <h4 className="mb-2 flex items-center gap-2 text-sm font-bold tracking-wide text-ink-subtle uppercase">
         <Boxes aria-hidden className="size-4" /> Stock at {branch.name}
       </h4>
+      {canAt(me, branch.id, "inventory.adjust.post") && (
+        <Link
+          to="/products/p/$productId/adjust"
+          params={{ productId: sku.product_id }}
+          search={{ branch: branch.id, sku: sku.id }}
+          className="btn btn-outline mb-3 min-h-10 px-4 text-sm"
+        >
+          Adjust stock
+        </Link>
+      )}
       {balances.isPending ? (
         <Loading />
       ) : balances.error ? (

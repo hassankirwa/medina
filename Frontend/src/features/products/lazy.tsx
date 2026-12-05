@@ -48,3 +48,9 @@ export const ImportRunPage = lazy(() =>
 export const MappingsPage = lazy(() =>
   import("./MappingsPage").then((m) => ({ default: m.MappingsPage })),
 );
+export const StockAdjustPage = lazy(() =>
+  import("./StockAdjustPage").then((m) => ({ default: m.StockAdjustPage })),
+);
+export const AdjustmentsPage = lazy(() =>
+  import("./AdjustmentsPage").then((m) => ({ default: m.AdjustmentsPage })),
+);

@@ -420,5 +420,6 @@ async fn stewards_hold_the_stage_permission(pool: PgPool) {
     .fetch_all(&pool)
     .await
     .expect("roles");
-    assert_eq!(roles, ["catalogue_steward"]);
+    // And the super admin, who holds everything (BD-40).
+    assert_eq!(roles, ["catalogue_steward", "super_admin"]);
 }

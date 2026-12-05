@@ -509,13 +509,14 @@ async fn roles_catalogue_lists_permissions(pool: PgPool) {
         .iter()
         .map(|r| r["code"].as_str().unwrap())
         .collect();
-    assert_eq!(codes.len(), 16);
+    assert_eq!(codes.len(), 17);
     assert!(
         !codes.contains(&"accounts_user"),
         "replaced by finance_officer"
     );
     for expected in [
         "system_admin",
+        "super_admin",
         "telesales_agent",
         "sales_clerk",
         "procurement_officer",
@@ -574,6 +575,61 @@ async fn system_admin_cannot_post_stock_or_price(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn super_admin_holds_every_permission_including_later_ones(pool: PgPool) {
+    let missing = || {
+        sqlx::query_scalar::<_, String>(
+            "SELECT code FROM permissions p WHERE NOT EXISTS (
+               SELECT 1 FROM role_permissions rp
+                WHERE rp.role_code = 'super_admin' AND rp.permission_code = p.code)",
+        )
+        .fetch_all(&pool)
+    };
+    assert_eq!(missing().await.unwrap(), Vec::<String>::new());
+
+    // A permission added by a later migration reaches the super admin too.
+    sqlx::query("INSERT INTO permissions (code, scope, description) VALUES ('test.future', 'organization', 'x')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(missing().await.unwrap(), Vec::<String>::new());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn super_admin_holds_every_permission_at_its_branches(pool: PgPool) {
+    let w = World::new(pool).await;
+    let sa = w
+        .user(
+            "super@example.test",
+            &["super_admin"],
+            &[w.main.id, w.br_a.id, w.br_b.id],
+        )
+        .await;
+    let (status, me) = Call::get("/api/v1/me").token(&sa.token).send(&w.app).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    let org = me["organization_permissions"].to_string();
+    for p in [
+        "identity.user.manage",
+        "procurement.po.approve",
+        "catalogue.approve",
+        "audit.read",
+    ] {
+        assert!(org.contains(p), "missing {p}");
+    }
+    let branches = me["branches"].as_array().unwrap();
+    assert_eq!(branches.len(), 3, "every granted branch");
+    for b in branches {
+        let perms = b["permissions"].to_string();
+        for p in [
+            "inventory.receive.post",
+            "inventory.quality.release",
+            "sales.order.confirm",
+        ] {
+            assert!(perms.contains(p), "missing {p} at {}", b["code"]);
+        }
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn audit_events_are_append_only(pool: PgPool) {
     let w = World::new(pool.clone()).await;
     let _ = w.admin("admin@example.test").await;
@@ -590,6 +646,8 @@ async fn audit_events_are_append_only(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn recorders_never_hold_the_matching_approval(pool: PgPool) {
     // Maker-checker: a role that records or requests must not also approve the same thing.
+    // Except super_admin (BD-40), which holds everything; the record-level four-eyes check
+    // still stops a super admin approving their own work.
     let pairs = [
         ("inventory.receive.post", "inventory.quality.release"),
         ("procurement.po.draft", "procurement.po.approve"),
@@ -600,7 +658,8 @@ async fn recorders_never_hold_the_matching_approval(pool: PgPool) {
         let overlap: Vec<String> = sqlx::query_scalar(
             "SELECT a.role_code FROM role_permissions a JOIN role_permissions b
                ON a.role_code = b.role_code
-             WHERE a.permission_code = $1 AND b.permission_code = $2",
+             WHERE a.permission_code = $1 AND b.permission_code = $2
+               AND a.role_code <> 'super_admin'",
         )
         .bind(record)
         .bind(approve)

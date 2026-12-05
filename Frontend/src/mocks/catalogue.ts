@@ -703,3 +703,8 @@ export const catalogueHandlers = [
     return err(404, "NOT_FOUND", "unknown step");
   }),
 ];
+
+/** Every mock catalogue record, read-only, for the stock and batch mocks. */
+export function catalogueRecords(): readonly Rec[] {
+  return [...db.records.values()];
+}

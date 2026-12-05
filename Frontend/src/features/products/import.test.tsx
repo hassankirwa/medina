@@ -46,7 +46,8 @@ describe("catalogue import (Products → Import)", () => {
     expect(
       await screen.findByRole("heading", { name: "No access to catalogue import" }),
     ).toBeVisible();
-    expect(screen.queryByRole("navigation", { name: "Products" })).toBeNull();
+    // Stock readers still get the module nav (Batches, Lookup), without this screen.
+    expect(screen.queryByRole("link", { name: /^Import$/ })).toBeNull();
   });
 
   it("uploads, reads, and opens the existing run for the same file", async () => {

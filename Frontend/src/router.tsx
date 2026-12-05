@@ -41,6 +41,10 @@ import * as Procurement from "./features/procurement/lazy";
 import { ORDER_STATUSES } from "./features/procurement/labels";
 import type { OrderStatus } from "./features/procurement/api";
 import type { SupplierView } from "./features/procurement/SuppliersPage";
+import * as ProductsLazy from "./features/products/lazy";
+import { isBatchView } from "./features/products/batches";
+import type { BatchesSearch } from "./features/products/BatchesPage";
+import type { LookupSearch } from "./features/products/LookupPage";
 
 type RedirectSearch = { redirect?: string };
 const redirectSearch = (s: Record<string, unknown>): RedirectSearch => ({
@@ -455,6 +459,41 @@ const quarantine = createRoute({
   },
 });
 
+// Products → Batches & expiry (design 3) and the mobile lookup (design 7).
+const batchesRoute = createRoute({
+  getParentRoute: () => app,
+  path: "/products/batches",
+  validateSearch: (s: Record<string, unknown>): BatchesSearch => ({
+    view: isBatchView(s.view) && s.view !== "short" ? s.view : undefined,
+    branch: str(s.branch),
+    product: str(s.product),
+  }),
+  component: function BatchesRoute() {
+    return (
+      <Loading>
+        <ProductsLazy.BatchesPage {...batchesRoute.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const lookupRoute = createRoute({
+  getParentRoute: () => app,
+  path: "/products/lookup",
+  validateSearch: (s: Record<string, unknown>): LookupSearch => ({
+    q: str(s.q),
+    product: str(s.product),
+  }),
+  component: function LookupRoute() {
+    const { q, product } = lookupRoute.useSearch();
+    return (
+      <Loading>
+        <ProductsLazy.LookupPage q={q} product={product} />
+      </Loading>
+    );
+  },
+});
+
 const routeTree = root.addChildren([
   index,
   signIn,
@@ -489,6 +528,8 @@ const routeTree = root.addChildren([
     suppliers,
     supplier,
     quarantine,
+    batchesRoute,
+    lookupRoute,
   ]),
 ]);
 

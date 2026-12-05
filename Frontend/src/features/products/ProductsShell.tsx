@@ -12,7 +12,7 @@ import { useCatalogueAccess } from "./access";
 import type { RecordStatus } from "./api";
 import { STATUS_LABEL, STATUS_TONE } from "./labels";
 
-type Tab = "browse" | "catalogue" | "review" | "import";
+type Tab = "browse" | "catalogue" | "review" | "import" | "batches" | "lookup";
 
 export function ProductsShell({
   crumbs,
@@ -25,13 +25,14 @@ export function ProductsShell({
 }) {
   const access = useCatalogueAccess();
   const importing = access.importStage || access.importApprove;
+  const batches = access.stock && access.batches;
   const all: Crumb[] = [
     { label: "Workspace", to: "/workspace" },
     { label: "Products", to: "/products" },
   ];
   return (
     <AppShell crumbs={crumbs ? [...all, ...crumbs] : all}>
-      {(access.steward || importing) && (
+      {(access.steward || importing || access.stock) && (
         <nav aria-label="Products" className="mb-6 flex justify-center">
           <ul className="glass inline-flex max-w-full min-w-0 gap-1 overflow-x-auto rounded-full p-1">
             <PillLink to="/products" active={tab === "browse"}>
@@ -52,6 +53,16 @@ export function ProductsShell({
                 Import
               </PillLink>
             )}
+            {batches && (
+              <PillLink to="/products/batches" active={tab === "batches"}>
+                Batches &amp; expiry
+              </PillLink>
+            )}
+            {access.stock && (
+              <PillLink to="/products/lookup" active={tab === "lookup"}>
+                Lookup
+              </PillLink>
+            )}
           </ul>
         </nav>
       )}
@@ -65,7 +76,13 @@ function PillLink({
   active,
   children,
 }: {
-  to: "/products" | "/products/catalogue" | "/products/review" | "/products/import";
+  to:
+    | "/products"
+    | "/products/catalogue"
+    | "/products/review"
+    | "/products/import"
+    | "/products/batches"
+    | "/products/lookup";
   active: boolean;
   children: ReactNode;
 }) {

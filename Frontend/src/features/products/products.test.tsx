@@ -50,7 +50,8 @@ describe("product browser", () => {
     expect(
       await screen.findByRole("heading", { name: "No access to catalogue management" }),
     ).toBeVisible();
-    expect(screen.queryByRole("navigation", { name: "Products" })).toBeNull();
+    // Stock readers still get the module nav (Batches, Lookup), without this screen.
+    expect(screen.queryByRole("link", { name: /^Catalogue$/ })).toBeNull();
   });
 });
 

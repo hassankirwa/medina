@@ -48,3 +48,9 @@ export const ImportRunPage = lazy(() =>
 export const MappingsPage = lazy(() =>
   import("./MappingsPage").then((m) => ({ default: m.MappingsPage })),
 );
+export const BatchesPage = lazy(() =>
+  import("./BatchesPage").then((m) => ({ default: m.BatchesPage })),
+);
+export const LookupPage = lazy(() =>
+  import("./LookupPage").then((m) => ({ default: m.LookupPage })),
+);

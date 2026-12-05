@@ -7,6 +7,7 @@ import { catalogueHandlers, resetCatalogue } from "./catalogue";
 import { importHandlers, resetImports } from "./imports";
 import { personas } from "./personas";
 import { procurementHandlers, resetProcurement } from "./procurement";
+import { stockBatchHandlers } from "./stockBatches";
 
 // Working-branch choices made during this browser session, per persona.
 const working = new Map<string, string | null>();
@@ -70,4 +71,5 @@ export const handlers = [
   ...catalogueHandlers,
   ...importHandlers,
   ...procurementHandlers,
+  ...stockBatchHandlers,
 ];

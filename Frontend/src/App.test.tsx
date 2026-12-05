@@ -32,8 +32,8 @@ describe("signed-in flow", () => {
     signInAs("director");
     const search = await screen.findByRole("searchbox", { name: "Search modules" });
     await userEvent.type(search, "lpo{Enter}");
-    expect(await screen.findByText(/Not built yet/)).toBeVisible();
-    expect(screen.getByText("Procurement", { selector: "p" })).toBeVisible();
+    // Procurement is built: Enter opens its purchase orders.
+    expect(await screen.findByRole("heading", { level: 1, name: "Purchase orders" })).toBeVisible();
   });
 
   it("refuses a module outside the user's roles", async () => {

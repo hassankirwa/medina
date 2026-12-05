@@ -6,6 +6,7 @@ import type { Me } from "../api/client";
 import { catalogueHandlers, resetCatalogue } from "./catalogue";
 import { importHandlers, resetImports } from "./imports";
 import { personas } from "./personas";
+import { procurementHandlers, resetProcurement } from "./procurement";
 
 // Working-branch choices made during this browser session, per persona.
 const working = new Map<string, string | null>();
@@ -14,6 +15,7 @@ export function resetMockState(): void {
   working.clear();
   resetCatalogue();
   resetImports();
+  resetProcurement();
 }
 
 function err(status: number, code: string, message: string) {
@@ -67,4 +69,5 @@ export const handlers = [
 
   ...catalogueHandlers,
   ...importHandlers,
+  ...procurementHandlers,
 ];

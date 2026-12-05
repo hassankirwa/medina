@@ -309,8 +309,16 @@ export function findModule(id: string): ModuleDef | undefined {
 }
 
 /** Built modules open their own screens; the rest open their placeholder page. */
+/** Built modules open their own screens; the rest open the "coming" page. */
+const BUILT = {
+  products: "/products",
+  procurement: "/procurement",
+  suppliers: "/procurement/suppliers",
+  warehouse: "/procurement/receipts",
+  quality: "/procurement/quarantine",
+} as const;
+
 export function moduleLink(id: string) {
-  return id === "products"
-    ? ({ to: "/products" } as const)
-    : ({ to: "/m/$moduleId", params: { moduleId: id } } as const);
+  const to = BUILT[id as keyof typeof BUILT];
+  return to ? ({ to } as const) : ({ to: "/m/$moduleId", params: { moduleId: id } } as const);
 }

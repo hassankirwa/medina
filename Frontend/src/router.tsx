@@ -37,6 +37,10 @@ import {
   RecordPage,
   ReviewQueuePage,
 } from "./features/products/lazy";
+import * as Procurement from "./features/procurement/lazy";
+import { ORDER_STATUSES } from "./features/procurement/labels";
+import type { OrderStatus } from "./features/procurement/api";
+import type { SupplierView } from "./features/procurement/SuppliersPage";
 
 type RedirectSearch = { redirect?: string };
 const redirectSearch = (s: Record<string, unknown>): RedirectSearch => ({
@@ -124,6 +128,9 @@ const moduleRoute = createRoute({
     if (params.moduleId === "products") throw redirect({ to: "/products" });
     // Data Import was a module of its own until 2026-11-27; it is now Products → Import.
     if (params.moduleId === "data-import") throw redirect({ to: "/products/import" });
+    if (params.moduleId === "procurement") throw redirect({ to: "/procurement" });
+    if (params.moduleId === "suppliers") throw redirect({ to: "/procurement/suppliers" });
+    if (params.moduleId === "quality") throw redirect({ to: "/procurement/quarantine" });
   },
   component: function ModuleRoute() {
     return <ModulePage moduleId={moduleRoute.useParams().moduleId} />;
@@ -287,6 +294,167 @@ const importRun = createRoute({
   },
 });
 
+// Procurement module (F6): purchase orders, goods receipts, suppliers and the
+// quarantine queue. Filters live in the URL.
+const str = (v: unknown) => (typeof v === "string" && v !== "" ? v : undefined);
+
+const orders = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement",
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { q?: string; status?: OrderStatus; supplier?: string } => ({
+    q: str(s.q),
+    status: ORDER_STATUSES.find((x) => x === s.status),
+    supplier: str(s.supplier),
+  }),
+  component: function OrdersRoute() {
+    const { q, status, supplier } = orders.useSearch();
+    return (
+      <Loading>
+        <Procurement.OrdersPage q={q} status={status} supplier={supplier} />
+      </Loading>
+    );
+  },
+});
+
+const newOrder = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/orders/new",
+  component: function NewOrderRoute() {
+    return (
+      <Loading>
+        <Procurement.NewOrderPage />
+      </Loading>
+    );
+  },
+});
+
+const order = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/orders/$orderId",
+  component: function OrderRoute() {
+    const { orderId } = order.useParams();
+    return (
+      <Loading>
+        <Procurement.OrderPage key={orderId} orderId={orderId} />
+      </Loading>
+    );
+  },
+});
+
+const editOrder = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/orders/$orderId/edit",
+  component: function EditOrderRoute() {
+    const { orderId } = editOrder.useParams();
+    return (
+      <Loading>
+        <Procurement.EditOrderPage key={orderId} orderId={orderId} />
+      </Loading>
+    );
+  },
+});
+
+const RECEIPT_STATUSES = ["draft", "posted"] as const;
+const receipts = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/receipts",
+  validateSearch: (s: Record<string, unknown>): { status?: (typeof RECEIPT_STATUSES)[number] } => ({
+    status: RECEIPT_STATUSES.find((x) => x === s.status),
+  }),
+  component: function ReceiptsRoute() {
+    return (
+      <Loading>
+        <Procurement.ReceiptsPage status={receipts.useSearch().status} />
+      </Loading>
+    );
+  },
+});
+
+const newReceipt = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/receipts/new",
+  validateSearch: (s: Record<string, unknown>): { order?: string } => ({ order: str(s.order) }),
+  component: function NewReceiptRoute() {
+    const { order: orderId } = newReceipt.useSearch();
+    return (
+      <Loading>
+        <Procurement.NewReceiptPage key={orderId} orderId={orderId} />
+      </Loading>
+    );
+  },
+});
+
+const receipt = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/receipts/$receiptId",
+  component: function ReceiptRoute() {
+    const { receiptId } = receipt.useParams();
+    return (
+      <Loading>
+        <Procurement.ReceiptPage key={receiptId} receiptId={receiptId} />
+      </Loading>
+    );
+  },
+});
+
+const editReceipt = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/receipts/$receiptId/edit",
+  component: function EditReceiptRoute() {
+    const { receiptId } = editReceipt.useParams();
+    return (
+      <Loading>
+        <Procurement.EditReceiptPage key={receiptId} receiptId={receiptId} />
+      </Loading>
+    );
+  },
+});
+
+const SUPPLIER_VIEWS: SupplierView[] = ["active", "blocked", "inactive"];
+const suppliers = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/suppliers",
+  validateSearch: (s: Record<string, unknown>): { q?: string; view?: SupplierView } => ({
+    q: str(s.q),
+    view: SUPPLIER_VIEWS.find((x) => x === s.view),
+  }),
+  component: function SuppliersRoute() {
+    const { q, view } = suppliers.useSearch();
+    return (
+      <Loading>
+        <Procurement.SuppliersPage q={q} view={view} />
+      </Loading>
+    );
+  },
+});
+
+const supplier = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/suppliers/$supplierId",
+  component: function SupplierRoute() {
+    const { supplierId } = supplier.useParams();
+    return (
+      <Loading>
+        <Procurement.SupplierDetailPage key={supplierId} supplierId={supplierId} />
+      </Loading>
+    );
+  },
+});
+
+const quarantine = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/quarantine",
+  component: function QuarantineRoute() {
+    return (
+      <Loading>
+        <Procurement.QuarantinePage />
+      </Loading>
+    );
+  },
+});
+
 const routeTree = root.addChildren([
   index,
   signIn,
@@ -310,6 +478,17 @@ const routeTree = root.addChildren([
     importHome,
     importMappings,
     importRun,
+    orders,
+    newOrder,
+    order,
+    editOrder,
+    receipts,
+    newReceipt,
+    receipt,
+    editReceipt,
+    suppliers,
+    supplier,
+    quarantine,
   ]),
 ]);
 

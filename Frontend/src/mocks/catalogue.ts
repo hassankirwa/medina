@@ -199,6 +199,25 @@ export function resetCatalogue(): void {
   db = seed();
 }
 
+/** Approved SKUs with their approved units, for the procurement mock. */
+export function approvedSkuUnits(): Array<{
+  sku: Extract<Rec, { entity: "sku" }>;
+  units: Array<Extract<Rec, { entity: "sku_uom" }>>;
+}> {
+  const all = [...db.records.values()];
+  return all
+    .filter(
+      (r): r is Extract<Rec, { entity: "sku" }> => r.entity === "sku" && r.status === "approved",
+    )
+    .map((sku) => ({
+      sku,
+      units: all.filter(
+        (u): u is Extract<Rec, { entity: "sku_uom" }> =>
+          u.entity === "sku_uom" && u.status === "approved" && u.sku_id === sku.id,
+      ),
+    }));
+}
+
 function err(
   status: number,
   code: string,

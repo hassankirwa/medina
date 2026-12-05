@@ -67,15 +67,16 @@ export function AppShell({ crumbs, children }: { crumbs: Crumb[]; children: Reac
             <UserMenu />
           </div>
         </div>
-        {parent?.to && (
-          <Link
-            to={parent.to}
-            className="mt-2 inline-flex min-h-11 items-center gap-1 px-1 font-semibold text-brand-700 sm:hidden"
-          >
-            <ChevronLeft aria-hidden className="size-5" /> {parent.label}
-          </Link>
-        )}
       </header>
+      {/* Outside the sticky header, so the page never scrolls under it. */}
+      {parent?.to && (
+        <Link
+          to={parent.to}
+          className="mx-3 mt-2 inline-flex min-h-11 items-center gap-1 self-start px-1 font-semibold text-brand-700 sm:hidden"
+        >
+          <ChevronLeft aria-hidden className="size-5" /> {parent.label}
+        </Link>
+      )}
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-6 pb-10 sm:px-6 sm:pt-10">
         {children}

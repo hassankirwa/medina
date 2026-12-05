@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stock adjustment</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0D1B4C;background:#E8F0FC}
+a{color:#0A4FD1;text-decoration:none}a:hover{color:#073A9E}
+.card{background:#fff;border:1px solid #D6E2F5;border-radius:16px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 20px;border-radius:10px;font:600 15px Inter,sans-serif;cursor:pointer;box-sizing:border-box;border:1px solid #0A4FD1;background:#fff;color:#0A4FD1}
+.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.f select,.f input,.f textarea{min-height:42px;border:1px solid #C9D7EE;border-radius:10px;padding:0 12px;font:500 14px Inter,sans-serif;color:#0D1B4C;background:#fff;box-sizing:border-box}
+.chip{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+h2{margin:0;font-size:18px;font-weight:700}
+</style>
+</helmet>
+<div style="min-height:100vh;box-sizing:border-box;padding:16px 24px 24px;display:flex;flex-direction:column;gap:16px;max-width:1600px;margin:0 auto">
+  <header style="background:rgba(255,255,255,.85);border:1px solid #D6E2F5;border-radius:18px;padding:10px 22px;display:flex;align-items:center;gap:22px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:10px">
+      <svg width="40" height="28" viewBox="0 0 40 28" aria-hidden="true"><path d="M2 26 L12 4 L20 18 L28 4 L38 26" fill="none" stroke="#1A4FB8" stroke-width="5" stroke-linejoin="round"></path><path d="M26 4 Q38 4 34 14" fill="none" stroke="#D7262B" stroke-width="4"></path></svg>
+      <div style="display:flex;flex-direction:column;line-height:1.05"><span style="font-weight:800;font-size:20px;color:#1A4FB8;letter-spacing:.5px">MEDINA</span><span style="font-size:9px;font-weight:700;color:#1A4FB8;letter-spacing:.4px">REMEDIES LIMITED</span></div>
+    </div>
+    <div style="width:1px;height:36px;background:#D6E2F5"></div>
+    <nav aria-label="Breadcrumb" style="font-size:18px;font-weight:600"><a href="Main.dc.html" style="color:#0D1B4C">Workspace / Products</a> / <a href="ProductDetail.dc.html" style="color:#0D1B4C">Panadol 500 mg</a> / Adjust stock</nav>
+    <div style="flex:1"></div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <div style="width:40px;height:40px;border-radius:50%;background:#0A4FD1;color:#fff;display:grid;place-items:center;font-weight:700">HK</div>
+      <div style="line-height:1.2"><div style="font-weight:700">Hassan Kirwa</div><div style="font-size:13px;color:#4A5A7A">Inventory Manager</div></div>
+    </div>
+  </header>
+
+  <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+    <a href="ProductDetail.dc.html" class="btn" style="height:40px;border-color:#C9D7EE;color:#0D1B4C">← Back</a>
+    <h1 style="margin:0;font-size:28px;font-weight:800">Stock adjustment</h1>
+    <span class="chip" style="background:#E3EDFD;color:#1A4FB8;font-size:13px">ADJ-00318 · New</span>
+  </div>
+
+  <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+    <section class="card" style="flex:999 1 640px;min-width:0">
+      <h2>What happened?</h2>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+        <sc-for list="{{types}}" as="t" hint-placeholder-count="6">
+          <button onClick="{{t.pick}}" style="{{t.style}}"><span style="font-size:14px;font-weight:700">{{t.label}}</span><span style="display:block;font-size:12px;font-weight:500;margin-top:2px;opacity:.85">{{t.sub}}</span></button>
+        </sc-for>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px">
+        <label class="f">Product<select><option>Panadol 500 mg · MED-00124</option></select></label>
+        <label class="f">Location<select><option>Nairobi warehouse</option><option>Mombasa branch</option></select></label>
+        <label class="f">Batch<select><option>PN-2406 · 90 boxes · exp 30 Jun 2027</option><option>PN-2411 · 150 boxes · exp 30 Nov 2027</option></select></label>
+      </div>
+      <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-end">
+        <div class="f">Quantity (boxes)
+          <div style="display:flex;align-items:center;border:1px solid #C9D7EE;border-radius:10px;overflow:hidden">
+            <button onClick="{{dec}}" aria-label="Decrease" style="width:46px;height:46px;border:0;background:#F3F7FE;font-size:20px;cursor:pointer;color:#0D1B4C">−</button>
+            <span style="width:70px;text-align:center;font-size:18px;font-weight:800">{{qty}}</span>
+            <button onClick="{{inc}}" aria-label="Increase" style="width:46px;height:46px;border:0;background:#F3F7FE;font-size:20px;cursor:pointer;color:#0D1B4C">+</button>
+          </div>
+        </div>
+        <div style="flex:1;min-width:300px;display:flex;gap:10px;flex-wrap:wrap">
+          <div style="flex:1;background:#F3F7FE;border-radius:12px;padding:10px 14px"><div style="font-size:12px;color:#4A5A7A">Batch on hand</div><div style="font-size:18px;font-weight:800">90 → {{after}}</div></div>
+          <div style="flex:1;background:#F3F7FE;border-radius:12px;padding:10px 14px"><div style="font-size:12px;color:#4A5A7A">Value at cost</div><div style="font-size:18px;font-weight:800;color:{{valColor}}">{{value}}</div></div>
+        </div>
+      </div>
+      <label class="f">Note<textarea rows="3" style="padding:10px 12px" placeholder="What happened, where it was found">Cartons crushed during unloading, bay 4. Tablets exposed.</textarea></label>
+      <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;border:1.5px dashed #C9D7EE;border-radius:12px;padding:14px">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#1A4FB8" stroke-width="1.8" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
+        <div style="flex:1;font-size:14px"><b>Add photo evidence</b><div style="font-size:12px;color:#4A5A7A">Required for damage and loss. Taken from the mobile app or uploaded here.</div></div>
+        <button class="btn" style="height:40px">Upload photo</button>
+      </div>
+    </section>
+
+    <aside style="flex:1 1 320px;min-width:280px;display:flex;flex-direction:column;gap:16px">
+      <section class="card">
+        <h2>Summary</h2>
+        <div style="font-size:14px;display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;justify-content:space-between"><span style="color:#4A5A7A">Type</span><b>{{typeLabel}}</b></div>
+          <div style="display:flex;justify-content:space-between"><span style="color:#4A5A7A">Movement</span><b>{{movement}}</b></div>
+          <div style="display:flex;justify-content:space-between"><span style="color:#4A5A7A">Batch</span><b>PN-2406 · Nairobi</b></div>
+        </div>
+        <div style="{{approvalStyle}}">{{approval}}</div>
+        <button onClick="{{submit}}" class="btn" style="background:#0A4FD1;color:#fff">{{submitLabel}}</button>
+        <a href="ProductDetail.dc.html" class="btn">Cancel</a>
+      </section>
+      <section class="card">
+        <h2>Recent adjustments</h2>
+        <div style="display:flex;flex-direction:column;gap:10px;font-size:13px">
+          <div style="display:flex;justify-content:space-between;gap:8px"><span><b>ADJ-00317</b> · Damaged −2<br><span style="color:#4A5A7A">Panadol 500 mg · 19 Nov</span></span><span class="chip" style="background:#E6F4EA;color:#1E6B34;align-self:start">Posted</span></div>
+          <div style="display:flex;justify-content:space-between;gap:8px"><span><b>ADJ-00316</b> · Count correction +4<br><span style="color:#4A5A7A">Piriton 4 mg · 17 Nov</span></span><span class="chip" style="background:#E6F4EA;color:#1E6B34;align-self:start">Posted</span></div>
+          <div style="display:flex;justify-content:space-between;gap:8px"><span><b>ADJ-00315</b> · Expired −32<br><span style="color:#4A5A7A">Cetrizine 10 mg · 05 Dec</span></span><span class="chip" style="background:#FEF3C7;color:#92400E;align-self:start">Awaiting photo</span></div>
+        </div>
+      </section>
+    </aside>
+  </div>
+  <div style="text-align:right;font-size:13px;color:#4A5A7A">Sample data · Screen design</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":880}}'>
+class Component extends DCLogic {
+  constructor(p){ super(p); this.state = { type: 'dmg', qty: 3, sent: false }; }
+  renderVals() {
+    const types = [['dmg','Damaged','Broken, crushed, wet',-1],['exp','Expired','Past expiry date',-1],['lost','Lost / theft','Cannot be found',-1],['count','Count correction','Physical count differs',1],['found','Found stock','Not on the system',1],['ret','Return to supplier','Sent back with a note',-1]];
+    const t = types.find(x => x[0] === this.state.type), q = this.state.qty, sign = t[3];
+    const after = 90 + sign * q, val = q * 248, big = val > 20000;
+    return {
+      types: types.map(([id, label, sub]) => ({ label, sub, pick: () => this.setState({ type: id, sent: false }),
+        style: 'cursor:pointer;text-align:left;padding:12px 14px;border-radius:12px;font-family:Inter,sans-serif;' + (this.state.type === id ? 'border:2px solid #0A4FD1;background:#E3EDFD;color:#0A4FD1' : 'border:1px solid #C9D7EE;background:#fff;color:#0D1B4C') })),
+      qty: q, after,
+      inc: () => this.setState({ qty: q + 1, sent: false }), dec: () => this.setState({ qty: Math.max(1, q - 1), sent: false }),
+      value: (sign < 0 ? '− ' : '+ ') + 'KES ' + val.toLocaleString('en-KE') + '.00', valColor: sign < 0 ? '#A3161B' : '#1E6B34',
+      typeLabel: t[1], movement: (sign < 0 ? '−' : '+') + q + ' boxes',
+      approval: this.state.sent ? (big ? 'Sent to finance for approval.' : 'Posted. Stock updated in all screens.') : (big ? 'Over KES 20,000: finance must approve before stock changes.' : 'Under KES 20,000: posts straight away.'),
+      approvalStyle: 'border-radius:12px;padding:12px 14px;font-size:13px;font-weight:600;' + (this.state.sent ? 'background:#E6F4EA;color:#1E6B34' : big ? 'background:#FEF3C7;color:#92400E' : 'background:#F3F7FE;color:#0D1B4C'),
+      submitLabel: big ? 'Submit for approval' : 'Post adjustment',
+      submit: () => this.setState({ sent: true })
+    };
+  }
+}
+</script>
+</body>
+</html>

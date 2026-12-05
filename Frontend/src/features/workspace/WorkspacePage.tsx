@@ -61,14 +61,14 @@ export function WorkspacePage() {
         <>
           <form
             role="search"
-            className="mx-auto mt-8 max-w-3xl sm:mt-10"
+            className="mx-auto mt-8 max-w-[52rem] sm:mt-10"
             onSubmit={(e) => {
               e.preventDefault();
               const first = shown[0];
               if (first) void navigate(moduleLink(first.id));
             }}
           >
-            <label className="glass flex min-h-14 items-center gap-3 rounded-2xl px-4 focus-within:ring-2 focus-within:ring-brand-400">
+            <label className="flex min-h-14 items-center gap-3 rounded-2xl border border-brand-200/80 bg-white/70 px-5 shadow-[0_8px_24px_-14px_rgb(15_27_61/0.35)] backdrop-blur-xl transition focus-within:border-brand-400 focus-within:bg-white/90 focus-within:ring-4 focus-within:ring-brand-400/20">
               <Search aria-hidden className="size-6 shrink-0 text-ink" />
               <input
                 ref={input}
@@ -84,10 +84,12 @@ export function WorkspacePage() {
                 aria-hidden
                 className="hidden gap-1 text-sm font-semibold text-ink-muted md:flex"
               >
-                <kbd className="rounded-md border border-line bg-white px-2 py-0.5">
+                <kbd className="rounded-md border border-line bg-white/90 px-2 py-0.5 shadow-[0_1px_0_rgb(15_27_61/0.08)]">
                   {isMac ? "⌘" : "Ctrl"}
                 </kbd>
-                <kbd className="rounded-md border border-line bg-white px-2 py-0.5">K</kbd>
+                <kbd className="rounded-md border border-line bg-white/90 px-2 py-0.5 shadow-[0_1px_0_rgb(15_27_61/0.08)]">
+                  K
+                </kbd>
               </span>
             </label>
           </form>
@@ -134,19 +136,19 @@ export function WorkspacePage() {
 
 // Columns per breakpoint (2 / 3 / 4), never more than there are tiles, so a
 // single short row stays centred. Literal class names so Tailwind finds them.
-const BASE_COLS = ["", "grid-cols-[minmax(0,15rem)]", "grid-cols-[repeat(2,minmax(0,15rem))]"];
+const BASE_COLS = ["", "grid-cols-[minmax(0,13.5rem)]", "grid-cols-[repeat(2,minmax(0,13.5rem))]"];
 const SM_COLS = [
   "",
-  "sm:grid-cols-[minmax(0,15rem)]",
-  "sm:grid-cols-[repeat(2,minmax(0,15rem))]",
-  "sm:grid-cols-[repeat(3,minmax(0,15rem))]",
+  "sm:grid-cols-[minmax(0,13.5rem)]",
+  "sm:grid-cols-[repeat(2,minmax(0,13.5rem))]",
+  "sm:grid-cols-[repeat(3,minmax(0,13.5rem))]",
 ];
 const LG_COLS = [
   "",
-  "lg:grid-cols-[minmax(0,15rem)]",
-  "lg:grid-cols-[repeat(2,minmax(0,15rem))]",
-  "lg:grid-cols-[repeat(3,minmax(0,15rem))]",
-  "lg:grid-cols-[repeat(4,minmax(0,15rem))]",
+  "lg:grid-cols-[minmax(0,13.5rem)]",
+  "lg:grid-cols-[repeat(2,minmax(0,13.5rem))]",
+  "lg:grid-cols-[repeat(3,minmax(0,13.5rem))]",
+  "lg:grid-cols-[repeat(4,minmax(0,13.5rem))]",
 ];
 
 function gridColumns(count: number): string {
@@ -171,7 +173,7 @@ function ModuleGrid({
     <ul
       aria-label={label}
       className={clsx(
-        "mx-auto mt-8 grid justify-center gap-x-3 gap-y-6 sm:mt-12 sm:gap-y-8",
+        "mx-auto mt-8 grid justify-center gap-x-2 gap-y-5 sm:mt-11 sm:gap-y-7",
         gridColumns(modules.length),
       )}
     >

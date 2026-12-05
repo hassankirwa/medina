@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>New product – combination medicine</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0D1B4C;background:#E8F0FC}
+a{color:#0A4FD1;text-decoration:none}a:hover{color:#073A9E}
+.card{background:#fff;border:1px solid #D6E2F5;border-radius:16px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 20px;border-radius:10px;font:600 15px Inter,sans-serif;cursor:pointer;box-sizing:border-box;border:1px solid #0A4FD1;background:#fff;color:#0A4FD1}
+.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600;color:#0D1B4C}
+.f input,.f select{height:42px;border:1px solid #C9D7EE;border-radius:10px;padding:0 12px;font:500 14px Inter,sans-serif;color:#0D1B4C;background:#fff;box-sizing:border-box;width:100%}
+.hint{font-size:12px;font-weight:500;color:#4A5A7A}
+h2{margin:0;font-size:18px;font-weight:700;display:flex;align-items:center;gap:10px}
+.n{width:26px;height:26px;border-radius:50%;background:#E3EDFD;color:#0A4FD1;display:grid;place-items:center;font-size:13px}
+.g3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+</style>
+</helmet>
+<div style="min-height:100vh;box-sizing:border-box;padding:16px 24px 24px;display:flex;flex-direction:column;gap:16px;max-width:1600px;margin:0 auto">
+  <header style="background:rgba(255,255,255,.85);border:1px solid #D6E2F5;border-radius:18px;padding:10px 22px;display:flex;align-items:center;gap:22px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:10px">
+      <svg width="40" height="28" viewBox="0 0 40 28" aria-hidden="true"><path d="M2 26 L12 4 L20 18 L28 4 L38 26" fill="none" stroke="#1A4FB8" stroke-width="5" stroke-linejoin="round"></path><path d="M26 4 Q38 4 34 14" fill="none" stroke="#D7262B" stroke-width="4"></path></svg>
+      <div style="display:flex;flex-direction:column;line-height:1.05"><span style="font-weight:800;font-size:20px;color:#1A4FB8;letter-spacing:.5px">MEDINA</span><span style="font-size:9px;font-weight:700;color:#1A4FB8;letter-spacing:.4px">REMEDIES LIMITED</span></div>
+    </div>
+    <div style="width:1px;height:36px;background:#D6E2F5"></div>
+    <nav aria-label="Breadcrumb" style="font-size:18px;font-weight:600"><a href="Main.dc.html" style="color:#0D1B4C">Workspace / Products</a> / New product</nav>
+    <div style="flex:1"></div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <div style="width:40px;height:40px;border-radius:50%;background:#0A4FD1;color:#fff;display:grid;place-items:center;font-weight:700">HK</div>
+      <div style="line-height:1.2"><div style="font-weight:700">Hassan Kirwa</div><div style="font-size:13px;color:#4A5A7A">Inventory Manager</div></div>
+    </div>
+  </header>
+
+  <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+    <a href="Main.dc.html" class="btn" style="height:40px;border-color:#C9D7EE;color:#0D1B4C">← Back</a>
+    <h1 style="margin:0;font-size:28px;font-weight:800">New product</h1>
+    <span style="display:inline-block;padding:4px 12px;border-radius:999px;background:#FEF3C7;color:#92400E;font-size:13px;font-weight:600">Draft · not visible to sales</span>
+  </div>
+
+  <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+    <nav aria-label="Form sections" style="flex:0 1 210px;min-width:180px;display:flex;flex-direction:column;gap:4px;background:#fff;border:1px solid #D6E2F5;border-radius:16px;padding:12px">
+      <a href="#basics" style="padding:10px 12px;border-radius:10px;background:#E3EDFD;font-weight:700">1 · Basics</a>
+      <a href="#compliance" style="padding:10px 12px;font-weight:600;color:#0D1B4C">2 · Classification</a>
+      <a href="#units" style="padding:10px 12px;font-weight:600;color:#0D1B4C">3 · Units &amp; packs</a>
+      <a href="#pricing" style="padding:10px 12px;font-weight:600;color:#0D1B4C">4 · Pricing</a>
+      <a href="#stock" style="padding:10px 12px;font-weight:600;color:#0D1B4C">5 · Stock rules</a>
+      <a href="#codes" style="padding:10px 12px;font-weight:600;color:#0D1B4C">6 · Barcodes &amp; suppliers</a>
+    </nav>
+
+    <div style="flex:999 1 620px;min-width:0;display:flex;flex-direction:column;gap:16px">
+      <section id="basics" class="card">
+        <h2><span class="n">1</span>Basics</h2>
+        <div class="g3">
+          <label class="f" style="grid-column:span 2">Product name<input value="Augmentin Suspension 228 mg/5 ml"></label>
+          <label class="f">Product code<input value="MED-00732"><span class="hint">Auto-generated, editable</span></label>
+          <label class="f">Dosage form<select><option>Powder for oral suspension</option><option>Tablets</option><option>Capsules</option></select></label>
+          <label class="f">Category<select><option>Antibiotics</option></select></label>
+          <label class="f">Brand / manufacturer<input value="GSK"></label>
+        </div>
+        <div style="border:1px solid #D6E2F5;border-radius:12px;overflow:hidden">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;background:#F3F7FE;border-bottom:1px solid #D6E2F5">
+            <b style="font-size:15px">Active ingredients</b>
+            <span style="padding:2px 10px;border-radius:999px;background:#0A4FD1;color:#fff;font-size:12px;font-weight:700">{{ingCount}}</span>
+            <span class="hint" style="flex:1;min-width:200px">One row per ingredient. A combination product lists them all.</span>
+            <label class="f" style="flex-direction:row;align-items:center;gap:8px">Strength per<select style="width:110px"><option>5 ml</option><option>tablet</option><option>capsule</option><option>1 ml</option></select></label>
+          </div>
+          <div style="padding:12px 14px;display:flex;flex-direction:column;gap:10px">
+            <div style="display:grid;grid-template-columns:28px 3fr 1fr 1fr 44px;gap:10px" class="hint"><span></span><span>Ingredient</span><span>Amount</span><span>Unit</span><span></span></div>
+            <sc-for list="{{ings}}" as="g" hint-placeholder-count="2">
+              <div style="display:grid;grid-template-columns:28px 3fr 1fr 1fr 44px;gap:10px;align-items:center">
+                <span style="width:26px;height:26px;border-radius:50%;background:#E3EDFD;color:#0A4FD1;display:grid;place-items:center;font-size:13px;font-weight:700">{{g.num}}</span>
+                <input aria-label="Ingredient name" value="{{g.n}}" onChange="{{g.setN}}" placeholder="Search ingredient list" style="height:42px;border:1px solid #C9D7EE;border-radius:10px;padding:0 12px;font:500 14px Inter,sans-serif;color:#0D1B4C">
+                <input aria-label="Amount" value="{{g.s}}" onChange="{{g.setS}}" inputmode="decimal" style="height:42px;border:1px solid #C9D7EE;border-radius:10px;padding:0 12px;font:500 14px Inter,sans-serif;color:#0D1B4C;min-width:0">
+                <select aria-label="Unit" style="height:42px;border:1px solid #C9D7EE;border-radius:10px;padding:0 8px;font:500 14px Inter,sans-serif;color:#0D1B4C;min-width:0"><option>mg</option><option>mcg</option><option>g</option><option>IU</option><option>%</option></select>
+                <button onClick="{{g.remove}}" aria-label="Remove ingredient" style="width:44px;height:42px;border:1px solid #F5B5B7;border-radius:10px;background:#fff;color:#B4161B;font-size:18px;cursor:pointer">×</button>
+              </div>
+            </sc-for>
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+              <button onClick="{{addIng}}" class="btn" style="height:40px">＋ Add ingredient</button>
+              <span style="font-size:14px">Label reads: <b>{{composition}}</b></span>
+            </div>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px">
+          <label class="f">Generic alternatives<select><option>Co-amoxiclav Suspension 228 mg/5 ml (same ingredients &amp; strengths)</option></select><span class="hint">Only products with the same full set of ingredients and strengths are offered as alternatives.</span></label>
+          <div style="background:#F3F7FE;border-radius:12px;padding:12px 14px;font-size:13px;color:#0D1B4C;display:flex;flex-direction:column;gap:4px"><b>Search will find this product by</b><span>“Augmentin”, “amoxicillin”, “clavulanic”, “co-amoxiclav” or the product code.</span></div>
+        </div>
+      </section>
+
+      <section id="compliance" class="card">
+        <h2><span class="n">2</span>Classification &amp; compliance</h2>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <sc-for list="{{scheds}}" as="s" hint-placeholder-count="3">
+            <button onClick="{{s.pick}}" style="{{s.style}}"><b>{{s.label}}</b><span style="display:block;font-size:12px;font-weight:500;margin-top:2px">{{s.sub}}</span></button>
+          </sc-for>
+        </div>
+        <div class="g3">
+          <label class="f">PPB registration no.<input placeholder="[PPB REG. NO.]"></label>
+          <label class="f">Storage<select><option>Powder below 25°C · fridge 7 days after mixing</option><option>Cold chain 2–8°C</option></select></label>
+          <label class="f">Track batches &amp; expiry<select><option>Yes · required</option></select><span class="hint">Required for all medicines</span></label>
+        </div>
+      </section>
+
+      <section id="units" class="card">
+        <h2><span class="n">3</span>Units &amp; packaging</h2>
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:end">
+          <label class="f">Base unit<select><option>Bottle (70 ml)</option></select></label>
+          <label class="f">Pack unit<select><option>Carton</option></select></label>
+          <label class="f">Bottles per carton<input value="20"></label>
+          <label class="f">Order unit for wholesale<select><option>Carton</option><option>Bottle</option></select></label>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#F3F7FE;border-radius:12px;padding:12px 14px;font-size:14px;font-weight:600">
+          <span style="padding:4px 12px;border-radius:999px;background:#0A4FD1;color:#fff">1 Carton</span>=<span style="padding:4px 12px;border-radius:999px;background:#E3EDFD;color:#1A4FB8">20 Bottles</span><span class="hint" style="margin-left:8px">Sales can order by carton or by bottle; stock is counted in bottles.</span>
+        </div>
+      </section>
+
+      <section id="pricing" class="card">
+        <h2><span class="n">4</span>Pricing <span style="font-size:13px;font-weight:500;color:#4A5A7A">per bottle, KES</span></h2>
+        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px">
+          <label class="f">Cost price<input value="{{cost}}" onChange="{{setCost}}" inputmode="decimal"></label>
+          <label class="f">Wholesale price<input value="{{price}}" onChange="{{setPrice}}" inputmode="decimal"></label>
+          <label class="f">Retail price<input value="760.00"></label>
+          <label class="f">Max agent discount<input value="5%"></label>
+        </div>
+        <div style="display:flex;gap:14px;flex-wrap:wrap">
+          <div style="flex:1;min-width:200px;background:#F3F7FE;border-radius:12px;padding:12px 14px"><div class="hint">Wholesale margin</div><div style="font-size:22px;font-weight:800;color:{{marginColor}}">{{margin}}</div></div>
+          <div style="flex:1;min-width:200px;background:#F3F7FE;border-radius:12px;padding:12px 14px"><div class="hint">Carton price (20 × wholesale)</div><div style="font-size:22px;font-weight:800">{{carton}}</div></div>
+          <div style="flex:2;min-width:260px;font-size:13px;color:#4A5A7A;align-self:center">Margins under 15% are flagged. Customer price agreements are set in Price lists after the product is saved.</div>
+        </div>
+      </section>
+
+      <section id="stock" class="card">
+        <h2><span class="n">5</span>Stock rules by location <span style="font-size:13px;font-weight:500;color:#4A5A7A">in bottles</span></h2>
+        <div style="display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:10px;align-items:center;font-size:14px">
+          <b class="hint">Location</b><b class="hint">Reorder at</b><b class="hint">Max stock</b><b class="hint">Opening stock</b>
+          <span style="font-weight:600">Nairobi warehouse</span><input aria-label="Nairobi reorder" value="240" style="height:40px;border:1px solid #C9D7EE;border-radius:10px;padding:0 10px;font:500 14px Inter"><input aria-label="Nairobi max" value="960" style="height:40px;border:1px solid #C9D7EE;border-radius:10px;padding:0 10px;font:500 14px Inter"><span class="hint">via goods receiving</span>
+          <span style="font-weight:600">Mombasa branch</span><input aria-label="Mombasa reorder" value="48" style="height:40px;border:1px solid #C9D7EE;border-radius:10px;padding:0 10px;font:500 14px Inter"><input aria-label="Mombasa max" value="192" style="height:40px;border:1px solid #C9D7EE;border-radius:10px;padding:0 10px;font:500 14px Inter"><span class="hint">via branch transfer</span>
+        </div>
+      </section>
+
+      <section id="codes" class="card">
+        <h2><span class="n">6</span>Barcodes &amp; suppliers</h2>
+        <div class="g3">
+          <label class="f">Bottle barcode<input placeholder="Scan or type"></label>
+          <label class="f">Carton barcode<input placeholder="Scan or type"></label>
+          <label class="f">Main supplier<select><option>GSK Kenya</option></select></label>
+        </div>
+      </section>
+    </div>
+
+    <aside style="flex:1 1 300px;min-width:280px;display:flex;flex-direction:column;gap:12px;background:#fff;border:1px solid #D6E2F5;border-radius:16px;padding:20px">
+      <h2>Summary</h2>
+      <div style="font-weight:700;font-size:16px">Augmentin Suspension 228 mg/5 ml</div>
+      <div style="font-size:13px;color:#4A5A7A">{{composition}} · {{schedLabel}}</div>
+      <div style="display:flex;flex-direction:column;gap:8px;font-size:14px;border-top:1px solid #EAF0FA;padding-top:12px">
+        <div style="display:flex;justify-content:space-between"><span>Pack</span><b>20 bottles / carton</b></div>
+        <div style="display:flex;justify-content:space-between"><span>Wholesale</span><b>KES {{price}}</b></div>
+        <div style="display:flex;justify-content:space-between"><span>Margin</span><b>{{margin}}</b></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;font-size:13px;border-top:1px solid #EAF0FA;padding-top:12px">
+        <div style="color:#1E6B34;font-weight:600">✓ Name and {{ingCount}} ingredients with strengths</div>
+        <div style="color:#1E6B34;font-weight:600">✓ Units and pricing</div>
+        <div style="color:#92400E;font-weight:600">! PPB registration no. missing</div>
+        <div style="color:#92400E;font-weight:600">! No barcode yet</div>
+      </div>
+      <a href="ProductDetail.dc.html" class="btn" style="background:#0A4FD1;color:#fff;margin-top:6px">Save &amp; activate</a>
+      <button class="btn">Save as draft</button>
+      <p class="hint" style="margin:0">Activation needs a PPB number. New prices go to approval if margin is under 15%.</p>
+    </aside>
+  </div>
+  <div style="text-align:right;font-size:13px;color:#4A5A7A">Sample data · Screen design</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1980}}'>
+class Component extends DCLogic {
+  constructor(p){ super(p); this.state = { sched: 'rx', cost: '520.00', price: '650.00', ings: [{ n: 'Amoxicillin', s: '200' }, { n: 'Clavulanic acid', s: '28' }] }; }
+  renderVals() {
+    const c = parseFloat(this.state.cost) || 0, p = parseFloat(this.state.price) || 0;
+    const m = p > 0 ? (p - c) / p * 100 : 0;
+    const opts = [['otc','OTC','Over the counter'],['p','Pharmacy only','Pharmacist sale'],['rx','Prescription (Rx)','Needs a prescription']];
+    return {
+      ings: this.state.ings.map((g, i) => ({ n: g.n, s: g.s, num: i + 1,
+        setN: (e) => this.setState({ ings: this.state.ings.map((x, j) => j === i ? { n: e.target.value, s: x.s } : x) }),
+        setS: (e) => this.setState({ ings: this.state.ings.map((x, j) => j === i ? { n: x.n, s: e.target.value } : x) }),
+        remove: () => this.setState({ ings: this.state.ings.length > 1 ? this.state.ings.filter((x, j) => j !== i) : this.state.ings }) })),
+      ingCount: this.state.ings.length,
+      addIng: () => this.setState({ ings: this.state.ings.concat([{ n: '', s: '' }]) }),
+      composition: this.state.ings.map(g => (g.n || '[ingredient]') + ' ' + (g.s || '?') + ' mg').join(' + ') + ' per 5 ml',
+      cost: this.state.cost, price: this.state.price,
+      setCost: (e) => this.setState({ cost: e.target.value }), setPrice: (e) => this.setState({ price: e.target.value }),
+      margin: m.toFixed(1) + '%', marginColor: m < 15 ? '#A3161B' : '#1E6B34',
+      carton: 'KES ' + (p * 20).toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+      schedLabel: opts.find(o => o[0] === this.state.sched)[1],
+      scheds: opts.map(([id, label, sub]) => ({ label, sub, pick: () => this.setState({ sched: id }),
+        style: 'cursor:pointer;text-align:left;min-width:180px;padding:12px 16px;border-radius:12px;font:600 14px Inter,sans-serif;' + (this.state.sched === id ? 'border:2px solid #0A4FD1;background:#E3EDFD;color:#0A4FD1' : 'border:1px solid #C9D7EE;background:#fff;color:#0D1B4C') }))
+    };
+  }
+}
+</script>
+</body>
+</html>

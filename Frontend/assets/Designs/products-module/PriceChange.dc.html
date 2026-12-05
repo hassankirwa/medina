@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Price change request</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0D1B4C;background:#E8F0FC}
+a{color:#0A4FD1;text-decoration:none}a:hover{color:#073A9E}
+.card{background:#fff;border:1px solid #D6E2F5;border-radius:16px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 20px;border-radius:10px;font:600 15px Inter,sans-serif;cursor:pointer;box-sizing:border-box;border:1px solid #0A4FD1;background:#fff;color:#0A4FD1}
+.chip{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+h2{margin:0;font-size:18px;font-weight:700}
+th{font-size:12px;font-weight:600;color:#4A5A7A;text-align:left;padding:10px 12px;background:#F3F7FE;white-space:nowrap}
+td{font-size:14px;padding:12px;border-bottom:1px solid #EAF0FA;white-space:nowrap}
+</style>
+</helmet>
+<div style="min-height:100vh;box-sizing:border-box;padding:16px 24px 24px;display:flex;flex-direction:column;gap:16px;max-width:1600px;margin:0 auto">
+  <header style="background:rgba(255,255,255,.85);border:1px solid #D6E2F5;border-radius:18px;padding:10px 22px;display:flex;align-items:center;gap:22px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:10px">
+      <svg width="40" height="28" viewBox="0 0 40 28" aria-hidden="true"><path d="M2 26 L12 4 L20 18 L28 4 L38 26" fill="none" stroke="#1A4FB8" stroke-width="5" stroke-linejoin="round"></path><path d="M26 4 Q38 4 34 14" fill="none" stroke="#D7262B" stroke-width="4"></path></svg>
+      <div style="display:flex;flex-direction:column;line-height:1.05"><span style="font-weight:800;font-size:20px;color:#1A4FB8;letter-spacing:.5px">MEDINA</span><span style="font-size:9px;font-weight:700;color:#1A4FB8;letter-spacing:.4px">REMEDIES LIMITED</span></div>
+    </div>
+    <div style="width:1px;height:36px;background:#D6E2F5"></div>
+    <nav aria-label="Breadcrumb" style="font-size:18px;font-weight:600"><a href="Main.dc.html" style="color:#0D1B4C">Workspace / Products</a> / <a href="ProductDetail.dc.html" style="color:#0D1B4C">Panadol 500 mg</a> / Price change</nav>
+    <div style="flex:1"></div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <div style="width:40px;height:40px;border-radius:50%;background:#0A4FD1;color:#fff;display:grid;place-items:center;font-weight:700">HK</div>
+      <div style="line-height:1.2"><div style="font-weight:700">Hassan Kirwa</div><div style="font-size:13px;color:#4A5A7A">Inventory Manager</div></div>
+    </div>
+  </header>
+
+  <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+    <h1 style="margin:0;font-size:28px;font-weight:800">Price change request</h1>
+    <span class="chip" style="background:#E3EDFD;color:#1A4FB8;font-size:13px">PCR-00057</span>
+    <span class="chip" style="{{statusStyle}};font-size:13px">{{status}}</span>
+  </div>
+
+  <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+    <div style="flex:999 1 640px;min-width:0;display:flex;flex-direction:column;gap:16px">
+      <section class="card">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><h2>Panadol 500 mg · MED-00124</h2><span style="font-size:14px;color:#4A5A7A">Effective <b style="color:#0D1B4C">01 Jan 2027</b> · all branches</span></div>
+        <div style="overflow-x:auto;border:1px solid #D6E2F5;border-radius:12px">
+          <table style="border-collapse:collapse;width:100%">
+            <thead><tr><th>Price level</th><th style="text-align:right">Current</th><th style="text-align:right">New</th><th style="text-align:right">Change</th><th style="text-align:right">Margin now → new</th></tr></thead>
+            <tbody>
+              <tr><td>Cost (latest GRN)</td><td style="text-align:right">248.00</td><td style="text-align:right;font-weight:700">262.00</td><td style="text-align:right;color:#A3161B">+5.6%</td><td style="text-align:right">—</td></tr>
+              <tr><td style="font-weight:700">Wholesale · per box</td><td style="text-align:right">320.00</td><td style="text-align:right;font-weight:800">336.00</td><td style="text-align:right">+5.0%</td><td style="text-align:right"><span style="color:#92400E">18.1%</span> → <b style="color:#1E6B34">22.0%</b></td></tr>
+              <tr><td>Retail · per box</td><td style="text-align:right">380.00</td><td style="text-align:right;font-weight:700">399.00</td><td style="text-align:right">+5.0%</td><td style="text-align:right">31.1% → 34.3%</td></tr>
+              <tr><td>Retail · per strip</td><td style="text-align:right">40.00</td><td style="text-align:right;font-weight:700">42.00</td><td style="text-align:right">+5.0%</td><td style="text-align:right">34.5% → 37.6%</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="margin:0;font-size:13px;color:#4A5A7A">Margin now = current price against the new cost of KES 262.00. All amounts in KES.</p>
+        <div style="background:#F3F7FE;border-radius:12px;padding:12px 14px;font-size:14px"><b>Reason:</b> Supplier cost increase on GRN-00205 (GSK Kenya, 21 Nov 2026). Keeps wholesale margin above the 20% target.</div>
+      </section>
+
+      <section class="card">
+        <h2>Who is affected</h2>
+        <div style="overflow-x:auto;border:1px solid #D6E2F5;border-radius:12px">
+          <table style="border-collapse:collapse;width:100%">
+            <thead><tr><th>Customer / document</th><th>Current terms</th><th>What happens</th></tr></thead>
+            <tbody>
+              <tr><td style="font-weight:600">Coast Care Pharmacy</td><td>Wholesale price agreement</td><td><span class="chip" style="background:#E3EDFD;color:#1A4FB8">Moves to 336.00</span></td></tr>
+              <tr><td style="font-weight:600">Greenlife Pharmacy</td><td>Fixed 312.00 until 31 Mar 2027</td><td><span class="chip" style="background:#F3F4F6;color:#374151">No change until expiry</span></td></tr>
+              <tr><td style="font-weight:600">12 other wholesale customers</td><td>List price</td><td><span class="chip" style="background:#E3EDFD;color:#1A4FB8">Moves to 336.00</span></td></tr>
+              <tr><td style="font-weight:600">3 open quotations</td><td>Quoted at 320.00</td><td><span class="chip" style="background:#F3F4F6;color:#374151">Honoured until quote expiry</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <aside style="flex:1 1 340px;min-width:300px;display:flex;flex-direction:column;gap:16px">
+      <section class="card">
+        <h2>Approval</h2>
+        <div style="display:flex;flex-direction:column;gap:0">
+          <div style="display:flex;gap:12px"><div style="display:flex;flex-direction:column;align-items:center"><span style="width:14px;height:14px;border-radius:50%;background:#1E8E3E"></span><span style="width:2px;flex:1;background:#1E8E3E;min-height:36px"></span></div><div style="padding-bottom:12px"><div style="font-weight:700;font-size:14px">Requested by Hassan Kirwa</div><div style="font-size:12px;color:#4A5A7A">05 Dec 2026, 10:20</div></div></div>
+          <div style="display:flex;gap:12px"><div style="display:flex;flex-direction:column;align-items:center"><span style="{{dot2}}"></span><span style="width:2px;flex:1;background:#D6E2F5;min-height:36px"></span></div><div style="padding-bottom:12px"><div style="font-weight:700;font-size:14px">Finance manager</div><div style="font-size:12px;color:#4A5A7A">{{step2}}</div></div></div>
+          <div style="display:flex;gap:12px"><div><span style="display:block;width:14px;height:14px;border-radius:50%;border:2px solid #C9D7EE;box-sizing:border-box"></span></div><div><div style="font-weight:700;font-size:14px">Goes live 01 Jan 2027</div><div style="font-size:12px;color:#4A5A7A">Sales screens show the new price from that date</div></div></div>
+        </div>
+        <label style="display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600">Approver comment<textarea rows="3" placeholder="Optional" style="border:1px solid #C9D7EE;border-radius:10px;padding:10px;font:500 14px Inter,sans-serif;resize:vertical"></textarea></label>
+        <button onClick="{{approve}}" class="btn" style="background:#0A4FD1;color:#fff">✓ Approve price change</button>
+        <button onClick="{{reject}}" class="btn" style="border-color:#D7262B;color:#B4161B">Reject</button>
+      </section>
+      <section class="card">
+        <h2>Price history · wholesale</h2>
+        <div style="display:flex;flex-direction:column;gap:8px;font-size:14px">
+          <div style="display:flex;justify-content:space-between"><span>01 Jan 2027 (pending)</span><b>336.00</b></div>
+          <div style="display:flex;justify-content:space-between"><span>01 Jul 2026</span><b>320.00</b></div>
+          <div style="display:flex;justify-content:space-between"><span>01 Feb 2026</span><b>305.00</b></div>
+          <div style="display:flex;justify-content:space-between"><span>15 Aug 2025</span><b>295.00</b></div>
+        </div>
+      </section>
+    </aside>
+  </div>
+  <div style="text-align:right;font-size:13px;color:#4A5A7A">Sample data · Screen design</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":980}}'>
+class Component extends DCLogic {
+  constructor(p){ super(p); this.state = { s: 'pending' }; }
+  renderVals() {
+    const s = this.state.s;
+    const map = {
+      pending: ['Awaiting approval', 'background:#FEF3C7;color:#92400E', 'Pending · requested 05 Dec 2026', '#D97706'],
+      ok: ['Approved · scheduled', 'background:#E6F4EA;color:#1E6B34', 'Approved just now', '#1E8E3E'],
+      no: ['Rejected', 'background:#FDE2E2;color:#A3161B', 'Rejected just now · requester notified', '#C0181E']
+    }[s];
+    return {
+      status: map[0], statusStyle: map[1], step2: map[2],
+      dot2: 'width:14px;height:14px;border-radius:50%;background:' + map[3],
+      approve: () => this.setState({ s: 'ok' }), reject: () => this.setState({ s: 'no' })
+    };
+  }
+}
+</script>
+</body>
+</html>

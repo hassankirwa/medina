@@ -21,6 +21,7 @@
   --color-logo: #2e4fa3;
   --color-accent: #e53935; /* the red R: use sparingly */
   --color-accent-50: #fdecec;
+  --color-accent-bright: #ff5b52; /* the red on a blue tile, lifted to read on the gradient */
 
   /* Text */
   --color-ink: #0f1b3d; /* headings */
@@ -46,7 +47,8 @@
   --shadow-card: 0 10px 30px -12px rgb(15 27 61 / 0.18), 0 2px 6px -2px rgb(15 27 61 / 0.06);
   --shadow-tile: 0 12px 24px -10px rgb(10 63 168 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.35);
   --shadow-tile-hover:
-    0 18px 32px -10px rgb(10 63 168 / 0.65), 0 0 0 6px rgb(29 94 230 / 0.18),
+    0 18px 32px -10px rgb(10 63 168 / 0.65), 0 0 0 5px rgb(255 255 255 / 0.85),
+    0 0 0 9px rgb(79 134 238 / 0.35), 0 0 28px 8px rgb(29 94 230 / 0.35),
     inset 0 1px 0 rgb(255 255 255 / 0.4);
 }
 

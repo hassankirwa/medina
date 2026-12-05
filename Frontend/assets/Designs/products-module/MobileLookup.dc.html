@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mobile product lookup</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0D1B4C}
+a{color:#0A4FD1;text-decoration:none}
+</style>
+</helmet>
+<div style="width:390px;height:844px;box-sizing:border-box;background:#EEF4FD;display:flex;flex-direction:column;overflow:hidden">
+  <div style="background:#fff;padding:14px 18px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #D6E2F5">
+    <svg width="34" height="24" viewBox="0 0 40 28" aria-hidden="true"><path d="M2 26 L12 4 L20 18 L28 4 L38 26" fill="none" stroke="#1A4FB8" stroke-width="5" stroke-linejoin="round"></path><path d="M26 4 Q38 4 34 14" fill="none" stroke="#D7262B" stroke-width="4"></path></svg>
+    <div style="line-height:1.05"><div style="font-weight:800;font-size:17px;color:#1A4FB8">MEDINA</div><div style="font-size:8px;font-weight:700;color:#1A4FB8">REMEDIES LIMITED</div></div>
+    <div style="flex:1"></div>
+    <div style="text-align:right;line-height:1.2"><div style="font-size:12px;color:#1E6B34;font-weight:600">● Online</div><div style="font-size:13px;font-weight:700">Hassan Kirwa</div></div>
+    <div style="width:38px;height:38px;border-radius:50%;background:#0A4FD1;color:#fff;display:grid;place-items:center;font-weight:700;font-size:14px">HK</div>
+  </div>
+
+  <div style="flex:1;padding:16px 16px 0;display:flex;flex-direction:column;gap:12px;overflow:hidden">
+    <h1 style="margin:0;font-size:24px;font-weight:800">Product lookup</h1>
+    <button style="display:flex;align-items:center;gap:12px;height:56px;border:2px solid #0A4FD1;border-radius:14px;background:#fff;padding:0 16px;font:700 16px Inter,sans-serif;color:#0D1B4C;cursor:pointer">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0A4FD1" stroke-width="2" aria-hidden="true"><path d="M3 7V4h3M18 4h3v3M21 17v3h-3M6 20H3v-3M7 8v8M10 8v8M13 8v8M16 8v8"></path></svg>Scan barcode<span style="flex:1"></span><span style="color:#0A4FD1">›</span></button>
+
+    <div style="background:#fff;border:1px solid #D6E2F5;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:18px;font-weight:800">Panadol 500 mg</span><span style="padding:2px 8px;border-radius:999px;background:#EEF3FC;color:#1A4FB8;font-size:11px;font-weight:700">OTC</span></div>
+      <div style="font-size:13px;color:#4A5A7A;margin-top:-6px">MED-00124 · 100 tablets / box</div>
+      <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+        <div style="background:#F3F7FE;border-radius:10px;padding:10px"><div style="font-size:11px;color:#4A5A7A;font-weight:600">Nairobi WH</div><div style="font-size:20px;font-weight:800">220</div><div style="font-size:11px;color:#4A5A7A">available</div></div>
+        <div style="background:#FEF7E6;border-radius:10px;padding:10px"><div style="font-size:11px;color:#92400E;font-weight:600">Mombasa · low</div><div style="font-size:20px;font-weight:800">18</div><div style="font-size:11px;color:#4A5A7A">available</div></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:14px"><span style="color:#4A5A7A">Wholesale</span><b>KES 320.00</b></div>
+      <div style="display:flex;justify-content:space-between;font-size:14px"><span style="color:#4A5A7A">Pick first</span><b>PN-2406 · exp Jun 2027</b></div>
+      <div style="display:flex;justify-content:space-between;font-size:14px"><span style="color:#4A5A7A">Shelf</span><b>Bay 4 · Rack B2</b></div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+      <a href="StockAdjust.dc.html" style="background:#fff;border:1px solid #D6E2F5;border-radius:12px;padding:12px 6px;text-align:center;font-size:13px;font-weight:700;color:#0D1B4C;min-height:44px">Adjust</a>
+      <a href="#" style="background:#fff;border:1px solid #D6E2F5;border-radius:12px;padding:12px 6px;text-align:center;font-size:13px;font-weight:700;color:#0D1B4C">Count</a>
+      <a href="#" style="background:#fff;border:1px solid #D6E2F5;border-radius:12px;padding:12px 6px;text-align:center;font-size:13px;font-weight:700;color:#0D1B4C">Transfer</a>
+    </div>
+
+    <div style="font-size:15px;font-weight:800;margin-top:2px">Recently scanned</div>
+    <div style="background:#fff;border:1px solid #D6E2F5;border-radius:12px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center"><div><div style="font-weight:700;font-size:14px">Piriton 4 mg</div><div style="font-size:12px;color:#4A5A7A">64 boxes · all locations</div></div><span style="padding:2px 8px;border-radius:999px;background:#FEF3C7;color:#92400E;font-size:11px;font-weight:700">Low</span></div>
+    <div style="background:#fff;border:1px solid #D6E2F5;border-radius:12px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center"><div><div style="font-weight:700;font-size:14px">ORS Sachets</div><div style="font-size:12px;color:#4A5A7A">Batch OR-2312 · 26 days left</div></div><span style="padding:2px 8px;border-radius:999px;background:#FEF3C7;color:#92400E;font-size:11px;font-weight:700">Expiring</span></div>
+  </div>
+
+  <nav aria-label="App" style="background:#fff;border-top:1px solid #D6E2F5;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));padding:8px 10px 14px;gap:6px">
+    <a href="#" style="background:#0A4FD1;color:#fff;border-radius:12px;padding:8px 0;text-align:center;font-size:12px;font-weight:700">▣<br>Lookup</a>
+    <a href="#" style="color:#0D1B4C;padding:8px 0;text-align:center;font-size:12px;font-weight:600">≡<br>Products</a>
+    <a href="#" style="color:#0D1B4C;padding:8px 0;text-align:center;font-size:12px;font-weight:600">✓<br>Stock take</a>
+    <a href="#" style="color:#0D1B4C;padding:8px 0;text-align:center;font-size:12px;font-weight:600">◯<br>Profile</a>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

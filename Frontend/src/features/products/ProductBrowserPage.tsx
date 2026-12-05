@@ -79,11 +79,7 @@ export function ProductBrowserPage({ search }: { search: CatalogueSearch }) {
               <Download aria-hidden className="size-4" /> Export
             </button>
             {access.draft && (
-              <Link
-                to="/products/catalogue/$collection/new"
-                params={{ collection: "products" }}
-                className="btn btn-primary"
-              >
+              <Link to="/products/new" className="btn btn-primary">
                 <Plus aria-hidden className="size-5" /> New product
               </Link>
             )}

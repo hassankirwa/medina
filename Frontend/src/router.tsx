@@ -40,6 +40,7 @@ import {
   SectionPlaceholderPage,
 } from "./features/products/lazy";
 import * as Procurement from "./features/procurement/lazy";
+import * as ProductForm from "./features/products/lazy";
 import { ORDER_STATUSES } from "./features/procurement/labels";
 import type { OrderStatus } from "./features/procurement/api";
 import type { SupplierView } from "./features/procurement/SuppliersPage";
@@ -480,6 +481,36 @@ const quarantine = createRoute({
   },
 });
 
+// New / edit product on one page (NewProduct design, screen 4).
+const newProduct = createRoute({
+  getParentRoute: () => app,
+  path: "/products/new",
+  component: function NewProductRoute() {
+    return (
+      <Loading>
+        <ProductForm.NewProductPage />
+      </Loading>
+    );
+  },
+});
+
+const editProduct = createRoute({
+  getParentRoute: () => app,
+  path: "/products/p/$productId/edit",
+  validateSearch: (s: Record<string, unknown>): { saved?: boolean } => ({
+    saved: s.saved === true || s.saved === "true" ? true : undefined,
+  }),
+  component: function EditProductRoute() {
+    const { productId } = editProduct.useParams();
+    const { saved } = editProduct.useSearch();
+    return (
+      <Loading>
+        <ProductForm.EditProductPage key={productId} productId={productId} savedNotice={saved} />
+      </Loading>
+    );
+  },
+});
+
 const routeTree = root.addChildren([
   index,
   signIn,
@@ -517,6 +548,8 @@ const routeTree = root.addChildren([
     priceLists,
     stockTake,
     categoriesAndUnits,
+    newProduct,
+    editProduct,
   ]),
 ]);
 

@@ -301,17 +301,22 @@ function Header({
         <span id="change-price-note" className="sr-only">
           Price changes arrive with pricing (phase 2).
         </span>
-        {access.draft && (
+        {access.draft && p.status !== "inactive" && (
           <Link
-            to={
-              p.status === "draft"
-                ? "/products/catalogue/$collection/$recordId/edit"
-                : "/products/catalogue/$collection/$recordId"
-            }
-            params={{ collection: "products", recordId: p.id }}
+            to="/products/p/$productId/edit"
+            params={{ productId: p.id }}
             className="btn btn-primary"
           >
             <Pencil aria-hidden className="size-4" /> Edit product
+          </Link>
+        )}
+        {access.draft && p.status === "inactive" && (
+          <Link
+            to="/products/catalogue/$collection/$recordId"
+            params={{ collection: "products", recordId: p.id }}
+            className="btn btn-outline"
+          >
+            <Pencil aria-hidden className="size-4" /> Catalogue record
           </Link>
         )}
       </div>

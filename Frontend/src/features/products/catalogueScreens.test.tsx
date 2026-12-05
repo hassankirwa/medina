@@ -177,7 +177,7 @@ describe("product detail", () => {
     await openParacetamol("steward");
     expect(screen.getByRole("link", { name: /Edit product/ })).toHaveAttribute(
       "href",
-      expect.stringContaining("/products/catalogue/products/"),
+      expect.stringMatching(/\/products\/p\/[^/]+\/edit$/),
     );
     expect(screen.getByText(/Stock figures need stock access at a branch/)).toBeVisible();
     expect(screen.getByText("Needs batch access")).toBeVisible();

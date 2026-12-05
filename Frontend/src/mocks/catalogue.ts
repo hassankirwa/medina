@@ -608,6 +608,7 @@ export const catalogueHandlers = [
     if (fields.length) return err(422, "VALIDATION_FAILED", "request validation failed", fields);
     if (
       "name" in record &&
+      record.name &&
       [...db.records.values()].some(
         (r) =>
           r.entity === record.entity &&

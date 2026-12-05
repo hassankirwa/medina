@@ -51,3 +51,9 @@ export const MappingsPage = lazy(() =>
 export const SectionPlaceholderPage = lazy(() =>
   import("./SectionPlaceholderPage").then((m) => ({ default: m.SectionPlaceholderPage })),
 );
+export const NewProductPage = lazy(() =>
+  import("./ProductFormPage").then((m) => ({ default: m.NewProductPage })),
+);
+export const EditProductPage = lazy(() =>
+  import("./ProductFormPage").then((m) => ({ default: m.EditProductPage })),
+);

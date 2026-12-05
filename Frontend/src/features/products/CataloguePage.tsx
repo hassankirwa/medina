@@ -48,7 +48,12 @@ export function CataloguePage({
             <h1 className="text-3xl font-extrabold tracking-tight">Catalogue</h1>
             <p className="mt-1">Every record is drafted by one steward and approved by another.</p>
           </div>
-          {access.draft && (
+          {access.draft && collection === "products" && (
+            <Link to="/products/new" className="btn btn-primary">
+              <Plus aria-hidden className="size-5" /> New product
+            </Link>
+          )}
+          {access.draft && collection !== "products" && (
             <Link
               to="/products/catalogue/$collection/new"
               params={{ collection }}

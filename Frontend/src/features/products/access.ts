@@ -15,6 +15,8 @@ export interface CatalogueAccess {
   importStage: boolean;
   /** Catalogue import: approve dosage-form mappings (`imports.approve`). */
   importApprove: boolean;
+  /** Post stock adjustments (`inventory.adjust.post`). */
+  adjust: boolean;
 }
 
 export function catalogueAccess(me: Me): CatalogueAccess {
@@ -31,6 +33,7 @@ export function catalogueAccess(me: Me): CatalogueAccess {
     audit: p.has("audit.read"),
     importStage: p.has("imports.stage"),
     importApprove: p.has("imports.approve"),
+    adjust: p.has("inventory.adjust.post"),
   };
 }
 

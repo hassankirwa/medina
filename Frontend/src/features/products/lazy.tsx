@@ -48,3 +48,6 @@ export const ImportRunPage = lazy(() =>
 export const MappingsPage = lazy(() =>
   import("./MappingsPage").then((m) => ({ default: m.MappingsPage })),
 );
+export const SectionPlaceholderPage = lazy(() =>
+  import("./SectionPlaceholderPage").then((m) => ({ default: m.SectionPlaceholderPage })),
+);

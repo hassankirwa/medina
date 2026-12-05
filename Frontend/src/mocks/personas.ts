@@ -72,6 +72,7 @@ const branchHead = [
   "inventory.batch.read",
   "inventory.count.approve",
   "inventory.count.post",
+  "inventory.rules.manage",
   "inventory.stock.read",
   "inventory.writeoff.post",
   "pricing.override",
@@ -86,6 +87,7 @@ const directorBranch = [
   "customers.read",
   "inventory.batch.read",
   "inventory.count.approve",
+  "inventory.rules.manage",
   "inventory.stock.read",
   "transfers.approve",
 ];

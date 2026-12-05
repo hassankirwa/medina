@@ -24,6 +24,7 @@ import { WorkspacePage } from "./features/workspace/WorkspacePage";
 import { NotFoundPage } from "./layout/NotFoundPage";
 import type { Collection } from "./features/products/api";
 import { isCollection } from "./features/products/labels";
+import { catalogueSearch, DETAIL_TABS, type DetailTab } from "./features/products/stockLabels";
 import {
   CataloguePage,
   EditDraftPage,
@@ -36,6 +37,7 @@ import {
   ProductDetailPage,
   RecordPage,
   ReviewQueuePage,
+  SectionPlaceholderPage,
 } from "./features/products/lazy";
 import * as Procurement from "./features/procurement/lazy";
 import { ORDER_STATUSES } from "./features/procurement/labels";
@@ -142,13 +144,11 @@ const moduleRoute = createRoute({
 const products = createRoute({
   getParentRoute: () => app,
   path: "/products",
-  validateSearch: (s: Record<string, unknown>): { q?: string } => ({
-    q: typeof s.q === "string" && s.q !== "" ? s.q : undefined,
-  }),
+  validateSearch: catalogueSearch,
   component: function ProductsRoute() {
     return (
       <Loading>
-        <ProductBrowserPage q={products.useSearch().q} />
+        <ProductBrowserPage search={products.useSearch()} />
       </Loading>
     );
   },
@@ -157,10 +157,18 @@ const products = createRoute({
 const productDetail = createRoute({
   getParentRoute: () => app,
   path: "/products/p/$productId",
+  validateSearch: (s: Record<string, unknown>): { tab?: DetailTab } => ({
+    tab: DETAIL_TABS.find((t) => t === s.tab),
+  }),
   component: function ProductDetailRoute() {
+    const { productId } = productDetail.useParams();
     return (
       <Loading>
-        <ProductDetailPage productId={productDetail.useParams().productId} />
+        <ProductDetailPage
+          key={productId}
+          productId={productId}
+          tab={productDetail.useSearch().tab}
+        />
       </Loading>
     );
   },
@@ -293,6 +301,23 @@ const importRun = createRoute({
     );
   },
 });
+
+// Products sections that wait for later modules (placeholders, phase 1).
+const placeholderRoute = (path: string, section: "prices" | "stocktake" | "categories") =>
+  createRoute({
+    getParentRoute: () => app,
+    path,
+    component: function PlaceholderRoute() {
+      return (
+        <Loading>
+          <SectionPlaceholderPage section={section} />
+        </Loading>
+      );
+    },
+  });
+const priceLists = placeholderRoute("/products/price-lists", "prices");
+const stockTake = placeholderRoute("/products/stock-take", "stocktake");
+const categoriesAndUnits = placeholderRoute("/products/categories", "categories");
 
 // Procurement module (F6): purchase orders, goods receipts, suppliers and the
 // quarantine queue. Filters live in the URL.
@@ -489,6 +514,9 @@ const routeTree = root.addChildren([
     suppliers,
     supplier,
     quarantine,
+    priceLists,
+    stockTake,
+    categoriesAndUnits,
   ]),
 ]);
 

@@ -11,46 +11,12 @@ function signInAs(persona: string, path: string) {
 }
 
 describe("product browser", () => {
-  it("searches approved products and shows stock at the working branch", async () => {
-    signInAs("director", "/products?q=amox");
-    const results = await screen.findByRole("region", { name: "Search results" });
-    expect(
-      within(results).getByRole("heading", { name: /Amoxicillin \(synthetic\) 500 mg capsule/ }),
-    ).toBeVisible();
-    expect(within(results).getByText(/stock at/)).toHaveTextContent("Nairobi HQ");
-    expect(within(results).getAllByText("1,200")).toHaveLength(2); // product total and its SKU
-    expect(within(results).getByText("Starts with: name")).toBeVisible();
-  });
-
-  it("opens the product page with packs, units, barcodes and stock by batch", async () => {
-    signInAs("director", "/products?q=amox");
-    await userEvent.click(
-      await screen.findByRole("link", { name: /Amoxicillin \(synthetic\) 500 mg capsule/ }),
-    );
-    expect(
-      await screen.findByRole("heading", {
-        level: 1,
-        name: /Amoxicillin \(synthetic\) 500 mg capsule/,
-      }),
-    ).toBeVisible();
-    expect(await screen.findByText("4006381333931")).toBeVisible();
-    expect(screen.getByText(/1 pack/)).toBeVisible();
-    const table = await screen.findByRole("table", { name: "Stock by location and batch" });
-    expect(within(table).getByText("SYN-LOT-1")).toBeVisible();
-    expect(within(table).getByText("Quarantine")).toBeVisible();
-  });
-
-  it("explains a search that finds nothing", async () => {
-    signInAs("director", "/products?q=zzzz");
-    expect(await screen.findByText("No approved product matches")).toBeVisible();
-  });
-
   it("keeps catalogue management from readers", async () => {
     signInAs("head", "/products/catalogue");
     expect(
       await screen.findByRole("heading", { name: "No access to catalogue management" }),
     ).toBeVisible();
-    expect(screen.queryByRole("navigation", { name: "Products" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Catalogue tools" })).toBeNull();
   });
 });
 

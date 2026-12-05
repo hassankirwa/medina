@@ -12089,11 +12089,7 @@
         "required": [
           "below_reorder",
           "out_of_stock",
-          "without_sku",
-          "expired_batches",
-          "expiring_within_30_days",
-          "expiring_in_31_to_90_days",
-          "quarantine_batches"
+          "without_sku"
         ],
         "properties": {
           "below_reorder": {
@@ -12102,17 +12098,26 @@
             "description": "Approved products with a SKU at or below its reorder level at a branch, stock left."
           },
           "expired_batches": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
-            "description": "Batches with stock that have expired (branch local date)."
+            "description": "Batches with stock that have expired (branch local date). The four batch counts\ncover branches with `inventory.batch.read` and are null without it anywhere."
           },
           "expiring_in_31_to_90_days": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
             "description": "Batches with stock expiring in 31-90 days."
           },
           "expiring_within_30_days": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
             "description": "Batches with stock expiring in 1-30 days."
           },
@@ -12122,7 +12127,10 @@
             "description": "Approved products with SKUs but nothing sellable at the branches read."
           },
           "quarantine_batches": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "format": "int64",
             "description": "Batches with stock in quarantine."
           },

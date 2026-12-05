@@ -112,7 +112,11 @@ function SummaryCards({ branch }: { branch?: string }) {
   if (overview.error) return <ErrorNotice error={overview.error} />;
   const o = overview.data;
   const s = o?.stock;
-  const expiring = s ? s.expiring_within_30_days + s.expiring_in_31_to_90_days : null;
+  // Batch counts are null without batch access (expiry detail), never zero.
+  const expiring =
+    s?.expiring_within_30_days != null && s.expiring_in_31_to_90_days != null
+      ? s.expiring_within_30_days + s.expiring_in_31_to_90_days
+      : null;
   return (
     <ul
       aria-label="Summary"
@@ -149,9 +153,10 @@ function SummaryCards({ branch }: { branch?: string }) {
         tone={expiring ? "text-warning" : undefined}
       >
         <StockNote o={o} stock={access.stock}>
-          {s && (
+          {s && s.expired_batches == null && "Needs batch access"}
+          {s && s.expired_batches != null && (
             <>
-              {formatQty(s.expired_batches)} expired · {formatQty(s.quarantine_batches)} in
+              {formatQty(s.expired_batches)} expired · {formatQty(s.quarantine_batches ?? 0)} in
               quarantine
               {access.batches && (
                 <>

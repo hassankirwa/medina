@@ -608,6 +608,18 @@ async fn heads_of_branch_keep_reorder_rules_that_stock_is_judged_by(pool: PgPool
                "expiring_in_31_to_90_days": 1, "quarantine_batches": 2}),
         "{overview}"
     );
+    // Batch counts are expiry detail: null for a stock reader without batch read (ADR 0012).
+    let (status, overview) = s.get(&s.seller, "/api/v1/products/overview").await;
+    assert_eq!(status, StatusCode::OK, "{overview}");
+    for k in [
+        "expired_batches",
+        "expiring_within_30_days",
+        "expiring_in_31_to_90_days",
+        "quarantine_batches",
+    ] {
+        assert_eq!(overview["stock"][k], Value::Null, "{k}: {overview}");
+    }
+    assert!(overview["stock"]["below_reorder"].is_i64(), "{overview}");
 
     // Batches with expiry: batch readers only, soonest first, with quantity per bucket.
     let (status, body) = s.get(&s.seller, "/api/v1/stock/batches").await;

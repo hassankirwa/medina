@@ -455,14 +455,15 @@ pub struct StockOverviewDto {
     pub out_of_stock: i64,
     /// Approved products without an approved SKU.
     pub without_sku: i64,
-    /// Batches with stock that have expired (branch local date).
-    pub expired_batches: i64,
+    /// Batches with stock that have expired (branch local date). The four batch counts
+    /// cover branches with `inventory.batch.read` and are null without it anywhere.
+    pub expired_batches: Option<i64>,
     /// Batches with stock expiring in 1-30 days.
-    pub expiring_within_30_days: i64,
+    pub expiring_within_30_days: Option<i64>,
     /// Batches with stock expiring in 31-90 days.
-    pub expiring_in_31_to_90_days: i64,
+    pub expiring_in_31_to_90_days: Option<i64>,
     /// Batches with stock in quarantine.
-    pub quarantine_batches: i64,
+    pub quarantine_batches: Option<i64>,
 }
 
 /// Figures for the catalogue's summary cards. No stock value: that arrives with pricing.

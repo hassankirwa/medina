@@ -216,10 +216,11 @@ pub struct StockOverview {
     pub below_reorder: i64,
     pub out_of_stock: i64,
     pub without_sku: i64,
-    pub expired_batches: i64,
-    pub expiring_within_30_days: i64,
-    pub expiring_in_31_to_90_days: i64,
-    pub quarantine_batches: i64,
+    /// Batch counts: `None` without `inventory.batch.read` at any branch read.
+    pub expired_batches: Option<i64>,
+    pub expiring_within_30_days: Option<i64>,
+    pub expiring_in_31_to_90_days: Option<i64>,
+    pub quarantine_batches: Option<i64>,
 }
 
 /// Which window of days to expiry a batch row falls in.

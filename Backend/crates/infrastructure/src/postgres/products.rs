@@ -586,6 +586,20 @@ impl ProductStore for PgDirectory {
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+        // Re-check under a share lock: a deactivation racing this write waits or wins.
+        let status: Option<String> = sqlx::query_scalar(
+            "SELECT status::text FROM skus WHERE organization_id = $1 AND id = $2 FOR SHARE",
+        )
+        .bind(org.as_uuid())
+        .bind(sku.as_uuid())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if status.as_deref() == Some("inactive") {
+            return Err(AppError::InvalidState(
+                "an inactive SKU takes no reorder rule".into(),
+            ));
+        }
         let before = load_rule(&mut tx, org, branch, sku, true).await?;
         check_version(before.as_ref().map_or(0, |r| r.version), expected_version)?;
         sqlx::query(
@@ -868,18 +882,26 @@ impl ProductStore for PgDirectory {
         organization: OrganizationId,
         scope: &ReadScope,
     ) -> AppResult<ProductsOverview> {
-        // Batch counts are aggregates, read over the stock branches.
+        // Batch counts are expiry detail (ADR 0012): only over branches with batch read.
         let stock = uuids(&scope.stock);
+        let batches = uuids(&scope.batches);
         let row = sqlx::query(sqlx::AssertSqlSafe(format!(
             "WITH {PRODUCT_STOCK} {OVERVIEW}"
         )))
         .bind(organization.as_uuid())
         .bind(&stock)
-        .bind(&stock)
+        .bind(&batches)
         .fetch_one(&self.pool)
         .await
         .map_err(db)?;
         let get = |name: &str| row.try_get::<i64, _>(name).map_err(db);
+        let batch_count = |name: &str| -> AppResult<Option<i64>> {
+            if scope.batches.is_empty() {
+                Ok(None)
+            } else {
+                get(name).map(Some)
+            }
+        };
         Ok(ProductsOverview {
             active_products: get("active_products")?,
             inactive_products: get("inactive_products")?,
@@ -892,10 +914,10 @@ impl ProductStore for PgDirectory {
                     below_reorder: get("below_reorder")?,
                     out_of_stock: get("out_of_stock")?,
                     without_sku: get("without_sku")?,
-                    expired_batches: get("expired_batches")?,
-                    expiring_within_30_days: get("expiring_within_30_days")?,
-                    expiring_in_31_to_90_days: get("expiring_in_31_to_90_days")?,
-                    quarantine_batches: get("quarantine_batches")?,
+                    expired_batches: batch_count("expired_batches")?,
+                    expiring_within_30_days: batch_count("expiring_within_30_days")?,
+                    expiring_in_31_to_90_days: batch_count("expiring_in_31_to_90_days")?,
+                    quarantine_batches: batch_count("quarantine_batches")?,
                 })
             },
         })

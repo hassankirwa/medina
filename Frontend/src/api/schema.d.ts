@@ -3845,19 +3845,20 @@ export interface components {
       below_reorder: number;
       /**
        * Format: int64
-       * @description Batches with stock that have expired (branch local date).
+       * @description Batches with stock that have expired (branch local date). The four batch counts
+       *     cover branches with `inventory.batch.read` and are null without it anywhere.
        */
-      expired_batches: number;
+      expired_batches?: number | null;
       /**
        * Format: int64
        * @description Batches with stock expiring in 31-90 days.
        */
-      expiring_in_31_to_90_days: number;
+      expiring_in_31_to_90_days?: number | null;
       /**
        * Format: int64
        * @description Batches with stock expiring in 1-30 days.
        */
-      expiring_within_30_days: number;
+      expiring_within_30_days?: number | null;
       /**
        * Format: int64
        * @description Approved products with SKUs but nothing sellable at the branches read.
@@ -3867,7 +3868,7 @@ export interface components {
        * Format: int64
        * @description Batches with stock in quarantine.
        */
-      quarantine_batches: number;
+      quarantine_batches?: number | null;
       /**
        * Format: int64
        * @description Approved products without an approved SKU.

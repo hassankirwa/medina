@@ -199,6 +199,11 @@ export function resetCatalogue(): void {
   db = seed();
 }
 
+/** The live record store, for the products-module mock (it adds its own synthetic products). */
+export function catalogueRecords(): Map<string, Rec> {
+  return db.records;
+}
+
 /** Approved SKUs with their approved units, for the procurement mock. */
 export function approvedSkuUnits(): Array<{
   sku: Extract<Rec, { entity: "sku" }>;

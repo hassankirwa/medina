@@ -31,7 +31,7 @@ describe("catalogue import (Products → Import)", () => {
     const grid = await screen.findByRole("list", { name: "Modules" });
     expect(within(grid).queryByRole("link", { name: "Data Import" })).toBeNull();
     await userEvent.click(within(grid).getByRole("link", { name: "Products" }));
-    const nav = await screen.findByRole("navigation", { name: "Products" });
+    const nav = await screen.findByRole("navigation", { name: "Catalogue tools" });
     await userEvent.click(within(nav).getByRole("link", { name: "Import" }));
     expect(await screen.findByRole("heading", { level: 1, name: "Import" })).toBeVisible();
   });
@@ -46,7 +46,7 @@ describe("catalogue import (Products → Import)", () => {
     expect(
       await screen.findByRole("heading", { name: "No access to catalogue import" }),
     ).toBeVisible();
-    expect(screen.queryByRole("navigation", { name: "Products" })).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Catalogue tools" })).toBeNull();
   });
 
   it("uploads, reads, and opens the existing run for the same file", async () => {
@@ -57,7 +57,7 @@ describe("catalogue import (Products → Import)", () => {
     expect(screen.getByText("“Caps”")).toBeVisible();
     expect(screen.getByRole("button", { name: /No strength 1/ })).toBeVisible();
 
-    const nav = screen.getByRole("navigation", { name: "Products" });
+    const nav = screen.getByRole("navigation", { name: "Catalogue tools" });
     await userEvent.click(within(nav).getByRole("link", { name: "Import" }));
     await upload();
     expect(screen.getByText(/uploaded before, so this is its existing run/)).toBeVisible();

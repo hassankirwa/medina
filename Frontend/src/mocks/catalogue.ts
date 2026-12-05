@@ -199,6 +199,11 @@ export function resetCatalogue(): void {
   db = seed();
 }
 
+/** One catalogue record by id, for the other product mocks (profiles, reorder rules). */
+export function mockRecord(id: string): Rec | undefined {
+  return db.records.get(id);
+}
+
 /** Approved SKUs with their approved units, for the procurement mock. */
 export function approvedSkuUnits(): Array<{
   sku: Extract<Rec, { entity: "sku" }>;
@@ -603,6 +608,7 @@ export const catalogueHandlers = [
     if (fields.length) return err(422, "VALIDATION_FAILED", "request validation failed", fields);
     if (
       "name" in record &&
+      record.name &&
       [...db.records.values()].some(
         (r) =>
           r.entity === record.entity &&

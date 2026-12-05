@@ -72,6 +72,7 @@ const branchHead = [
   "inventory.batch.read",
   "inventory.count.approve",
   "inventory.count.post",
+  "inventory.rules.manage",
   "inventory.stock.read",
   "inventory.writeoff.post",
   "pricing.override",
@@ -86,8 +87,40 @@ const directorBranch = [
   "customers.read",
   "inventory.batch.read",
   "inventory.count.approve",
+  "inventory.rules.manage",
   "inventory.stock.read",
   "transfers.approve",
+];
+
+// super_admin holds every permission (BD-40): the union of every role's, so the
+// screens' ordinary permission checks cover it with no special case.
+const superBranch = [
+  ...new Set([
+    ...telesales,
+    ...warehouse,
+    ...branchHead,
+    ...directorBranch,
+    "inventory.rules.manage",
+  ]),
+].sort();
+const superOrg = [
+  "accounts.read",
+  "audit.read",
+  "catalogue.approve",
+  "catalogue.draft",
+  "catalogue.read",
+  "identity.session.revoke",
+  "identity.user.manage",
+  "identity.user.read",
+  "imports.approve",
+  "imports.commit",
+  "imports.stage",
+  "organization.branch.manage",
+  "planning.suggestion.approve",
+  "procurement.po.approve",
+  "procurement.po.draft",
+  "procurement.po.read",
+  "procurement.supplier.manage",
 ];
 
 export interface Persona {
@@ -307,6 +340,26 @@ export const personas: Persona[] = [
         ],
       ],
       branches.main,
+    ),
+  },
+  {
+    id: "superadmin",
+    name: "Neema Wambui",
+    email: "superadmin@medina.test",
+    roleLabel: "Super administrator · every permission, every branch",
+    me: me(
+      "aa",
+      "Neema Wambui",
+      "superadmin@medina.test",
+      ["super_admin"],
+      superOrg,
+      [
+        [branches.main, superBranch],
+        [branches.mombasa, superBranch],
+        [branches.kisumu, superBranch],
+      ],
+      branches.main,
+      true,
     ),
   },
   {

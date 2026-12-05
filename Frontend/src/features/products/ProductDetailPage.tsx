@@ -59,6 +59,15 @@ export function ProductDetailPage({ productId }: { productId: string }) {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge status={p.status} />
+              {access.draft && p.status !== "inactive" && (
+                <Link
+                  to="/products/p/$productId/edit"
+                  params={{ productId: p.id }}
+                  className="btn btn-outline min-h-10 px-4 text-sm"
+                >
+                  Edit product
+                </Link>
+              )}
               {access.steward && (
                 <Link
                   to="/products/catalogue/$collection/$recordId"

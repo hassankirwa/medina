@@ -156,7 +156,7 @@ function SummaryCards({ branch }: { branch?: string }) {
               {access.batches && (
                 <>
                   {" · "}
-                  <Link to={"/products/batches" as "/products"} className="link">
+                  <Link to="/products/batches" className="link">
                     Review batches →
                   </Link>
                 </>

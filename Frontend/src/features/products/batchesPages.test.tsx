@@ -31,7 +31,7 @@ describe("batches and expiry", () => {
     expect(within(table).queryByText("SYN-SB-2502")).toBeNull();
     expect(within(table).getByRole("link", { name: /Take off the shelf/ })).toHaveAttribute(
       "href",
-      expect.stringMatching(/\/products\/p\/.+\/adjust$/),
+      expect.stringMatching(/\/products\/p\/.+\/adjust\?branch=.+&sku=/),
     );
 
     expect(screen.getByRole("heading", { name: "Rules in force" })).toBeVisible();

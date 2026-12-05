@@ -63,3 +63,9 @@ export const BatchesPage = lazy(() =>
 export const LookupPage = lazy(() =>
   import("./LookupPage").then((m) => ({ default: m.LookupPage })),
 );
+export const StockAdjustPage = lazy(() =>
+  import("./StockAdjustPage").then((m) => ({ default: m.StockAdjustPage })),
+);
+export const AdjustmentsPage = lazy(() =>
+  import("./AdjustmentsPage").then((m) => ({ default: m.AdjustmentsPage })),
+);

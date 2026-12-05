@@ -8,6 +8,7 @@ import { importHandlers, resetImports } from "./imports";
 import { personas } from "./personas";
 import { procurementHandlers, resetProcurement } from "./procurement";
 import { productsModuleHandlers, resetProductsModule } from "./productsModule";
+import { resetStockLedger, stockLedgerHandlers } from "./stockLedger";
 
 // Working-branch choices made during this browser session, per persona.
 const working = new Map<string, string | null>();
@@ -18,6 +19,7 @@ export function resetMockState(): void {
   resetImports();
   resetProcurement();
   resetProductsModule();
+  resetStockLedger();
 }
 
 function err(status: number, code: string, message: string) {
@@ -69,6 +71,8 @@ export const handlers = [
 
   http.post("*/api/v1/me/sign-out", () => new HttpResponse(null, { status: 204 })),
 
+  // Before the catalogue's: its fixed balances are replaced by the mutable ledger.
+  ...stockLedgerHandlers,
   ...catalogueHandlers,
   ...importHandlers,
   ...procurementHandlers,

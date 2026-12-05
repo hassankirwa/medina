@@ -460,47 +460,6 @@ export const catalogueHandlers = [
     return HttpResponse.json({ items, truncated: false, branch_id: branch });
   }),
 
-  http.get("*/api/v1/branches/:branch/stock/balances", ({ params, request }) => {
-    const skuId = new URL(request.url).searchParams.get("sku_id");
-    const sku = [...db.records.values()].find((r) => r.entity === "sku" && r.status === "approved");
-    const items =
-      params.branch === MAIN && skuId === sku?.id
-        ? [
-            {
-              location_id: nextId(),
-              location_code: "MAIN.WH",
-              sku_id: skuId,
-              batch_id: "b-1",
-              bucket: "available",
-              quantity: 1200,
-              expired: false,
-              usable: true,
-              last_posting_id: "x",
-              updated_at: T0,
-              batch: {
-                lot_number: "SYN-LOT-1",
-                expires_on: "2028-03-01",
-                expiry_precision: "month",
-              },
-            },
-            {
-              location_id: nextId(),
-              location_code: "MAIN.QA",
-              sku_id: skuId,
-              batch_id: "b-2",
-              bucket: "quarantine",
-              quantity: 100,
-              expired: false,
-              usable: false,
-              last_posting_id: "y",
-              updated_at: T0,
-              batch: { lot_number: "SYN-LOT-2", expires_on: "2028-06-15", expiry_precision: "day" },
-            },
-          ]
-        : [];
-    return HttpResponse.json({ items, next_cursor: null });
-  }),
-
   http.get("*/api/v1/audit-events", ({ request }) => {
     const id = new URL(request.url).searchParams.get("object_id");
     return HttpResponse.json({

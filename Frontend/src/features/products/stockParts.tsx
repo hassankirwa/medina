@@ -1,9 +1,9 @@
 //! Small pieces shared by the Batches & expiry screen and the mobile lookup.
 
-import { useRouter } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { Clock } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 
 /** An honest stand-in for a panel whose data comes with a later module. */
 export function ArrivesWith({
@@ -35,34 +35,28 @@ export function ArrivesWith({
   );
 }
 
-const adjustPath = (productId: string) => `/products/p/${productId}/adjust`;
-
-/**
- * A link to a product's stock adjustment screen. The route belongs to the Stock
- * adjustment screen, so this navigates by path rather than by typed route.
- */
+/** A link to a product's stock adjustment screen, with the branch and pack chosen when known. */
 export function AdjustLink({
   productId,
+  branch,
+  sku,
   className,
   children,
 }: {
   productId: string;
+  branch?: string;
+  sku?: string;
   className?: string;
   children: ReactNode;
 }) {
-  const router = useRouter();
-  const href = adjustPath(productId);
   return (
-    <a
-      href={href}
+    <Link
+      to="/products/p/$productId/adjust"
+      params={{ productId }}
+      search={{ branch, sku }}
       className={className}
-      onClick={(e: MouseEvent<HTMLAnchorElement>) => {
-        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-        e.preventDefault();
-        router.history.push(href);
-      }}
     >
       {children}
-    </a>
+    </Link>
   );
 }

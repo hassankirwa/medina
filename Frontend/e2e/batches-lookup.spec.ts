@@ -20,9 +20,9 @@ test("batches and expiry: counts, URL-held filter, table and chart", async ({ pa
   await expect(
     page.getByRole("table", { name: /Quarantine/ }).getByText("SYN-LOT-2"),
   ).toBeVisible();
-  await expect(page.getByRole("table", { name: /Quarantine/ }).getByText("SYN-PA-2406")).toHaveCount(
-    0,
-  );
+  await expect(
+    page.getByRole("table", { name: /Quarantine/ }).getByText("SYN-PA-2406"),
+  ).toHaveCount(0);
 
   await page.reload();
   await expect(

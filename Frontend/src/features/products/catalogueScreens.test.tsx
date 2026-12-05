@@ -92,7 +92,8 @@ describe("products catalogue", () => {
       "page",
     );
     expect(within(nav).getByRole("link", { name: "Batches & expiry" })).toBeVisible();
-    expect(within(nav).queryByRole("link", { name: "Stock adjustments" })).toBeNull();
+    // Stock readers see the adjustment history; posting needs inventory.adjust.post.
+    expect(within(nav).getByRole("link", { name: "Stock adjustments" })).toBeVisible();
     await userEvent.click(within(nav).getByRole("link", { name: "Stock take" }));
     expect(await screen.findByText("Arrives with the stock take module")).toBeVisible();
   });

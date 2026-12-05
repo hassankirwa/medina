@@ -51,7 +51,7 @@ const PRODUCT_SECTIONS: Section[] = [
     tab: "adjustments",
     label: "Stock adjustments",
     to: "/products/adjustments",
-    show: (a) => a.adjust,
+    show: (a) => a.stock,
   },
   { tab: "stocktake", label: "Stock take", to: "/products/stock-take", show: () => true },
   {

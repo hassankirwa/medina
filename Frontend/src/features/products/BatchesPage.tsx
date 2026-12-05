@@ -363,7 +363,7 @@ function Row({ row: r, view }: { row: BatchRow; view: BatchView }) {
       </td>
       <td className="px-3 py-3">
         {step.kind === "remove" ? (
-          <AdjustLink productId={r.product_id} className="link">
+          <AdjustLink productId={r.product_id} branch={r.branch_id} sku={r.sku_id} className="link">
             {step.label}
           </AdjustLink>
         ) : step.kind === "quarantine" ? (

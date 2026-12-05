@@ -279,7 +279,7 @@ function Header({
       <div className="flex w-full flex-wrap gap-2 sm:w-auto">
         {access.adjust && skus.length > 0 && p.status === "approved" && (
           <Link
-            to={"/products/p/$productId/adjust" as "/products/p/$productId"}
+            to="/products/p/$productId/adjust"
             params={{ productId: p.id }}
             className="btn btn-outline"
           >
@@ -630,7 +630,7 @@ function Batches({
       title="Batches"
       action={
         can && (
-          <Link to={"/products/batches" as "/products"} className="link text-sm">
+          <Link to="/products/batches" className="link text-sm">
             All batches &amp; expiry →
           </Link>
         )

@@ -4164,6 +4164,554 @@
         ]
       }
     },
+    "/api/v1/settings/pricing": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "The pricing setting in force (`null` until one is approved) and the proposal under way.\nRequires `pricing.manage` or `pricing.approve`.",
+        "operationId": "get_pricing_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PricingSettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/pricing/history": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Every pricing proposal, newest first: approved versions with when they took effect,\nrejected and withdrawn ones with why. Requires `pricing.manage` or `pricing.approve`.",
+        "operationId": "list_pricing_setting_history",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "`next_before` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PricingProposalPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/pricing/proposals": {
+      "post": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Drafts a change to the pricing setting, with a comment. Requires `pricing.manage` and an\n`Idempotency-Key`. One change is under way at a time.",
+        "operationId": "propose_pricing_settings",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PricingProposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PricingProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PROPOSAL_PENDING (a draft or submitted proposal exists) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED naming each value field, or a missing comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/pricing/proposals/{proposal_id}": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "One pricing proposal. Requires `pricing.manage` or `pricing.approve`.",
+        "operationId": "get_pricing_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PricingProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Edits a draft. Requires `pricing.manage` and `expected_version`; the editor can no longer\napprove or reject it.",
+        "operationId": "update_pricing_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PricingProposalPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PricingProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE (no longer a draft)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/pricing/proposals/{proposal_id}/{step}": {
+      "post": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Submits, approves, rejects or withdraws a pricing proposal, under a lock on it. Submit and\nwithdraw need `pricing.manage`; approve and reject `pricing.approve`, never by whoever\ndrafted, edited or submitted it. A reject needs a `comment`. Requires an\n`Idempotency-Key`. An approved proposal is in force at once.",
+        "operationId": "step_pricing_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProposalStepPath"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PricingProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, or SELF_APPROVAL: the approver drafted, edited or submitted it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A reject without a comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/skus/{sku_id}/cost": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "A SKU's moving weighted-average landed cost in the organization's one pool, its last\nreceipt cost and the stock it covers (BD-07). Requires `pricing.manage` or\n`pricing.approve`.",
+        "operationId": "get_sku_cost",
+        "parameters": [
+          {
+            "name": "sku_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkuCostDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/skus/{sku_id}/cost/history": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Every move of a SKU's average, newest first: each goods receipt and each reversal, with\nthe stock it was averaged over. Requires `pricing.manage` or `pricing.approve`.",
+        "operationId": "list_sku_cost_history",
+        "parameters": [
+          {
+            "name": "sku_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "`next_before` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostChangePage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/skus/{sku_id}/movements": {
       "get": {
         "tags": [
@@ -7133,6 +7681,114 @@
           }
         }
       },
+      "CostChangeDto": {
+        "type": "object",
+        "description": "One move of a SKU's average.",
+        "required": [
+          "id",
+          "kind",
+          "goods_receipt_id",
+          "goods_receipt_number",
+          "posting_id",
+          "on_hand_before",
+          "quantity",
+          "value",
+          "unit_cost",
+          "average_after",
+          "changed_by",
+          "changed_by_name",
+          "changed_at"
+        ],
+        "properties": {
+          "average_after": {
+            "type": "string"
+          },
+          "average_before": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "changed_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "changed_by_name": {
+            "type": "string"
+          },
+          "goods_receipt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "goods_receipt_number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CostChangeKindDto"
+          },
+          "on_hand_before": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The organization's base units just before the change."
+          },
+          "posting_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The receipt's ledger posting, or the reversal's."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Base units in, or out (negative) for a reversal."
+          },
+          "unit_cost": {
+            "type": "string",
+            "description": "Per base unit, 6 places: the receipt's landed cost, or what the reversal took out."
+          },
+          "value": {
+            "type": "string",
+            "description": "Landed value in or out, KES, signed like `quantity`, 6 places."
+          }
+        }
+      },
+      "CostChangeKindDto": {
+        "type": "string",
+        "enum": [
+          "receipt",
+          "receipt_reversal"
+        ]
+      },
+      "CostChangePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CostChangeDto"
+            },
+            "description": "Newest first."
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "CreateBranchRequest": {
         "type": "object",
         "required": [
@@ -7841,6 +8497,7 @@
           "received_on",
           "status",
           "lines",
+          "landed_costs",
           "created_by",
           "created_by_name",
           "created_at",
@@ -7869,6 +8526,13 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "landed_costs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LandedCostDto"
+            },
+            "description": "Extra landed costs, spread over the lines by value when the receipt posts."
           },
           "lines": {
             "type": "array",
@@ -8006,6 +8670,16 @@
             "format": "int32",
             "description": "The `version` you last read."
           },
+          "landed_costs": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LandedCostRequest"
+            },
+            "description": "Replaces every landed cost; `[]` removes them."
+          },
           "lines": {
             "type": [
               "array",
@@ -8055,6 +8729,13 @@
           "lines"
         ],
         "properties": {
+          "landed_costs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LandedCostRequest"
+            },
+            "description": "Extra landed costs (freight, duty, IDF, RDL, clearing), at most 20."
+          },
           "lines": {
             "type": "array",
             "items": {
@@ -8485,6 +9166,68 @@
           "other"
         ]
       },
+      "LandedCostDto": {
+        "type": "object",
+        "required": [
+          "kind",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "KES, 2 places.",
+            "example": "3500.00"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LandedCostKindDto"
+          }
+        }
+      },
+      "LandedCostKindDto": {
+        "type": "string",
+        "description": "What an extra landed cost was for. Storage is never a landed cost (IAS 2).",
+        "enum": [
+          "freight",
+          "duty",
+          "idf",
+          "rdl",
+          "clearing",
+          "other"
+        ]
+      },
+      "LandedCostRequest": {
+        "type": "object",
+        "description": "An extra cost of bringing the goods in, spread over the lines by value when the receipt\nposts.",
+        "required": [
+          "kind",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "KES excluding recoverable VAT, whole cents, above zero.",
+            "example": "3500.00"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1-200 characters.",
+            "example": "Transport from Mombasa"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LandedCostKindDto"
+          }
+        },
+        "additionalProperties": false
+      },
       "LedgerDifferenceDto": {
         "type": "object",
         "required": [
@@ -8677,6 +9420,13 @@
         "enum": [
           "approve",
           "retire"
+        ]
+      },
+      "MarkupBasisDto": {
+        "type": "string",
+        "enum": [
+          "markup",
+          "margin"
         ]
       },
       "MatchTierDto": {
@@ -9405,6 +10155,275 @@
           }
         }
       },
+      "PriceRoundingDto": {
+        "type": "string",
+        "enum": [
+          "half_up_whole_shilling",
+          "half_up_cent"
+        ]
+      },
+      "PricingProposalDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "status",
+          "value",
+          "comment",
+          "created_by",
+          "created_by_name",
+          "created_at",
+          "updated_by",
+          "updated_by_name",
+          "updated_at",
+          "version"
+        ],
+        "properties": {
+          "comment": {
+            "type": "string",
+            "description": "Why the change was proposed."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who approved, rejected or withdrew it."
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision_comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effective_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Approved: in force from this moment until a later approval."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Per organization and key, from 1."
+          },
+          "replaces_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The version in force when this one was approved."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatusDto"
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "submitted_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "submitted_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updated_by_name": {
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/PricingValuesDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send back as `expected_version` when editing a draft."
+          }
+        }
+      },
+      "PricingProposalPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PricingProposalDto"
+            },
+            "description": "Newest first: every proposal, whatever became of it."
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "PricingProposalPatch": {
+        "type": "object",
+        "description": "Changes to a draft. Absent fields stay.",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PricingValuesDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PricingProposalRequest": {
+        "type": "object",
+        "description": "A new pricing proposal.",
+        "required": [
+          "value",
+          "comment"
+        ],
+        "properties": {
+          "comment": {
+            "type": "string",
+            "description": "Why, 1-1000 characters (required).",
+            "example": "Opening values agreed with the director (BD-04)"
+          },
+          "value": {
+            "$ref": "#/components/schemas/PricingValuesDto"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PricingSettingsDto": {
+        "type": "object",
+        "description": "The pricing setting in force and the change under way.",
+        "required": [
+          "pending"
+        ],
+        "properties": {
+          "effective": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PricingProposalDto",
+                "description": "The approved version in force; `null` until one is approved, and quoting refuses to\nrun until then (BD-04)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PricingProposalDto"
+            },
+            "description": "The draft or submitted proposal, if any (at most one at a time)."
+          }
+        }
+      },
+      "PricingValuesDto": {
+        "type": "object",
+        "description": "The pricing setting (BD-04). Percentages are exact decimal strings, at most 2 places.",
+        "required": [
+          "markup_basis",
+          "min_markup_main_to_branch",
+          "min_markup_branch_selling",
+          "margin_flag_below",
+          "rounding"
+        ],
+        "properties": {
+          "margin_flag_below": {
+            "type": "string",
+            "description": "A gross margin ((price − cost) ÷ price) below this percent is flagged (0 to below 100).",
+            "example": "15"
+          },
+          "markup_basis": {
+            "$ref": "#/components/schemas/MarkupBasisDto"
+          },
+          "min_markup_branch_selling": {
+            "type": "string",
+            "description": "Least markup on cost for a branch selling price, percent (0-1000).",
+            "example": "10"
+          },
+          "min_markup_main_to_branch": {
+            "type": "string",
+            "description": "Least markup on weighted-average cost for a main-store → branch price, percent\n(0-1000). A lower price needs the approver's override with a reason.",
+            "example": "2"
+          },
+          "rounding": {
+            "$ref": "#/components/schemas/PriceRoundingDto"
+          }
+        },
+        "additionalProperties": false
+      },
       "ProductCategoryDto": {
         "type": "object",
         "required": [
@@ -10057,6 +11076,39 @@
           }
         }
       },
+      "ProposalStatusDto": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "submitted",
+          "approved",
+          "rejected",
+          "withdrawn"
+        ]
+      },
+      "ProposalStepPath": {
+        "type": "string",
+        "description": "A step on a proposal.",
+        "enum": [
+          "submit",
+          "approve",
+          "reject",
+          "withdraw"
+        ]
+      },
+      "ProposalStepRequest": {
+        "type": "object",
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to reject; optional otherwise. 1-1000 characters."
+          }
+        },
+        "additionalProperties": false
+      },
       "PurchaseOrderDto": {
         "type": "object",
         "required": [
@@ -10654,6 +11706,57 @@
           }
         }
       },
+      "ReceiptLineCostDto": {
+        "type": "object",
+        "description": "What a posted line cost, landed (BD-07). Written once, when the receipt posted.",
+        "required": [
+          "base_quantity",
+          "price_source",
+          "goods_value",
+          "charges",
+          "landed_value",
+          "unit_cost"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Ordered plus bonus, in the SKU's base unit."
+          },
+          "charges": {
+            "type": "string",
+            "description": "This line's share of the landed costs, by value, KES.",
+            "example": "350.00"
+          },
+          "goods_value": {
+            "type": "string",
+            "description": "Ordered quantity × unit price, KES; free goods add nothing.",
+            "example": "7500.00"
+          },
+          "landed_value": {
+            "type": "string",
+            "description": "`goods_value + charges`, KES.",
+            "example": "7850.00"
+          },
+          "price_source": {
+            "type": "string",
+            "description": "`receipt` (invoice price entered on the receipt), `order` (the order's agreed price)\nor `none` (free goods alone).",
+            "example": "order"
+          },
+          "unit_cost": {
+            "type": "string",
+            "description": "`landed_value / base_quantity`: KES per base unit, 6 places (round only to show).",
+            "example": "37.380952"
+          },
+          "unit_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "KES per order unit, excluding VAT; absent on free goods alone."
+          }
+        }
+      },
       "ReceiptLineDto": {
         "type": "object",
         "required": [
@@ -10685,6 +11788,17 @@
           "bonus_quantity": {
             "type": "integer",
             "format": "int64"
+          },
+          "cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReceiptLineCostDto",
+                "description": "The landed cost, once posted."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "expires_on": {
             "type": "string",
@@ -10749,6 +11863,13 @@
           "unit_code": {
             "type": "string",
             "description": "The order line's unit."
+          },
+          "unit_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The invoice price per order unit entered on the receipt, KES; absent when the order\nline's price applies."
           }
         }
       },
@@ -10796,6 +11917,14 @@
             "description": "Ordered goods received, in the order line's unit. Never more than is outstanding.",
             "example": 6,
             "minimum": 0
+          },
+          "unit_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The supplier's invoice price per order unit, KES excluding VAT and net of discounts,\nwhole cents. Leave out to use the order line's agreed price; required when the order\nline has none (`COST_UNKNOWN` at posting).",
+            "example": "1250.00"
           }
         },
         "additionalProperties": false
@@ -11776,6 +12905,88 @@
           }
         }
       },
+      "SkuCostDto": {
+        "type": "object",
+        "description": "A SKU's cost in the organization's one pool (BD-07).",
+        "required": [
+          "sku_id",
+          "on_hand",
+          "version"
+        ],
+        "properties": {
+          "average_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Moving weighted-average landed cost per base unit, KES excluding VAT, 6 places;\n`null` until a costed goods receipt posts.",
+            "example": "41.666667"
+          },
+          "average_cost_display": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The same, rounded half up to cents, for showing.",
+            "example": "41.67"
+          },
+          "last_goods_receipt_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "last_goods_receipt_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "last_receipt_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The latest goods receipt still standing: its landed cost per base unit, 6 places. A\nreference for price reviews, never the valuation."
+          },
+          "last_received_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Base units held by the organization, every bucket and site."
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "stock_value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`on_hand × average_cost`, KES, rounded to cents; `null` without an average."
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many times the average moved."
+          }
+        }
+      },
       "SkuDto": {
         "allOf": [
           {
@@ -12645,6 +13856,10 @@
     {
       "name": "products",
       "description": "Products module (phase 1): categories and product profiles, the catalogue with stock and its overview, reorder rules per SKU and branch, batches with expiry, a SKU's stock by branch and movements. Prices arrive with pricing (phase 2)"
+    },
+    {
+      "name": "pricing",
+      "description": "Pricing (phase 2): the governed pricing setting, proposed by finance and approved by a second person (ADR 0007, BD-04, BD-42), and each SKU's moving weighted-average landed cost with its history (BD-07)"
     }
   ]
 }

@@ -91,6 +91,7 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `organization.branch.manage` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `planning.replenishment.run` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |  | ✓ |
 | `planning.suggestion.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `pricing.approve` | organization |  | ✓ |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
 | `pricing.manage` | organization |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
 | `procurement.po.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `procurement.po.draft` | organization |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |

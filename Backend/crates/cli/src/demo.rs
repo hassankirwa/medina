@@ -725,9 +725,11 @@ async fn receive(
                         lot_number: format!("DEMO-{}-{:03}", site.code, item.index),
                         expiry: (today + Duration::days(expiry_days(item.index))).to_string(),
                         manufactured_on: None,
+                        unit_price: None,
                     })
                 })
                 .collect::<anyhow::Result<_>>()?,
+            landed_costs: vec![],
         },
     )
     .await

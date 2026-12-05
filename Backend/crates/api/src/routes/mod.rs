@@ -5,6 +5,7 @@ pub mod goods_receipts;
 pub mod health;
 pub mod imports;
 pub mod me;
+pub mod pricing;
 pub mod products;
 pub mod purchase_orders;
 pub mod search;

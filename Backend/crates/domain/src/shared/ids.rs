@@ -166,3 +166,11 @@ typed_id!(
     /// A product category of one organization (products module phase 1).
     ProductCategoryId
 );
+typed_id!(
+    /// A proposed change to a governed setting (ADR 0007); approved, it is a version.
+    SettingProposalId
+);
+typed_id!(
+    /// One change of a SKU's weighted-average cost (BD-07).
+    CostChangeId
+);

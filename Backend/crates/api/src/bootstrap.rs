@@ -30,8 +30,8 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, goods_receipts, imports, me, products, purchase_orders, search,
-        stock, suppliers, users,
+        audit, branches, catalogue, goods_receipts, imports, me, pricing, products,
+        purchase_orders, search, stock, suppliers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -70,6 +70,22 @@ fn api_v1() -> Router<AppState> {
             get(products::get_profile).put(products::update_profile),
         )
         .route("/skus/{sku_id}/stock", get(products::sku_stock))
+        .route("/skus/{sku_id}/cost", get(pricing::sku_cost))
+        .route(
+            "/skus/{sku_id}/cost/history",
+            get(pricing::sku_cost_history),
+        )
+        .route("/settings/pricing", get(pricing::get_settings))
+        .route("/settings/pricing/history", get(pricing::history))
+        .route("/settings/pricing/proposals", post(pricing::propose))
+        .route(
+            "/settings/pricing/proposals/{proposal_id}",
+            get(pricing::get_proposal).patch(pricing::update_proposal),
+        )
+        .route(
+            "/settings/pricing/proposals/{proposal_id}/{step}",
+            post(pricing::step),
+        )
         .route("/skus/{sku_id}/movements", get(products::movements))
         .route(
             "/skus/{sku_id}/reorder-rules/{branch_id}",

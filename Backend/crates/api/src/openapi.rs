@@ -6,8 +6,8 @@ use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
 use crate::routes::{
-    audit, branches, catalogue, goods_receipts, health, imports, me, products, purchase_orders,
-    search, stock, suppliers, users,
+    audit, branches, catalogue, goods_receipts, health, imports, me, pricing, products,
+    purchase_orders, search, stock, suppliers, users,
 };
 
 struct BearerAuth;
@@ -49,6 +49,8 @@ impl Modify for BearerAuth {
         products::overview, products::get_profile, products::update_profile,
         products::sku_stock, products::set_rule, products::remove_rule, products::movements,
         products::batches,
+        pricing::get_settings, pricing::history, pricing::propose, pricing::get_proposal,
+        pricing::update_proposal, pricing::step, pricing::sku_cost, pricing::sku_cost_history,
         suppliers::list, suppliers::create, suppliers::get, suppliers::update,
         suppliers::list_items, suppliers::create_item, suppliers::update_item,
         purchase_orders::list, purchase_orders::create, purchase_orders::get,
@@ -61,7 +63,7 @@ impl Modify for BearerAuth {
         ErrorBody, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
         imports::MappingStep, crate::dto::purchase_orders::OrderStepPath,
         crate::dto::products::ExpiryWindowDto, crate::dto::products::ProductStockStatusDto,
-        crate::dto::products::ScheduleDto,
+        crate::dto::products::ScheduleDto, crate::dto::pricing::ProposalStepPath,
     )),
     modifiers(&BearerAuth),
     tags(
@@ -75,6 +77,7 @@ impl Modify for BearerAuth {
         (name = "procurement", description = "Suppliers and what each sells; purchase orders approved by a second person; goods receipts into quarantine, released or held by a verifier"),
         (name = "stock", description = "Stock ledger: balances, postings and reconciliation per site; reasoned adjustments and reversals"),
         (name = "products", description = "Products module (phase 1): categories and product profiles, the catalogue with stock and its overview, reorder rules per SKU and branch, batches with expiry, a SKU's stock by branch and movements. Prices arrive with pricing (phase 2)"),
+        (name = "pricing", description = "Pricing (phase 2): the governed pricing setting, proposed by finance and approved by a second person (ADR 0007, BD-04, BD-42), and each SKU's moving weighted-average landed cost with its history (BD-07)"),
     )
 )]
 pub struct ApiDoc;

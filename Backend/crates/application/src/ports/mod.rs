@@ -1,6 +1,8 @@
 //! Contracts that infrastructure adapters implement.
 
 pub mod catalogue;
+pub mod costing;
+pub mod decimal_text;
 pub mod identity;
 pub mod imports;
 pub mod inventory;
@@ -11,4 +13,5 @@ pub mod products;
 pub mod readiness;
 pub mod receiving;
 pub mod search;
+pub mod settings;
 pub mod store;

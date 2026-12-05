@@ -860,6 +860,150 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/settings/pricing": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The pricing setting in force (`null` until one is approved) and the proposal under way.
+     *     Requires `pricing.manage` or `pricing.approve`.
+     */
+    get: operations["get_pricing_settings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/pricing/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Every pricing proposal, newest first: approved versions with when they took effect,
+     *     rejected and withdrawn ones with why. Requires `pricing.manage` or `pricing.approve`.
+     */
+    get: operations["list_pricing_setting_history"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/pricing/proposals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Drafts a change to the pricing setting, with a comment. Requires `pricing.manage` and an
+     *     `Idempotency-Key`. One change is under way at a time.
+     */
+    post: operations["propose_pricing_settings"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/pricing/proposals/{proposal_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One pricing proposal. Requires `pricing.manage` or `pricing.approve`. */
+    get: operations["get_pricing_proposal"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edits a draft. Requires `pricing.manage` and `expected_version`; the editor can no longer
+     *     approve or reject it.
+     */
+    patch: operations["update_pricing_proposal"];
+    trace?: never;
+  };
+  "/api/v1/settings/pricing/proposals/{proposal_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Submits, approves, rejects or withdraws a pricing proposal, under a lock on it. Submit and
+     *     withdraw need `pricing.manage`; approve and reject `pricing.approve`, never by whoever
+     *     drafted, edited or submitted it. A reject needs a `comment`. Requires an
+     *     `Idempotency-Key`. An approved proposal is in force at once.
+     */
+    post: operations["step_pricing_proposal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/skus/{sku_id}/cost": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A SKU's moving weighted-average landed cost in the organization's one pool, its last
+     *     receipt cost and the stock it covers (BD-07). Requires `pricing.manage` or
+     *     `pricing.approve`.
+     */
+    get: operations["get_sku_cost"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/skus/{sku_id}/cost/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Every move of a SKU's average, newest first: each goods receipt and each reversal, with
+     *     the stock it was averaged over. Requires `pricing.manage` or `pricing.approve`.
+     */
+    get: operations["list_sku_cost_history"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/skus/{sku_id}/movements": {
     parameters: {
       query?: never;
@@ -1700,6 +1844,50 @@ export interface components {
        */
       unit_use: "sale" | "purchase";
     };
+    /** @description One move of a SKU's average. */
+    CostChangeDto: {
+      average_after: string;
+      average_before?: string | null;
+      /** Format: date-time */
+      changed_at: string;
+      /** Format: uuid */
+      changed_by: string;
+      changed_by_name: string;
+      /** Format: uuid */
+      goods_receipt_id: string;
+      /** Format: int64 */
+      goods_receipt_number: number;
+      /** Format: uuid */
+      id: string;
+      kind: components["schemas"]["CostChangeKindDto"];
+      /**
+       * Format: int64
+       * @description The organization's base units just before the change.
+       */
+      on_hand_before: number;
+      /**
+       * Format: uuid
+       * @description The receipt's ledger posting, or the reversal's.
+       */
+      posting_id: string;
+      /**
+       * Format: int64
+       * @description Base units in, or out (negative) for a reversal.
+       */
+      quantity: number;
+      /** @description Per base unit, 6 places: the receipt's landed cost, or what the reversal took out. */
+      unit_cost: string;
+      /** @description Landed value in or out, KES, signed like `quantity`, 6 places. */
+      value: string;
+    };
+    /** @enum {string} */
+    CostChangeKindDto: "receipt" | "receipt_reversal";
+    CostChangePage: {
+      /** @description Newest first. */
+      items: components["schemas"]["CostChangeDto"][];
+      /** Format: uuid */
+      next_before?: string | null;
+    };
     CreateBranchRequest: {
       /**
        * @description Stable code: A-Z, 0-9, '-' or '_', up to 20 characters. Upper-cased. Cannot change later.
@@ -2032,6 +2220,8 @@ export interface components {
       created_by_name: string;
       /** Format: uuid */
       id: string;
+      /** @description Extra landed costs, spread over the lines by value when the receipt posts. */
+      landed_costs: components["schemas"]["LandedCostDto"][];
       lines: components["schemas"]["ReceiptLineDto"][];
       location_code: string;
       /** Format: uuid */
@@ -2092,6 +2282,8 @@ export interface components {
        * @description The `version` you last read.
        */
       expected_version: number;
+      /** @description Replaces every landed cost; `[]` removes them. */
+      landed_costs?: components["schemas"]["LandedCostRequest"][] | null;
       /** @description Replaces every line. */
       lines?: components["schemas"]["ReceiptLineRequest"][] | null;
       /** Format: uuid */
@@ -2102,6 +2294,8 @@ export interface components {
     };
     /** @description A new draft receipt. */
     GoodsReceiptRequest: {
+      /** @description Extra landed costs (freight, duty, IDF, RDL, clearing), at most 20. */
+      landed_costs?: components["schemas"]["LandedCostRequest"][];
       /** @description 1-200 lines: one per order line and lot. */
       lines: components["schemas"]["ReceiptLineRequest"][];
       /**
@@ -2274,6 +2468,37 @@ export interface components {
      * @enum {string}
      */
     IssueMethodDto: "email" | "phone" | "in_person" | "portal" | "other";
+    LandedCostDto: {
+      /**
+       * @description KES, 2 places.
+       * @example 3500.00
+       */
+      amount: string;
+      description?: string | null;
+      kind: components["schemas"]["LandedCostKindDto"];
+    };
+    /**
+     * @description What an extra landed cost was for. Storage is never a landed cost (IAS 2).
+     * @enum {string}
+     */
+    LandedCostKindDto: "freight" | "duty" | "idf" | "rdl" | "clearing" | "other";
+    /**
+     * @description An extra cost of bringing the goods in, spread over the lines by value when the receipt
+     *     posts.
+     */
+    LandedCostRequest: {
+      /**
+       * @description KES excluding recoverable VAT, whole cents, above zero.
+       * @example 3500.00
+       */
+      amount: string;
+      /**
+       * @description 1-200 characters.
+       * @example Transport from Mombasa
+       */
+      description?: string | null;
+      kind: components["schemas"]["LandedCostKindDto"];
+    };
     LedgerDifferenceDto: {
       /** Format: int64 */
       balance_quantity: number;
@@ -2346,6 +2571,8 @@ export interface components {
      * @enum {string}
      */
     MappingStep: "approve" | "retire";
+    /** @enum {string} */
+    MarkupBasisDto: "markup" | "margin";
     /**
      * @description How strongly a product matched, best first; results come in this order.
      * @enum {string}
@@ -2631,6 +2858,112 @@ export interface components {
       source_id: string;
       source_type: string;
     };
+    /** @enum {string} */
+    PriceRoundingDto: "half_up_whole_shilling" | "half_up_cent";
+    PricingProposalDto: {
+      /** @description Why the change was proposed. */
+      comment: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      created_by_name: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      /**
+       * Format: uuid
+       * @description Who approved, rejected or withdrew it.
+       */
+      decided_by?: string | null;
+      decided_by_name?: string | null;
+      decision_comment?: string | null;
+      /**
+       * Format: date-time
+       * @description Approved: in force from this moment until a later approval.
+       */
+      effective_from?: string | null;
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: int32
+       * @description Per organization and key, from 1.
+       */
+      number: number;
+      /**
+       * Format: uuid
+       * @description The version in force when this one was approved.
+       */
+      replaces_id?: string | null;
+      status: components["schemas"]["ProposalStatusDto"];
+      /** Format: date-time */
+      submitted_at?: string | null;
+      /** Format: uuid */
+      submitted_by?: string | null;
+      submitted_by_name?: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      /** Format: uuid */
+      updated_by: string;
+      updated_by_name: string;
+      value: components["schemas"]["PricingValuesDto"];
+      /**
+       * Format: int32
+       * @description Send back as `expected_version` when editing a draft.
+       */
+      version: number;
+    };
+    PricingProposalPage: {
+      /** @description Newest first: every proposal, whatever became of it. */
+      items: components["schemas"]["PricingProposalDto"][];
+      /** Format: uuid */
+      next_before?: string | null;
+    };
+    /** @description Changes to a draft. Absent fields stay. */
+    PricingProposalPatch: {
+      comment?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      value?: components["schemas"]["PricingValuesDto"] | null;
+    };
+    /** @description A new pricing proposal. */
+    PricingProposalRequest: {
+      /**
+       * @description Why, 1-1000 characters (required).
+       * @example Opening values agreed with the director (BD-04)
+       */
+      comment: string;
+      value: components["schemas"]["PricingValuesDto"];
+    };
+    /** @description The pricing setting in force and the change under way. */
+    PricingSettingsDto: {
+      effective?: components["schemas"]["PricingProposalDto"] | null;
+      /** @description The draft or submitted proposal, if any (at most one at a time). */
+      pending: components["schemas"]["PricingProposalDto"][];
+    };
+    /** @description The pricing setting (BD-04). Percentages are exact decimal strings, at most 2 places. */
+    PricingValuesDto: {
+      /**
+       * @description A gross margin ((price − cost) ÷ price) below this percent is flagged (0 to below 100).
+       * @example 15
+       */
+      margin_flag_below: string;
+      markup_basis: components["schemas"]["MarkupBasisDto"];
+      /**
+       * @description Least markup on cost for a branch selling price, percent (0-1000).
+       * @example 10
+       */
+      min_markup_branch_selling: string;
+      /**
+       * @description Least markup on weighted-average cost for a main-store → branch price, percent
+       *     (0-1000). A lower price needs the approver's override with a reason.
+       * @example 2
+       */
+      min_markup_main_to_branch: string;
+      rounding: components["schemas"]["PriceRoundingDto"];
+    };
     ProductCategoryDto: {
       /** Format: date-time */
       created_at: string;
@@ -2878,6 +3211,17 @@ export interface components {
       stock?: components["schemas"]["StockOverviewDto"] | null;
       stock_branch_ids: string[];
     };
+    /** @enum {string} */
+    ProposalStatusDto: "draft" | "submitted" | "approved" | "rejected" | "withdrawn";
+    /**
+     * @description A step on a proposal.
+     * @enum {string}
+     */
+    ProposalStepPath: "submit" | "approve" | "reject" | "withdraw";
+    ProposalStepRequest: {
+      /** @description Required to reject; optional otherwise. 1-1000 characters. */
+      comment?: string | null;
+    };
     PurchaseOrderDto: {
       /** Format: date-time */
       approved_at?: string | null;
@@ -3122,6 +3466,42 @@ export interface components {
       /** @description `ready` or `not_ready`. */
       status: string;
     };
+    /** @description What a posted line cost, landed (BD-07). Written once, when the receipt posted. */
+    ReceiptLineCostDto: {
+      /**
+       * Format: int64
+       * @description Ordered plus bonus, in the SKU's base unit.
+       */
+      base_quantity: number;
+      /**
+       * @description This line's share of the landed costs, by value, KES.
+       * @example 350.00
+       */
+      charges: string;
+      /**
+       * @description Ordered quantity × unit price, KES; free goods add nothing.
+       * @example 7500.00
+       */
+      goods_value: string;
+      /**
+       * @description `goods_value + charges`, KES.
+       * @example 7850.00
+       */
+      landed_value: string;
+      /**
+       * @description `receipt` (invoice price entered on the receipt), `order` (the order's agreed price)
+       *     or `none` (free goods alone).
+       * @example order
+       */
+      price_source: string;
+      /**
+       * @description `landed_value / base_quantity`: KES per base unit, 6 places (round only to show).
+       * @example 37.380952
+       */
+      unit_cost: string;
+      /** @description KES per order unit, excluding VAT; absent on free goods alone. */
+      unit_price?: string | null;
+    };
     ReceiptLineDto: {
       /**
        * Format: uuid
@@ -3130,6 +3510,7 @@ export interface components {
       batch_id?: string | null;
       /** Format: int64 */
       bonus_quantity: number;
+      cost?: components["schemas"]["ReceiptLineCostDto"] | null;
       /** @description The first day of the month when only a month was printed. */
       expires_on: string;
       /** @description `day` or `month`. */
@@ -3170,6 +3551,11 @@ export interface components {
       undecided_base_quantity: number;
       /** @description The order line's unit. */
       unit_code: string;
+      /**
+       * @description The invoice price per order unit entered on the receipt, KES; absent when the order
+       *     line's price applies.
+       */
+      unit_price?: string | null;
     };
     ReceiptLineRequest: {
       /**
@@ -3202,6 +3588,13 @@ export interface components {
        * @example 6
        */
       quantity?: number;
+      /**
+       * @description The supplier's invoice price per order unit, KES excluding VAT and net of discounts,
+       *     whole cents. Leave out to use the order line's agreed price; required when the order
+       *     line has none (`COST_UNKNOWN` at posting).
+       * @example 1250.00
+       */
+      unit_price?: string | null;
     };
     /** @enum {string} */
     ReceiptStatusDto: "draft" | "posted";
@@ -3694,6 +4087,46 @@ export interface components {
       /** Format: int32 */
       expected_version: number;
       roles: string[];
+    };
+    /** @description A SKU's cost in the organization's one pool (BD-07). */
+    SkuCostDto: {
+      /**
+       * @description Moving weighted-average landed cost per base unit, KES excluding VAT, 6 places;
+       *     `null` until a costed goods receipt posts.
+       * @example 41.666667
+       */
+      average_cost?: string | null;
+      /**
+       * @description The same, rounded half up to cents, for showing.
+       * @example 41.67
+       */
+      average_cost_display?: string | null;
+      /** Format: uuid */
+      last_goods_receipt_id?: string | null;
+      /** Format: int64 */
+      last_goods_receipt_number?: number | null;
+      /**
+       * @description The latest goods receipt still standing: its landed cost per base unit, 6 places. A
+       *     reference for price reviews, never the valuation.
+       */
+      last_receipt_cost?: string | null;
+      last_received_on?: string | null;
+      /**
+       * Format: int64
+       * @description Base units held by the organization, every bucket and site.
+       */
+      on_hand: number;
+      /** Format: uuid */
+      sku_id: string;
+      /** @description `on_hand × average_cost`, KES, rounded to cents; `null` without an average. */
+      stock_value?: string | null;
+      /** Format: date-time */
+      updated_at?: string | null;
+      /**
+       * Format: int32
+       * @description How many times the average moved.
+       */
+      version: number;
     };
     SkuDto: components["schemas"]["ReviewStateDto"] & {
       base_unit: string;
@@ -6694,6 +7127,369 @@ export interface operations {
         };
       };
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_pricing_settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PricingSettingsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_pricing_setting_history: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_before` from the previous page. */
+        before?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PricingProposalPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  propose_pricing_settings: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PricingProposalRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PricingProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description PROPOSAL_PENDING (a draft or submitted proposal exists) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each value field, or a missing comment */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_pricing_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PricingProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_pricing_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PricingProposalPatch"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PricingProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE (no longer a draft) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_pricing_proposal: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        proposal_id: string;
+        step: components["schemas"]["ProposalStepPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProposalStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PricingProposalDto"];
+        };
+      };
+      /** @description FORBIDDEN, or SELF_APPROVAL: the approver drafted, edited or submitted it */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description A reject without a comment */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_sku_cost: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sku_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SkuCostDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_sku_cost_history: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_before` from the previous page. */
+        before?: string;
+      };
+      header?: never;
+      path: {
+        sku_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CostChangePage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
         headers: {
           [name: string]: unknown;
         };

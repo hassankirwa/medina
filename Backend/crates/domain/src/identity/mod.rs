@@ -64,6 +64,7 @@ permissions! {
     CatalogueDraft => ("catalogue.draft", Organization),
     CatalogueApprove => ("catalogue.approve", Organization),
     PricingManage => ("pricing.manage", Organization),
+    PricingApprove => ("pricing.approve", Organization),
     SupplierManage => ("procurement.supplier.manage", Organization),
     PurchaseOrderRead => ("procurement.po.read", Organization),
     PurchaseOrderDraft => ("procurement.po.draft", Organization),

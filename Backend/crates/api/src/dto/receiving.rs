@@ -1,8 +1,13 @@
 //! Goods receipt shapes (increment 7.3, ADR 0013), with quality decisions (7.4).
 
 use medina_application::ports::names::Names;
-use medina_application::ports::receiving::{GoodsReceipt, QualityDecision, ReceiptLine};
-use medina_application::receiving::{QualityInput, ReceiptEdit, ReceiptInput, ReceiptLineInput};
+use medina_application::ports::receiving::{
+    GoodsReceipt, LandedCharge, QualityDecision, ReceiptLine, ReceiptLineCost,
+};
+use medina_application::receiving::{
+    LandedCostInput, QualityInput, ReceiptEdit, ReceiptInput, ReceiptLineInput,
+};
+use medina_domain::costing::LandedCostKind;
 use medina_domain::inventory::ExpiryPrecision;
 use medina_domain::procurement::quality::QualityOutcome;
 use medina_domain::procurement::receipt::ReceiptStatus;
@@ -68,6 +73,12 @@ pub struct ReceiptLineRequest {
     pub expiry: String,
     #[schema(example = "2025-06-01")]
     pub manufactured_on: Option<String>,
+    /// The supplier's invoice price per order unit, KES excluding VAT and net of discounts,
+    /// whole cents. Leave out to use the order line's agreed price; required when the order
+    /// line has none (`COST_UNKNOWN` at posting).
+    #[serde(default)]
+    #[schema(example = "1250.00")]
+    pub unit_price: Option<String>,
 }
 
 impl From<&ReceiptLineRequest> for ReceiptLineInput {
@@ -79,6 +90,131 @@ impl From<&ReceiptLineRequest> for ReceiptLineInput {
             lot_number: l.lot_number.clone(),
             expiry: l.expiry.clone(),
             manufactured_on: l.manufactured_on.clone(),
+            unit_price: l.unit_price.clone(),
+        }
+    }
+}
+
+/// What an extra landed cost was for. Storage is never a landed cost (IAS 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LandedCostKindDto {
+    Freight,
+    /// Import duty.
+    Duty,
+    /// Import declaration fee.
+    Idf,
+    /// Railway development levy.
+    Rdl,
+    /// Clearing and forwarding.
+    Clearing,
+    Other,
+}
+
+impl From<LandedCostKind> for LandedCostKindDto {
+    fn from(k: LandedCostKind) -> Self {
+        match k {
+            LandedCostKind::Freight => Self::Freight,
+            LandedCostKind::Duty => Self::Duty,
+            LandedCostKind::Idf => Self::Idf,
+            LandedCostKind::Rdl => Self::Rdl,
+            LandedCostKind::Clearing => Self::Clearing,
+            LandedCostKind::Other => Self::Other,
+        }
+    }
+}
+
+impl From<LandedCostKindDto> for LandedCostKind {
+    fn from(k: LandedCostKindDto) -> Self {
+        match k {
+            LandedCostKindDto::Freight => Self::Freight,
+            LandedCostKindDto::Duty => Self::Duty,
+            LandedCostKindDto::Idf => Self::Idf,
+            LandedCostKindDto::Rdl => Self::Rdl,
+            LandedCostKindDto::Clearing => Self::Clearing,
+            LandedCostKindDto::Other => Self::Other,
+        }
+    }
+}
+
+/// An extra cost of bringing the goods in, spread over the lines by value when the receipt
+/// posts.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LandedCostRequest {
+    pub kind: LandedCostKindDto,
+    /// KES excluding recoverable VAT, whole cents, above zero.
+    #[schema(example = "3500.00")]
+    pub amount: String,
+    /// 1-200 characters.
+    #[schema(example = "Transport from Mombasa")]
+    pub description: Option<String>,
+}
+
+impl From<&LandedCostRequest> for LandedCostInput {
+    fn from(c: &LandedCostRequest) -> Self {
+        Self {
+            kind: LandedCostKind::from(c.kind).as_str().into(),
+            amount: c.amount.clone(),
+            description: c.description.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LandedCostDto {
+    pub kind: LandedCostKindDto,
+    /// KES, 2 places.
+    #[schema(example = "3500.00")]
+    pub amount: String,
+    pub description: Option<String>,
+}
+
+impl From<LandedCharge> for LandedCostDto {
+    fn from(c: LandedCharge) -> Self {
+        Self {
+            kind: c.kind.into(),
+            amount: format!("{:.2}", c.amount),
+            description: c.description,
+        }
+    }
+}
+
+/// What a posted line cost, landed (BD-07). Written once, when the receipt posted.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ReceiptLineCostDto {
+    /// Ordered plus bonus, in the SKU's base unit.
+    pub base_quantity: i64,
+    /// KES per order unit, excluding VAT; absent on free goods alone.
+    pub unit_price: Option<String>,
+    /// `receipt` (invoice price entered on the receipt), `order` (the order's agreed price)
+    /// or `none` (free goods alone).
+    #[schema(example = "order")]
+    pub price_source: String,
+    /// Ordered quantity × unit price, KES; free goods add nothing.
+    #[schema(example = "7500.00")]
+    pub goods_value: String,
+    /// This line's share of the landed costs, by value, KES.
+    #[schema(example = "350.00")]
+    pub charges: String,
+    /// `goods_value + charges`, KES.
+    #[schema(example = "7850.00")]
+    pub landed_value: String,
+    /// `landed_value / base_quantity`: KES per base unit, 6 places (round only to show).
+    #[schema(example = "37.380952")]
+    pub unit_cost: String,
+}
+
+impl From<ReceiptLineCost> for ReceiptLineCostDto {
+    fn from(c: ReceiptLineCost) -> Self {
+        Self {
+            base_quantity: c.base_quantity,
+            unit_price: c.unit_price.map(|p| format!("{p:.2}")),
+            price_source: c.price_source,
+            goods_value: format!("{:.2}", c.goods_value),
+            charges: format!("{:.2}", c.charges),
+            landed_value: format!("{:.2}", c.landed_value),
+            unit_cost: format!("{:.6}", c.unit_cost),
         }
     }
 }
@@ -100,6 +236,9 @@ pub struct GoodsReceiptRequest {
     pub notes: Option<String>,
     /// 1-200 lines: one per order line and lot.
     pub lines: Vec<ReceiptLineRequest>,
+    /// Extra landed costs (freight, duty, IDF, RDL, clearing), at most 20.
+    #[serde(default)]
+    pub landed_costs: Vec<LandedCostRequest>,
 }
 
 impl From<&GoodsReceiptRequest> for ReceiptInput {
@@ -111,6 +250,7 @@ impl From<&GoodsReceiptRequest> for ReceiptInput {
             received_on: r.received_on.clone(),
             notes: r.notes.clone(),
             lines: r.lines.iter().map(Into::into).collect(),
+            landed_costs: r.landed_costs.iter().map(Into::into).collect(),
         }
     }
 }
@@ -129,6 +269,8 @@ pub struct GoodsReceiptPatch {
     pub notes: Option<Option<String>>,
     /// Replaces every line.
     pub lines: Option<Vec<ReceiptLineRequest>>,
+    /// Replaces every landed cost; `[]` removes them.
+    pub landed_costs: Option<Vec<LandedCostRequest>>,
 }
 
 impl From<&GoodsReceiptPatch> for ReceiptEdit {
@@ -139,6 +281,10 @@ impl From<&GoodsReceiptPatch> for ReceiptEdit {
             received_on: p.received_on.clone(),
             notes: p.notes.clone(),
             lines: p.lines.as_ref().map(|l| l.iter().map(Into::into).collect()),
+            landed_costs: p
+                .landed_costs
+                .as_ref()
+                .map(|c| c.iter().map(Into::into).collect()),
         }
     }
 }
@@ -161,8 +307,13 @@ pub struct ReceiptLineDto {
     /// `day` or `month`.
     pub expiry_precision: String,
     pub manufactured_on: Option<String>,
+    /// The invoice price per order unit entered on the receipt, KES; absent when the order
+    /// line's price applies.
+    pub unit_price: Option<String>,
     /// The ledger batch, once posted.
     pub batch_id: Option<Uuid>,
+    /// The landed cost, once posted.
+    pub cost: Option<ReceiptLineCostDto>,
     /// What the line put into quarantine, in the SKU's base unit (ordered plus bonus); 0
     /// until posted.
     pub received_base_quantity: i64,
@@ -195,7 +346,9 @@ impl ReceiptLineDto {
             }
             .into(),
             manufactured_on: l.manufactured_on.map(|d| d.to_string()),
+            unit_price: l.unit_price.map(|p| format!("{p:.2}")),
             batch_id: l.batch_id.map(|b| b.as_uuid()),
+            cost: l.cost.map(Into::into),
             received_base_quantity: l.received_base_quantity,
             released_base_quantity: l.released_base_quantity,
             held_base_quantity: l.held_base_quantity,
@@ -225,6 +378,8 @@ pub struct GoodsReceiptDto {
     pub notes: Option<String>,
     pub status: ReceiptStatusDto,
     pub lines: Vec<ReceiptLineDto>,
+    /// Extra landed costs, spread over the lines by value when the receipt posts.
+    pub landed_costs: Vec<LandedCostDto>,
     /// The ledger posting that put the goods into quarantine.
     pub posting_id: Option<Uuid>,
     pub posted_by: Option<Uuid>,
@@ -274,6 +429,7 @@ impl GoodsReceiptDto {
                 .into_iter()
                 .map(|l| ReceiptLineDto::named(l, names))
                 .collect(),
+            landed_costs: r.landed_costs.into_iter().map(Into::into).collect(),
             posting_id: r.posting_id.map(|p| p.as_uuid()),
             posted_by: r.posted_by.map(|u| u.as_uuid()),
             posted_by_name: names.user_opt(r.posted_by),

@@ -4,6 +4,7 @@ pub mod catalogue;
 pub mod imports;
 pub mod inventory;
 pub mod procurement;
+pub mod products;
 pub mod purchase_orders;
 pub mod receiving;
 pub mod search;

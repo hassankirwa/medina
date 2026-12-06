@@ -20,8 +20,10 @@ use medina_application::ports::store::{IdentityStore, Member, Organization, Orga
 use medina_application::procurement::{self, ContactInput, ItemInput, SupplierInput};
 use medina_application::purchase_orders::{self, LineInput, OrderInput, StepInput};
 use medina_application::receiving::{self, QualityInput, ReceiptInput, ReceiptLineInput};
+use medina_application::settings;
 use medina_domain::catalogue::lifecycle::ReviewAction;
 use medina_domain::procurement::order::OrderAction;
+use medina_domain::settings::{PricingInput, ProposalAction, SettingKey};
 use medina_domain::shared::ids::{
     BranchId, GoodsReceiptId, LocationId, PurchaseOrderId, SkuId, SupplierId,
 };
@@ -38,6 +40,7 @@ const BUYER: &str = "buyer@medina.test";
 const DIRECTOR: &str = "director@medina.test";
 const CLERK: &str = "receiving@medina.test";
 const VERIFIER: &str = "verifier@medina.test";
+const FINANCE: &str = "finance@medina.test";
 
 /// How far an order is taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -96,6 +99,7 @@ pub(crate) struct Seed<'a> {
     pub(crate) director: Principal,
     pub(crate) clerk: Principal,
     pub(crate) verifier: Principal,
+    pub(crate) finance: Principal,
 }
 
 impl<'a> Seed<'a> {
@@ -117,7 +121,47 @@ impl<'a> Seed<'a> {
             director: act_as(store, org, &members, DIRECTOR).await?,
             clerk: act_as(store, org, &members, CLERK).await?,
             verifier: act_as(store, org, &members, VERIFIER).await?,
+            finance: act_as(store, org, &members, FINANCE).await?,
         })
+    }
+
+    /// The BD-04 pricing values, proposed and submitted by finance and approved by the
+    /// director: two people, as the four-eyes rule needs. Development data only.
+    pub(crate) async fn pricing_settings(&self) -> anyhow::Result<()> {
+        let proposal = settings::propose_pricing(
+            self.store,
+            &self.finance,
+            self.request(),
+            self.key("settings.pricing.propose"),
+            &PricingInput {
+                markup_basis: "markup".into(),
+                min_markup_main_to_branch: "2".into(),
+                min_markup_branch_selling: "10".into(),
+                margin_flag_below: "15".into(),
+                rounding: "half_up_whole_shilling".into(),
+            },
+            Some("Development defaults from BD-04 (dev seed)"),
+        )
+        .await
+        .context("pricing settings: propose")?;
+        for (who, action, step) in [
+            (&self.finance, ProposalAction::Submit, "submit"),
+            (&self.director, ProposalAction::Approve, "approve"),
+        ] {
+            settings::step_proposal(
+                self.store,
+                who,
+                self.request(),
+                self.key(&format!("settings.pricing.{step}")),
+                SettingKey::Pricing,
+                proposal.id,
+                action,
+                None,
+            )
+            .await
+            .with_context(|| format!("pricing settings: {step}"))?;
+        }
+        Ok(())
     }
 
     pub(crate) fn key(&self, step: &str) -> IdempotencyKey {
@@ -409,8 +453,10 @@ impl<'a> Seed<'a> {
                         lot_number: (*lot).into(),
                         expiry: expiry.clone(),
                         manufactured_on: None,
+                        unit_price: None,
                     })
                     .collect(),
+                landed_costs: vec![],
             },
         )
         .await
@@ -676,6 +722,8 @@ pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> 
         "purchase orders: 2 received and released, 1 partly received awaiting release, \
          1 issued, 1 awaiting approval, 1 draft"
     );
+    seed.pricing_settings().await?;
+    println!("pricing settings: BD-04 defaults proposed by finance@, approved by director@");
     Ok(())
 }
 
@@ -859,6 +907,32 @@ mod tests {
         )
         .await;
         assert_eq!(synthetic, vec![("true".to_owned(), 2)]);
+
+        // The pricing settings are in force, proposed by finance and approved by the
+        // director, once although the seed ran twice.
+        let proposals = counts(
+            &pool,
+            "SELECT status::text, count(*) FROM setting_proposals GROUP BY 1",
+        )
+        .await;
+        assert_eq!(proposals, vec![("approved".to_owned(), 1)]);
+        let (version, pricing) = settings::effective_pricing(&store, org.id)
+            .await
+            .expect("pricing in force");
+        assert_eq!(pricing.min_markup_branch_selling.to_string(), "10");
+        assert_ne!(Some(version.created_by), version.decided_by);
+        // Every received line was costed from its order's price, and each SKU averaged.
+        let uncosted: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM goods_receipt_lines r
+             JOIN goods_receipts g ON g.id = r.goods_receipt_id
+             WHERE g.status = 'posted' AND NOT EXISTS (
+                 SELECT 1 FROM goods_receipt_line_costs c
+                 WHERE c.goods_receipt_id = r.goods_receipt_id AND c.line_no = r.line_no)",
+        )
+        .fetch_one(&pool)
+        .await
+        .expect("costs");
+        assert_eq!(uncosted, 0);
 
         // Each step was taken by the dev user whose job it is, never the operator.
         let operator_events: i64 = sqlx::query_scalar(

@@ -4,6 +4,7 @@
 pub mod audit;
 pub mod catalogue;
 pub mod context;
+pub mod costing;
 pub mod error;
 pub mod health;
 pub mod identity;
@@ -13,9 +14,11 @@ pub mod jobs;
 pub mod names;
 pub mod organization;
 pub mod ports;
+pub mod pricing;
 pub mod procurement;
 pub mod products;
 pub mod purchase_orders;
 pub mod receiving;
+pub mod settings;
 
 pub use error::{AppError, AppResult};

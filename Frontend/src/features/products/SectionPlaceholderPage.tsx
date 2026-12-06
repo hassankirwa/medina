@@ -1,5 +1,6 @@
-//! Products sections that wait for later modules: Price lists (pricing, phase 2),
-//! Stock take, and Categories & units. Each says honestly what will live here.
+//! Products sections that wait for later modules: Price lists (branch and
+//! customer lists), Stock take, and Categories & units. Each says honestly what
+//! will live here.
 
 import { Link } from "@tanstack/react-router";
 import { Construction } from "lucide-react";
@@ -11,8 +12,8 @@ export type PlaceholderSection = "prices" | "stocktake" | "categories";
 const COPY: Record<PlaceholderSection, { title: string; arrives: string; body: string }> = {
   prices: {
     title: "Price lists",
-    arrives: "Arrives with pricing (phase 2)",
-    body: "Wholesale and retail price levels, cost basis, margins and price change approvals will be managed here.",
+    arrives: "Arrives with branch and customer price lists",
+    body: "Branch price lists and customer price agreements will be managed here. Today's wholesale and retail prices, costs and margins show on each product's Pricing tab, and change through price change requests.",
   },
   stocktake: {
     title: "Stock take",

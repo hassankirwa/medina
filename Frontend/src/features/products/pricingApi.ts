@@ -1,0 +1,239 @@
+//! Pricing calls (phase 2): a SKU's prices and price history, price change
+//! requests and their steps, and the governed pricing setting with its
+//! proposals (BD-04, BD-42, ADR 0007).
+
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api, call, type ApiError, type Schemas } from "../../api/client";
+
+export type SkuPrices = Schemas["SkuPricesDto"];
+export type SkuPrice = Schemas["SkuPriceDto"];
+export type SkuPricePage = Schemas["SkuPricePage"];
+export type SaleUnit = Schemas["SaleUnitDto"];
+export type SkuCost = Schemas["SkuCostDto"];
+export type PriceLevel = Schemas["PriceLevelDto"];
+export type PriceChange = Schemas["PriceChangeDto"];
+export type PriceChangeLine = Schemas["PriceChangeLineDto"];
+export type PriceChangeSummary = Schemas["PriceChangeSummaryDto"];
+export type PriceChangePage = Schemas["PriceChangePage"];
+export type PriceChangeRequest = Schemas["PriceChangeRequest"];
+export type PriceChangePatch = Schemas["PriceChangePatch"];
+export type PriceLineRequest = Schemas["PriceLineRequest"];
+export type ProposalStatus = Schemas["ProposalStatusDto"];
+export type PricingValues = Schemas["PricingValuesDto"];
+export type PricingProposal = Schemas["PricingProposalDto"];
+export type PricingSettings = Schemas["PricingSettingsDto"];
+export type PricingProposalPage = Schemas["PricingProposalPage"];
+export type ProposalStep = "submit" | "approve" | "reject" | "withdraw";
+
+export const pricingKey = ["pricing"] as const;
+
+export function useSkuPrices(skuId: string | null | undefined, branchId?: string | null) {
+  return useQuery<SkuPrices, ApiError>({
+    queryKey: [...pricingKey, "sku", skuId, "prices", branchId ?? null],
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/skus/{sku_id}/prices", {
+          params: {
+            path: { sku_id: skuId ?? "" },
+            query: branchId ? { branch_id: branchId } : {},
+          },
+        }),
+      ),
+    enabled: !!skuId,
+    staleTime: 30_000,
+  });
+}
+
+export function useSkuPriceHistory(
+  skuId: string | null | undefined,
+  filter: { level?: PriceLevel; unit_code?: string; limit?: number },
+) {
+  return useQuery<SkuPricePage, ApiError>({
+    queryKey: [...pricingKey, "sku", skuId, "history", filter],
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/skus/{sku_id}/prices/history", {
+          params: { path: { sku_id: skuId ?? "" }, query: filter },
+        }),
+      ),
+    enabled: !!skuId,
+    placeholderData: keepPreviousData,
+  });
+}
+
+export interface PriceChangeFilter {
+  status?: ProposalStatus;
+  sku_id?: string;
+  limit?: number;
+}
+
+export function usePriceChanges(filter: PriceChangeFilter, enabled = true) {
+  return useQuery<PriceChangePage, ApiError>({
+    queryKey: [...pricingKey, "changes", filter],
+    queryFn: () => call(api.GET("/api/v1/price-changes", { params: { query: filter } })),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
+export function usePriceChange(id: string) {
+  return useQuery<PriceChange, ApiError>({
+    queryKey: [...pricingKey, "change", id],
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/price-changes/{price_change_id}", {
+          params: { path: { price_change_id: id } },
+        }),
+      ),
+    retry: (n, e) => e.isNetwork && n < 2,
+  });
+}
+
+function useSaveChange() {
+  const qc = useQueryClient();
+  return (change: PriceChange) => {
+    qc.setQueryData([...pricingKey, "change", change.id], change);
+    void qc.invalidateQueries({ queryKey: [...pricingKey, "changes"] });
+    void qc.invalidateQueries({ queryKey: [...pricingKey, "sku", change.sku_id] });
+  };
+}
+
+export function useCreatePriceChange() {
+  const save = useSaveChange();
+  return useMutation<PriceChange, ApiError, { body: PriceChangeRequest; key: string }>({
+    mutationFn: ({ body, key }) =>
+      call(
+        api.POST("/api/v1/price-changes", {
+          params: { header: { "Idempotency-Key": key } },
+          body,
+        }),
+      ),
+    onSuccess: save,
+  });
+}
+
+export function useUpdatePriceChange(id: string) {
+  const save = useSaveChange();
+  return useMutation<PriceChange, ApiError, PriceChangePatch>({
+    mutationFn: (body) =>
+      call(
+        api.PATCH("/api/v1/price-changes/{price_change_id}", {
+          params: { path: { price_change_id: id } },
+          body,
+        }),
+      ),
+    onSuccess: save,
+  });
+}
+
+export interface StepChangeInput {
+  id: string;
+  step: ProposalStep;
+  expected_version: number;
+  comment?: string;
+  override_below_minimum?: boolean;
+  key: string;
+}
+
+export function useStepPriceChange() {
+  const save = useSaveChange();
+  const qc = useQueryClient();
+  return useMutation<PriceChange, ApiError, StepChangeInput>({
+    mutationFn: ({ id, step, key, expected_version, comment, override_below_minimum }) =>
+      call(
+        api.POST("/api/v1/price-changes/{price_change_id}/{step}", {
+          params: { path: { price_change_id: id, step }, header: { "Idempotency-Key": key } },
+          body: {
+            expected_version,
+            comment: comment || null,
+            ...(override_below_minimum ? { override_below_minimum: true } : {}),
+          },
+        }),
+      ),
+    onSuccess: (change) => {
+      save(change);
+      // Approved prices show on the products list and the price list.
+      if (change.status === "approved")
+        void qc.invalidateQueries({ queryKey: ["products-stock", "list"] });
+    },
+  });
+}
+
+// ------------------------------------------------------------ pricing setting
+
+export function usePricingSettings(enabled = true) {
+  return useQuery<PricingSettings, ApiError>({
+    queryKey: [...pricingKey, "settings"],
+    queryFn: () => call(api.GET("/api/v1/settings/pricing")),
+    enabled,
+  });
+}
+
+export function usePricingHistory(limit: number, enabled = true) {
+  return useQuery<PricingProposalPage, ApiError>({
+    queryKey: [...pricingKey, "settings", "history", limit],
+    queryFn: () =>
+      call(api.GET("/api/v1/settings/pricing/history", { params: { query: { limit } } })),
+    enabled,
+    placeholderData: keepPreviousData,
+  });
+}
+
+function useSettingsChanged() {
+  const qc = useQueryClient();
+  return () => void qc.invalidateQueries({ queryKey: pricingKey });
+}
+
+export function useProposePricing() {
+  const changed = useSettingsChanged();
+  return useMutation<
+    PricingProposal,
+    ApiError,
+    { value: PricingValues; comment: string; key: string }
+  >({
+    mutationFn: ({ value, comment, key }) =>
+      call(
+        api.POST("/api/v1/settings/pricing/proposals", {
+          params: { header: { "Idempotency-Key": key } },
+          body: { value, comment },
+        }),
+      ),
+    onSuccess: changed,
+  });
+}
+
+export function useUpdatePricingProposal() {
+  const changed = useSettingsChanged();
+  return useMutation<
+    PricingProposal,
+    ApiError,
+    { id: string; expected_version: number; value?: PricingValues; comment?: string }
+  >({
+    mutationFn: ({ id, ...body }) =>
+      call(
+        api.PATCH("/api/v1/settings/pricing/proposals/{proposal_id}", {
+          params: { path: { proposal_id: id } },
+          body,
+        }),
+      ),
+    onSuccess: changed,
+  });
+}
+
+export function useStepPricingProposal() {
+  const changed = useSettingsChanged();
+  return useMutation<
+    PricingProposal,
+    ApiError,
+    { id: string; step: ProposalStep; expected_version: number; comment?: string; key: string }
+  >({
+    mutationFn: ({ id, step, expected_version, comment, key }) =>
+      call(
+        api.POST("/api/v1/settings/pricing/proposals/{proposal_id}/{step}", {
+          params: { path: { proposal_id: id, step }, header: { "Idempotency-Key": key } },
+          body: { expected_version, comment: comment || null },
+        }),
+      ),
+    onSuccess: changed,
+  });
+}

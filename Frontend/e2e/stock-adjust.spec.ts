@@ -12,7 +12,8 @@ test("a head of branch writes off damaged stock and reverses it", async ({ page 
     .getByRole("link", { name: /Amoxicillin/ })
     .click();
   await expect(page.getByRole("heading", { name: "Stock adjustment", level: 1 })).toBeVisible();
-  await expect(page.getByText("Arrives with pricing (phase 2)")).toBeVisible();
+  // A head of branch reads no cost: value at cost is for finance (BD-43).
+  await expect(page.getByText("Shown to finance only").first()).toBeVisible();
   await expect(page.getByText(/Arrives with uploads/)).toBeVisible();
 
   await page.getByRole("radio", { name: /Damaged/ }).click();

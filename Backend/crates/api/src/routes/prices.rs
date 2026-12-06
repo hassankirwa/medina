@@ -1,0 +1,370 @@
+//! Selling prices and price change requests (products module phase 2; BD-04, BD-42, BD-43).
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use medina_application::identity::Principal;
+use medina_application::names;
+use medina_application::ports::pricing::PriceChangeFilter;
+use medina_application::pricing::{
+    self, PriceChangeInput, PriceChangePatch as Patch, PriceChangeView, PriceLineInput,
+};
+use medina_domain::settings::{ProposalAction, ProposalStatus};
+use medina_domain::shared::ids::{BranchId, PriceChangeId, SkuId, SkuPriceId};
+use serde::Deserialize;
+use utoipa::IntoParams;
+use uuid::Uuid;
+
+use crate::bootstrap::AppState;
+use crate::dto::prices::{
+    PriceChangeDto, PriceChangePage, PriceChangePatch, PriceChangeRequest, PriceChangeStepRequest,
+    PriceChangeSummaryDto, PriceLevelDto, PriceLineRequest, SkuPriceDto, SkuPricePage,
+    SkuPricesDto,
+};
+use crate::dto::pricing::{ProposalStatusDto, ProposalStepPath};
+use crate::errors::{ApiError, ErrorBody, RequestContext};
+use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
+
+fn lines(req: &[PriceLineRequest]) -> Vec<PriceLineInput> {
+    req.iter()
+        .map(|l| PriceLineInput {
+            level: l.level.into(),
+            unit_code: l.unit_code.clone(),
+            price: l.price.clone(),
+        })
+        .collect()
+}
+
+async fn change_dto(
+    state: &AppState,
+    ctx: &RequestContext,
+    p: &Principal,
+    view: PriceChangeView,
+) -> Result<PriceChangeDto, ApiError> {
+    let c = &view.change;
+    let users = [c.created_by, c.updated_by]
+        .into_iter()
+        .chain(c.submitted_by)
+        .chain(c.decided_by);
+    let names = names::for_users(&state.directory, p, users)
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(PriceChangeDto::new(view, &names))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct SkuPricesQuery {
+    /// Read the prices in force today at this branch (its timezone). Default: the main
+    /// warehouse. A quoter needs `pricing.quote` there.
+    pub branch_id: Option<Uuid>,
+}
+
+/// A SKU's selling prices in force today per level and sale unit, those approved to start
+/// later, and its sale units. Requires `pricing.manage`, `pricing.approve` or
+/// `pricing.quote`. Cost, markup, margin, minimum and flags need `pricing.manage` or
+/// `pricing.approve` (BD-43) and are null otherwise.
+#[utoipa::path(get, path = "/api/v1/skus/{sku_id}/prices", operation_id = "get_sku_prices", tag = "pricing", security(("bearer" = [])),
+    params(("sku_id" = Uuid, Path), SkuPricesQuery),
+    responses(
+        (status = 200, body = SkuPricesDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody, description = "SKU or branch not found"),
+    ))]
+pub async fn sku_prices(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(sku_id): ApiPath<Uuid>,
+    ApiQuery(q): ApiQuery<SkuPricesQuery>,
+) -> Result<Json<SkuPricesDto>, ApiError> {
+    let prices = pricing::sku_prices(
+        &state.directory,
+        &p,
+        SkuId::from_uuid(sku_id),
+        q.branch_id.map(BranchId::from_uuid),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    let users = prices
+        .in_force
+        .iter()
+        .chain(&prices.scheduled)
+        .map(|l| l.price.approved_by)
+        .collect::<Vec<_>>();
+    let names = names::for_users(&state.directory, &p, users)
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(SkuPricesDto::new(prices, &names)))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PriceHistoryQuery {
+    pub level: Option<PriceLevelDto>,
+    pub unit_code: Option<String>,
+    /// 1-200, default 50.
+    pub limit: Option<u32>,
+    /// `next_before` from the previous page.
+    pub before: Option<Uuid>,
+}
+
+/// Every price the SKU has had or is scheduled to have, latest effective date first, with
+/// the change that set it. Requires `pricing.manage`, `pricing.approve` or `pricing.quote`.
+#[utoipa::path(get, path = "/api/v1/skus/{sku_id}/prices/history", operation_id = "list_sku_price_history", tag = "pricing", security(("bearer" = [])),
+    params(("sku_id" = Uuid, Path), PriceHistoryQuery),
+    responses(
+        (status = 200, body = SkuPricePage),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn price_history(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(sku_id): ApiPath<Uuid>,
+    ApiQuery(q): ApiQuery<PriceHistoryQuery>,
+) -> Result<Json<SkuPricePage>, ApiError> {
+    let page = pricing::price_history(
+        &state.directory,
+        &p,
+        SkuId::from_uuid(sku_id),
+        q.level.map(Into::into),
+        q.unit_code.as_deref(),
+        q.before.map(SkuPriceId::from_uuid),
+        q.limit,
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    let names = names::for_users(
+        &state.directory,
+        &p,
+        page.items.iter().map(|i| i.approved_by),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(SkuPricePage {
+        items: page
+            .items
+            .into_iter()
+            .map(|i| SkuPriceDto::new(i, None, &names))
+            .collect(),
+        next_before: page.next_before.map(|b| b.as_uuid()),
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PriceChangeQuery {
+    pub status: Option<ProposalStatusDto>,
+    pub sku_id: Option<Uuid>,
+    /// 1-200, default 50.
+    pub limit: Option<u32>,
+    /// `next_before` from the previous page.
+    pub before: Option<Uuid>,
+}
+
+/// Price change requests, newest first. Requires `pricing.manage` or `pricing.approve`.
+#[utoipa::path(get, path = "/api/v1/price-changes", operation_id = "list_price_changes", tag = "pricing", security(("bearer" = [])),
+    params(PriceChangeQuery),
+    responses(
+        (status = 200, body = PriceChangePage),
+        (status = 403, body = ErrorBody),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn list(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<PriceChangeQuery>,
+) -> Result<Json<PriceChangePage>, ApiError> {
+    let status = q.status.map(|s| match s {
+        ProposalStatusDto::Draft => ProposalStatus::Draft,
+        ProposalStatusDto::Submitted => ProposalStatus::Submitted,
+        ProposalStatusDto::Approved => ProposalStatus::Approved,
+        ProposalStatusDto::Rejected => ProposalStatus::Rejected,
+        ProposalStatusDto::Withdrawn => ProposalStatus::Withdrawn,
+    });
+    let filter = PriceChangeFilter {
+        status,
+        sku: q.sku_id.map(SkuId::from_uuid),
+    };
+    let (page, skus, today) = pricing::list_changes(
+        &state.directory,
+        &p,
+        &filter,
+        q.before.map(PriceChangeId::from_uuid),
+        q.limit,
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    let users = page
+        .items
+        .iter()
+        .flat_map(|c| [Some(c.created_by), c.decided_by])
+        .flatten()
+        .collect::<Vec<_>>();
+    let names = names::for_users(&state.directory, &p, users)
+        .await
+        .map_err(|e| ctx.err(e))?;
+    let mut items = Vec::with_capacity(page.items.len());
+    for c in page.items {
+        let sku = skus
+            .iter()
+            .find(|s| s.id == c.sku_id)
+            .ok_or_else(|| ctx.err(medina_application::AppError::internal("unnamed SKU")))?;
+        items.push(PriceChangeSummaryDto::new(c, sku, &names));
+    }
+    Ok(Json(PriceChangePage {
+        items,
+        next_before: page.next_before.map(|b| b.as_uuid()),
+        as_of: today.to_string(),
+    }))
+}
+
+/// Drafts a price change for one SKU: one or more prices (level and sale unit), an effective
+/// date and a reason. Prices are rounded by the approved pricing setting. Requires
+/// `pricing.manage` and an `Idempotency-Key`.
+#[utoipa::path(post, path = "/api/v1/price-changes", operation_id = "create_price_change", tag = "pricing", security(("bearer" = [])),
+    params(("Idempotency-Key" = String, Header)),
+    request_body = PriceChangeRequest,
+    responses(
+        (status = 201, body = PriceChangeDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "PRICING_SETTINGS_NOT_APPROVED, INVALID_STATE (SKU not approved) or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED naming each field (`effective_from`, `reason`, `lines[i].unit_code`, `lines[i].price`)"),
+    ))]
+pub async fn create(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiJson(req): ApiJson<PriceChangeRequest>,
+) -> Result<(StatusCode, Json<PriceChangeDto>), ApiError> {
+    let key = idempotency_key(&headers, &ctx, "pricing.price_change.create", "", &req)?;
+    let view = pricing::create_change(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        key,
+        &PriceChangeInput {
+            sku: SkuId::from_uuid(req.sku_id),
+            effective_from: req.effective_from.clone(),
+            reason: Some(req.reason.clone()),
+            lines: lines(&req.lines),
+        },
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(change_dto(&state, &ctx, &p, view).await?),
+    ))
+}
+
+/// One price change: each new price against the price in force today, change %, and margin
+/// now and new against the latest weighted-average cost. Requires `pricing.manage` or
+/// `pricing.approve`.
+#[utoipa::path(get, path = "/api/v1/price-changes/{price_change_id}", operation_id = "get_price_change", tag = "pricing", security(("bearer" = [])),
+    params(("price_change_id" = Uuid, Path)),
+    responses(
+        (status = 200, body = PriceChangeDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+    ))]
+pub async fn get(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<PriceChangeDto>, ApiError> {
+    let view = pricing::get_change(&state.directory, &p, PriceChangeId::from_uuid(id))
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(change_dto(&state, &ctx, &p, view).await?))
+}
+
+/// Edits a draft. Requires `pricing.manage` and `expected_version`; the editor can no longer
+/// approve it.
+#[utoipa::path(patch, path = "/api/v1/price-changes/{price_change_id}", operation_id = "update_price_change", tag = "pricing", security(("bearer" = [])),
+    params(("price_change_id" = Uuid, Path)),
+    request_body = PriceChangePatch,
+    responses(
+        (status = 200, body = PriceChangeDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT, INVALID_STATE (no longer a draft) or PRICING_SETTINGS_NOT_APPROVED"),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn update(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<PriceChangePatch>,
+) -> Result<Json<PriceChangeDto>, ApiError> {
+    let view = pricing::update_change(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        PriceChangeId::from_uuid(id),
+        req.expected_version,
+        &Patch {
+            effective_from: req.effective_from.clone(),
+            reason: req.reason.clone(),
+            lines: req.lines.as_deref().map(lines),
+        },
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(change_dto(&state, &ctx, &p, view).await?))
+}
+
+/// Submits, approves, rejects or withdraws a price change at `expected_version`, under a
+/// lock. Submit and withdraw need `pricing.manage`; approve and reject `pricing.approve`,
+/// never by whoever drafted, edited or submitted it. Approving checks each price against the
+/// approved setting and the cost at that moment: one under cost × (1 + minimum markup), or
+/// with no cost, needs `override_below_minimum` and a `comment`. A reject needs a `comment`.
+/// Requires an `Idempotency-Key`. Approved prices take effect on `effective_from`.
+#[utoipa::path(post, path = "/api/v1/price-changes/{price_change_id}/{step}", operation_id = "step_price_change", tag = "pricing", security(("bearer" = [])),
+    params(
+        ("price_change_id" = Uuid, Path),
+        ("step" = ProposalStepPath, Path),
+        ("Idempotency-Key" = String, Header),
+    ),
+    request_body = PriceChangeStepRequest,
+    responses(
+        (status = 200, body = PriceChangeDto),
+        (status = 403, body = ErrorBody, description = "FORBIDDEN, or SELF_APPROVAL: the approver drafted, edited or submitted it"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, PRICING_SETTINGS_NOT_APPROVED, BELOW_MINIMUM_MARKUP (approve without the override), EFFECTIVE_DATE_PASSED or UNIT_CHANGED"),
+        (status = 422, body = ErrorBody, description = "A reject or override without a comment"),
+    ))]
+pub async fn step(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiPath((id, step)): ApiPath<(Uuid, ProposalStepPath)>,
+    ApiJson(req): ApiJson<PriceChangeStepRequest>,
+) -> Result<Json<PriceChangeDto>, ApiError> {
+    let action = ProposalAction::from(step);
+    let operation = format!("pricing.price_change.{action}");
+    let key = idempotency_key(&headers, &ctx, &operation, &id.to_string(), &req)?;
+    let view = pricing::step_change(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        key,
+        PriceChangeId::from_uuid(id),
+        req.expected_version,
+        action,
+        req.comment.as_deref(),
+        req.override_below_minimum,
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(change_dto(&state, &ctx, &p, view).await?))
+}

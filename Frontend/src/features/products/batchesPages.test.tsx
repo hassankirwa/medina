@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "../../App";
@@ -19,10 +19,10 @@ describe("batches and expiry", () => {
     const counts = screen.getByRole("region", { name: "Batch counts" });
     expect(
       await within(counts).findByRole("button", {
-        name: /Expired: blocked from sale\s*1\s*batch$/,
+        name: /Expired: blocked from sale\s*1\s*batch\b/,
       }),
     ).toBeVisible();
-    expect(within(counts).getByRole("button", { name: /1–30 days\s*1\s*batch$/ })).toBeVisible();
+    expect(within(counts).getByRole("button", { name: /1–30 days\s*1\s*batch\b/ })).toBeVisible();
     expect(within(counts).getByRole("button", { name: /31–90 days\s*2\s*batches/ })).toBeVisible();
 
     const table = await screen.findByRole("table", { name: /All short-dated/ });
@@ -36,9 +36,20 @@ describe("batches and expiry", () => {
 
     expect(screen.getByRole("heading", { name: "Rules in force" })).toBeVisible();
     expect(screen.getByText(/Not enforced yet:/)).toBeVisible();
-    expect(screen.getByRole("region", { name: "Value at cost" })).toHaveTextContent(
-      "Arrives with pricing (phase 2)",
+    // The director approves prices, so reads value at cost (BD-43).
+    const value = screen.getByRole("region", { name: "Value at cost" });
+    await waitFor(() => expect(value).toHaveTextContent(/All stock on hand\s*KES 14,402\.60/));
+    // Metronidazole SYN-MT-2310: 30 tablets × 3.30.
+    expect(value).toHaveTextContent(/Expired\s*KES 99\.00/);
+    expect(value).toHaveTextContent(/1 SKU holds stock with no cost yet/);
+    expect(within(counts).getByRole("button", { name: /Expired: blocked/ })).toHaveTextContent(
+      "KES 99.00 at cost",
     );
+    const metro = within(table).getByText("SYN-MT-2310").closest("tr") as HTMLElement;
+    expect(within(metro).getByText("KES 99.00")).toBeVisible();
+    // Salbutamol was received before costing.
+    const salbu = within(table).getByText("SYN-SB-2501").closest("tr") as HTMLElement;
+    expect(within(salbu).getByText("No cost")).toBeVisible();
     expect(await screen.findByRole("list", { name: "Quantity expiring by month" })).toBeVisible();
   });
 
@@ -52,6 +63,15 @@ describe("batches and expiry", () => {
     const expired = await screen.findByRole("table", { name: /Expired/ });
     expect(await within(expired).findByText("SYN-MT-2310")).toBeVisible();
     expect(window.location.search).toContain("view=expired");
+  });
+
+  it("keeps value at cost from those who don't read cost", async () => {
+    signInAs("verifier", "/products/batches");
+    const table = await screen.findByRole("table", { name: /All short-dated/ });
+    expect(within(table).queryByRole("columnheader", { name: "Value (cost)" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Value at cost" })).toHaveTextContent(
+      "finance and price approvers only",
+    );
   });
 
   it("keeps lots from users without batch access", async () => {
@@ -76,7 +96,9 @@ describe("mobile lookup", () => {
     const stock = await within(card).findByRole("list", { name: "Stock by branch" });
     expect(stock).toHaveTextContent(/Mombasa branch · low\s*150\s*available/);
     expect(await within(card).findByText(/SYN-PA-2406 · exp/)).toBeVisible();
-    expect(within(card).getByText("Arrives with pricing (phase 2)")).toBeVisible();
+    // A head of branch quotes prices: the wholesale price shows, excl. VAT.
+    expect(await within(card).findByText("KES 320.00")).toBeVisible();
+    expect(within(card).getByText("/ box, excl. VAT")).toBeVisible();
 
     const actions = screen.getByRole("region", { name: "Actions" });
     expect(within(actions).getByRole("link", { name: "Adjust" })).toHaveAttribute(

@@ -36,10 +36,10 @@ test("a steward drafts a combination medicine on one page and submits it for rev
   await expect(page.getByLabel("Category", { exact: true })).toHaveValue(/.+/);
   await page.getByLabel("PPB registration no.").fill("SYN-PPB-7788");
 
-  // 3 Units; 4 Pricing waits for phase 2; 5 no rule rights for a steward.
+  // 3 Units; 4 Pricing comes after approval; 5 no rule rights for a steward.
   await page.getByLabel("Base unit", { exact: true }).fill("bottle");
   await page.getByLabel("Presentation").fill("bottle");
-  await expect(page.getByText("Arrives with pricing (phase 2)")).toBeVisible();
+  await expect(page.getByText("Prices come after approval")).toBeVisible();
   await expect(page.getByText(/Reorder levels are set by a branch manager/)).toBeVisible();
 
   const checklist = page.getByRole("list", { name: "Checklist" });

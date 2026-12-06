@@ -1,9 +1,11 @@
 //! Goods receipt store (increment 7.3, ADR 0013), with quality release and hold (7.4).
 
 use medina_domain::catalogue::packaging::UnitCode;
+use medina_domain::costing::LandedCostKind;
 use medina_domain::inventory::{Expiry, ExpiryPrecision, LotNumber, StockBucket};
 use medina_domain::procurement::quality::QualityOutcome;
 use medina_domain::procurement::receipt::ReceiptStatus;
+use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{
     BatchId, BranchId, GoodsReceiptId, LocationId, OrganizationId, PostingId, PurchaseOrderId,
     QualityDecisionId, SkuId, UserId,
@@ -13,6 +15,40 @@ use time::{Date, OffsetDateTime};
 
 use crate::context::{CommandMeta, Page, Paged};
 use crate::error::AppResult;
+use crate::ports::decimal_text;
+
+/// An extra landed cost of a receipt (freight, duty, IDF, RDL, clearing), KES ex-VAT.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LandedCharge {
+    pub kind: LandedCostKind,
+    #[serde(with = "decimal_text")]
+    pub amount: Decimal,
+    pub description: Option<String>,
+}
+
+/// What a posted receipt line cost, landed (BD-07). Recorded once, when the receipt posts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReceiptLineCost {
+    /// Ordered plus bonus, base units.
+    pub base_quantity: i64,
+    /// Per order unit, VAT-exclusive, net of discounts; `None` on free goods alone.
+    #[serde(with = "decimal_text::option")]
+    pub unit_price: Option<Decimal>,
+    /// `receipt` (the invoice price entered on the receipt), `order` (the order line's
+    /// agreed price) or `none` (free goods alone).
+    pub price_source: String,
+    /// Ordered quantity × unit price; bonus is free.
+    #[serde(with = "decimal_text")]
+    pub goods_value: Decimal,
+    /// This line's share of the receipt's landed costs, by value.
+    #[serde(with = "decimal_text")]
+    pub charges: Decimal,
+    #[serde(with = "decimal_text")]
+    pub landed_value: Decimal,
+    /// Per base unit, 6 places.
+    #[serde(with = "decimal_text")]
+    pub unit_cost: Decimal,
+}
 
 /// What arrived for one order line, of one lot, in the order line's unit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,8 +66,15 @@ pub struct ReceiptLine {
     pub expires_on: Date,
     pub expiry_precision: ExpiryPrecision,
     pub manufactured_on: Option<Date>,
+    /// The invoice price per order unit, when entered on the receipt; the order line's
+    /// price is used otherwise.
+    #[serde(default, with = "decimal_text::option")]
+    pub unit_price: Option<Decimal>,
     /// The ledger batch, once posted.
     pub batch_id: Option<BatchId>,
+    /// Its landed cost, once posted.
+    #[serde(default)]
+    pub cost: Option<ReceiptLineCost>,
     /// What the line put into quarantine, in base units (ordered plus bonus); 0 until posted.
     #[serde(default)]
     pub received_base_quantity: i64,
@@ -98,6 +141,9 @@ pub struct GoodsReceipt {
     pub notes: Option<String>,
     pub status: ReceiptStatus,
     pub lines: Vec<ReceiptLine>,
+    /// Extra landed costs, spread over the lines by value when the receipt posts.
+    #[serde(default)]
+    pub landed_costs: Vec<LandedCharge>,
     pub posting_id: Option<PostingId>,
     pub posted_by: Option<UserId>,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -120,6 +166,7 @@ pub struct NewReceiptLine {
     pub lot_number: LotNumber,
     pub expiry: Expiry,
     pub manufactured_on: Option<Date>,
+    pub unit_price: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,6 +177,7 @@ pub struct NewGoodsReceipt {
     pub received_on: Date,
     pub notes: Option<String>,
     pub lines: Vec<NewReceiptLine>,
+    pub landed_costs: Vec<LandedCharge>,
 }
 
 /// Changes to a draft; `None` leaves a field, `Some(None)` clears the notes.
@@ -141,6 +189,8 @@ pub struct ReceiptChanges {
     pub notes: Option<Option<String>>,
     /// Replaces every line.
     pub lines: Option<Vec<NewReceiptLine>>,
+    /// Replaces every landed cost.
+    pub landed_costs: Option<Vec<LandedCharge>>,
 }
 
 impl ReceiptChanges {
@@ -178,8 +228,9 @@ pub trait GoodsReceiptStore: Send + Sync {
     ) -> impl Future<Output = AppResult<GoodsReceipt>> + Send;
 
     /// In one transaction, under a lock on the order: re-check the order and every line,
-    /// post one ledger receipt into quarantine, add the quantities to the order lines, move
-    /// the order's status, and mark the receipt posted.
+    /// post one ledger receipt into quarantine, cost every line (`COST_UNKNOWN` without a
+    /// price) and move each SKU's weighted-average cost under a lock on it, add the
+    /// quantities to the order lines, move the order's status, and mark the receipt posted.
     fn post_receipt(
         &self,
         meta: &CommandMeta,

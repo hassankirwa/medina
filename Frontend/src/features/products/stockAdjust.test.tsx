@@ -27,7 +27,8 @@ describe("stock adjustment", () => {
   it("posts a damage write-off and lists it, and the user can reverse it", async () => {
     signInAs("head", "/products/adjustments");
     await openAdjust();
-    expect(screen.getByText("Arrives with pricing (phase 2)")).toBeVisible();
+    // A head of branch reads no cost (BD-43): the value is for finance.
+    expect(screen.getAllByText("Shown to finance only")).toHaveLength(2);
     expect(screen.getByText(/Arrives with uploads/)).toBeVisible();
 
     await chooseBatch(/SYN-LOT-1 · MSA\.ST/);
@@ -55,6 +56,17 @@ describe("stock adjustment", () => {
     await waitFor(() =>
       expect(within(list).getByText("Reversed", { selector: ".chip" })).toBeVisible(),
     );
+  });
+
+  it("shows cost readers the movement's value at weighted-average cost", async () => {
+    signInAs("superadmin", "/products/adjustments");
+    await openAdjust();
+    await chooseBatch(/SYN-LOT-1/);
+    const qty = screen.getByLabelText(/Quantity/);
+    await userEvent.clear(qty);
+    await userEvent.type(qty, "3");
+    // 3 capsules × 6.10 average cost, taken off: shown in the batch box and the summary.
+    await waitFor(() => expect(screen.getAllByText("− KES 18.30")).toHaveLength(2));
   });
 
   it("shows the API's refusal to add to an expired batch", async () => {

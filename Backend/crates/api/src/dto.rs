@@ -3,6 +3,8 @@
 pub mod catalogue;
 pub mod imports;
 pub mod inventory;
+pub mod prices;
+pub mod pricing;
 pub mod procurement;
 pub mod products;
 pub mod purchase_orders;

@@ -1,7 +1,8 @@
 //! Product detail (design 2): identity and actions, summary cards, stock by
 //! branch with reorder status, batches in pick (FEFO) order, recent movements,
-//! units and packaging, and the product's facts from its profile. Pricing,
-//! sales and customer agreements keep their place as honest placeholders.
+//! units and packaging, the product's facts from its profile, and its prices and
+//! costs (ProductPricing). Sales and customer agreements keep their place as
+//! honest placeholders.
 
 import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -23,6 +24,13 @@ import {
 } from "./api";
 import { History } from "./History";
 import { formatDateTime, formatQty, formatStrength, humanize, unitFactor } from "./labels";
+import { PriceChangeLink } from "./pricingParts";
+import {
+  PricingPanelBody,
+  PricingTabBody,
+  SupplierCostsBody,
+  WholesaleCard,
+} from "./ProductPricing";
 import { Loading, PhasePlaceholder, ProductsShell, StatusBadge } from "./ProductsShell";
 import { ReorderRuleDialog } from "./ReorderRuleDialog";
 import {
@@ -171,19 +179,13 @@ function Detail({ product: p, tab }: { product: Product; tab?: DetailTab }) {
             <Movements productId={p.id} skus={approved} full={tab === "movements"} />
           )}
           {tab === "pricing" && (
-            <Panel title="Pricing">
-              <PhasePlaceholder
-                title="Arrives with pricing (phase 2)"
-                note="Price levels (wholesale, retail, per unit), cost basis, margins, agent discount limits and price change requests with approval will show here."
-              />
+            <Panel title="Pricing" action={<ChangePrice product={p} skus={approved} />}>
+              <PricingTabBody skus={approved} />
             </Panel>
           )}
           {tab === "suppliers" && (
             <Panel title="Suppliers">
-              <PhasePlaceholder
-                title="Arrives with supplier pricing (phase 2)"
-                note="The main supplier, alternative suppliers and their last costs for this product will show here. Purchase orders and receipts are under Procurement."
-              />
+              <SupplierCostsBody skus={approved} />
             </Panel>
           )}
           {tab === "audit" && access.audit && <History objectId={p.id} />}
@@ -193,11 +195,8 @@ function Detail({ product: p, tab }: { product: Product; tab?: DetailTab }) {
           aria-label="Product information"
           className="flex min-w-0 flex-[1_1_20rem] flex-col gap-5"
         >
-          <Panel title="Pricing">
-            <PhasePlaceholder
-              title="Arrives with pricing (phase 2)"
-              note="Last cost, wholesale and retail prices, and the agent discount limit."
-            />
+          <Panel title="Pricing" action={<ChangePrice product={p} skus={approved} compact />}>
+            <PricingPanelBody productId={p.id} skus={approved} />
           </Panel>
           <Panel title="Customer price agreements">
             <PhasePlaceholder
@@ -286,21 +285,7 @@ function Header({
             <SlidersHorizontal aria-hidden className="size-4" /> Adjust stock
           </Link>
         )}
-        <button
-          type="button"
-          disabled
-          className="btn btn-outline"
-          title="Price changes arrive with pricing (phase 2)"
-          aria-describedby="change-price-note"
-        >
-          <Tag aria-hidden className="size-4" /> Change price
-          <span className="rounded-full bg-line/60 px-1.5 py-0.5 text-[0.65rem] font-bold tracking-wide uppercase">
-            Phase 2
-          </span>
-        </button>
-        <span id="change-price-note" className="sr-only">
-          Price changes arrive with pricing (phase 2).
-        </span>
+        <ChangePrice product={p} skus={skus} />
         {access.draft && p.status !== "inactive" && (
           <Link
             to="/products/p/$productId/edit"
@@ -321,6 +306,29 @@ function Header({
         )}
       </div>
     </section>
+  );
+}
+
+/** "Change price": drafts a price change request (`pricing.manage`, BD-42). */
+function ChangePrice({
+  product: p,
+  skus,
+  compact,
+}: {
+  product: Product;
+  skus: Sku[];
+  compact?: boolean;
+}) {
+  const access = useCatalogueAccess();
+  if (!access.priceManage || skus.length === 0 || p.status !== "approved") return null;
+  return compact ? (
+    <PriceChangeLink productId={p.id} className="link text-sm">
+      Change →
+    </PriceChangeLink>
+  ) : (
+    <PriceChangeLink productId={p.id} className="btn btn-outline">
+      <Tag aria-hidden className="size-4" /> Change price
+    </PriceChangeLink>
   );
 }
 
@@ -374,7 +382,7 @@ function SummaryCards({
         )}
       </Card>
       <Card label="Wholesale price">
-        <Note>Arrives with pricing (phase 2)</Note>
+        <WholesaleCard skus={skus} skusPending={skusPending} />
       </Card>
       <Card label="Sold last 30 days">
         <Note>Arrives with sales orders</Note>
@@ -963,7 +971,10 @@ function ProductFacts({
                 : `Unverified: ${p.original_label ?? "—"}`
           }
         />
-        <Kv k="Main supplier" v={<span className="font-normal text-ink-subtle">Phase 2</span>} />
+        <Kv
+          k="Main supplier"
+          v={<span className="font-normal text-ink-subtle">Not recorded yet</span>}
+        />
       </dl>
       {profile.isPending && <p className="mt-2 text-xs">Loading profile…</p>}
       {profile.error && !notFound && <ErrorNotice error={profile.error} className="mt-2" />}

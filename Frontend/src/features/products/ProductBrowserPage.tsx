@@ -1,7 +1,9 @@
 //! Products catalogue (design 1, Main): summary cards, status tabs, search and
 //! filters held in the URL, and a table of approved products with stock over the
-//! branches the user reads, the nearest expiry and the stock status. Prices,
-//! margins and stock value arrive with pricing (phase 2).
+//! branches the user reads, the nearest expiry and the stock status. With
+//! pricing access each SKU shows its wholesale price; cost readers (BD-43) also
+//! see its cost, margin (flagged under the settings' threshold) and the stock
+//! value at weighted-average cost.
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -21,6 +23,9 @@ import { StatusScreen } from "../../components/StatusScreen";
 import { useCurrentMe } from "../me/MeContext";
 import { useCatalogueAccess } from "./access";
 import { formatQty, humanize } from "./labels";
+import { formatKes, formatKesCompact } from "./priceMath";
+import { usePricingSettings, type PricingValues } from "./pricingReads";
+import { MarginText } from "./pricingParts";
 import { Loading, ProductsShell, StatusBadge } from "./ProductsShell";
 import {
   useProductCategories,
@@ -28,6 +33,7 @@ import {
   useProductsOverview,
   type ProductListItem,
   type ProductsOverview,
+  type ProductSkuSummary,
 } from "./stockApi";
 import {
   EXPIRY_TEXT_TONE,
@@ -170,10 +176,24 @@ function SummaryCards({ branch }: { branch?: string }) {
           )}
         </StockNote>
       </Card>
-      <li className="glass flex flex-col gap-1 px-4 py-4 min-[420px]:col-span-2 lg:col-span-1">
-        <span className="text-sm font-semibold">Stock value (cost)</span>
-        <span className="text-sm text-ink-subtle">Arrives with pricing (phase 2)</span>
-      </li>
+      <Card
+        label="Stock value (cost)"
+        value={access.cost && s?.value ? formatKesCompact(s.value.stock_value) : null}
+        title={access.cost && s?.value ? formatKes(s.value.stock_value) : undefined}
+        className="min-[420px]:col-span-2 lg:col-span-1"
+        small
+      >
+        {!access.cost ? (
+          o && "Needs pricing access (finance)"
+        ) : (
+          <StockNote o={o} stock={access.stock}>
+            {s?.value &&
+              (s.value.skus_without_cost > 0
+                ? `at average cost · ${formatQty(s.value.skus_without_cost)} ${s.value.skus_without_cost === 1 ? "SKU has" : "SKUs have"} no cost yet`
+                : "at weighted-average cost, excl. VAT")}
+          </StockNote>
+        )}
+      </Card>
     </ul>
   );
 }
@@ -196,17 +216,33 @@ function Card({
   label,
   value,
   tone,
+  title,
+  className,
+  small,
   children,
 }: {
   label: string;
   value: string | null;
   tone?: string;
+  title?: string;
+  className?: string;
+  /** A long figure (money): one size down, kept on one line. */
+  small?: boolean;
   children?: ReactNode;
 }) {
   return (
-    <li className="glass flex min-w-0 flex-col gap-1 px-4 py-4">
+    <li className={clsx("glass flex min-w-0 flex-col gap-1 px-4 py-4", className)}>
       <span className="text-sm font-semibold">{label}</span>
-      <span className={clsx("text-3xl font-extrabold text-ink", tone)}>{value ?? "—"}</span>
+      <span
+        className={clsx(
+          "font-extrabold text-ink",
+          small ? "text-2xl whitespace-nowrap sm:py-0.5" : "text-3xl",
+          tone,
+        )}
+        title={title}
+      >
+        {value ?? "—"}
+      </span>
       <span className="text-xs text-ink-subtle">{children}</span>
     </li>
   );
@@ -409,6 +445,7 @@ function ProductTable({
   go: (s: CatalogueSearch) => void;
 }) {
   const access = useCatalogueAccess();
+  const settings = usePricingSettings(access.cost);
   // Cursors of the pages seen, so Prev goes back without the API paging backwards.
   const [cursors, setCursors] = useState<Array<string | undefined>>([undefined]);
   const pageIndex = cursors.length - 1;
@@ -445,6 +482,11 @@ function ProductTable({
   }
 
   const showStock = access.stock && stock_branch_ids.length > 0;
+  const pricing: Pricing = {
+    prices: access.prices,
+    cost: access.cost,
+    settings: settings.data?.effective?.value ?? null,
+  };
   return (
     <>
       <div
@@ -453,7 +495,12 @@ function ProductTable({
           page.isFetching && "opacity-70",
         )}
       >
-        <table className="w-full min-w-[60rem] border-collapse text-sm">
+        <table
+          className={clsx(
+            "w-full border-collapse text-sm",
+            access.cost ? "min-w-[70rem]" : access.prices ? "min-w-[64rem]" : "min-w-[60rem]",
+          )}
+        >
           <caption className="sr-only">Products</caption>
           <thead className="bg-brand-50/70 text-left text-xs font-semibold text-ink-muted">
             <tr>
@@ -471,12 +518,15 @@ function ProductTable({
                 )
               </Th>
               <Th>Nearest expiry</Th>
+              {access.cost && <Th right>Cost</Th>}
+              {access.prices && <Th right>Wholesale</Th>}
+              {access.cost && <Th right>Margin</Th>}
               <Th>Status</Th>
             </tr>
           </thead>
           <tbody>
             {items.map((p) => (
-              <ProductRow key={p.id} p={p} showStock={showStock} />
+              <ProductRow key={p.id} p={p} showStock={showStock} pricing={pricing} />
             ))}
           </tbody>
         </table>
@@ -484,7 +534,13 @@ function ProductTable({
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <p>
           {pageRange(pageIndex, PAGE_SIZE, items.length, total)}{" "}
-          {total === 1 ? "product" : "products"} · Prices and margins arrive with pricing (phase 2)
+          {total === 1 ? "product" : "products"}
+          {access.prices
+            ? " · Prices are the wholesale list per unit, excl. VAT and customer agreements"
+            : ""}
+          {pricing.settings
+            ? ` · margins under ${pricing.settings.margin_flag_below}% are flagged`
+            : ""}
         </p>
         <div className="flex gap-2">
           <button
@@ -509,11 +565,49 @@ function ProductTable({
   );
 }
 
-function Th({ children }: { children: ReactNode }) {
-  return <th className="border-b border-line px-3.5 py-3 whitespace-nowrap">{children}</th>;
+function Th({ children, right }: { children: ReactNode; right?: boolean }) {
+  return (
+    <th
+      className={clsx("border-b border-line px-3.5 py-3 whitespace-nowrap", right && "text-right")}
+    >
+      {children}
+    </th>
+  );
 }
 
-function ProductRow({ p, showStock }: { p: ProductListItem; showStock: boolean }) {
+interface Pricing {
+  prices: boolean;
+  cost: boolean;
+  settings: PricingValues | null;
+}
+
+/** One line per SKU, as the code and pack columns. */
+function PerSku({
+  skus,
+  render,
+}: {
+  skus: ProductSkuSummary[];
+  render: (s: ProductSkuSummary) => ReactNode;
+}) {
+  if (skus.length === 0) return <span className="text-ink-subtle">—</span>;
+  return (
+    <>
+      {skus.map((s) => (
+        <div key={s.id}>{render(s)}</div>
+      ))}
+    </>
+  );
+}
+
+function ProductRow({
+  p,
+  showStock,
+  pricing,
+}: {
+  p: ProductListItem;
+  showStock: boolean;
+  pricing: Pricing;
+}) {
   const facts = [
     p.generic_names.join(" + "),
     p.dosage_form && humanize(p.dosage_form),
@@ -522,7 +616,7 @@ function ProductRow({ p, showStock }: { p: ProductListItem; showStock: boolean }
   const days = p.nearest_expiry ? daysUntil(p.nearest_expiry) : null;
   return (
     <tr className="border-b border-line/70 align-top last:border-0 hover:bg-brand-50/40">
-      <td className="max-w-[24rem] min-w-[15rem] px-3.5 py-3">
+      <td className="max-w-[24rem] min-w-[13rem] px-3.5 py-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <Link
             to="/products/p/$productId"
@@ -545,7 +639,7 @@ function ProductRow({ p, showStock }: { p: ProductListItem; showStock: boolean }
       <td className="px-3.5 py-3 font-mono text-[0.8rem] whitespace-nowrap">
         {p.skus.length === 0 ? "—" : p.skus.map((s) => <div key={s.id}>{s.stock_code}</div>)}
       </td>
-      <td className="px-3.5 py-3 whitespace-nowrap">{p.category?.name ?? "—"}</td>
+      <td className="min-w-[7rem] px-3.5 py-3">{p.category?.name ?? "—"}</td>
       <td className="px-3.5 py-3 whitespace-nowrap">
         {p.skus.length === 0 ? "—" : p.skus.map((s) => <div key={s.id}>{s.presentation}</div>)}
       </td>
@@ -557,7 +651,7 @@ function ProductRow({ p, showStock }: { p: ProductListItem; showStock: boolean }
             {p.skus.map((s) => (
               <div key={s.id} className="flex items-center gap-2.5">
                 <span
-                  className="h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-line/70"
+                  className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-line/70"
                   title={`${formatQty(s.usable ?? 0)} of ${formatQty(s.on_hand ?? 0)} on hand can be sold`}
                 >
                   <span
@@ -583,6 +677,52 @@ function ProductRow({ p, showStock }: { p: ProductListItem; showStock: boolean }
       >
         {p.nearest_expiry ? formatDate(p.nearest_expiry, "month") : "—"}
       </td>
+      {pricing.cost && (
+        <td className="px-3.5 py-3 text-right whitespace-nowrap">
+          <PerSku
+            skus={p.skus}
+            render={(s) =>
+              s.wholesale?.unit_cost ? (
+                formatKes(s.wholesale.unit_cost)
+              ) : (
+                <span className="text-ink-subtle" title={s.wholesale ? "No cost yet" : undefined}>
+                  —
+                </span>
+              )
+            }
+          />
+        </td>
+      )}
+      {pricing.prices && (
+        <td className="px-3.5 py-3 text-right whitespace-nowrap">
+          <PerSku
+            skus={p.skus}
+            render={(s) =>
+              s.wholesale ? (
+                <>
+                  <b className="text-ink">{formatKes(s.wholesale.price)}</b>{" "}
+                  <span className="text-xs text-ink-subtle">/{s.wholesale.unit_code}</span>
+                </>
+              ) : (
+                <span className="text-ink-subtle">No price</span>
+              )
+            }
+          />
+        </td>
+      )}
+      {pricing.cost && (
+        <td className="px-3.5 py-3 text-right whitespace-nowrap">
+          <PerSku
+            skus={p.skus}
+            render={(s) => (
+              <MarginText
+                margin={s.wholesale?.margin_percent}
+                flagged={s.wholesale?.margin_flagged === true}
+              />
+            )}
+          />
+        </td>
+      )}
       <td className="px-3.5 py-3 whitespace-nowrap">
         {p.status !== "approved" ? (
           <StatusBadge status={p.status as "draft" | "in_review" | "approved" | "inactive"} />

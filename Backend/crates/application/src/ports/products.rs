@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
+use medina_domain::shared::amount::Decimal;
+
 use crate::context::CommandMeta;
 use crate::error::AppResult;
 
@@ -153,6 +155,20 @@ pub struct ReadScope {
     pub stock: Vec<BranchId>,
     /// Of those, branches where lot numbers and expiry dates may also be read.
     pub batches: Vec<BranchId>,
+    /// Cost figures may be read: weighted-average cost, margin, stock value at cost
+    /// (`pricing.manage` or `pricing.approve`, BD-43).
+    pub cost: bool,
+    /// Selling prices are read as in force on this day; `None` without price access.
+    pub price_day: Option<Date>,
+}
+
+/// A price of the organization's list in one unit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnitPrice {
+    pub unit_code: String,
+    pub base_quantity: i64,
+    pub price: Decimal,
+    pub effective_from: Date,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,6 +182,14 @@ pub struct SkuSummary {
     pub usable: Option<i64>,
     pub on_hand: Option<i64>,
     pub status: Option<StockStatus>,
+    /// Weighted-average cost per base unit; `None` without cost scope or before a receipt.
+    pub average_cost: Option<Decimal>,
+    /// The wholesale price in force in the SKU's smallest priced sale unit (its default
+    /// unit); `None` without price scope or price.
+    pub wholesale: Option<UnitPrice>,
+    /// The wholesale margin is under the approved flag threshold (exact, not rounded);
+    /// `None` without cost access, a price, a cost or approved settings.
+    pub margin_flagged: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,6 +245,21 @@ pub struct StockOverview {
     pub expiring_within_30_days: Option<i64>,
     pub expiring_in_31_to_90_days: Option<i64>,
     pub quarantine_batches: Option<i64>,
+    /// Value at weighted-average cost; `None` without cost scope.
+    pub value: Option<StockValue>,
+}
+
+/// Stock at weighted-average cost over the branches read, exact (round only to show).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StockValue {
+    /// Every bucket held, SKUs without a cost left out.
+    pub stock_value: Decimal,
+    /// SKUs holding stock at the branches read with no cost yet.
+    pub skus_without_cost: i64,
+    /// Batch values cover branches with batch read; `None` without it anywhere.
+    pub expired: Option<Decimal>,
+    pub expiring_within_30_days: Option<Decimal>,
+    pub expiring_in_31_to_90_days: Option<Decimal>,
 }
 
 /// Which window of days to expiry a batch row falls in.
@@ -278,6 +317,8 @@ pub struct BatchStock {
     pub quantities: BucketQuantities,
     /// When the first receipt of this batch at this location was posted.
     pub first_received_at: Option<OffsetDateTime>,
+    /// Weighted-average cost per base unit of the SKU; `None` without cost read.
+    pub average_cost: Option<Decimal>,
 }
 
 impl BatchStock {
@@ -414,6 +455,7 @@ pub trait ProductStore: Send + Sync {
         filter: &BatchFilter,
         after: Option<BatchKey>,
         limit: u32,
+        with_cost: bool,
     ) -> impl Future<Output = AppResult<Vec<BatchStock>>> + Send;
 
     /// Postings at `branches` that moved the SKU, newest first, older than `before`.

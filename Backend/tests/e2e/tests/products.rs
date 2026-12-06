@@ -605,7 +605,9 @@ async fn heads_of_branch_keep_reorder_rules_that_stock_is_judged_by(pool: PgPool
         overview["stock"],
         json!({"below_reorder": 1, "out_of_stock": 0, "without_sku": 0,
                "expired_batches": 1, "expiring_within_30_days": 1,
-               "expiring_in_31_to_90_days": 1, "quarantine_batches": 2}),
+               "expiring_in_31_to_90_days": 1, "quarantine_batches": 2,
+               // Value at cost is finance's (BD-43): null for a head of branch.
+               "value": null}),
         "{overview}"
     );
     // Batch counts are expiry detail: null for a stock reader without batch read (ADR 0012).

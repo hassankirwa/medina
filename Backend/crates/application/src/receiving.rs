@@ -11,6 +11,7 @@
 use std::collections::BTreeMap;
 
 use medina_domain::catalogue::packaging::UnitCode;
+use medina_domain::costing::{LandedCostKind, MAX_CHARGES, money};
 use medina_domain::identity::Permission;
 use medina_domain::inventory::{Expiry, ExpiryPrecision, LotNumber, StockBucket};
 use medina_domain::procurement::order::notes;
@@ -24,8 +25,8 @@ use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
 use crate::ports::procurement::PurchaseOrderStore;
 use crate::ports::receiving::{
-    GoodsReceipt, GoodsReceiptStore, NewGoodsReceipt, NewQualityDecision, NewReceiptLine,
-    QualityDecision, ReceiptChanges, ReceiptFilter,
+    GoodsReceipt, GoodsReceiptStore, LandedCharge, NewGoodsReceipt, NewQualityDecision,
+    NewReceiptLine, QualityDecision, ReceiptChanges, ReceiptFilter,
 };
 
 /// A line as typed.
@@ -38,6 +39,19 @@ pub struct ReceiptLineInput {
     /// `2027-03-31`, or `2027-03` when the pack shows only a month.
     pub expiry: String,
     pub manufactured_on: Option<String>,
+    /// The invoice price per order unit, KES ex-VAT, net of discounts; the order line's
+    /// price when absent.
+    pub unit_price: Option<String>,
+}
+
+/// An extra landed cost as typed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LandedCostInput {
+    /// `freight`, `duty`, `idf`, `rdl`, `clearing` or `other`.
+    pub kind: String,
+    /// KES ex-VAT, whole cents.
+    pub amount: String,
+    pub description: Option<String>,
 }
 
 /// A new receipt as typed.
@@ -49,6 +63,7 @@ pub struct ReceiptInput {
     pub received_on: String,
     pub notes: Option<String>,
     pub lines: Vec<ReceiptLineInput>,
+    pub landed_costs: Vec<LandedCostInput>,
 }
 
 /// Changes to a draft as typed; `None` leaves a field, `Some(None)` clears the notes.
@@ -59,6 +74,8 @@ pub struct ReceiptEdit {
     pub received_on: Option<String>,
     pub notes: Option<Option<String>>,
     pub lines: Option<Vec<ReceiptLineInput>>,
+    /// Replaces every landed cost; an empty list removes them.
+    pub landed_costs: Option<Vec<LandedCostInput>>,
 }
 
 /// A release or hold as typed.
@@ -83,7 +100,7 @@ fn push(errors: &mut Vec<FieldError>, field: impl Into<String>, message: impl In
 }
 
 /// `YYYY-MM-DD`.
-fn day(raw: &str) -> Option<Date> {
+pub(crate) fn day(raw: &str) -> Option<Date> {
     let mut parts = raw.trim().splitn(3, '-');
     let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
     if y.len() != 4 || m.len() != 2 || d.len() != 2 {
@@ -168,6 +185,12 @@ fn lines(input: &[ReceiptLineInput], errors: &mut Vec<FieldError>) -> Vec<NewRec
         {
             push(errors, at("manufactured_on"), "is after the expiry");
         }
+        let unit_price = match l.unit_price.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(raw) => money("unit_price", raw)
+                .map_err(|(f, m)| push(errors, at(f), m))
+                .ok(),
+        };
         if let Some(lot) = &lot
             && let Some(first) = seen.insert((l.order_line_no, lot.key()), i)
         {
@@ -188,6 +211,53 @@ fn lines(input: &[ReceiptLineInput], errors: &mut Vec<FieldError>) -> Vec<NewRec
                 lot_number: lot,
                 expiry,
                 manufactured_on: made,
+                unit_price,
+            });
+        }
+    }
+    out
+}
+
+/// Every landed cost checked.
+fn landed_costs(input: &[LandedCostInput], errors: &mut Vec<FieldError>) -> Vec<LandedCharge> {
+    if input.len() > MAX_CHARGES {
+        push(
+            errors,
+            "landed_costs",
+            format!("a receipt has at most {MAX_CHARGES} landed costs"),
+        );
+    }
+    let mut out = Vec::with_capacity(input.len());
+    for (i, c) in input.iter().enumerate() {
+        let at = |field: &str| format!("landed_costs[{i}].{field}");
+        let kind = c
+            .kind
+            .trim()
+            .parse::<LandedCostKind>()
+            .map_err(|_| {
+                push(
+                    errors,
+                    at("kind"),
+                    "must be freight, duty, idf, rdl, clearing or other",
+                )
+            })
+            .ok();
+        let amount = money("amount", &c.amount)
+            .map_err(|(f, m)| push(errors, at(f), m))
+            .ok();
+        let description = match c.description.as_deref().map(str::trim) {
+            None | Some("") => Some(None),
+            Some(d) if d.chars().count() <= 200 => Some(Some(d.to_owned())),
+            Some(_) => {
+                push(errors, at("description"), "has at most 200 characters");
+                None
+            }
+        };
+        if let (Some(kind), Some(amount), Some(description)) = (kind, amount, description) {
+            out.push(LandedCharge {
+                kind,
+                amount,
+                description,
             });
         }
     }
@@ -212,6 +282,7 @@ pub fn new_receipt(input: &ReceiptInput) -> AppResult<NewGoodsReceipt> {
         .ok()
         .flatten();
     let lines = lines(&input.lines, &mut errors);
+    let landed_costs = landed_costs(&input.landed_costs, &mut errors);
     match (supplier_document, received_on) {
         (Some(supplier_document), Some(received_on)) if errors.is_empty() => Ok(NewGoodsReceipt {
             order: input.purchase_order_id,
@@ -220,6 +291,7 @@ pub fn new_receipt(input: &ReceiptInput) -> AppResult<NewGoodsReceipt> {
             received_on,
             notes,
             lines,
+            landed_costs,
         }),
         _ => Err(AppError::Validation(errors)),
     }
@@ -245,6 +317,10 @@ pub fn receipt_changes(edit: &ReceiptEdit) -> AppResult<ReceiptChanges> {
                 .flatten()
         }),
         lines: edit.lines.as_deref().map(|l| lines(l, &mut errors)),
+        landed_costs: edit
+            .landed_costs
+            .as_deref()
+            .map(|c| landed_costs(c, &mut errors)),
     };
     if errors.is_empty() && changes.is_empty() {
         push(&mut errors, "body", "no changes supplied");
@@ -323,6 +399,18 @@ pub async fn post_receipt<S: GoodsReceiptStore>(
     store
         .post_receipt(&principal.command(request_id, Some(idempotency)), id)
         .await
+        .map(|r| visible(principal, r))
+}
+
+/// Landed cost per line is cost (BD-43): only holders of `pricing.manage` or
+/// `pricing.approve` see it. Others get the receipt without it (review 2026-12-06).
+fn visible(principal: &Principal, mut receipt: GoodsReceipt) -> GoodsReceipt {
+    if !crate::pricing::can_read_cost(principal) {
+        for line in &mut receipt.lines {
+            line.cost = None;
+        }
+    }
+    receipt
 }
 
 pub async fn get_receipt<S: GoodsReceiptStore>(
@@ -334,6 +422,7 @@ pub async fn get_receipt<S: GoodsReceiptStore>(
     store
         .get_receipt(principal.organization_id(), id)
         .await?
+        .map(|r| visible(principal, r))
         .ok_or(AppError::NotFound("goods receipt"))
 }
 
@@ -344,9 +433,15 @@ pub async fn list_receipts<S: GoodsReceiptStore>(
     page: Page,
 ) -> AppResult<Paged<GoodsReceipt>> {
     principal.require(Permission::PurchaseOrderRead)?;
-    store
+    let mut paged = store
         .list_receipts(principal.organization_id(), filter, page)
-        .await
+        .await?;
+    paged.items = paged
+        .items
+        .into_iter()
+        .map(|r| visible(principal, r))
+        .collect();
+    Ok(paged)
 }
 
 /// Every field of a decision that is wrong, or the decision to record. `line_unit` is the
@@ -487,6 +582,7 @@ mod tests {
             lot_number: lot.into(),
             expiry: "2028-06".into(),
             manufactured_on: None,
+            unit_price: None,
         }
     }
 
@@ -537,7 +633,7 @@ mod tests {
                 line(1, 1, " l1 "),
                 line(1, 1, "l4"),
             ],
-            ..good
+            ..good.clone()
         };
         assert_eq!(
             fields(new_receipt(&bad)),
@@ -551,6 +647,50 @@ mod tests {
             ]
         );
         assert_eq!(fields(receipt_changes(&ReceiptEdit::default())), ["body"]);
+        let priced = ReceiptInput {
+            lines: vec![
+                ReceiptLineInput {
+                    unit_price: Some(" 1250.50 ".into()),
+                    ..line(1, 2, "P1")
+                },
+                ReceiptLineInput {
+                    unit_price: Some("1.005".into()),
+                    ..line(1, 2, "P2")
+                },
+            ],
+            landed_costs: vec![
+                LandedCostInput {
+                    kind: "freight".into(),
+                    amount: "350.00".into(),
+                    description: Some(" Truck ".into()),
+                },
+                LandedCostInput {
+                    kind: "storage".into(),
+                    amount: "0".into(),
+                    description: None,
+                },
+            ],
+            ..good.clone()
+        };
+        assert_eq!(
+            fields(new_receipt(&priced)),
+            [
+                "lines[1].unit_price",
+                "landed_costs[1].kind",
+                "landed_costs[1].amount"
+            ]
+        );
+        let ok = new_receipt(&ReceiptInput {
+            lines: priced.lines[..1].to_vec(),
+            landed_costs: priced.landed_costs[..1].to_vec(),
+            ..good.clone()
+        })
+        .expect("priced");
+        assert_eq!(
+            ok.lines[0].unit_price.map(|p| p.to_string()).as_deref(),
+            Some("1250.5")
+        );
+        assert_eq!(ok.landed_costs[0].description.as_deref(), Some("Truck"));
         assert_eq!(
             fields(receipt_changes(&ReceiptEdit {
                 lines: Some(vec![]),

@@ -100,6 +100,14 @@ const USERS: &[(&str, &str, &[&str], &[&str])] = &[
         &["MAIN"],
     ),
     ("director@medina.test", "Dev Director", &["director"], &[]),
+    // Finance proposes the pricing settings and the director approves them (BD-42), so the
+    // dev stack has settings in force; a migration never approves them.
+    (
+        "finance@medina.test",
+        "Dev Finance Officer",
+        &["finance_officer"],
+        &[],
+    ),
     // The prototype walkthrough's people (`prototype.rs`): two stewards so one approves
     // what the other drafts, a buyer, a receiving clerk and a verifier who is not the clerk.
     (

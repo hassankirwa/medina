@@ -99,6 +99,7 @@ fn line_row(row: &PgRow) -> AppResult<PriceChangeLine> {
     let price: String = row.try_get("price").map_err(db)?;
     Ok(PriceChangeLine {
         line_no: row.try_get("line_no").map_err(db)?,
+        sku_id: SkuId::from_uuid(row.try_get("sku_id").map_err(db)?),
         level: stored(&level)?,
         unit_code: row.try_get("unit_code").map_err(db)?,
         sku_uom_id: SkuUomId::from_uuid(row.try_get("sku_uom_id").map_err(db)?),
@@ -107,6 +108,7 @@ fn line_row(row: &PgRow) -> AppResult<PriceChangeLine> {
         price: decimal(&price)?,
         minimum_price: opt_decimal(row, "minimum_price")?,
         below_minimum: row.try_get("below_minimum").map_err(db)?,
+        average_cost: opt_decimal(row, "average_cost")?,
     })
 }
 
@@ -129,9 +131,10 @@ async fn load(
         return Ok(None);
     };
     let lines = sqlx::query(
-        "SELECT line_no, level::text AS level, unit_code, sku_uom_id, base_quantity,
+        "SELECT line_no, sku_id, level::text AS level, unit_code, sku_uom_id, base_quantity,
                 requested_price::text AS requested_price, price::text AS price,
-                minimum_price::text AS minimum_price, below_minimum
+                minimum_price::text AS minimum_price, below_minimum,
+                average_cost::text AS average_cost
          FROM price_change_lines WHERE organization_id = $1 AND price_change_id = $2
          ORDER BY line_no",
     )
@@ -155,7 +158,10 @@ async fn load(
         number: row.try_get("number").map_err(db)?,
         price_list_id: PriceListId::from_uuid(row.try_get("price_list_id").map_err(db)?),
         branch_id: branch.map(BranchId::from_uuid),
-        sku_id: SkuId::from_uuid(row.try_get("sku_id").map_err(db)?),
+        sku_id: row
+            .try_get::<Option<Uuid>, _>("sku_id")
+            .map_err(db)?
+            .map(SkuId::from_uuid),
         status: stored(&status)?,
         effective_from: row.try_get("effective_from").map_err(db)?,
         reason: row.try_get("reason").map_err(db)?,
@@ -185,8 +191,8 @@ async fn insert_lines(
     for (i, l) in lines.iter().enumerate() {
         sqlx::query(
             "INSERT INTO price_change_lines (price_change_id, organization_id, line_no, level,
-                 unit_code, sku_uom_id, base_quantity, requested_price, price)
-             VALUES ($1, $2, $3, $4::price_level, $5, $6, $7, $8::numeric, $9::numeric)",
+                 unit_code, sku_uom_id, base_quantity, requested_price, price, sku_id)
+             VALUES ($1, $2, $3, $4::price_level, $5, $6, $7, $8::numeric, $9::numeric, $10)",
         )
         .bind(id.as_uuid())
         .bind(org.as_uuid())
@@ -197,6 +203,7 @@ async fn insert_lines(
         .bind(l.base_quantity)
         .bind(l.requested_price.to_string())
         .bind(l.price.to_string())
+        .bind(l.sku.as_uuid())
         .execute(&mut *conn)
         .await
         .map_err(db)?;
@@ -303,19 +310,37 @@ async fn approve(
             ),
         ));
     }
-    // The SKU may have been deactivated since the request was drafted (review 2026-12-06).
-    let sku_status: Option<String> = sqlx::query_scalar(
-        "SELECT status::text FROM skus WHERE organization_id = $1 AND id = $2 FOR SHARE",
+    // A SKU may have been deactivated since the request was drafted (review 2026-12-06).
+    let mut skus: Vec<Uuid> = change.lines.iter().map(|l| l.sku_id.as_uuid()).collect();
+    skus.sort();
+    skus.dedup();
+    let statuses = sqlx::query(
+        "SELECT id, stock_code, status::text AS status FROM skus
+         WHERE organization_id = $1 AND id = ANY($2) ORDER BY id FOR SHARE",
     )
     .bind(org.as_uuid())
-    .bind(change.sku_id.as_uuid())
-    .fetch_optional(&mut *conn)
+    .bind(&skus)
+    .fetch_all(&mut *conn)
     .await
     .map_err(db)?;
-    if sku_status.as_deref() != Some("approved") {
+    let mut not_approved = Vec::new();
+    for row in &statuses {
+        let status: String = row.try_get("status").map_err(db)?;
+        if status != "approved" {
+            let code: i64 = row.try_get("stock_code").map_err(db)?;
+            not_approved.push(
+                u64::try_from(code)
+                    .ok()
+                    .and_then(|n| StockCode::from_sequence(n).ok())
+                    .map_or_else(|| code.to_string(), |c| c.to_string()),
+            );
+        }
+    }
+    if !not_approved.is_empty() || statuses.len() != skus.len() {
         return Err(AppError::InvalidState(format!(
-            "price change {} is for a SKU that is no longer approved; reject it",
-            change.number
+            "price change {} prices a SKU that is no longer approved ({}); reject it",
+            change.number,
+            not_approved.join(", ")
         )));
     }
     for l in &change.lines {
@@ -339,18 +364,25 @@ async fn approve(
             ));
         }
     }
-    // The cost the prices are checked against; a receipt posting waits for this approval.
-    let average: Option<String> = sqlx::query_scalar(
-        "SELECT average_cost::text FROM sku_costs
-         WHERE organization_id = $1 AND sku_id = $2 FOR SHARE",
+    // The costs the prices are checked against; a receipt posting waits for this approval.
+    let mut averages: Vec<(SkuId, Decimal)> = Vec::new();
+    for row in sqlx::query(
+        "SELECT sku_id, average_cost::text AS average_cost FROM sku_costs
+         WHERE organization_id = $1 AND sku_id = ANY($2) ORDER BY sku_id FOR SHARE",
     )
     .bind(org.as_uuid())
-    .bind(change.sku_id.as_uuid())
-    .fetch_optional(&mut *conn)
+    .bind(&skus)
+    .fetch_all(&mut *conn)
     .await
     .map_err(db)?
-    .flatten();
-    let average = average.as_deref().map(decimal).transpose()?;
+    {
+        if let Some(a) = opt_decimal(&row, "average_cost")? {
+            averages.push((SkuId::from_uuid(row.try_get("sku_id").map_err(db)?), a));
+        }
+    }
+    let average_of = |sku: SkuId| averages.iter().find(|(s, _)| *s == sku).map(|(_, a)| *a);
+    // A one-product request also records its cost on the request, as before.
+    let average = change.sku_id.and_then(average_of);
     // A branch's own price earns on the branch cost; an organization price on the company's
     // cost, and both must meet the branch minimum (BD-44).
     let seller = if change.branch_id.is_some() {
@@ -364,7 +396,7 @@ async fn approve(
         .map(|l| {
             let costs = CostBasis::new(
                 seller,
-                pricing::unit_cost(average, l.base_quantity),
+                pricing::unit_cost(average_of(l.sku_id), l.base_quantity),
                 Some(&settings),
             );
             pricing::check(l.price, costs, Some(&settings))
@@ -395,7 +427,8 @@ async fn approve(
     }
     for (l, c) in change.lines.iter().zip(&checks) {
         sqlx::query(
-            "UPDATE price_change_lines SET minimum_price = $4::numeric, below_minimum = $5
+            "UPDATE price_change_lines SET minimum_price = $4::numeric, below_minimum = $5,
+                 average_cost = $6::numeric
              WHERE organization_id = $1 AND price_change_id = $2 AND line_no = $3",
         )
         .bind(org.as_uuid())
@@ -403,6 +436,7 @@ async fn approve(
         .bind(l.line_no)
         .bind(c.minimum_price.map(|m| m.to_string()))
         .bind(c.below_minimum)
+        .bind(average_of(l.sku_id).map(|a| a.to_string()))
         .execute(&mut *conn)
         .await
         .map_err(db)?;
@@ -429,7 +463,7 @@ async fn approve(
             "INSERT INTO sku_prices (id, organization_id, price_list_id, sku_id, level, unit_code,
                  base_quantity, price, effective_from, price_change_id, line_no, approved_by,
                  approved_at)
-             SELECT $3, c.organization_id, c.price_list_id, c.sku_id, l.level, l.unit_code,
+             SELECT $3, c.organization_id, c.price_list_id, l.sku_id, l.level, l.unit_code,
                     l.base_quantity, l.price, c.effective_from, c.id, l.line_no, c.decided_by,
                     c.decided_at
              FROM price_changes c
@@ -775,7 +809,7 @@ impl PriceStore for PgDirectory {
         .bind(org.as_uuid())
         .bind(number)
         .bind(list)
-        .bind(new.sku.as_uuid())
+        .bind(new.sku.map(|s| s.as_uuid()))
         .bind(new.effective_from)
         .bind(&new.reason)
         .bind(user.as_uuid())
@@ -986,7 +1020,10 @@ impl PriceStore for PgDirectory {
             "SELECT id FROM price_changes
              WHERE organization_id = $1
                AND ($2::text IS NULL OR status::text = $2)
-               AND ($3::uuid IS NULL OR sku_id = $3)
+               AND ($3::uuid IS NULL OR sku_id = $3 OR EXISTS (
+                        SELECT 1 FROM price_change_lines l
+                        WHERE l.organization_id = $1 AND l.price_change_id = price_changes.id
+                          AND l.sku_id = $3))
                AND ($4::uuid IS NULL OR number < (SELECT number FROM price_changes
                                                   WHERE organization_id = $1 AND id = $4))
                AND ($6::uuid IS NULL OR price_list_id IN (

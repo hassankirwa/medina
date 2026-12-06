@@ -627,19 +627,39 @@ function PriceEditor({
 
 /** A request's prices as the API judged them (change % and margins from the API). */
 function LinesTable({ change, showCost }: { change: PriceChange; showCost: boolean }) {
+  // An imported request prices many products: its lines show under each product.
+  const multi = !change.sku_id;
   return (
     <div className="flex flex-col gap-2">
       <TableHead showCost={showCost} />
       <ul aria-label="Prices" className="flex flex-col gap-2 sm:gap-0 sm:divide-y sm:divide-line">
-        {change.lines.map((l) => (
-          <LineRow key={l.line_no} line={l} showCost={showCost} />
+        {change.lines.map((l, i) => (
+          <LineRow
+            key={l.line_no}
+            line={l}
+            showCost={showCost}
+            product={
+              multi && change.lines[i - 1]?.sku_id !== l.sku_id
+                ? `${l.product_label} · ${l.stock_code}`
+                : null
+            }
+          />
         ))}
       </ul>
     </div>
   );
 }
 
-function LineRow({ line: l, showCost }: { line: PriceChangeLine; showCost: boolean }) {
+function LineRow({
+  line: l,
+  showCost,
+  product = null,
+}: {
+  line: PriceChangeLine;
+  showCost: boolean;
+  /** The product heading before the first line of each product of an imported request. */
+  product?: string | null;
+}) {
   const below = l.new.below_minimum;
   return (
     <li
@@ -648,7 +668,10 @@ function LineRow({ line: l, showCost }: { line: PriceChangeLine; showCost: boole
         "flex flex-col gap-1.5 rounded-control border border-line bg-white/70 px-3 py-3 sm:rounded-none sm:border-0 sm:bg-transparent",
       )}
     >
-      <span className="font-semibold text-ink">{levelUnit(l.level, l.unit_code)}</span>
+      <span className="font-semibold text-ink">
+        {product && <span className="block text-sm font-bold text-brand-700">{product}</span>}
+        {levelUnit(l.level, l.unit_code)}
+      </span>
       <Cell label="Current">
         {l.current_price ? formatMoney(l.current_price) : "No price"}
         <SourceNote source={l.current_source} />
@@ -735,14 +758,23 @@ function Request({ change: c }: { change: PriceChange }) {
           </span>
         </div>
         <p>
-          <Link
-            to="/products/p/$productId"
-            params={{ productId: c.product_id }}
-            className="font-semibold"
-          >
-            {c.product_label}
-          </Link>{" "}
-          · {c.stock_code} · Effective {formatDate(c.effective_from)} · {scopeLabel(c.branch)}
+          {c.product_id ? (
+            <>
+              <Link
+                to="/products/p/$productId"
+                params={{ productId: c.product_id }}
+                className="font-semibold"
+              >
+                {c.product_label}
+              </Link>{" "}
+              · {c.stock_code}
+            </>
+          ) : (
+            <span className="font-semibold text-ink">
+              {c.product_count} {c.product_count === 1 ? "product" : "products"} · imported
+            </span>
+          )}{" "}
+          · Effective {formatDate(c.effective_from)} · {scopeLabel(c.branch)}
         </p>
       </header>
 
@@ -752,7 +784,7 @@ function Request({ change: c }: { change: PriceChange }) {
             <EditRequest change={c} onDone={() => setEditing(false)} />
           ) : (
             <section aria-label="Prices" className="glass flex flex-col gap-4 px-5 py-5 sm:px-7">
-              {showCost && <CostStrip cost={c.cost} baseUnit="base unit" />}
+              {showCost && c.cost && <CostStrip cost={c.cost} baseUnit="base unit" />}
               <LinesTable change={c} showCost={showCost} />
               <p className="text-xs text-ink-subtle">
                 {showCost ? "Margin now = today's price against today's average cost. " : ""}
@@ -896,9 +928,12 @@ function MakerActions({ change: c, onEdit }: { change: PriceChange; onEdit: () =
         </button>
         {c.status === "draft" && (
           <>
-            <button type="button" className="btn btn-outline" onClick={onEdit}>
-              <Pencil aria-hidden className="size-5" /> Edit draft
-            </button>
+            {/* An imported request's prices change by importing a corrected file. */}
+            {c.sku_id && (
+              <button type="button" className="btn btn-outline" onClick={onEdit}>
+                <Pencil aria-hidden className="size-5" /> Edit draft
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-primary"
@@ -1239,7 +1274,8 @@ function PriceHistory({ change: c }: { change: PriceChange }) {
     unit_code: line?.unit_code,
     limit: 10,
   });
-  if (!line) return null;
+  // One product's history; an imported request spans many products.
+  if (!line || !c.sku_id) return null;
   const pending = c.status === "draft" || c.status === "submitted";
   const items = (history.data?.items ?? []).filter((h) => h.price_change_id !== c.id || !pending);
   return (

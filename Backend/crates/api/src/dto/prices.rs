@@ -355,6 +355,12 @@ pub struct PriceChangeStepRequest {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PriceChangeLineDto {
     pub line_no: i32,
+    /// The SKU the line prices (every line of a one-product request names the same one).
+    pub sku_id: Uuid,
+    pub stock_code: String,
+    pub sku_label: String,
+    pub product_id: Uuid,
+    pub product_label: String,
     pub level: PriceLevelDto,
     pub unit_code: String,
     pub base_quantity: i64,
@@ -378,6 +384,8 @@ pub struct PriceChangeLineDto {
     /// Recorded at approval: the minimum then, and whether the price was under it.
     pub approved_minimum_price: Option<String>,
     pub approved_below_minimum: Option<bool>,
+    /// The SKU's average cost per base unit the approval checked against.
+    pub approved_average_cost: Option<String>,
 }
 
 impl From<LineView> for PriceChangeLineDto {
@@ -385,6 +393,11 @@ impl From<LineView> for PriceChangeLineDto {
         let l: PriceChangeLine = v.line;
         Self {
             line_no: l.line_no,
+            sku_id: v.sku.id.as_uuid(),
+            stock_code: v.sku.stock_code.to_string(),
+            sku_label: v.sku.display_label,
+            product_id: v.sku.product_id.as_uuid(),
+            product_label: v.sku.product_label,
             level: l.level.into(),
             unit_code: l.unit_code,
             base_quantity: l.base_quantity,
@@ -399,6 +412,7 @@ impl From<LineView> for PriceChangeLineDto {
             new: v.new.into(),
             approved_minimum_price: l.minimum_price.map(money),
             approved_below_minimum: l.below_minimum,
+            approved_average_cost: l.average_cost.map(cost),
         }
     }
 }
@@ -413,11 +427,15 @@ pub struct PriceChangeDto {
     pub branch: Option<PriceSiteDto>,
     /// Whose costs the figures are on.
     pub seller: SellerDto,
-    pub sku_id: Uuid,
-    pub stock_code: String,
-    pub sku_label: String,
-    pub product_id: Uuid,
-    pub product_label: String,
+    /// The one SKU of a request made from its product's page; null for an imported request
+    /// that prices many products (each line names its SKU).
+    pub sku_id: Option<Uuid>,
+    pub stock_code: Option<String>,
+    pub sku_label: Option<String>,
+    pub product_id: Option<Uuid>,
+    pub product_label: Option<String>,
+    /// How many products the lines price.
+    pub product_count: usize,
     pub effective_from: String,
     pub reason: String,
     pub created_by: Uuid,
@@ -448,8 +466,8 @@ pub struct PriceChangeDto {
     pub version: i32,
     /// Today at the branch, or at the main warehouse: what `current_price` means.
     pub as_of: String,
-    /// The SKU's cost now.
-    pub cost: SkuCostDto,
+    /// The SKU's cost now; null for a multi-product request (see each line's figures).
+    pub cost: Option<SkuCostDto>,
     /// The approved setting now; null before one is approved.
     pub settings: Option<PricingValuesDto>,
     /// Approving now needs `override_below_minimum`; null before settings are approved.
@@ -470,11 +488,12 @@ impl PriceChangeDto {
                 SellerDto::Organization
             },
             branch: v.branch.as_ref().map(Into::into),
-            sku_id: v.sku.id.as_uuid(),
-            stock_code: v.sku.stock_code.to_string(),
-            sku_label: v.sku.display_label,
-            product_id: v.sku.product_id.as_uuid(),
-            product_label: v.sku.product_label,
+            sku_id: v.sku.as_ref().map(|s| s.id.as_uuid()),
+            stock_code: v.sku.as_ref().map(|s| s.stock_code.to_string()),
+            sku_label: v.sku.as_ref().map(|s| s.display_label.clone()),
+            product_id: v.sku.as_ref().map(|s| s.product_id.as_uuid()),
+            product_label: v.sku.as_ref().map(|s| s.product_label.clone()),
+            product_count: v.product_count,
             effective_from: c.effective_from.to_string(),
             reason: c.reason,
             created_by: c.created_by.as_uuid(),
@@ -495,10 +514,11 @@ impl PriceChangeDto {
             settings_version_id: c.settings_proposal_id.map(|s| s.as_uuid()),
             version: c.version,
             as_of: v.today.to_string(),
-            cost: v
-                .cost
-                .map(Into::into)
-                .unwrap_or_else(|| SkuCostDto::none(v.sku.id.as_uuid())),
+            cost: v.sku.as_ref().map(|s| {
+                v.cost
+                    .map(Into::into)
+                    .unwrap_or_else(|| SkuCostDto::none(s.id.as_uuid()))
+            }),
             settings: v.settings.map(|s| s.1.into()),
             needs_override: v.needs_override,
             lines: v.lines.into_iter().map(Into::into).collect(),
@@ -514,13 +534,16 @@ pub struct PriceChangeSummaryDto {
     pub status: ProposalStatusDto,
     /// The branch whose own prices it sets; null for the organization list.
     pub branch: Option<PriceSiteDto>,
-    pub sku_id: Uuid,
-    pub stock_code: String,
-    pub sku_label: String,
-    pub product_label: String,
+    /// The one SKU of a one-product request; null for an imported, multi-product one.
+    pub sku_id: Option<Uuid>,
+    pub stock_code: Option<String>,
+    pub sku_label: Option<String>,
+    pub product_label: Option<String>,
     pub effective_from: String,
     pub reason: String,
     pub line_count: usize,
+    /// How many SKUs the lines price.
+    pub sku_count: usize,
     pub created_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -536,22 +559,29 @@ pub struct PriceChangeSummaryDto {
 impl PriceChangeSummaryDto {
     pub fn new(
         c: PriceChange,
-        sku: &medina_application::ports::pricing::PricedSku,
+        sku: Option<&medina_application::ports::pricing::PricedSku>,
         branch: Option<&Branch>,
         names: &Names,
     ) -> Self {
+        let sku_count = c
+            .lines
+            .iter()
+            .map(|l| l.sku_id)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
         Self {
             id: c.id.as_uuid(),
             number: c.number,
             status: c.status.into(),
             branch: branch.map(Into::into),
-            sku_id: c.sku_id.as_uuid(),
-            stock_code: sku.stock_code.to_string(),
-            sku_label: sku.display_label.clone(),
-            product_label: sku.product_label.clone(),
+            sku_id: c.sku_id.map(|s| s.as_uuid()),
+            stock_code: sku.map(|s| s.stock_code.to_string()),
+            sku_label: sku.map(|s| s.display_label.clone()),
+            product_label: sku.map(|s| s.product_label.clone()),
             effective_from: c.effective_from.to_string(),
             reason: c.reason,
             line_count: c.lines.len(),
+            sku_count,
             created_by_name: names.user(c.created_by),
             created_at: c.created_at,
             submitted_at: c.submitted_at,

@@ -130,9 +130,12 @@ function PriceChanges({ tab, search }: { tab: ChangeTab; search: PriceListsSearc
                 >
                   <span className="font-bold">{priceChangeNumber(c.number)}</span>
                   <span className="min-w-0">
-                    <span className="block font-semibold break-words">{c.product_label}</span>
+                    <span className="block font-semibold break-words">
+                      {c.product_label ?? `${c.sku_count} products · imported`}
+                    </span>
                     <span className="block text-sm text-ink-subtle">
-                      {c.branch ? `${c.branch.name} only` : "Organization list"} · {c.stock_code} ·{" "}
+                      {c.branch ? `${c.branch.name} only` : "Organization list"} ·{" "}
+                      {c.stock_code ? `${c.stock_code} · ` : ""}
                       {c.line_count} {c.line_count === 1 ? "price" : "prices"} · effective{" "}
                       {formatDate(c.effective_from)} · by {c.created_by_name},{" "}
                       {formatDateTime(c.created_at)}

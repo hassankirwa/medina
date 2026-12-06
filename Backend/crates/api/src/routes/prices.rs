@@ -227,10 +227,7 @@ pub async fn list(
         .map_err(|e| ctx.err(e))?;
     let mut items = Vec::with_capacity(page.items.len());
     for c in page.items {
-        let sku = skus
-            .iter()
-            .find(|s| s.id == c.sku_id)
-            .ok_or_else(|| ctx.err(medina_application::AppError::internal("unnamed SKU")))?;
+        let sku = skus.iter().find(|s| Some(s.id) == c.sku_id);
         let branch = branches.iter().find(|b| Some(b.id) == c.branch_id);
         items.push(PriceChangeSummaryDto::new(c, sku, branch, &names));
     }

@@ -635,6 +635,11 @@ function changeDto(s: State, c: Change): Schemas["PriceChangeDto"] {
     const current = inForce(s, c.sku_id, l.level, l.unit_code, t, c.branch_id);
     return {
       line_no: i + 1,
+      sku_id: c.sku_id,
+      stock_code: info?.sku.stock_code ?? "",
+      sku_label: info?.sku.display_label ?? "",
+      product_id: info?.sku.product_id ?? "",
+      product_label: info?.product_label ?? "",
       level: l.level,
       unit_code: l.unit_code,
       base_quantity: base,
@@ -663,6 +668,7 @@ function changeDto(s: State, c: Change): Schemas["PriceChangeDto"] {
     stock_code: info?.sku.stock_code ?? "",
     product_id: info?.sku.product_id ?? "",
     product_label: info?.product_label ?? "",
+    product_count: 1,
     effective_from: c.effective_from,
     reason: c.reason,
     as_of: t,
@@ -704,6 +710,7 @@ function summaryDto(s: State, c: Change): Schemas["PriceChangeSummaryDto"] {
     effective_from: d.effective_from,
     reason: d.reason,
     line_count: d.lines.length,
+    sku_count: 1,
     below_minimum_overridden: d.below_minimum_overridden,
     created_at: d.created_at,
     created_by_name: d.created_by_name,

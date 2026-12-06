@@ -3090,8 +3090,7 @@ export interface components {
       /** @description The approver approved a price under the minimum markup (or without a cost). */
       below_minimum_overridden: boolean;
       branch?: components["schemas"]["PriceSiteDto"] | null;
-      /** @description The SKU's cost now. */
-      cost: components["schemas"]["SkuCostDto"];
+      cost?: components["schemas"]["SkuCostDto"] | null;
       /** Format: date-time */
       created_at: string;
       /** Format: uuid */
@@ -3117,9 +3116,11 @@ export interface components {
        * @description Per organization, from 1 (PCR-00057).
        */
       number: number;
+      /** @description How many products the lines price. */
+      product_count: number;
       /** Format: uuid */
-      product_id: string;
-      product_label: string;
+      product_id?: string | null;
+      product_label?: string | null;
       reason: string;
       /** @description Whose costs the figures are on. */
       seller: components["schemas"]["SellerDto"];
@@ -3129,11 +3130,15 @@ export interface components {
        * @description The pricing setting version the approval checked against.
        */
       settings_version_id?: string | null;
-      /** Format: uuid */
-      sku_id: string;
-      sku_label: string;
+      /**
+       * Format: uuid
+       * @description The one SKU of a request made from its product's page; null for an imported request
+       *     that prices many products (each line names its SKU).
+       */
+      sku_id?: string | null;
+      sku_label?: string | null;
       status: components["schemas"]["ProposalStatusDto"];
-      stock_code: string;
+      stock_code?: string | null;
       /** Format: date-time */
       submitted_at?: string | null;
       /** Format: uuid */
@@ -3152,6 +3157,8 @@ export interface components {
     };
     /** @description One new price, against the price in force today and the latest cost. */
     PriceChangeLineDto: {
+      /** @description The SKU's average cost per base unit the approval checked against. */
+      approved_average_cost?: string | null;
       approved_below_minimum?: boolean | null;
       /** @description Recorded at approval: the minimum then, and whether the price was under it. */
       approved_minimum_price?: string | null;
@@ -3176,8 +3183,18 @@ export interface components {
       now?: components["schemas"]["PriceFiguresDto"] | null;
       /** @description As rounded by the setting: what takes effect. */
       price: string;
+      /** Format: uuid */
+      product_id: string;
+      product_label: string;
       /** @description As typed. */
       requested_price: string;
+      /**
+       * Format: uuid
+       * @description The SKU the line prices (every line of a one-product request names the same one).
+       */
+      sku_id: string;
+      sku_label: string;
+      stock_code: string;
       unit_code: string;
     };
     PriceChangePage: {
@@ -3249,13 +3266,18 @@ export interface components {
       line_count: number;
       /** Format: int32 */
       number: number;
-      product_label: string;
+      product_label?: string | null;
       reason: string;
-      /** Format: uuid */
-      sku_id: string;
-      sku_label: string;
+      /** @description How many SKUs the lines price. */
+      sku_count: number;
+      /**
+       * Format: uuid
+       * @description The one SKU of a one-product request; null for an imported, multi-product one.
+       */
+      sku_id?: string | null;
+      sku_label?: string | null;
       status: components["schemas"]["ProposalStatusDto"];
-      stock_code: string;
+      stock_code?: string | null;
       /** Format: date-time */
       submitted_at?: string | null;
       /** Format: int32 */

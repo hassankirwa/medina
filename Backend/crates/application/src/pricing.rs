@@ -24,7 +24,9 @@ use std::collections::BTreeSet;
 use medina_domain::catalogue::lifecycle::CatalogueStatus;
 use medina_domain::identity::Permission;
 use medina_domain::organization::BranchKind;
-use medina_domain::pricing::{self, CostBasis, MAX_LINES, PriceCheck, PriceLevel, Seller};
+use medina_domain::pricing::{
+    self, CostBasis, MAX_IMPORT_LINES, MAX_LINES, PriceCheck, PriceLevel, Seller,
+};
 use medina_domain::settings::{PricingSettings, ProposalAction, comment, optional_comment};
 use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{BranchId, OrganizationId, PriceChangeId, SkuId, SkuPriceId};
@@ -576,6 +578,10 @@ pub async fn price_history<S: PriceStore + OrganizationStore>(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineView {
     pub line: PriceChangeLine,
+    /// The SKU the line prices.
+    pub sku: PricedSku,
+    /// Its weighted-average cost per base unit today; `None` before its first costed receipt.
+    pub average_cost: Option<Decimal>,
     /// The price in force today for the level and unit: at a branch its own price where it
     /// has one, else the organization's (`current.branch_id` tells which).
     pub current: Option<SkuPrice>,
@@ -591,8 +597,12 @@ pub struct PriceChangeView {
     pub change: PriceChange,
     /// The branch whose own list it changes; `None` for the organization list.
     pub branch: Option<Branch>,
-    pub sku: PricedSku,
+    /// The one SKU of a request made from its page; `None` for an imported, multi-product
+    /// request (each line names its SKU).
+    pub sku: Option<PricedSku>,
     pub cost: Option<SkuCost>,
+    /// How many products the lines price.
+    pub product_count: usize,
     /// `None` before any pricing setting is approved.
     pub settings: Option<(SettingProposal, PricingSettings)>,
     /// Today at the branch, or at the main warehouse for the organization list: what
@@ -614,32 +624,55 @@ where
     let org = principal.organization_id();
     let branch = pricing_branch(store, principal, change.branch_id).await?;
     let seller = seller_at(branch.as_ref());
-    let sku = priced_sku(store, principal, change.sku_id).await?;
-    let cost = store.sku_cost(org, sku.id).await?;
     let settings = settings_if_any(store, principal).await?;
     let today = store.local_date(org, change.branch_id).await?;
-    let (current, _) = store.prices(org, sku.id, today, change.branch_id).await?;
-    let average = cost.as_ref().and_then(|c| c.average_cost);
     let s = settings.as_ref().map(|s| &s.1);
-    let lines: Vec<LineView> = change
-        .lines
+    // Each SKU the request prices, read once: its name, cost and prices in force today.
+    let mut ids: BTreeSet<SkuId> = change.lines.iter().map(|l| l.sku_id).collect();
+    ids.extend(change.sku_id);
+    let mut skus: Vec<(PricedSku, Option<SkuCost>, Vec<SkuPrice>)> = Vec::new();
+    for id in ids {
+        let sku = priced_sku(store, principal, id).await?;
+        let cost = store.sku_cost(org, id).await?;
+        let (current, _) = store.prices(org, id, today, change.branch_id).await?;
+        skus.push((sku, cost, current));
+    }
+    let product_count = skus
         .iter()
-        .map(|l| {
-            let current = current
-                .iter()
-                .find(|p| p.level == l.level && p.unit_code == l.unit_code)
-                .cloned();
-            LineView {
-                change_percent: pricing::change_percent(l.price, current.as_ref().map(|c| c.price)),
-                now: current
-                    .as_ref()
-                    .map(|c| priced(c.price, average, l.base_quantity, seller, s)),
-                new: priced(l.price, average, l.base_quantity, seller, s),
-                current,
-                line: l.clone(),
-            }
-        })
-        .collect();
+        .map(|(s, ..)| s.product_id)
+        .collect::<BTreeSet<_>>()
+        .len();
+    let mut lines: Vec<LineView> = Vec::with_capacity(change.lines.len());
+    for l in &change.lines {
+        let (sku, cost, current) = skus
+            .iter()
+            .find(|(s, ..)| s.id == l.sku_id)
+            .ok_or_else(|| AppError::internal("a price change line's SKU was not read"))?;
+        let average = cost.as_ref().and_then(|c| c.average_cost);
+        let current = current
+            .iter()
+            .find(|p| p.level == l.level && p.unit_code == l.unit_code)
+            .cloned();
+        lines.push(LineView {
+            change_percent: pricing::change_percent(l.price, current.as_ref().map(|c| c.price)),
+            now: current
+                .as_ref()
+                .map(|c| priced(c.price, average, l.base_quantity, seller, s)),
+            new: priced(l.price, average, l.base_quantity, seller, s),
+            current,
+            sku: sku.clone(),
+            average_cost: average,
+            line: l.clone(),
+        });
+    }
+    let (sku, cost) = match change.sku_id {
+        Some(id) => skus
+            .iter()
+            .find(|(s, ..)| s.id == id)
+            .map(|(s, c, _)| (Some(s.clone()), c.clone()))
+            .unwrap_or_default(),
+        None => (None, None),
+    };
     let needs_override = settings
         .is_some()
         .then(|| lines.iter().any(|l| l.new.needs_override()));
@@ -648,6 +681,7 @@ where
         branch,
         sku,
         cost,
+        product_count,
         settings,
         today,
         lines,
@@ -689,7 +723,7 @@ pub async fn list_changes<S: PriceStore + OrganizationStore>(
     let page = store
         .list_changes(principal.organization_id(), filter, before, limit)
         .await?;
-    let ids: BTreeSet<SkuId> = page.items.iter().map(|c| c.sku_id).collect();
+    let ids: BTreeSet<SkuId> = page.items.iter().filter_map(|c| c.sku_id).collect();
     let mut skus = Vec::with_capacity(ids.len());
     for id in ids {
         skus.push(priced_sku(store, principal, id).await?);
@@ -750,6 +784,7 @@ fn effective_date(raw: &str, today: Date, errors: &mut Vec<FieldError>) -> Optio
 /// Every line checked: 1-20, one per level and unit, a unit the SKU is sold in, a price in
 /// whole cents rounded by the setting.
 fn price_lines(
+    sku: SkuId,
     input: &[PriceLineInput],
     units: &[SaleUnit],
     settings: &PricingSettings,
@@ -792,6 +827,7 @@ fn price_lines(
             .ok();
         if let (Some(unit), Some((typed, rounded))) = (unit, price) {
             out.push(NewPriceLine {
+                sku,
                 level: line.level,
                 unit_code,
                 sku_uom_id: unit.sku_uom_id,
@@ -807,18 +843,52 @@ fn price_lines(
 /// The lines that set a price already in force on `effective_from` for their level and
 /// unit: approving them would change nothing and only repeat the history.
 fn unchanged<'a>(
-    in_force: &[SkuPrice],
-    lines: impl IntoIterator<Item = (usize, PriceLevel, &'a str, Decimal)>,
+    in_force: &[(SkuId, SkuPrice)],
+    lines: impl IntoIterator<Item = Keyed<'a>>,
 ) -> Vec<(usize, Decimal)> {
     lines
         .into_iter()
-        .filter(|(_, level, unit, price)| {
-            in_force
-                .iter()
-                .any(|p| p.level == *level && p.unit_code == *unit && p.price == *price)
+        .filter(|(_, sku, level, unit, price)| {
+            in_force.iter().any(|(s, p)| {
+                s == sku && p.level == *level && p.unit_code == *unit && p.price == *price
+            })
         })
-        .map(|(i, _, _, price)| (i, price))
+        .map(|(i, _, _, _, price)| (i, price))
         .collect()
+}
+
+/// A line as the unchanged check reads it: its index, SKU, level, unit and price.
+type Keyed<'a> = (usize, SkuId, PriceLevel, &'a str, Decimal);
+
+fn keyed(lines: &[NewPriceLine]) -> impl Iterator<Item = Keyed<'_>> + Clone {
+    lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (i, l.sku, l.level, l.unit_code.as_str(), l.price))
+}
+
+fn keyed_lines(lines: &[PriceChangeLine]) -> impl Iterator<Item = Keyed<'_>> + Clone {
+    lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| (i, l.sku_id, l.level, l.unit_code.as_str(), l.price))
+}
+
+/// The prices in force on `day` on `branch`'s list (its own, else the organization's) for
+/// every SKU the lines name.
+async fn in_force_for<S: PriceStore>(
+    store: &S,
+    org: OrganizationId,
+    skus: impl IntoIterator<Item = SkuId>,
+    day: Date,
+    branch: Option<BranchId>,
+) -> AppResult<Vec<(SkuId, SkuPrice)>> {
+    let mut out = Vec::new();
+    for sku in skus.into_iter().collect::<BTreeSet<_>>() {
+        let (in_force, _) = store.prices(org, sku, day, branch).await?;
+        out.extend(in_force.into_iter().map(|p| (sku, p)));
+    }
+    Ok(out)
 }
 
 /// A field error per line that changes nothing (see [`unchanged`]).
@@ -826,13 +896,13 @@ fn unchanged<'a>(
 async fn refuse_unchanged<'a, S: PriceStore>(
     store: &S,
     org: OrganizationId,
-    sku: SkuId,
     branch: Option<BranchId>,
     effective_from: Date,
-    lines: impl IntoIterator<Item = (usize, PriceLevel, &'a str, Decimal)>,
+    lines: impl IntoIterator<Item = Keyed<'a>> + Clone,
     errors: &mut Vec<FieldError>,
 ) -> AppResult<()> {
-    let (in_force, _) = store.prices(org, sku, effective_from, branch).await?;
+    let skus = lines.clone().into_iter().map(|(_, s, ..)| s);
+    let in_force = in_force_for(store, org, skus, effective_from, branch).await?;
     for (i, price) in unchanged(&in_force, lines) {
         push(
             errors,
@@ -869,7 +939,47 @@ where
 {
     principal.require(Permission::PricingManage)?;
     let org = principal.organization_id();
-    let branch = pricing_branch(store, principal, input.branch).await?;
+    list_branch(store, principal, input.branch).await?;
+    let sku = priced_sku(store, principal, input.sku).await?;
+    require_priceable(&sku)?;
+    let (_, settings) = effective_pricing(store, org).await?;
+    let today = store.latest_local_date(org).await?;
+    let units = store.sale_units(org, sku.id).await?;
+    let mut errors = Vec::new();
+    let effective_from = effective_date(&input.effective_from, today, &mut errors);
+    let reason = comment("reason", input.reason.as_deref())
+        .map_err(|e| push(&mut errors, e.field, e.message))
+        .ok();
+    let lines = price_lines(sku.id, &input.lines, &units, &settings, &mut errors);
+    if let Some(day) = effective_from {
+        refuse_unchanged(store, org, input.branch, day, keyed(&lines), &mut errors).await?;
+    }
+    let (Some(effective_from), Some(reason), true) = (effective_from, reason, errors.is_empty())
+    else {
+        return Err(AppError::Validation(errors));
+    };
+    let change = store
+        .create_change(
+            &principal.command(request_id, Some(idempotency)),
+            &NewPriceChange {
+                sku: Some(sku.id),
+                branch: input.branch,
+                effective_from,
+                reason,
+                lines,
+            },
+        )
+        .await?;
+    view(store, principal, change).await
+}
+
+/// The branch whose own list a request changes: a branch, active; never the main warehouse.
+async fn list_branch<S: OrganizationStore>(
+    store: &S,
+    principal: &Principal,
+    branch: Option<BranchId>,
+) -> AppResult<Option<Branch>> {
+    let branch = pricing_branch(store, principal, branch).await?;
     if let Some(b) = &branch {
         if b.kind != BranchKind::Branch {
             return Err(AppError::field(
@@ -882,29 +992,113 @@ where
             return Err(AppError::field("branch_id", "the branch is inactive"));
         }
     }
-    let sku = priced_sku(store, principal, input.sku).await?;
-    require_priceable(&sku)?;
+    Ok(branch)
+}
+
+/// One price of a multi-product request: a SKU, a level, a unit and the price.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListLineInput {
+    pub sku: SkuId,
+    pub level: PriceLevel,
+    pub unit_code: String,
+    pub price: String,
+}
+
+/// A request that sets many products' prices on one list (an imported file).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListChangeInput {
+    /// A branch's own list; `None` for the organization list.
+    pub branch: Option<BranchId>,
+    pub effective_from: String,
+    pub reason: Option<String>,
+    pub lines: Vec<ListLineInput>,
+}
+
+/// Drafts one multi-product price change on one list (BD-45, plan Q5): every line checked
+/// as on a product's page (an approved SKU, a unit it is sold in, a price in whole cents,
+/// one per SKU, level and unit, not already the price), up to 5,000 lines. Errors name
+/// `lines[i]`. Requires `pricing.manage`, an approved pricing setting and an
+/// `Idempotency-Key`.
+pub async fn create_list_change<S>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    idempotency: IdempotencyKey,
+    input: &ListChangeInput,
+) -> AppResult<PriceChangeView>
+where
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
+{
+    principal.require(Permission::PricingManage)?;
+    let org = principal.organization_id();
+    list_branch(store, principal, input.branch).await?;
     let (_, settings) = effective_pricing(store, org).await?;
     let today = store.latest_local_date(org).await?;
-    let units = store.sale_units(org, sku.id).await?;
     let mut errors = Vec::new();
     let effective_from = effective_date(&input.effective_from, today, &mut errors);
     let reason = comment("reason", input.reason.as_deref())
         .map_err(|e| push(&mut errors, e.field, e.message))
         .ok();
-    let lines = price_lines(&input.lines, &units, &settings, &mut errors);
-    if let Some(day) = effective_from {
-        let keyed = lines.iter().enumerate();
-        refuse_unchanged(
-            store,
-            org,
-            sku.id,
-            input.branch,
-            day,
-            keyed.map(|(i, l)| (i, l.level, l.unit_code.as_str(), l.price)),
-            &mut errors,
-        )
-        .await?;
+    if input.lines.is_empty() || input.lines.len() > MAX_IMPORT_LINES {
+        return Err(AppError::field(
+            "lines",
+            format!("an imported price change sets 1-{MAX_IMPORT_LINES} prices"),
+        ));
+    }
+    let mut lines = Vec::with_capacity(input.lines.len());
+    let mut seen = BTreeSet::new();
+    let mut units_of: Vec<(SkuId, Option<Vec<SaleUnit>>)> = Vec::new();
+    for (i, line) in input.lines.iter().enumerate() {
+        if !units_of.iter().any(|(s, _)| *s == line.sku) {
+            let units = match priced_sku(store, principal, line.sku).await {
+                Ok(sku) if sku.status == CatalogueStatus::Approved => {
+                    Some(store.sale_units(org, line.sku).await?)
+                }
+                Ok(_) | Err(AppError::NotFound(_)) => None,
+                Err(e) => return Err(e),
+            };
+            units_of.push((line.sku, units));
+        }
+        let Some((_, Some(units))) = units_of.iter().find(|(s, _)| *s == line.sku) else {
+            push(
+                &mut errors,
+                format!("lines[{i}].sku_id"),
+                "is not an approved SKU of this organization",
+            );
+            continue;
+        };
+        let unit_code = line.unit_code.trim().to_lowercase();
+        let Some(unit) = units.iter().find(|u| u.unit_code == unit_code) else {
+            push(
+                &mut errors,
+                format!("lines[{i}].unit_code"),
+                "must be a unit the SKU is sold in",
+            );
+            continue;
+        };
+        if !seen.insert((line.sku, line.level, unit_code.clone())) {
+            push(
+                &mut errors,
+                format!("lines[{i}]"),
+                "sets the same SKU, level and unit twice",
+            );
+            continue;
+        }
+        match pricing::price(&format!("lines[{i}].price"), &line.price, settings.rounding) {
+            Ok((typed, rounded)) => lines.push(NewPriceLine {
+                sku: line.sku,
+                level: line.level,
+                unit_code,
+                sku_uom_id: unit.sku_uom_id,
+                base_quantity: unit.base_quantity,
+                requested_price: typed,
+                price: rounded,
+            }),
+            Err(e) => push(&mut errors, e.field, e.message),
+        }
+    }
+    if let (Some(day), true) = (effective_from, errors.is_empty()) {
+        refuse_unchanged(store, org, input.branch, day, keyed(&lines), &mut errors).await?;
     }
     let (Some(effective_from), Some(reason), true) = (effective_from, reason, errors.is_empty())
     else {
@@ -914,7 +1108,7 @@ where
         .create_change(
             &principal.command(request_id, Some(idempotency)),
             &NewPriceChange {
-                sku: sku.id,
+                sku: None,
                 branch: input.branch,
                 effective_from,
                 reason,
@@ -955,43 +1149,32 @@ where
             .map_err(|e| push(&mut errors, e.field, e.message))
             .ok()
     });
-    let lines = match &patch.lines {
-        Some(input) => {
-            let units = store.sale_units(org, before.sku_id).await?;
-            Some(price_lines(input, &units, &settings, &mut errors))
+    let lines = match (&patch.lines, before.sku_id) {
+        (Some(input), Some(sku)) => {
+            let units = store.sale_units(org, sku).await?;
+            Some(price_lines(sku, input, &units, &settings, &mut errors))
         }
-        None => None,
+        (Some(_), None) => {
+            push(
+                &mut errors,
+                "lines",
+                "the prices of an imported request change by importing a corrected file; \
+                 withdraw this one",
+            );
+            None
+        }
+        (None, _) => None,
     };
     if errors.is_empty() && (effective_from.is_some() || lines.is_some()) {
         let day = effective_from.unwrap_or(before.effective_from);
         match &lines {
             Some(new) => {
-                let keyed = new.iter().enumerate();
-                let keyed = keyed.map(|(i, l)| (i, l.level, l.unit_code.as_str(), l.price));
-                refuse_unchanged(
-                    store,
-                    org,
-                    before.sku_id,
-                    before.branch_id,
-                    day,
-                    keyed,
-                    &mut errors,
-                )
-                .await?;
+                refuse_unchanged(store, org, before.branch_id, day, keyed(new), &mut errors)
+                    .await?;
             }
             None => {
-                let keyed = before.lines.iter().enumerate();
-                let keyed = keyed.map(|(i, l)| (i, l.level, l.unit_code.as_str(), l.price));
-                refuse_unchanged(
-                    store,
-                    org,
-                    before.sku_id,
-                    before.branch_id,
-                    day,
-                    keyed,
-                    &mut errors,
-                )
-                .await?;
+                let old = keyed_lines(&before.lines);
+                refuse_unchanged(store, org, before.branch_id, day, old, &mut errors).await?;
             }
         }
     }
@@ -1061,19 +1244,10 @@ where
     }
     if matches!(action, ProposalAction::Submit | ProposalAction::Approve) {
         // Another change may have been approved since this one was drafted.
-        let (in_force, _) = store
-            .prices(
-                org,
-                current.sku_id,
-                current.effective_from,
-                current.branch_id,
-            )
-            .await?;
-        let keyed = current.lines.iter().enumerate();
-        let same = unchanged(
-            &in_force,
-            keyed.map(|(i, l)| (i, l.level, l.unit_code.as_str(), l.price)),
-        );
+        let skus = current.lines.iter().map(|l| l.sku_id);
+        let in_force =
+            in_force_for(store, org, skus, current.effective_from, current.branch_id).await?;
+        let same = unchanged(&in_force, keyed_lines(&current.lines));
         if !same.is_empty() {
             return Err(AppError::InvalidState(format!(
                 "price change {} sets {} of its prices to what is already in force from {}; {}",
@@ -1141,6 +1315,7 @@ mod tests {
         let units = [unit("box", 100), unit("strip", 10)];
         let mut errors = Vec::new();
         let out = price_lines(
+            SkuId::new(),
             &[
                 line(PriceLevel::Wholesale, "Box", "335.50"),
                 line(PriceLevel::Retail, "tablet", "4"),
@@ -1158,7 +1333,7 @@ mod tests {
         assert_eq!(out[0].base_quantity, 100);
 
         let mut errors = Vec::new();
-        price_lines(&[], &units, &settings(), &mut errors);
+        price_lines(SkuId::new(), &[], &units, &settings(), &mut errors);
         assert_eq!(errors[0].field, "lines");
     }
 
@@ -1180,15 +1355,17 @@ mod tests {
 
     #[test]
     fn only_a_line_repeating_the_price_in_force_is_unchanged() {
+        let (sku, other) = (SkuId::new(), SkuId::new());
         let now = [
-            in_force(PriceLevel::Wholesale, "strip", 135),
-            in_force(PriceLevel::Retail, "strip", 165),
+            (sku, in_force(PriceLevel::Wholesale, "strip", 135)),
+            (sku, in_force(PriceLevel::Retail, "strip", 165)),
         ];
         let lines = [
-            (0, PriceLevel::Wholesale, "strip", Decimal::from(135)), // same
-            (1, PriceLevel::Retail, "strip", Decimal::from(170)),    // a real change
-            (2, PriceLevel::Retail, "box", Decimal::from(165)),      // other unit
-            (3, PriceLevel::Wholesale, "box", Decimal::from(135)),   // no price yet
+            (0, sku, PriceLevel::Wholesale, "strip", Decimal::from(135)), // same
+            (1, sku, PriceLevel::Retail, "strip", Decimal::from(170)),    // a real change
+            (2, sku, PriceLevel::Retail, "box", Decimal::from(165)),      // other unit
+            (3, sku, PriceLevel::Wholesale, "box", Decimal::from(135)),   // no price yet
+            (4, other, PriceLevel::Wholesale, "strip", Decimal::from(135)), // another SKU
         ];
         assert_eq!(unchanged(&now, lines), vec![(0, Decimal::from(135))]);
         assert!(

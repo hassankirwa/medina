@@ -84,6 +84,7 @@ pub struct SkuPricePage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PriceChangeLine {
     pub line_no: i32,
+    pub sku_id: SkuId,
     pub level: PriceLevel,
     pub unit_code: String,
     pub sku_uom_id: SkuUomId,
@@ -97,9 +98,13 @@ pub struct PriceChangeLine {
     #[serde(with = "crate::ports::decimal_text::option")]
     pub minimum_price: Option<Decimal>,
     pub below_minimum: Option<bool>,
+    /// The SKU's weighted-average cost checked against at approval.
+    #[serde(default, with = "crate::ports::decimal_text::option")]
+    pub average_cost: Option<Decimal>,
 }
 
-/// A request to change one SKU's prices from an effective date.
+/// A request to change prices on one list from an effective date: one SKU's, made from
+/// its page, or many SKUs' from an imported file (`sku_id` is then `None`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PriceChange {
     pub id: PriceChangeId,
@@ -108,7 +113,8 @@ pub struct PriceChange {
     /// The branch whose own list it changes; `None` for the organization list (BD-44).
     #[serde(default)]
     pub branch_id: Option<BranchId>,
-    pub sku_id: SkuId,
+    /// The one SKU it changes; `None` for a multi-product request (each line names its SKU).
+    pub sku_id: Option<SkuId>,
     pub status: ProposalStatus,
     pub effective_from: Date,
     pub reason: String,
@@ -137,6 +143,7 @@ pub struct PriceChange {
 /// A line to write: the unit already matched to the SKU's approved sale unit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewPriceLine {
+    pub sku: SkuId,
     pub level: PriceLevel,
     pub unit_code: String,
     pub sku_uom_id: SkuUomId,
@@ -147,7 +154,8 @@ pub struct NewPriceLine {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewPriceChange {
-    pub sku: SkuId,
+    /// `None` for a multi-product request.
+    pub sku: Option<SkuId>,
     /// A branch's own list, made on first use; `None` for the organization list.
     pub branch: Option<BranchId>,
     pub effective_from: Date,

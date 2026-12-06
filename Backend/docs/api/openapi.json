@@ -11122,11 +11122,7 @@
           "number",
           "status",
           "seller",
-          "sku_id",
-          "stock_code",
-          "sku_label",
-          "product_id",
-          "product_label",
+          "product_count",
           "effective_from",
           "reason",
           "created_by",
@@ -11138,7 +11134,6 @@
           "below_minimum_overridden",
           "version",
           "as_of",
-          "cost",
           "lines"
         ],
         "properties": {
@@ -11169,8 +11164,15 @@
             ]
           },
           "cost": {
-            "$ref": "#/components/schemas/SkuCostDto",
-            "description": "The SKU's cost now."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkuCostDto",
+                "description": "The SKU's cost now; null for a multi-product request (see each line's figures)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "type": "string",
@@ -11235,12 +11237,23 @@
             "format": "int32",
             "description": "Per organization, from 1 (PCR-00057)."
           },
+          "product_count": {
+            "type": "integer",
+            "description": "How many products the lines price.",
+            "minimum": 0
+          },
           "product_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           },
           "product_label": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reason": {
             "type": "string"
@@ -11269,17 +11282,27 @@
             "description": "The pricing setting version the approval checked against."
           },
           "sku_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The one SKU of a request made from its product's page; null for an imported request\nthat prices many products (each line names its SKU)."
           },
           "sku_label": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/ProposalStatusDto"
           },
           "stock_code": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "submitted_at": {
             "type": [
@@ -11324,6 +11347,11 @@
         "description": "One new price, against the price in force today and the latest cost.",
         "required": [
           "line_no",
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "product_id",
+          "product_label",
           "level",
           "unit_code",
           "base_quantity",
@@ -11332,6 +11360,13 @@
           "new"
         ],
         "properties": {
+          "approved_average_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The SKU's average cost per base unit the approval checked against."
+          },
           "approved_below_minimum": {
             "type": [
               "boolean",
@@ -11413,9 +11448,27 @@
             "type": "string",
             "description": "As rounded by the setting: what takes effect."
           },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_label": {
+            "type": "string"
+          },
           "requested_price": {
             "type": "string",
             "description": "As typed."
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The SKU the line prices (every line of a one-product request names the same one)."
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string"
           },
           "unit_code": {
             "type": "string"
@@ -11557,13 +11610,10 @@
           "id",
           "number",
           "status",
-          "sku_id",
-          "stock_code",
-          "sku_label",
-          "product_label",
           "effective_from",
           "reason",
           "line_count",
+          "sku_count",
           "created_by_name",
           "created_at",
           "below_minimum_overridden",
@@ -11620,23 +11670,41 @@
             "format": "int32"
           },
           "product_label": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reason": {
             "type": "string"
           },
+          "sku_count": {
+            "type": "integer",
+            "description": "How many SKUs the lines price.",
+            "minimum": 0
+          },
           "sku_id": {
-            "type": "string",
-            "format": "uuid"
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The one SKU of a one-product request; null for an imported, multi-product one."
           },
           "sku_label": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/ProposalStatusDto"
           },
           "stock_code": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "submitted_at": {
             "type": [

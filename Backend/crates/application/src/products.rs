@@ -447,14 +447,15 @@ pub async fn list_products<S: ProductStore + OrganizationStore + PriceStore + Se
         if let Some(settings) = settings {
             for sku in page.items.iter_mut().flat_map(|p| p.skus.iter_mut()) {
                 if let Some(w) = &sku.wholesale {
-                    sku.margin_flagged = medina_domain::pricing::check(
-                        w.price,
-                        sku.average_cost,
-                        w.base_quantity,
-                        medina_domain::pricing::PriceLevel::Wholesale,
+                    // The organization list's price, on the company's cost (BD-44).
+                    let costs = medina_domain::pricing::CostBasis::new(
+                        medina_domain::pricing::Seller::Organization,
+                        medina_domain::pricing::unit_cost(sku.average_cost, w.base_quantity),
                         Some(&settings),
-                    )
-                    .margin_flagged;
+                    );
+                    sku.margin_flagged =
+                        medina_domain::pricing::check(w.price, costs, Some(&settings))
+                            .margin_flagged;
                 }
             }
         }

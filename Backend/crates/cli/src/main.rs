@@ -1,6 +1,8 @@
 //! Operator CLI. Uses the same application services and migrations as the API.
 //! Every write is audited with actor type `operator_cli`.
 
+#[cfg(test)]
+mod branch_pricing_tests;
 mod demo;
 mod prototype;
 mod seed;

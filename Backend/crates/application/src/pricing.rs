@@ -3,22 +3,28 @@
 //! - Prices are read with `pricing.manage`, `pricing.approve` or `pricing.quote` (at the
 //!   branch asked for). Cost, markup, margin and stock value are finance's: they need
 //!   `pricing.manage` or `pricing.approve` (BD-43), and are null for everyone else.
-//! - A change request covers one SKU: one or more prices (level and sale unit), an effective
+//! - A price is on the organization list or on one branch's own list (BD-44). A branch sells
+//!   at its own price where it has one and at the organization price otherwise; the main
+//!   warehouse sells from the organization list only.
+//! - A change request covers one SKU on one list: one or more prices (level and sale unit), an effective
 //!   date (today or later at every branch) and a reason. Finance drafts, edits, submits and
 //!   withdraws it (`pricing.manage`); someone else with `pricing.approve` approves or
 //!   rejects it, never a person who drafted, edited or submitted it (`SELF_APPROVAL`).
 //! - Prices are rounded by the approved pricing setting when proposed; without an approved
 //!   setting nothing is proposed or approved (`PRICING_SETTINGS_NOT_APPROVED`).
 //! - At approval each price is checked against the weighted-average cost at that moment: a
-//!   price under cost × (1 + minimum markup), or with no cost to check, needs
-//!   `override_below_minimum` and a comment, both recorded. A margin under the flag is shown,
-//!   never refused.
+//!   price under the branch minimum (branch cost × (1 + branch-selling markup), the branch
+//!   cost being the transfer price; BD-23, BD-44), or with no cost to check, needs
+//!   `override_below_minimum` and a comment, both recorded. An organization price must meet
+//!   it too, as every branch without its own price inherits it. A margin under the flag is
+//!   shown, never refused.
 
 use std::collections::BTreeSet;
 
 use medina_domain::catalogue::lifecycle::CatalogueStatus;
 use medina_domain::identity::Permission;
-use medina_domain::pricing::{self, MAX_LINES, PriceCheck, PriceLevel};
+use medina_domain::organization::BranchKind;
+use medina_domain::pricing::{self, CostBasis, MAX_LINES, PriceCheck, PriceLevel, Seller};
 use medina_domain::settings::{PricingSettings, ProposalAction, comment, optional_comment};
 use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{BranchId, OrganizationId, PriceChangeId, SkuId, SkuPriceId};
@@ -30,11 +36,12 @@ use crate::identity::Principal;
 use crate::organization::get_branch;
 use crate::ports::costing::{CostStore, SkuCost};
 use crate::ports::pricing::{
-    NewPriceChange, NewPriceLine, PriceChange, PriceChangeEdit, PriceChangeFilter, PriceChangeLine,
-    PriceChangePage, PriceChangeStep, PriceStore, PricedSku, SaleUnit, SkuPrice, SkuPricePage,
+    ListedPrice, NewPriceChange, NewPriceLine, PriceChange, PriceChangeEdit, PriceChangeFilter,
+    PriceChangeLine, PriceChangePage, PriceChangeStep, PriceStore, PricedSku, SaleUnit, SkuPrice,
+    SkuPricePage,
 };
 use crate::ports::settings::{SettingProposal, SettingsStore};
-use crate::ports::store::OrganizationStore;
+use crate::ports::store::{Branch, OrganizationStore};
 use crate::receiving::day;
 use crate::settings::effective_pricing;
 
@@ -66,10 +73,11 @@ async fn require_prices<S: OrganizationStore>(
     branch: Option<BranchId>,
 ) -> AppResult<()> {
     if let Some(b) = branch {
-        get_branch(store, principal, b).await?;
+        // Finance prices every branch; a quoter reads only where they quote.
         if can_read_cost(principal) {
             return Ok(());
         }
+        get_branch(store, principal, b).await?;
         return principal.require_at(Permission::PriceQuote, b);
     }
     if can_read_prices(principal) {
@@ -79,6 +87,44 @@ async fn require_prices<S: OrganizationStore>(
             "missing permission pricing.quote, pricing.manage or pricing.approve".into(),
         ))
     }
+}
+
+/// A site of the organization by id, for pricing: branch names are not restricted, so finance
+/// can price any branch. `None` (the organization list) stays `None`.
+async fn pricing_branch<S: OrganizationStore>(
+    store: &S,
+    principal: &Principal,
+    branch: Option<BranchId>,
+) -> AppResult<Option<Branch>> {
+    match branch {
+        None => Ok(None),
+        Some(id) => store
+            .get_branch(principal.organization_id(), id)
+            .await?
+            .map(Some)
+            .ok_or(AppError::NotFound("branch")),
+    }
+}
+
+/// Who sells at prices read at `branch`: a branch sells on its own cost; the main warehouse,
+/// and the organization list itself, on the company's.
+fn seller_at(branch: Option<&Branch>) -> Seller {
+    match branch {
+        Some(b) if b.kind == BranchKind::Branch => Seller::Branch,
+        _ => Seller::Organization,
+    }
+}
+
+/// `price` of `base_quantity` base units checked by `seller`'s costs.
+fn priced(
+    price: Decimal,
+    average: Option<Decimal>,
+    base_quantity: i64,
+    seller: Seller,
+    settings: Option<&PricingSettings>,
+) -> PriceCheck {
+    let costs = CostBasis::new(seller, pricing::unit_cost(average, base_quantity), settings);
+    pricing::check(price, costs, settings)
 }
 
 fn page_limit(limit: Option<u32>) -> AppResult<u32> {
@@ -118,7 +164,9 @@ pub struct PricedLevel {
 pub struct SkuPrices {
     pub sku: PricedSku,
     pub day: Date,
-    pub branch: Option<BranchId>,
+    pub branch: Option<Branch>,
+    /// Whose costs the figures are on.
+    pub seller: Seller,
     pub units: Vec<SaleUnit>,
     /// `None` without cost access.
     pub cost: Option<SkuCost>,
@@ -140,9 +188,9 @@ async fn settings_if_any<S: SettingsStore>(
     }
 }
 
-/// The SKU's prices in force today at `branch` (or the main warehouse), the ones approved to
-/// start later, its sale units, and with cost access its cost and each price's markup,
-/// margin and minimum.
+/// The SKU's prices in force today at `branch` (its own price where it has one, else the
+/// organization's) or on the organization list, the ones approved to start later, its sale
+/// units, and with cost access its cost and each price's markup, margin and minimum.
 pub async fn sku_prices<S>(
     store: &S,
     principal: &Principal,
@@ -154,6 +202,8 @@ where
 {
     require_prices(store, principal, branch).await?;
     let org = principal.organization_id();
+    let site = pricing_branch(store, principal, branch).await?;
+    let seller = seller_at(site.as_ref());
     let sku = priced_sku(store, principal, sku).await?;
     let day = store.local_date(org, branch).await?;
     let units = store.sale_units(org, sku.id).await?;
@@ -165,14 +215,14 @@ where
     } else {
         (None, None)
     };
-    let (now, later) = store.prices(org, sku.id, day).await?;
+    let (now, later) = store.prices(org, sku.id, day, branch).await?;
     let with_check = |p: SkuPrice| {
         let check = cost.as_ref().map(|c| {
-            pricing::check(
+            priced(
                 p.price,
                 c.average_cost,
                 p.base_quantity,
-                p.level,
+                seller,
                 settings.as_ref().map(|s| &s.1),
             )
         });
@@ -183,18 +233,284 @@ where
         scheduled: later.into_iter().map(with_check).collect(),
         sku,
         day,
-        branch,
+        branch: site,
+        seller,
         units,
         cost,
         settings,
     })
 }
 
-/// Every price the SKU has had or will have, latest effective date first.
+/// One price in force at one site, from the list it comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SitePrice {
+    pub price: SkuPrice,
+    /// `None` without cost access.
+    pub check: Option<PriceCheck>,
+}
+
+/// What one site sells the SKU at today.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SitePrices {
+    pub branch: Branch,
+    pub day: Date,
+    pub seller: Seller,
+    pub prices: Vec<SitePrice>,
+}
+
+/// A SKU's selling prices at every active site the caller can read, main warehouse first:
+/// each branch's own price where it has one, else the organization's (BD-44). With cost
+/// access each price is checked on the site's costs: the main warehouse on the company's
+/// cost, a branch on its branch cost.
+pub async fn branch_prices<S>(
+    store: &S,
+    principal: &Principal,
+    sku: SkuId,
+) -> AppResult<(PricedSku, Vec<SitePrices>, Option<SkuCost>)>
+where
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
+{
+    require_prices(store, principal, None).await?;
+    let org = principal.organization_id();
+    let sku = priced_sku(store, principal, sku).await?;
+    let cost_access = can_read_cost(principal);
+    let (cost, settings) = if cost_access {
+        (
+            store.sku_cost(org, sku.id).await?,
+            settings_if_any(store, principal).await?,
+        )
+    } else {
+        (None, None)
+    };
+    let average = cost.as_ref().and_then(|c| c.average_cost);
+    let mut out = Vec::new();
+    for b in sites(store, principal).await? {
+        let day = store.local_date(org, Some(b.id)).await?;
+        let (now, _) = store.prices(org, sku.id, day, Some(b.id)).await?;
+        let seller = seller_at(Some(&b));
+        let prices = now
+            .into_iter()
+            .map(|p| SitePrice {
+                check: cost_access.then(|| {
+                    priced(
+                        p.price,
+                        average,
+                        p.base_quantity,
+                        seller,
+                        settings.as_ref().map(|s| &s.1),
+                    )
+                }),
+                price: p,
+            })
+            .collect();
+        out.push(SitePrices {
+            branch: b,
+            day,
+            seller,
+            prices,
+        });
+    }
+    Ok((sku, out, cost))
+}
+
+/// The active sites whose prices the caller reads, main warehouse first, then by code:
+/// every site for finance and approvers, the sites they quote at for a quoter.
+async fn sites<S: OrganizationStore>(store: &S, principal: &Principal) -> AppResult<Vec<Branch>> {
+    let mut all: Vec<Branch> = store
+        .list_branches(principal.organization_id())
+        .await?
+        .into_iter()
+        .filter(|b| b.active)
+        .filter(|b| {
+            can_read_cost(principal) || principal.require_at(Permission::PriceQuote, b.id).is_ok()
+        })
+        .collect();
+    all.sort_by(|a, b| {
+        (a.kind != BranchKind::MainWarehouse, &a.code)
+            .cmp(&(b.kind != BranchKind::MainWarehouse, &b.code))
+    });
+    Ok(all)
+}
+
+/// Which rows of the price lists screen to show.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PriceListQuery {
+    /// One site; `None` for every site the caller reads.
+    pub branch: Option<BranchId>,
+    pub level: Option<PriceLevel>,
+    /// Only rows priced by the branch's own list.
+    pub branch_only: bool,
+    /// Cost readers only: rows under the branch minimum, or with no cost to check.
+    pub below_minimum: bool,
+    /// Cost readers only: rows whose margin is under the flag.
+    pub margin_flagged: bool,
+    pub offset: Option<u32>,
+    pub limit: Option<u32>,
+}
+
+/// One row of the price lists screen: what one site sells one SKU's unit at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PriceListRow {
+    pub listed: ListedPrice,
+    pub branch: Branch,
+    /// The organization list's price for the level and unit, when it has one.
+    pub organization_price: Option<Decimal>,
+    /// `None` without cost access.
+    pub check: Option<PriceCheck>,
+}
+
+/// Rows in scope before the three filters, for the filter counts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PriceListCounts {
+    pub branch_prices: usize,
+    /// `None` without cost access.
+    pub below_minimum: Option<usize>,
+    pub margin_flagged: Option<usize>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PriceListPage {
+    pub level: PriceLevel,
+    pub day: Date,
+    pub settings: Option<(SettingProposal, PricingSettings)>,
+    pub rows: Vec<PriceListRow>,
+    pub total: usize,
+    pub next_offset: Option<u32>,
+    pub counts: PriceListCounts,
+}
+
+/// The price lists screen: at each site in scope, what each priced SKU and unit sells at at
+/// `level` (wholesale by default) today at the main warehouse, from the branch's own list or
+/// the organization's. Sorted by stock code, site (main warehouse first) and unit. Built in
+/// memory from the prices in force: fine for the catalogue's size (about 1,250 SKUs).
+pub async fn price_list<S>(
+    store: &S,
+    principal: &Principal,
+    q: &PriceListQuery,
+) -> AppResult<PriceListPage>
+where
+    S: PriceStore + SettingsStore + OrganizationStore,
+{
+    require_prices(store, principal, q.branch).await?;
+    let cost_access = can_read_cost(principal);
+    if !cost_access && (q.below_minimum || q.margin_flagged) {
+        return Err(AppError::Forbidden(
+            "filtering by cost needs pricing.manage or pricing.approve".into(),
+        ));
+    }
+    let limit = page_limit(q.limit)?;
+    let offset = q.offset.unwrap_or(0) as usize;
+    let org = principal.organization_id();
+    let level = q.level.unwrap_or(PriceLevel::Wholesale);
+    let mut sites = sites(store, principal).await?;
+    if let Some(b) = q.branch {
+        sites.retain(|s| s.id == b);
+        if sites.is_empty() {
+            return Err(AppError::NotFound("branch"));
+        }
+    }
+    let settings = if cost_access {
+        settings_if_any(store, principal).await?
+    } else {
+        None
+    };
+    let day = store.local_date(org, None).await?;
+    let listed = store.listed_prices(org, level, day).await?;
+    let organization = |sku: SkuId, unit: &str| {
+        listed
+            .iter()
+            .find(|l| l.branch_id.is_none() && l.sku_id == sku && l.unit_code == unit)
+    };
+    // Every SKU and unit priced on any list, in stock code order.
+    let mut keys: Vec<(&ListedPrice, &str)> = Vec::new();
+    for l in &listed {
+        if !keys
+            .iter()
+            .any(|(k, u)| k.sku_id == l.sku_id && *u == l.unit_code)
+        {
+            keys.push((l, l.unit_code.as_str()));
+        }
+    }
+    keys.sort_by(|(a, ua), (b, ub)| {
+        (a.stock_code.to_string(), a.base_quantity, *ua).cmp(&(
+            b.stock_code.to_string(),
+            b.base_quantity,
+            *ub,
+        ))
+    });
+    let mut rows = Vec::new();
+    for (key, unit) in keys {
+        let org_price = organization(key.sku_id, unit);
+        for site in &sites {
+            let own = (site.kind == BranchKind::Branch)
+                .then(|| {
+                    listed.iter().find(|l| {
+                        l.branch_id == Some(site.id)
+                            && l.sku_id == key.sku_id
+                            && l.unit_code == unit
+                    })
+                })
+                .flatten();
+            let Some(price) = own.or(org_price) else {
+                continue;
+            };
+            let check = cost_access.then(|| {
+                priced(
+                    price.price,
+                    price.average_cost,
+                    price.base_quantity,
+                    seller_at(Some(site)),
+                    settings.as_ref().map(|s| &s.1),
+                )
+            });
+            rows.push(PriceListRow {
+                listed: price.clone(),
+                branch: site.clone(),
+                organization_price: org_price.map(|p| p.price),
+                check,
+            });
+        }
+    }
+    let counts = PriceListCounts {
+        branch_prices: rows.iter().filter(|r| r.listed.branch_id.is_some()).count(),
+        below_minimum: cost_access.then(|| {
+            rows.iter()
+                .filter(|r| r.check.is_some_and(|c| c.needs_override()))
+                .count()
+        }),
+        margin_flagged: cost_access.then(|| {
+            rows.iter()
+                .filter(|r| r.check.is_some_and(|c| c.margin_flagged == Some(true)))
+                .count()
+        }),
+    };
+    rows.retain(|r| {
+        (!q.branch_only || r.listed.branch_id.is_some())
+            && (!q.below_minimum || r.check.is_some_and(|c| c.needs_override()))
+            && (!q.margin_flagged || r.check.is_some_and(|c| c.margin_flagged == Some(true)))
+    });
+    let total = rows.len();
+    let page: Vec<PriceListRow> = rows.into_iter().skip(offset).take(limit as usize).collect();
+    let end = offset + page.len();
+    Ok(PriceListPage {
+        level,
+        day,
+        settings,
+        rows: page,
+        total,
+        next_offset: (end < total).then(|| u32::try_from(end).unwrap_or(u32::MAX)),
+        counts,
+    })
+}
+
+/// Every price the SKU has had or will have on one list (the organization's, or `branch`'s
+/// own), latest effective date first.
+#[allow(clippy::too_many_arguments)]
 pub async fn price_history<S: PriceStore + OrganizationStore>(
     store: &S,
     principal: &Principal,
     sku: SkuId,
+    branch: Option<BranchId>,
     level: Option<PriceLevel>,
     unit_code: Option<&str>,
     before: Option<SkuPriceId>,
@@ -202,11 +518,13 @@ pub async fn price_history<S: PriceStore + OrganizationStore>(
 ) -> AppResult<SkuPricePage> {
     require_prices(store, principal, None).await?;
     let limit = page_limit(limit)?;
+    pricing_branch(store, principal, branch).await?;
     let sku = priced_sku(store, principal, sku).await?;
     store
         .price_history(
             principal.organization_id(),
             sku.id,
+            branch,
             level,
             unit_code.map(str::trim).filter(|u| !u.is_empty()),
             before,
@@ -219,7 +537,8 @@ pub async fn price_history<S: PriceStore + OrganizationStore>(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineView {
     pub line: PriceChangeLine,
-    /// The price in force today for the level and unit.
+    /// The price in force today for the level and unit: at a branch its own price where it
+    /// has one, else the organization's (`current.branch_id` tells which).
     pub current: Option<SkuPrice>,
     pub change_percent: Option<Decimal>,
     /// The current price against the latest cost.
@@ -231,11 +550,14 @@ pub struct LineView {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PriceChangeView {
     pub change: PriceChange,
+    /// The branch whose own list it changes; `None` for the organization list.
+    pub branch: Option<Branch>,
     pub sku: PricedSku,
     pub cost: Option<SkuCost>,
     /// `None` before any pricing setting is approved.
     pub settings: Option<(SettingProposal, PricingSettings)>,
-    /// Today at the main warehouse: what "current" means.
+    /// Today at the branch, or at the main warehouse for the organization list: what
+    /// "current" means.
     pub today: Date,
     pub lines: Vec<LineView>,
     /// Approving it now needs `override_below_minimum` (with the latest cost and settings).
@@ -248,14 +570,16 @@ async fn view<S>(
     change: PriceChange,
 ) -> AppResult<PriceChangeView>
 where
-    S: PriceStore + CostStore + SettingsStore,
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
 {
     let org = principal.organization_id();
+    let branch = pricing_branch(store, principal, change.branch_id).await?;
+    let seller = seller_at(branch.as_ref());
     let sku = priced_sku(store, principal, change.sku_id).await?;
     let cost = store.sku_cost(org, sku.id).await?;
     let settings = settings_if_any(store, principal).await?;
-    let today = store.local_date(org, None).await?;
-    let (current, _) = store.prices(org, sku.id, today).await?;
+    let today = store.local_date(org, change.branch_id).await?;
+    let (current, _) = store.prices(org, sku.id, today, change.branch_id).await?;
     let average = cost.as_ref().and_then(|c| c.average_cost);
     let s = settings.as_ref().map(|s| &s.1);
     let lines: Vec<LineView> = change
@@ -270,8 +594,8 @@ where
                 change_percent: pricing::change_percent(l.price, current.as_ref().map(|c| c.price)),
                 now: current
                     .as_ref()
-                    .map(|c| pricing::check(c.price, average, l.base_quantity, l.level, s)),
-                new: pricing::check(l.price, average, l.base_quantity, l.level, s),
+                    .map(|c| priced(c.price, average, l.base_quantity, seller, s)),
+                new: priced(l.price, average, l.base_quantity, seller, s),
                 current,
                 line: l.clone(),
             }
@@ -282,6 +606,7 @@ where
         .then(|| lines.iter().any(|l| l.new.needs_override()));
     Ok(PriceChangeView {
         change,
+        branch,
         sku,
         cost,
         settings,
@@ -297,7 +622,7 @@ pub async fn get_change<S>(
     id: PriceChangeId,
 ) -> AppResult<PriceChangeView>
 where
-    S: PriceStore + CostStore + SettingsStore,
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
 {
     require_cost(principal)?;
     let change = store
@@ -308,7 +633,7 @@ where
 }
 
 /// Change requests, newest first, with each SKU named.
-pub async fn list_changes<S: PriceStore>(
+pub async fn list_changes<S: PriceStore + OrganizationStore>(
     store: &S,
     principal: &Principal,
     filter: &PriceChangeFilter,
@@ -317,6 +642,9 @@ pub async fn list_changes<S: PriceStore>(
 ) -> AppResult<(PriceChangePage, Vec<PricedSku>, Date)> {
     require_cost(principal)?;
     let limit = page_limit(limit)?;
+    if let Some(b) = filter.branch {
+        pricing_branch(store, principal, Some(b)).await?;
+    }
     // Today at the main warehouse: what "approved, in force" is judged against.
     let today = store.local_date(principal.organization_id(), None).await?;
     let page = store
@@ -345,6 +673,8 @@ pub struct PriceLineInput {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PriceChangeInput {
     pub sku: SkuId,
+    /// A branch's own list; `None` for the organization list.
+    pub branch: Option<BranchId>,
     pub effective_from: String,
     pub reason: Option<String>,
     pub lines: Vec<PriceLineInput>,
@@ -453,15 +783,17 @@ fn unchanged<'a>(
 }
 
 /// A field error per line that changes nothing (see [`unchanged`]).
+/// At a branch, a line equal to the organization price it would inherit changes nothing too.
 async fn refuse_unchanged<'a, S: PriceStore>(
     store: &S,
     org: OrganizationId,
     sku: SkuId,
+    branch: Option<BranchId>,
     effective_from: Date,
     lines: impl IntoIterator<Item = (usize, PriceLevel, &'a str, Decimal)>,
     errors: &mut Vec<FieldError>,
 ) -> AppResult<()> {
-    let (in_force, _) = store.prices(org, sku, effective_from).await?;
+    let (in_force, _) = store.prices(org, sku, effective_from, branch).await?;
     for (i, price) in unchanged(&in_force, lines) {
         push(
             errors,
@@ -494,10 +826,23 @@ pub async fn create_change<S>(
     input: &PriceChangeInput,
 ) -> AppResult<PriceChangeView>
 where
-    S: PriceStore + CostStore + SettingsStore,
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
 {
     principal.require(Permission::PricingManage)?;
     let org = principal.organization_id();
+    let branch = pricing_branch(store, principal, input.branch).await?;
+    if let Some(b) = &branch {
+        if b.kind != BranchKind::Branch {
+            return Err(AppError::field(
+                "branch_id",
+                "the main warehouse sells from the organization list: leave branch_id out to \
+                 change it",
+            ));
+        }
+        if !b.active {
+            return Err(AppError::field("branch_id", "the branch is inactive"));
+        }
+    }
     let sku = priced_sku(store, principal, input.sku).await?;
     require_priceable(&sku)?;
     let (_, settings) = effective_pricing(store, org).await?;
@@ -515,6 +860,7 @@ where
             store,
             org,
             sku.id,
+            input.branch,
             day,
             keyed.map(|(i, l)| (i, l.level, l.unit_code.as_str(), l.price)),
             &mut errors,
@@ -530,6 +876,7 @@ where
             &principal.command(request_id, Some(idempotency)),
             &NewPriceChange {
                 sku: sku.id,
+                branch: input.branch,
                 effective_from,
                 reason,
                 lines,
@@ -549,7 +896,7 @@ pub async fn update_change<S>(
     patch: &PriceChangePatch,
 ) -> AppResult<PriceChangeView>
 where
-    S: PriceStore + CostStore + SettingsStore,
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
 {
     principal.require(Permission::PricingManage)?;
     let org = principal.organization_id();
@@ -582,12 +929,30 @@ where
             Some(new) => {
                 let keyed = new.iter().enumerate();
                 let keyed = keyed.map(|(i, l)| (i, l.level, l.unit_code.as_str(), l.price));
-                refuse_unchanged(store, org, before.sku_id, day, keyed, &mut errors).await?;
+                refuse_unchanged(
+                    store,
+                    org,
+                    before.sku_id,
+                    before.branch_id,
+                    day,
+                    keyed,
+                    &mut errors,
+                )
+                .await?;
             }
             None => {
                 let keyed = before.lines.iter().enumerate();
                 let keyed = keyed.map(|(i, l)| (i, l.level, l.unit_code.as_str(), l.price));
-                refuse_unchanged(store, org, before.sku_id, day, keyed, &mut errors).await?;
+                refuse_unchanged(
+                    store,
+                    org,
+                    before.sku_id,
+                    before.branch_id,
+                    day,
+                    keyed,
+                    &mut errors,
+                )
+                .await?;
             }
         }
     }
@@ -628,7 +993,7 @@ pub async fn step_change<S>(
     override_below_minimum: bool,
 ) -> AppResult<PriceChangeView>
 where
-    S: PriceStore + CostStore + SettingsStore,
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
 {
     principal.require(if action.is_decision() {
         Permission::PricingApprove
@@ -658,7 +1023,12 @@ where
     if matches!(action, ProposalAction::Submit | ProposalAction::Approve) {
         // Another change may have been approved since this one was drafted.
         let (in_force, _) = store
-            .prices(org, current.sku_id, current.effective_from)
+            .prices(
+                org,
+                current.sku_id,
+                current.effective_from,
+                current.branch_id,
+            )
             .await?;
         let keyed = current.lines.iter().enumerate();
         let same = unchanged(
@@ -756,6 +1126,7 @@ mod tests {
     fn in_force(level: PriceLevel, unit: &str, price: i64) -> SkuPrice {
         SkuPrice {
             id: SkuPriceId::new(),
+            branch_id: None,
             level,
             unit_code: unit.into(),
             base_quantity: 10,

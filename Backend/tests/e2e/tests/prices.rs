@@ -321,10 +321,13 @@ async fn a_price_change_needs_approved_settings_and_a_second_person(pool: PgPool
         ),
         (&json!("335.50"), &json!("336.00"), &Value::Null)
     );
-    // Against the latest cost: a box costs 248.00, so 336.00 is a 26.19% margin.
+    // Against the latest cost: a box costs 248.00, so 336.00 is a 26.19% margin. Branches
+    // inherit organization prices, so the minimum is the branch's (BD-44): the transfer
+    // price 252.96 (+2%) plus 10%, 278.256, up to 278.26.
     assert_eq!(wholesale["new"]["unit_cost"], "248.000000");
+    assert_eq!(wholesale["new"]["branch_cost"], "252.960000");
     assert_eq!(wholesale["new"]["margin_percent"], "26.19");
-    assert_eq!(wholesale["new"]["minimum_price"], "272.80");
+    assert_eq!(wholesale["new"]["minimum_price"], "278.26");
     assert_eq!(draft["needs_override"], false);
     assert_eq!(draft["created_by_name"], "Fiona Finance");
     let (status, again) = s.post_key(&s.finance, CHANGES, "pc-1", body).await;
@@ -428,7 +431,7 @@ async fn a_price_change_needs_approved_settings_and_a_second_person(pool: PgPool
     assert_eq!(approved["status"], "approved");
     assert_eq!(approved["below_minimum_overridden"], false);
     assert_eq!(approved["average_cost_at_decision"], "2.480000");
-    assert_eq!(approved["lines"][0]["approved_minimum_price"], "272.80");
+    assert_eq!(approved["lines"][0]["approved_minimum_price"], "278.26");
     assert_eq!(approved["lines"][0]["approved_below_minimum"], false);
     // The prices are in force (effective today) and now "current".
     let prices = s.ok(&s.finance, &s.prices()).await;
@@ -699,7 +702,7 @@ async fn a_price_under_the_minimum_markup_needs_an_explained_override(pool: PgPo
         "{body}"
     );
 
-    // With a cost of 248.00 a box, 260.00 is under 272.80 and its 4.62% margin is flagged.
+    // With a cost of 248.00 a box, 260.00 is under 278.26 and its 4.62% margin is flagged.
     s.set_cost("2.48").await;
     let low = s
         .draft(
@@ -1029,4 +1032,129 @@ async fn prices_stay_inside_the_organization(pool: PgPool) {
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     assert_eq!(s.ok(&s.outsider, CHANGES).await["items"], json!([]));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_branch_has_its_own_price_and_the_main_warehouse_has_none(pool: PgPool) {
+    let s = Shop::new(pool.clone()).await;
+    let today = s.latest_today().await;
+    s.approve_settings().await;
+    s.set_cost("2.48").await;
+    s.approved(
+        &today,
+        json!([{"level": "wholesale", "unit_code": "box", "price": "320"}]),
+    )
+    .await;
+
+    // The main warehouse sells from the organization list only.
+    let (status, body) = s
+        .post(
+            &s.finance,
+            CHANGES,
+            json!({"sku_id": s.sku, "branch_id": s.w.main.id, "effective_from": today,
+                   "reason": "x",
+                   "lines": [{"level": "wholesale", "unit_code": "box", "price": "300"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(fields(&body), ["branch_id"]);
+
+    // BR-A's own price: on the branch cost 252.96, 290.00 earns 12.77% (flagged) and meets
+    // the 278.26 minimum. It still shows what BR-A sells at today: the organization's 320.
+    let (status, draft) = s
+        .post(
+            &s.finance,
+            CHANGES,
+            json!({"sku_id": s.sku, "branch_id": s.w.br_a.id, "effective_from": today,
+                   "reason": "Match Mombasa competitors",
+                   "lines": [{"level": "wholesale", "unit_code": "box", "price": "290"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{draft}");
+    assert_eq!(draft["branch"]["code"], "BR-A");
+    assert_eq!(draft["seller"], "branch");
+    let line = &draft["lines"][0];
+    assert_eq!(
+        (&line["current_price"], &line["current_source"]),
+        (&json!("320.00"), &json!("organization"))
+    );
+    assert_eq!(line["new"]["unit_cost"], "252.960000");
+    assert_eq!(line["new"]["minimum_price"], "278.26");
+    assert_eq!(line["new"]["margin_percent"], "12.77");
+    assert_eq!(line["new"]["margin_flagged"], true);
+    assert_eq!(draft["needs_override"], false);
+    let (status, c) = s
+        .step(&s.finance, &draft, "submit", json!({"expected_version": 1}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+    let (status, c) = s
+        .step(&s.director, &c, "approve", json!({"expected_version": 2}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+
+    // BR-A sells at its own price; the agent there sees it without cost.
+    let (status, at_a) = s
+        .get(
+            &s.agent,
+            &format!("{}?branch_id={}", s.prices(), s.w.br_a.id),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{at_a}");
+    assert_eq!(
+        (
+            &at_a["in_force"][0]["price"],
+            &at_a["in_force"][0]["source"]
+        ),
+        (&json!("290.00"), &json!("branch"))
+    );
+    assert_eq!(at_a["in_force"][0]["figures"], Value::Null);
+
+    // Every site at once, main warehouse first.
+    let (status, sites) = s
+        .get(&s.finance, &format!("/api/v1/skus/{}/branch-prices", s.sku))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{sites}");
+    let shown: Vec<(String, String, String)> = sites["sites"]
+        .as_array()
+        .expect("sites")
+        .iter()
+        .map(|site| {
+            (
+                site["branch"]["code"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                site["prices"][0]["price"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                site["prices"][0]["source"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("MAIN", "320.00", "organization"),
+            ("BR-A", "290.00", "branch"),
+            ("BR-B", "320.00", "organization"),
+        ]
+        .map(|(a, b, c)| (a.to_owned(), b.to_owned(), c.to_owned()))
+    );
+
+    // The price lists screen: one branch price, flagged; the agent cannot filter by cost.
+    let (status, list) = s
+        .get(&s.finance, "/api/v1/price-lists?branch_only=true")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["total"], 1);
+    assert_eq!(list["items"][0]["organization_price"], "320.00");
+    assert_eq!(list["counts"]["margin_flagged"], 1);
+    let (status, _) = s
+        .get(&s.agent, "/api/v1/price-lists?below_minimum=true")
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
 }

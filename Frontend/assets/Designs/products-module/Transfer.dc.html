@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stock transfer TR-0092</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0D1B4C;background:#E8F0FC}
+a{color:#0A4FD1;text-decoration:none}a:hover{color:#073A9E}
+.card{background:#fff;border:1px solid #D6E2F5;border-radius:16px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 20px;border-radius:10px;font:600 15px Inter,sans-serif;cursor:pointer;box-sizing:border-box;border:1px solid #0A4FD1;background:#fff;color:#0A4FD1}
+.chip{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+h2{margin:0;font-size:18px;font-weight:700}
+th{font-size:12px;font-weight:600;color:#4A5A7A;text-align:left;padding:10px 12px;background:#F3F7FE;white-space:nowrap}
+td{font-size:14px;padding:12px;border-bottom:1px solid #EAF0FA;white-space:nowrap}
+.r{text-align:right}
+.sub{font-size:11px;color:#4A5A7A;font-weight:500}
+</style>
+</helmet>
+<div style="min-height:100vh;box-sizing:border-box;padding:16px 24px 24px;display:flex;flex-direction:column;gap:16px;max-width:1600px;margin:0 auto;font-family:Inter,system-ui,sans-serif;color:#0D1B4C">
+  <header style="background:rgba(255,255,255,.85);border:1px solid #D6E2F5;border-radius:18px;padding:10px 22px;display:flex;align-items:center;gap:22px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:10px">
+      <svg width="40" height="28" viewBox="0 0 40 28" aria-hidden="true"><path d="M2 26 L12 4 L20 18 L28 4 L38 26" fill="none" stroke="#1A4FB8" stroke-width="5" stroke-linejoin="round"></path><path d="M26 4 Q38 4 34 14" fill="none" stroke="#D7262B" stroke-width="4"></path></svg>
+      <div style="display:flex;flex-direction:column;line-height:1.05"><span style="font-weight:800;font-size:20px;color:#1A4FB8;letter-spacing:.5px">MEDINA</span><span style="font-size:9px;font-weight:700;color:#1A4FB8;letter-spacing:.4px">REMEDIES LIMITED</span></div>
+    </div>
+    <div style="width:1px;height:36px;background:#D6E2F5"></div>
+    <nav aria-label="Breadcrumb" style="font-size:18px;font-weight:600"><a href="Main.dc.html" style="color:#0D1B4C">Workspace / Products</a> / Transfers / TR-0092</nav>
+    <div style="flex:1"></div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <div style="width:40px;height:40px;border-radius:50%;background:#0A4FD1;color:#fff;display:grid;place-items:center;font-weight:700">HK</div>
+      <div style="line-height:1.2"><div style="font-weight:700">Hassan Kirwa</div><div style="font-size:13px;color:#4A5A7A">{{userRole}}</div></div>
+    </div>
+  </header>
+
+  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <a href="ProductDetail.dc.html" class="btn" style="height:40px;border-color:#C9D7EE;color:#0D1B4C">← Panadol 500 mg</a>
+    <h1 style="margin:0;font-size:28px;font-weight:800">Stock transfer TR-0092</h1>
+    <span class="chip" style="{{statusStyle}};font-size:13px">{{statusLabel}}</span>
+    <div style="flex:1"></div>
+    <span class="chip" style="background:#E3EDFD;color:#1A4FB8;font-size:13px">Internal transfer · not a sale</span>
+  </div>
+
+  <section class="card" style="flex-direction:row;flex-wrap:wrap;align-items:center;gap:24px">
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;flex:1;min-width:420px;font-size:15px">
+      <div><div class="sub" style="font-size:12px">From</div><b>Nairobi warehouse (MAIN)</b></div>
+      <span style="font-size:22px;color:#0A4FD1">→</span>
+      <div><div class="sub" style="font-size:12px">To</div><b>Mombasa branch (BR-A)</b></div>
+      <span style="width:1px;height:36px;background:#D6E2F5"></span>
+      <div><div class="sub" style="font-size:12px">Transport</div><b>Medina transport</b></div>
+      <div><div class="sub" style="font-size:12px">Raised from</div><b>Mombasa reorder alert · 06 Dec 2026</b></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:0">
+      <sc-for list="{{steps}}" as="s" hint-placeholder-count="3">
+        <div style="display:flex;align-items:center">
+          <div style="display:flex;flex-direction:column;align-items:center;gap:6px;width:110px"><span style="{{s.dot}}">{{s.mark}}</span><span style="{{s.labelStyle}}">{{s.label}}</span></div>
+        </div>
+      </sc-for>
+    </div>
+  </section>
+
+  <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+    <section class="card" style="flex:999 1 760px;min-width:0">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2>Lines</h2>
+        <sc-if value="{{isFinance}}" hint-placeholder-val="{{ true }}"><span class="chip" style="background:#fff;border:1px solid #D6E2F5;color:#0D1B4C;font-size:13px;padding:5px 12px">{{sTransfer}}</span></sc-if>
+      </div>
+      <div style="overflow-x:auto;border:1px solid #D6E2F5;border-radius:12px">
+        <table style="border-collapse:collapse;width:100%;min-width:1000px">
+          <thead><tr><th>Product</th><th>Batch</th><th>Expiry</th><th class="r">Qty (boxes)</th>
+            <th class="r">{{hMain}}</th><th class="r">{{hTp}}</th><th class="r">{{hVal}}</th><th></th></tr></thead>
+          <tbody>
+            <sc-for list="{{lines}}" as="l" hint-placeholder-count="3">
+              <tr style="{{l.rowStyle}}">
+                <td><b>{{l.name}}</b><div class="sub">{{l.code}}</div></td>
+                <td style="font-family:ui-monospace,monospace;font-size:13px">{{l.batch}}</td>
+                <td>{{l.exp}}</td>
+                <td class="r" style="font-weight:700">{{l.qty}}</td>
+                <td class="r">{{l.cost}}</td>
+                <td class="r" style="font-weight:700">{{l.tp}}</td>
+                <td class="r" style="font-weight:700">{{l.val}}</td>
+                <td><sc-if value="{{l.canRemove}}" hint-placeholder-val="{{ false }}"><button onClick="{{l.remove}}" style="height:34px;padding:0 12px;border:1px solid #F5B5B7;border-radius:8px;background:#fff;color:#B4161B;font:600 13px Inter,sans-serif;cursor:pointer">Remove line</button></sc-if></td>
+              </tr>
+              <sc-if value="{{l.noCost}}" hint-placeholder-val="{{ false }}">
+                <tr><td colspan="8" style="background:#FFF5F5;color:#A3161B;font-weight:600;font-size:13px;white-space:normal">⚠ No cost recorded: transfer price unavailable, finance must resolve before dispatch.</td></tr>
+              </sc-if>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+
+      <sc-if value="{{isFinance}}" hint-placeholder-val="{{ true }}">
+        <div style="display:flex;justify-content:flex-end">
+          <div style="min-width:420px;display:flex;flex-direction:column;gap:8px;font-size:15px">
+            <div style="display:flex;justify-content:space-between"><span>Value at main cost</span><b>KES {{totCost}}</b></div>
+            <div style="display:flex;justify-content:space-between"><span>Internal transfer charge ({{tPct}}%)</span><b>KES {{totCharge}}</b></div>
+            <div style="display:flex;justify-content:space-between;background:#E3EDFD;border-radius:10px;padding:10px 12px;font-size:17px"><b>Value at transfer price</b><b>KES {{totTp}}</b></div>
+            <div style="font-size:13px;color:#4A5A7A">Internal charge for branch profitability; removed from company reports.</div>
+            <div style="font-size:12px;color:#4A5A7A">{{excluded}}</div>
+          </div>
+        </div>
+      </sc-if>
+      <sc-if value="{{isWarehouse}}" hint-placeholder-val="{{ false }}">
+        <div style="font-size:14px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px"><span><b>{{totQty}} boxes</b> on this transfer</span><span style="color:#4A5A7A">Cost and transfer values are visible to finance and approvers only.</span></div>
+      </sc-if>
+    </section>
+
+    <aside style="flex:1 1 320px;min-width:300px;display:flex;flex-direction:column;gap:16px">
+      <section class="card">
+        <h2>{{actionTitle}}</h2>
+        <sc-if value="{{blocked}}" hint-placeholder-val="{{ false }}">
+          <div style="background:#FFF5F5;border:1.5px solid #F5B5B7;border-radius:12px;padding:12px 14px;font-size:13px;font-weight:600;color:#A3161B">Dispatch is blocked: 1 line has no cost. Finance records the cost, or remove the line and send it on a later transfer.</div>
+        </sc-if>
+        <div style="font-size:13px;color:#4A5A7A">{{actionNote}}</div>
+        <sc-if value="{{hasAction}}" hint-placeholder-val="{{ true }}">
+          <button onClick="{{advance}}" disabled="{{blocked}}" class="btn" style="{{actionStyle}}">{{actionLabel}}</button>
+        </sc-if>
+        <sc-if value="{{isDraft}}" hint-placeholder-val="{{ true }}"><button class="btn">Save draft</button></sc-if>
+      </section>
+      <sc-if value="{{isFinance}}" hint-placeholder-val="{{ true }}">
+        <section class="card">
+          <h2>What each side records</h2>
+          <div style="font-size:14px;display:flex;flex-direction:column;gap:8px">
+            <div style="display:flex;justify-content:space-between;gap:10px"><span>Mombasa branch cost · Panadol</span><b>{{panTp}} / box</b></div>
+            <div style="display:flex;justify-content:space-between;gap:10px"><span>Company stock value · Panadol</span><b>{{panCost}} / box</b></div>
+            <div style="font-size:12px;color:#4A5A7A">The branch pays the transfer price, so its margins include the {{tPct}}% charge. Company figures keep main's original cost.</div>
+          </div>
+        </section>
+      </sc-if>
+    </aside>
+  </div>
+  <div style="text-align:right;font-size:13px;color:#4A5A7A">Sample data · Screen design · KES, VAT-exclusive</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"viewAs":{"editor":"enum","options":["finance","warehouse"],"default":"finance","section":"Preview"},"startStatus":{"editor":"enum","options":["draft","dispatched","received"],"default":"draft","section":"Preview"},"$preview":{"width":1440,"height":1080}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); const s = p.startStatus || 'draft'; this.state = { status: s, removed: s !== 'draft' }; }
+  renderVals() {
+    // Value read from approved pricing settings
+    const S = { transferPct: 2 };
+    const fmt = (n) => n.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const transfer = (c) => Math.round(c * (100 + S.transferPct) - 1e-9) / 100;
+    const st = this.state, view = this.props.viewAs || 'finance', fin = view === 'finance';
+    const defs = [
+      { name: 'Panadol 500 mg', code: 'MED-00124', batch: 'PN-2406', exp: '30 Jun 2027', qty: 40, cost: 248 },
+      { name: 'Piriton 4 mg', code: 'MED-00208', batch: 'PR-2403', exp: '31 Mar 2027', qty: 30, cost: 205 },
+      { name: 'Losartan 50 mg', code: 'MED-00640', batch: 'LS-2410', exp: '31 Oct 2027', qty: 20, cost: null, nocost: true }
+    ].filter((d) => !(d.nocost && st.removed));
+    const isDraft = st.status === 'draft';
+    let tc = 0, tt = 0, q = 0;
+    const lines = defs.map((d) => {
+      q += d.qty;
+      const has = d.cost !== null, tp = has ? transfer(d.cost) : null;
+      if (has) { tc += d.cost * d.qty; tt += tp * d.qty; }
+      return { name: d.name, code: d.code, batch: d.batch, exp: d.exp, qty: d.qty,
+        cost: fin ? (has ? fmt(d.cost) : '—') : '', tp: fin ? (has ? fmt(tp) : '—') : '', val: fin ? (has ? fmt(tp * d.qty) : '—') : '',
+        noCost: !has, rowStyle: has ? '' : 'background:#FFF5F5', canRemove: !has && isDraft, remove: () => this.setState({ removed: true }) };
+    });
+    tc = Math.round(tc * 100) / 100; tt = Math.round(tt * 100) / 100;
+    const blocked = isDraft && defs.some((d) => d.cost === null);
+    const order = ['draft', 'dispatched', 'received'], idx = order.indexOf(st.status);
+    const steps = ['Draft', 'Dispatched', 'Received'].map((label, i) => ({ label,
+      mark: i < idx || (i === idx && i === 2) ? '✓' : String(i + 1),
+      dot: 'width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font:700 14px Inter,sans-serif;' + (i <= idx ? 'background:#0A4FD1;color:#fff' : 'background:#fff;color:#4A5A7A;border:2px solid #C9D7EE;box-sizing:border-box'),
+      labelStyle: 'font-size:13px;font-weight:' + (i === idx ? '700;color:#0A4FD1' : '600;color:#4A5A7A') }));
+    const act = { draft: ['Dispatch from Nairobi', 'Stock leaves Nairobi on dispatch. Transfer prices are fixed at this point.', 'Ready to dispatch'],
+      dispatched: ['Confirm receipt at Mombasa', 'In transit with Medina transport since 06 Dec 2026, 14:30. Mombasa confirms quantities on arrival.', 'In transit'],
+      received: ['', 'Received at Mombasa 07 Dec 2026, 09:10. Mombasa branch cost for these lines is now the transfer price.', 'Completed'] }[st.status];
+    const labels = { draft: ['Draft', 'background:#F3F4F6;color:#374151'], dispatched: ['Dispatched', 'background:#FEF3C7;color:#92400E'], received: ['Received', 'background:#E6F4EA;color:#1E6B34'] };
+    return {
+      userRole: fin ? 'Inventory Manager · finance view' : 'Warehouse staff view',
+      statusLabel: labels[st.status][0], statusStyle: labels[st.status][1], steps,
+      isFinance: fin, isWarehouse: !fin, isDraft, blocked,
+      sTransfer: S.transferPct + '% transfer markup · from pricing settings', tPct: S.transferPct,
+      hMain: fin ? 'Main unit cost' : '', hTp: fin ? 'Transfer price / unit (+' + S.transferPct + '%)' : '', hVal: fin ? 'Line value at transfer price' : '',
+      lines, totQty: q, totCost: fmt(tc), totCharge: fmt(tt - tc), totTp: fmt(tt),
+      excluded: defs.some((d) => d.cost === null) ? 'Totals exclude Losartan 50 mg until its cost is recorded.' : '',
+      panTp: fmt(transfer(248)), panCost: fmt(248),
+      actionTitle: act[2], actionNote: act[1], actionLabel: act[0], hasAction: st.status !== 'received',
+      actionStyle: blocked ? 'background:#C9D7EE;color:#4A5A7A;border-color:#C9D7EE;cursor:not-allowed' : 'background:#0A4FD1;color:#fff',
+      advance: () => { if (!blocked) this.setState({ status: order[Math.min(idx + 1, 2)] }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

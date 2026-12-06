@@ -38,10 +38,13 @@ pub struct SaleUnit {
     pub base_quantity: i64,
 }
 
-/// A price of the organization's list, in force from `effective_from`.
+/// A price of the organization's list or a branch's own list, in force from
+/// `effective_from`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkuPrice {
     pub id: SkuPriceId,
+    /// The branch whose own list it is on; `None` for the organization list.
+    pub branch_id: Option<BranchId>,
     pub level: PriceLevel,
     pub unit_code: String,
     pub base_quantity: i64,
@@ -51,6 +54,24 @@ pub struct SkuPrice {
     pub price_change_number: i32,
     pub approved_by: UserId,
     pub approved_at: OffsetDateTime,
+}
+
+/// A price in force on one list, with its SKU, for the price lists screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedPrice {
+    pub sku_id: SkuId,
+    pub stock_code: StockCode,
+    pub sku_label: String,
+    pub product_label: String,
+    /// Weighted-average cost per base unit (BD-07); `None` before the first costed receipt.
+    pub average_cost: Option<Decimal>,
+    /// `None` for the organization list.
+    pub branch_id: Option<BranchId>,
+    pub unit_code: String,
+    pub base_quantity: i64,
+    pub price: Decimal,
+    pub effective_from: Date,
+    pub price_change_number: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +104,9 @@ pub struct PriceChange {
     pub id: PriceChangeId,
     pub number: i32,
     pub price_list_id: PriceListId,
+    /// The branch whose own list it changes; `None` for the organization list (BD-44).
+    #[serde(default)]
+    pub branch_id: Option<BranchId>,
     pub sku_id: SkuId,
     pub status: ProposalStatus,
     pub effective_from: Date,
@@ -123,6 +147,8 @@ pub struct NewPriceLine {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewPriceChange {
     pub sku: SkuId,
+    /// A branch's own list, made on first use; `None` for the organization list.
+    pub branch: Option<BranchId>,
     pub effective_from: Date,
     pub reason: String,
     pub lines: Vec<NewPriceLine>,
@@ -148,6 +174,8 @@ pub struct PriceChangeStep {
 pub struct PriceChangeFilter {
     pub status: Option<ProposalStatus>,
     pub sku: Option<SkuId>,
+    /// Only changes to this branch's own list.
+    pub branch: Option<BranchId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -186,18 +214,33 @@ pub trait PriceStore: Send + Sync {
     ) -> impl Future<Output = AppResult<Date>> + Send;
 
     /// The price in force on `day` per level and unit, and those approved to start later.
+    /// Without a branch, the organization list; with one, the branch's own price where it
+    /// has one and the organization price otherwise (BD-44).
     fn prices(
         &self,
         organization: OrganizationId,
         sku: SkuId,
         day: Date,
+        branch: Option<BranchId>,
     ) -> impl Future<Output = AppResult<(Vec<SkuPrice>, Vec<SkuPrice>)>> + Send;
 
-    /// Every price of the SKU, latest effective date first.
+    /// Every price in force on `day` at `level`, on every list, with its SKU and the SKU's
+    /// average cost: the rows the price lists screen is built from. Approved SKUs only.
+    fn listed_prices(
+        &self,
+        organization: OrganizationId,
+        level: PriceLevel,
+        day: Date,
+    ) -> impl Future<Output = AppResult<Vec<ListedPrice>>> + Send;
+
+    /// Every price of one list (the organization's, or `branch`'s own), latest effective
+    /// date first.
+    #[allow(clippy::too_many_arguments)]
     fn price_history(
         &self,
         organization: OrganizationId,
         sku: SkuId,
+        branch: Option<BranchId>,
         level: Option<PriceLevel>,
         unit_code: Option<&str>,
         before: Option<SkuPriceId>,

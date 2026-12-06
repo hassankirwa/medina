@@ -60,7 +60,7 @@ td{font-size:14px;padding:11px 12px;border-bottom:1px solid #EAF0FA;white-space:
 
   <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px">
     <div class="card"><div style="font-size:13px;color:#4A5A7A;font-weight:600">Available (all locations)</div><div style="font-size:26px;font-weight:800;margin-top:4px">238 boxes</div><div style="font-size:12px;color:#4A5A7A">260 on hand · 22 reserved</div></div>
-    <div class="card"><div style="font-size:13px;color:#4A5A7A;font-weight:600">Wholesale price</div><div style="font-size:26px;font-weight:800;margin-top:4px">KES 320.00</div><div style="font-size:12px;color:#1E6B34;font-weight:600">22.5% margin on cost 248.00</div></div>
+    <div class="card"><div style="font-size:13px;color:#4A5A7A;font-weight:600">Wholesale price</div><div style="font-size:26px;font-weight:800;margin-top:4px">KES 320.00</div><sc-if value="{{isFinance}}" hint-placeholder-val="{{ true }}"><div style="font-size:12px;color:#1E6B34;font-weight:600">{{companyMargin}}</div></sc-if><sc-if value="{{isSales}}" hint-placeholder-val="{{ false }}"><div style="font-size:12px;color:#4A5A7A">organization list</div></sc-if></div>
     <div class="card"><div style="font-size:13px;color:#4A5A7A;font-weight:600">Sold last 30 days</div><div style="font-size:26px;font-weight:800;margin-top:4px">184 boxes</div><div style="font-size:12px;color:#4A5A7A">≈ 39 days of cover</div></div>
     <div class="card"><div style="font-size:13px;color:#4A5A7A;font-weight:600">Nearest expiry</div><div style="font-size:26px;font-weight:800;margin-top:4px">Jun 2027</div><div style="font-size:12px;color:#4A5A7A">Batch PN-2406 · pick first (FEFO)</div></div>
   </div>
@@ -80,10 +80,48 @@ td{font-size:14px;padding:11px 12px;border-bottom:1px solid #EAF0FA;white-space:
             <thead><tr><th>Location</th><th style="text-align:right">On hand</th><th style="text-align:right">Reserved</th><th style="text-align:right">Available</th><th style="text-align:right">Reorder at</th><th style="text-align:right">Max</th><th>Status</th></tr></thead>
             <tbody>
               <tr><td>Nairobi warehouse</td><td style="text-align:right">240</td><td style="text-align:right">20</td><td style="text-align:right;font-weight:700">220</td><td style="text-align:right">80</td><td style="text-align:right">400</td><td><span class="chip" style="background:#E6F4EA;color:#1E6B34">Healthy</span></td></tr>
-              <tr><td>Mombasa branch</td><td style="text-align:right">20</td><td style="text-align:right">2</td><td style="text-align:right;font-weight:700">18</td><td style="text-align:right">30</td><td style="text-align:right">80</td><td><span class="chip" style="background:#FEF3C7;color:#92400E">Below reorder · transfer 40</span></td></tr>
+              <tr><td>Mombasa branch</td><td style="text-align:right">20</td><td style="text-align:right">2</td><td style="text-align:right;font-weight:700">18</td><td style="text-align:right">30</td><td style="text-align:right">80</td><td><a href="Transfer.dc.html" class="chip" style="background:#FEF3C7;color:#92400E">Below reorder · transfer 40 →</a></td></tr>
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section class="card">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap"><h2>Prices by branch</h2>
+          <sc-if value="{{isFinance}}" hint-placeholder-val="{{ true }}"><span class="chip" style="background:#fff;border:1px solid #D6E2F5;color:#0D1B4C">{{s2}}</span><span class="chip" style="background:#fff;border:1px solid #D6E2F5;color:#0D1B4C">{{s3}}</span></sc-if>
+          <span style="flex:1"></span><a href="PriceLists.dc.html" style="font-size:14px;font-weight:600">All price lists</a><a href="PriceChange.dc.html" style="font-size:14px;font-weight:600;padding:8px 14px;border:1px solid #0A4FD1;border-radius:10px">Set branch price →</a></div>
+        <sc-if value="{{isFinance}}" hint-placeholder-val="{{ true }}">
+          <div style="overflow-x:auto;border:1px solid #D6E2F5;border-radius:12px">
+            <table style="border-collapse:collapse;width:100%;min-width:860px">
+              <thead><tr><th>Branch</th><th>Price level</th><th style="text-align:right">Branch cost</th><th style="text-align:right">Price</th><th style="text-align:right">Minimum</th><th style="text-align:right">Markup</th><th style="text-align:right">Margin</th><th>Source</th></tr></thead>
+              <tbody>
+                <sc-for list="{{branchRows}}" as="r" hint-placeholder-count="6">
+                  <tr style="{{r.rowStyle}}">
+                    <td style="font-weight:600">{{r.branch}}</td><td>{{r.level}}</td>
+                    <td style="text-align:right">{{r.cost}}<div style="font-size:11px;color:#4A5A7A">{{r.costNote}}</div></td>
+                    <td style="text-align:right;font-weight:700">{{r.price}}</td><td style="text-align:right">{{r.min}}</td>
+                    <td style="text-align:right">{{r.markup}}</td>
+                    <td style="text-align:right"><span class="chip" style="{{r.marginStyle}}">{{r.margin}}</span></td>
+                    <td><span class="chip" style="{{r.srcStyle}}">{{r.src}}</span><div style="font-size:11px;font-weight:600;margin-top:3px;color:#A3161B">{{r.flag}}</div></td>
+                  </tr>
+                </sc-for>
+              </tbody>
+            </table>
+          </div>
+        </sc-if>
+        <sc-if value="{{isSales}}" hint-placeholder-val="{{ false }}">
+          <div style="overflow-x:auto;border:1px solid #D6E2F5;border-radius:12px">
+            <table style="border-collapse:collapse;width:100%">
+              <thead><tr><th>Branch</th><th>Price level</th><th style="text-align:right">Selling price</th><th>Source</th></tr></thead>
+              <tbody>
+                <sc-for list="{{branchRows}}" as="r" hint-placeholder-count="6">
+                  <tr><td style="font-weight:600">{{r.branch}}</td><td>{{r.level}}</td><td style="text-align:right;font-weight:700">{{r.price}}</td><td><span class="chip" style="{{r.srcStyle}}">{{r.src}}</span></td></tr>
+                </sc-for>
+              </tbody>
+            </table>
+          </div>
+        </sc-if>
+        <p style="margin:10px 0 0;font-size:13px;color:#4A5A7A">{{branchFoot}}</p>
       </section>
 
       <section class="card">
@@ -114,8 +152,16 @@ td{font-size:14px;padding:11px 12px;border-bottom:1px solid #EAF0FA;white-space:
 
     <aside style="flex:1 1 340px;min-width:300px;display:flex;flex-direction:column;gap:16px">
       <section class="card">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2>Pricing</h2><a href="PriceChange.dc.html" style="font-size:14px;font-weight:600">Change →</a></div>
-        <div class="kv"><span>Last cost (GRN-00205)</span><b>KES 248.00</b></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><h2>Pricing</h2><a href="PriceLists.dc.html" style="font-size:14px;font-weight:600">Price lists →</a></div>
+        <sc-if value="{{isFinance}}" hint-placeholder-val="{{ true }}">
+          <div class="kv"><span>Main cost (weighted average)</span><b>KES {{mainCost}}</b></div>
+          <div style="background:#F3F7FE;border-radius:12px;padding:12px 14px;margin:8px 0;display:flex;flex-direction:column;gap:6px">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><b style="font-size:14px">Main → branch transfer</b><span class="chip" style="background:#E3EDFD;color:#1A4FB8">calculated</span></div>
+            <div style="display:flex;justify-content:space-between;font-size:14px"><span>{{mainCost}} + {{tPct}}%</span><b>KES {{tp}}</b></div>
+            <div style="font-size:12px;color:#4A5A7A">{{s1}}. Never typed. Becomes the branch cost.</div>
+          </div>
+        </sc-if>
+        <div style="font-size:13px;font-weight:600;margin-top:4px">Organization price list</div>
         <div class="kv"><span>Wholesale (per box)</span><b>KES 320.00</b></div>
         <div class="kv"><span>Retail (per box)</span><b>KES 380.00</b></div>
         <div class="kv"><span>Retail (per strip of 10)</span><b>KES 40.00</b></div>
@@ -147,13 +193,46 @@ td{font-size:14px;padding:11px 12px;border-bottom:1px solid #EAF0FA;white-space:
   <div style="text-align:right;font-size:13px;color:#4A5A7A">Sample data · Screen design</div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1280}}'>
+<script type="text/x-dc" data-dc-script data-props='{"viewAs":{"editor":"enum","options":["finance","sales"],"default":"finance","section":"Preview"},"$preview":{"width":1440,"height":1720}}'>
 class Component extends DCLogic {
   constructor(p){ super(p); this.state = { tab: 0 }; }
   renderVals() {
     const labels = ['Overview','Stock & batches','Pricing','Suppliers','Movements','Audit log'];
     const inS = 'background:#E6F4EA;color:#1E6B34;min-width:48px;text-align:center', outS = 'background:#FDE2E2;color:#A3161B;min-width:48px;text-align:center', moveS = 'background:#E3EDFD;color:#1A4FB8;min-width:48px;text-align:center';
+    // Values read from approved pricing settings
+    const S = { transferPct: 2, minMarkupPct: 10, marginFlagPct: 15 };
+    const fmt = (n) => n.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const transfer = (c) => Math.round(c * (100 + S.transferPct) - 1e-9) / 100;
+    const minPrice = (c) => Math.ceil(c * (100 + S.minMarkupPct) - 1e-6) / 100;
+    const fin = (this.props.viewAs || 'finance') === 'finance';
+    const mainCost = 248, tp = transfer(mainCost);
+    const levels = [['Wholesale per box', 1, 320], ['Retail per box', 1, 380], ['Retail per strip', 10, 40]];
+    const momBranch = { 0: [290, 'PCR-00058'], 2: [27.5, 'PCR-00061'] };
+    const branchRows = [];
+    [['Nairobi warehouse (MAIN)', mainCost, true], ['Mombasa branch (BR-A)', tp, false]].forEach(([branch, boxCost, isMain]) => {
+      levels.forEach(([level, per, orgPrice], i) => {
+        const cost = boxCost / per;
+        const bp = !isMain && momBranch[i] ? momBranch[i] : null;
+        const price = bp ? bp[0] : orgPrice;
+        const min = isMain ? null : minPrice(cost);
+        const mk = (price - cost) / cost * 100, mg = (price - cost) / price * 100;
+        const below = min !== null && price < min, flagged = mg < S.marginFlagPct;
+        branchRows.push({ branch: i === 0 ? branch : '', level, cost: fmt(cost), costNote: i === 0 ? (isMain ? 'main cost' : 'transfer price') : '',
+          price: fmt(price), min: min === null ? '— main' : fmt(min), markup: mk.toFixed(2) + '%', margin: mg.toFixed(2) + '%',
+          marginStyle: below ? 'background:#FDE2E2;color:#A3161B' : flagged ? 'background:#FEF3C7;color:#92400E' : 'background:#E6F4EA;color:#1E6B34',
+          rowStyle: below ? 'background:#FFF5F5' : '', src: bp ? 'Branch price' : 'Organization list',
+          srcStyle: bp ? 'background:#0A4FD1;color:#fff' : 'background:#EEF3FC;color:#1A4FB8',
+          flag: below ? 'Below ' + S.minMarkupPct + '% minimum · override ' + bp[1] : (bp ? bp[1] : '') });
+      });
+    });
     return {
+      isFinance: fin, isSales: !fin, branchRows,
+      mainCost: fmt(mainCost), tp: fmt(tp), tPct: S.transferPct,
+      companyMargin: 'Company margin ' + ((320 - mainCost) / 320 * 100).toFixed(2) + '% on main cost ' + fmt(mainCost),
+      s1: S.transferPct + '% transfer markup · from pricing settings',
+      s2: S.minMarkupPct + '% minimum branch markup · from pricing settings',
+      s3: 'Margin under ' + S.marginFlagPct + '% flagged · from pricing settings',
+      branchFoot: fin ? 'Mombasa has its own wholesale and strip prices; retail per box is inherited from the organization list. Strip cost = box cost ÷ 10.' : 'Cost, markup and margin are visible to finance and approvers only.',
       tabs: labels.map((label, i) => ({ label, pick: () => this.setState({ tab: i }),
         style: 'border:0;cursor:pointer;padding:10px 16px;border-radius:10px;font:600 14px Inter,sans-serif;' + (this.state.tab === i ? 'background:#0A4FD1;color:#fff' : 'background:#fff;color:#0D1B4C;border:1px solid #D6E2F5') })),
       moves: [

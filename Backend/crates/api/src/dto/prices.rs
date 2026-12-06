@@ -4,8 +4,12 @@
 
 use medina_application::ports::names::Names;
 use medina_application::ports::pricing::{PriceChange, PriceChangeLine, SaleUnit, SkuPrice};
-use medina_application::pricing::{LineView, PriceChangeView, PricedLevel, SkuPrices};
-use medina_domain::pricing::{PriceCheck, PriceLevel};
+use medina_application::ports::store::Branch;
+use medina_application::pricing::{
+    LineView, PriceChangeView, PriceListPage, PriceListRow, PricedLevel, SitePrices, SkuPrices,
+};
+use medina_domain::organization::BranchKind;
+use medina_domain::pricing::{PriceCheck, PriceLevel, Seller};
 use medina_domain::shared::amount::Decimal;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -47,22 +51,88 @@ impl From<PriceLevel> for PriceLevelDto {
     }
 }
 
-/// A price against the weighted-average cost of its unit (BD-04). Cost readers only.
+/// Whose costs a price is checked on (BD-44).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SellerDto {
+    /// The organization list, sold at the main warehouse: markup and margin on the company's
+    /// cost; inherited by branches, so it meets the branch minimum.
+    Organization,
+    /// A branch: markup, margin and minimum on the branch cost (the transfer price).
+    Branch,
+}
+
+impl From<Seller> for SellerDto {
+    fn from(s: Seller) -> Self {
+        match s {
+            Seller::Organization => Self::Organization,
+            Seller::Branch => Self::Branch,
+        }
+    }
+}
+
+/// Which list a price comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceSourceDto {
+    /// The organization price list.
+    Organization,
+    /// The branch's own approved price.
+    Branch,
+}
+
+fn source(branch: Option<medina_domain::shared::ids::BranchId>) -> PriceSourceDto {
+    if branch.is_some() {
+        PriceSourceDto::Branch
+    } else {
+        PriceSourceDto::Organization
+    }
+}
+
+/// A site prices are read at.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PriceSiteDto {
+    pub branch_id: Uuid,
+    #[schema(example = "BR-A")]
+    pub code: String,
+    #[schema(example = "Mombasa branch")]
+    pub name: String,
+    /// The main warehouse sells from the organization list only.
+    pub is_main_warehouse: bool,
+}
+
+impl From<&Branch> for PriceSiteDto {
+    fn from(b: &Branch) -> Self {
+        Self {
+            branch_id: b.id.as_uuid(),
+            code: b.code.clone(),
+            name: b.name.clone(),
+            is_main_warehouse: b.kind == BranchKind::MainWarehouse,
+        }
+    }
+}
+
+/// A price against the costs of its unit (BD-04, BD-44). Cost readers only.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PriceFiguresDto {
-    /// Cost of one of the unit: average cost per base unit × base units, 6 places; null
-    /// before the SKU's first costed receipt.
+    /// The seller's cost of one of the unit, 6 places: average cost per base unit × base
+    /// units for the organization list, the branch cost at a branch; null before the SKU's
+    /// first costed receipt.
     #[schema(example = "248.000000")]
     pub unit_cost: Option<String>,
+    /// The branch cost the minimum is applied to: cost × (1 + transfer markup), 6 places;
+    /// null without a cost or approved settings.
+    #[schema(example = "252.960000")]
+    pub branch_cost: Option<String>,
     /// `(price − cost) ÷ cost`, percent.
     #[schema(example = "29.03")]
     pub markup_percent: Option<String>,
     /// Gross margin `(price − cost) ÷ price`, percent.
     #[schema(example = "22.50")]
     pub margin_percent: Option<String>,
-    /// cost × (1 + the minimum markup) up to the cent; null without a cost or approved
-    /// settings.
-    #[schema(example = "272.80")]
+    /// Branch cost × (1 + the branch-selling markup) up to the cent; null without a cost or
+    /// approved settings.
+    #[schema(example = "278.26")]
     pub minimum_price: Option<String>,
     /// Under `minimum_price`; null when it cannot be checked.
     pub below_minimum: Option<bool>,
@@ -74,6 +144,7 @@ impl From<PriceCheck> for PriceFiguresDto {
     fn from(c: PriceCheck) -> Self {
         Self {
             unit_cost: c.unit_cost.map(cost),
+            branch_cost: c.branch_cost.map(cost),
             markup_percent: c.markup_percent.map(money),
             margin_percent: c.margin_percent.map(money),
             minimum_price: c.minimum_price.map(money),
@@ -83,10 +154,13 @@ impl From<PriceCheck> for PriceFiguresDto {
     }
 }
 
-/// A price of the organization's list.
+/// A price of the organization's list or of a branch's own list.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SkuPriceDto {
     pub id: Uuid,
+    pub source: PriceSourceDto,
+    /// The branch whose own price it is; null on the organization list.
+    pub branch_id: Option<Uuid>,
     pub level: PriceLevelDto,
     #[schema(example = "box")]
     pub unit_code: String,
@@ -111,6 +185,8 @@ impl SkuPriceDto {
     pub fn new(p: SkuPrice, figures: Option<PriceCheck>, names: &Names) -> Self {
         Self {
             id: p.id.as_uuid(),
+            source: source(p.branch_id),
+            branch_id: p.branch_id.map(|b| b.as_uuid()),
             level: p.level.into(),
             unit_code: p.unit_code,
             base_quantity: p.base_quantity,
@@ -151,6 +227,9 @@ pub struct SkuPricesDto {
     /// The day read: today at `branch_id`, or at the main warehouse without one.
     pub as_of: String,
     pub branch_id: Option<Uuid>,
+    pub branch: Option<PriceSiteDto>,
+    /// Whose costs `figures` are on: a branch's, or the company's.
+    pub seller: SellerDto,
     /// Weighted-average cost (BD-07); null without `pricing.manage` or `pricing.approve`.
     pub cost: Option<SkuCostDto>,
     /// The approved pricing setting the figures are checked against; null without cost
@@ -175,7 +254,9 @@ impl SkuPricesDto {
             product_id: p.sku.product_id.as_uuid(),
             product_label: p.sku.product_label,
             as_of: p.day.to_string(),
-            branch_id: p.branch.map(|b| b.as_uuid()),
+            branch_id: p.branch.as_ref().map(|b| b.id.as_uuid()),
+            branch: p.branch.as_ref().map(Into::into),
+            seller: p.seller.into(),
             settings_version_id: p.settings.as_ref().map(|s| s.0.id.as_uuid()),
             settings: p.settings.map(|s| s.1.into()),
             units: p
@@ -234,6 +315,10 @@ pub struct PriceLineRequest {
 #[serde(deny_unknown_fields)]
 pub struct PriceChangeRequest {
     pub sku_id: Uuid,
+    /// Set this branch's own prices (a branch, never the main warehouse); leave out for the
+    /// organization list, which every branch without its own price follows (BD-44).
+    #[serde(default)]
+    pub branch_id: Option<Uuid>,
     /// `YYYY-MM-DD`: today or later at every branch, at most 366 days ahead.
     #[schema(example = "2027-01-01")]
     pub effective_from: String,
@@ -277,9 +362,13 @@ pub struct PriceChangeLineDto {
     pub requested_price: String,
     /// As rounded by the setting: what takes effect.
     pub price: String,
-    /// In force today (main warehouse); null when the level and unit have no price.
+    /// In force today where the change applies (the branch, or the main warehouse); null when
+    /// the level and unit have no price.
     pub current_price: Option<String>,
     pub current_effective_from: Option<String>,
+    /// At a branch, whether the current price is its own or the organization's it inherits.
+    pub current_source: Option<PriceSourceDto>,
+    pub current_price_change_number: Option<i32>,
     /// `(price − current) ÷ current`, percent.
     pub change_percent: Option<String>,
     /// The current price against the latest cost ("margin now").
@@ -303,6 +392,8 @@ impl From<LineView> for PriceChangeLineDto {
             price: money(l.price),
             current_price: v.current.as_ref().map(|c| money(c.price)),
             current_effective_from: v.current.as_ref().map(|c| c.effective_from.to_string()),
+            current_source: v.current.as_ref().map(|c| source(c.branch_id)),
+            current_price_change_number: v.current.as_ref().map(|c| c.price_change_number),
             change_percent: v.change_percent.map(money),
             now: v.now.map(Into::into),
             new: v.new.into(),
@@ -318,6 +409,10 @@ pub struct PriceChangeDto {
     /// Per organization, from 1 (PCR-00057).
     pub number: i32,
     pub status: ProposalStatusDto,
+    /// The branch whose own prices it sets; null for the organization list.
+    pub branch: Option<PriceSiteDto>,
+    /// Whose costs the figures are on.
+    pub seller: SellerDto,
     pub sku_id: Uuid,
     pub stock_code: String,
     pub sku_label: String,
@@ -351,7 +446,7 @@ pub struct PriceChangeDto {
     pub settings_version_id: Option<Uuid>,
     /// Send back as `expected_version`.
     pub version: i32,
-    /// Today at the main warehouse: what `current_price` means.
+    /// Today at the branch, or at the main warehouse: what `current_price` means.
     pub as_of: String,
     /// The SKU's cost now.
     pub cost: SkuCostDto,
@@ -369,6 +464,12 @@ impl PriceChangeDto {
             id: c.id.as_uuid(),
             number: c.number,
             status: c.status.into(),
+            seller: if v.branch.is_some() {
+                SellerDto::Branch
+            } else {
+                SellerDto::Organization
+            },
+            branch: v.branch.as_ref().map(Into::into),
             sku_id: v.sku.id.as_uuid(),
             stock_code: v.sku.stock_code.to_string(),
             sku_label: v.sku.display_label,
@@ -411,6 +512,8 @@ pub struct PriceChangeSummaryDto {
     pub id: Uuid,
     pub number: i32,
     pub status: ProposalStatusDto,
+    /// The branch whose own prices it sets; null for the organization list.
+    pub branch: Option<PriceSiteDto>,
     pub sku_id: Uuid,
     pub stock_code: String,
     pub sku_label: String,
@@ -434,12 +537,14 @@ impl PriceChangeSummaryDto {
     pub fn new(
         c: PriceChange,
         sku: &medina_application::ports::pricing::PricedSku,
+        branch: Option<&Branch>,
         names: &Names,
     ) -> Self {
         Self {
             id: c.id.as_uuid(),
             number: c.number,
             status: c.status.into(),
+            branch: branch.map(Into::into),
             sku_id: c.sku_id.as_uuid(),
             stock_code: sku.stock_code.to_string(),
             sku_label: sku.display_label.clone(),
@@ -467,4 +572,131 @@ pub struct PriceChangePage {
     /// force.
     #[schema(example = "2026-12-06")]
     pub as_of: String,
+}
+
+// ---------------------------------------------------------------------------------------
+// Prices by branch (BD-44)
+// ---------------------------------------------------------------------------------------
+
+/// What one site sells a SKU at today.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct SitePricesDto {
+    pub branch: PriceSiteDto,
+    /// Today at the site.
+    pub as_of: String,
+    /// Whose costs `figures` are on.
+    pub seller: SellerDto,
+    /// Per level and unit: the branch's own price where it has one, else the organization's.
+    pub prices: Vec<SkuPriceDto>,
+}
+
+impl SitePricesDto {
+    pub fn new(s: SitePrices, names: &Names) -> Self {
+        Self {
+            branch: (&s.branch).into(),
+            as_of: s.day.to_string(),
+            seller: s.seller.into(),
+            prices: s
+                .prices
+                .into_iter()
+                .map(|p| SkuPriceDto::new(p.price, p.check, names))
+                .collect(),
+        }
+    }
+}
+
+/// A SKU's selling prices at every site, main warehouse first.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct BranchPricesDto {
+    pub sku_id: Uuid,
+    pub stock_code: String,
+    pub sku_label: String,
+    pub product_label: String,
+    /// Weighted-average cost (BD-07); null without `pricing.manage` or `pricing.approve`.
+    pub cost: Option<SkuCostDto>,
+    pub sites: Vec<SitePricesDto>,
+}
+
+/// One row of the price lists screen: what one site sells one SKU's unit at.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PriceListRowDto {
+    pub sku_id: Uuid,
+    pub stock_code: String,
+    pub sku_label: String,
+    pub product_label: String,
+    pub branch: PriceSiteDto,
+    pub unit_code: String,
+    pub base_quantity: i64,
+    /// What the site sells at: its own price, else the organization's.
+    pub price: String,
+    pub source: PriceSourceDto,
+    pub effective_from: String,
+    pub price_change_number: i32,
+    /// The organization list's price for the level and unit, when it has one.
+    pub organization_price: Option<String>,
+    /// Null without `pricing.manage` or `pricing.approve`.
+    pub figures: Option<PriceFiguresDto>,
+}
+
+impl From<PriceListRow> for PriceListRowDto {
+    fn from(r: PriceListRow) -> Self {
+        Self {
+            sku_id: r.listed.sku_id.as_uuid(),
+            stock_code: r.listed.stock_code.to_string(),
+            sku_label: r.listed.sku_label,
+            product_label: r.listed.product_label,
+            branch: (&r.branch).into(),
+            unit_code: r.listed.unit_code,
+            base_quantity: r.listed.base_quantity,
+            price: money(r.listed.price),
+            source: source(r.listed.branch_id),
+            effective_from: r.listed.effective_from.to_string(),
+            price_change_number: r.listed.price_change_number,
+            organization_price: r.organization_price.map(money),
+            figures: r.check.map(Into::into),
+        }
+    }
+}
+
+/// Rows in scope before the filters `branch_only`, `below_minimum` and `margin_flagged`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PriceListCountsDto {
+    pub branch_prices: usize,
+    /// Null without cost access.
+    pub below_minimum: Option<usize>,
+    pub margin_flagged: Option<usize>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PriceListPageDto {
+    pub level: PriceLevelDto,
+    /// Today at the main warehouse: the prices in force on it.
+    pub as_of: String,
+    /// The approved pricing setting the figures use; null without cost access or before one
+    /// is approved.
+    pub settings: Option<PricingValuesDto>,
+    pub items: Vec<PriceListRowDto>,
+    /// Rows after the filters, over every page.
+    pub total: usize,
+    /// Pass as `offset` for the next page; null on the last.
+    pub next_offset: Option<u32>,
+    pub counts: PriceListCountsDto,
+}
+
+impl From<PriceListPage> for PriceListPageDto {
+    fn from(p: PriceListPage) -> Self {
+        Self {
+            level: p.level.into(),
+            as_of: p.day.to_string(),
+            settings: p.settings.map(|s| s.1.into()),
+            items: p.rows.into_iter().map(Into::into).collect(),
+            total: p.total,
+            next_offset: p.next_offset,
+            counts: PriceListCountsDto {
+                branch_prices: p.counts.branch_prices,
+                below_minimum: p.counts.below_minimum,
+                margin_flagged: p.counts.margin_flagged,
+            },
+        }
+    }
 }

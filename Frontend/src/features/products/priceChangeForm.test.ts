@@ -12,6 +12,7 @@ const SETTINGS = {
 
 const price = (level: "wholesale" | "retail", unit: string, p: string, base: number) => ({
   id: `${level}-${unit}`,
+  source: "organization" as const,
   level,
   unit_code: unit,
   base_quantity: base,
@@ -31,6 +32,7 @@ const PRICES: SkuPrices = {
   stock_code: "SKU-000101",
   product_id: "p",
   product_label: "Paracetamol",
+  seller: "organization",
   units: [
     { unit_code: "strip", unit_name: "strip", base_quantity: 10 },
     { unit_code: "box", unit_name: "box", base_quantity: 100 },

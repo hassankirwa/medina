@@ -11635,6 +11635,7 @@
         "required": [
           "level",
           "as_of",
+          "sites",
           "items",
           "total",
           "counts"
@@ -11676,6 +11677,13 @@
               }
             ]
           },
+          "sites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceSiteDto"
+            },
+            "description": "Every site you read prices at, main warehouse first: the branch choices."
+          },
           "total": {
             "type": "integer",
             "description": "Rows after the filters, over every page.",
@@ -11688,6 +11696,7 @@
         "description": "One row of the price lists screen: what one site sells one SKU's unit at.",
         "required": [
           "sku_id",
+          "product_id",
           "stock_code",
           "sku_label",
           "product_label",
@@ -11735,6 +11744,10 @@
           "price_change_number": {
             "type": "integer",
             "format": "int32"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
           },
           "product_label": {
             "type": "string"

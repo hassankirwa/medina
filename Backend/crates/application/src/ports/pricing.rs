@@ -60,6 +60,7 @@ pub struct SkuPrice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedPrice {
     pub sku_id: SkuId,
+    pub product_id: ProductId,
     pub stock_code: StockCode,
     pub sku_label: String,
     pub product_label: String,

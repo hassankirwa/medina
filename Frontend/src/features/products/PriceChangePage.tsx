@@ -1,5 +1,6 @@
 //! Price change request (PriceChange design, screen 5). A new request starts
-//! from a product (/products/p/:productId/price-change/new?sku=); a request
+//! from a product (/products/p/:productId/price-change/new?sku=&branch=) for the
+//! organization list or one branch's own list (BD-44); a request
 //! lives at /products/price-changes/:id with its prices against today's price
 //! and cost, who is affected, the approval timeline, the approver's decision
 //! (four eyes, BD-42) with the below-minimum override, and the price history.
@@ -29,6 +30,7 @@ import {
   type PriceRow,
 } from "./priceChangeForm";
 import {
+  useBranchPrices,
   useCreatePriceChange,
   usePriceChange,
   useSkuPriceHistory,
@@ -38,6 +40,8 @@ import {
   type PriceChange,
   type PriceChangeLine,
   type PriceLevel,
+  type PriceSite,
+  type PriceSource,
   type PricingValues,
   type ProposalStep,
   type SkuCost,
@@ -51,7 +55,7 @@ import {
   priceChangeNumber,
   usePricingAccess,
 } from "./pricingLabels";
-import { formatMoney, formatPercent } from "./pricingMath";
+import { checkPrice, formatMoney, formatPercent, type Seller } from "./pricingMath";
 import { Loading, NoAccess, PhasePlaceholder, ProductsShell } from "./ProductsShell";
 import { formatDate, localToday } from "./stockLabels";
 
@@ -59,7 +63,15 @@ const CRUMB_PRICES = { label: "Price lists", to: "/products/price-lists" };
 
 // ---------------------------------------------------------------- new request
 
-export function NewPriceChangePage({ productId, sku }: { productId: string; sku?: string }) {
+export function NewPriceChangePage({
+  productId,
+  sku,
+  branch,
+}: {
+  productId: string;
+  sku?: string;
+  branch?: string;
+}) {
   const access = usePricingAccess();
   const product = useRecord<Product>("products", productId);
   const skus = useAllRecords<Sku>("skus", { parent_id: productId }, access.manage);
@@ -104,16 +116,57 @@ export function NewPriceChangePage({ productId, sku }: { productId: string; sku?
             note="Prices belong to an approved SKU. Approve one in the catalogue first."
           />
         ) : (
-          <NewRequest key={chosen.id} product={product.data} sku={chosen} skus={approved} />
+          <NewRequest
+            key={`${chosen.id}:${branch ?? ""}`}
+            product={product.data}
+            sku={chosen}
+            skus={approved}
+            branch={branch}
+          />
         )}
       </div>
     </ProductsShell>
   );
 }
 
-function NewRequest({ product, sku, skus }: { product: Product; sku: Sku; skus: Sku[] }) {
+/** Where a request applies: the organization list, or one branch's own list. */
+function scopeLabel(branch: PriceSite | null | undefined): string {
+  return branch ? `${branch.name} only` : "Organization list · every branch without its own price";
+}
+
+/** "branch price" or "organization list": where today's price comes from. */
+function SourceNote({ source }: { source: PriceSource | null | undefined }) {
+  if (!source) return null;
+  return (
+    <span
+      className={clsx(
+        "block text-xs",
+        source === "branch" ? "font-semibold text-brand-700" : "text-ink-subtle",
+      )}
+    >
+      {source === "branch" ? "branch price" : "organization list"}
+    </span>
+  );
+}
+
+function NewRequest({
+  product,
+  sku,
+  skus,
+  branch,
+}: {
+  product: Product;
+  sku: Sku;
+  skus: Sku[];
+  branch?: string;
+}) {
   const navigate = useNavigate();
-  const prices = useSkuPrices(sku.id);
+  const sites = useBranchPrices(sku.id);
+  // Only a branch has a list of its own; the main warehouse sells from the organization's.
+  const branches = (sites.data?.sites ?? []).filter((s) => !s.branch.is_main_warehouse);
+  const site = branches.find((s) => s.branch.branch_id === branch)?.branch ?? null;
+  const branchId = site?.branch_id ?? null;
+  const prices = useSkuPrices(sku.id, branchId);
   // The server's date (branch time zone) decides "today", never the browser's clock.
   const today = prices.data?.as_of ?? localToday();
   const [form, setForm] = useState<PriceChangeForm>(() => emptyForm(today));
@@ -123,11 +176,19 @@ function NewRequest({ product, sku, skus }: { product: Product; sku: Sku; skus: 
   const createKey = useIdempotencyKey();
   const submitKey = useIdempotencyKey();
 
-  if (prices.isPending) return <Loading />;
+  if (prices.isPending || (branch && sites.isPending)) return <Loading />;
   if (prices.error) return <ErrorNotice error={prices.error} />;
   const rows = priceRows(prices.data);
   const settings = prices.data.settings ?? null;
   const pending = create.isPending || submit.isPending;
+  const seller: Seller = site ? "branch" : "organization";
+  const go = (search: { sku?: string; branch?: string }) =>
+    void navigate({
+      to: "/products/p/$productId/price-change/new",
+      params: { productId: product.id },
+      search,
+      replace: true,
+    });
 
   const send = (andSubmit: boolean) => {
     const found = validate(form, rows, today);
@@ -139,6 +200,7 @@ function NewRequest({ product, sku, skus }: { product: Product; sku: Sku; skus: 
         key: createKey.key(),
         body: {
           sku_id: sku.id,
+          branch_id: branchId,
           effective_from: form.effective_from,
           reason: form.reason.trim(),
           lines,
@@ -176,24 +238,40 @@ function NewRequest({ product, sku, skus }: { product: Product; sku: Sku; skus: 
     <>
       <p className="-mt-3">
         <span className="font-semibold text-ink">{product.display_label}</span> ·{" "}
-        {prices.data.stock_code} · all branches
+        {prices.data.stock_code} · {scopeLabel(site)}
       </p>
-      {skus.length > 1 && (
+      <div className="flex flex-col gap-3 sm:flex-row">
+        {skus.length > 1 && (
+          <SelectField
+            label="SKU"
+            className="sm:max-w-md sm:flex-1"
+            value={sku.id}
+            options={skus.map((s) => ({
+              value: s.id,
+              label: `${s.stock_code} · ${s.presentation}`,
+            }))}
+            onChange={(v) => go({ sku: v, branch: branchId ?? undefined })}
+          />
+        )}
         <SelectField
-          label="SKU"
-          className="sm:max-w-md"
-          value={sku.id}
-          options={skus.map((s) => ({ value: s.id, label: `${s.stock_code} · ${s.presentation}` }))}
-          onChange={(v) =>
-            void navigate({
-              to: "/products/p/$productId/price-change/new",
-              params: { productId: product.id },
-              search: { sku: v },
-              replace: true,
-            })
-          }
+          label="Price list"
+          className="sm:max-w-md sm:flex-1"
+          value={branchId ?? ""}
+          options={[
+            { value: "", label: "Organization list (every branch)" },
+            ...branches.map((s) => ({
+              value: s.branch.branch_id,
+              label: `${s.branch.name} only (branch price)`,
+            })),
+          ]}
+          onChange={(v) => go({ sku: sku.id, branch: v || undefined })}
         />
-      )}
+      </div>
+      <p className="-mt-2 text-sm text-ink-subtle">
+        {site
+          ? `A branch price applies at ${site.name} only and replaces the organization price there. Its minimum is on the branch cost: average cost plus the transfer markup.`
+          : "The organization list applies at the main warehouse and at every branch without its own price. Each price must still meet the branch minimum."}
+      </p>
       {!settings && <SettingsMissing />}
       {rows.length === 0 ? (
         <PhasePlaceholder
@@ -212,6 +290,8 @@ function NewRequest({ product, sku, skus }: { product: Product; sku: Sku; skus: 
             averageCost={prices.data.cost?.average_cost ?? null}
             showCost={prices.data.cost != null}
             today={today}
+            seller={seller}
+            where={site?.name ?? null}
           />
           <ErrorNotice
             error={create.error?.code === "VALIDATION_FAILED" ? null : create.error}
@@ -383,6 +463,8 @@ function PriceEditor({
   averageCost,
   showCost,
   today,
+  seller = "organization",
+  where = null,
 }: {
   rows: PriceRow[];
   form: PriceChangeForm;
@@ -392,6 +474,9 @@ function PriceEditor({
   averageCost: string | null;
   showCost: boolean;
   today: string;
+  seller?: Seller;
+  /** The branch whose own list this changes; null for the organization list. */
+  where?: string | null;
 }) {
   return (
     <div className="flex flex-col gap-5">
@@ -400,7 +485,11 @@ function PriceEditor({
         <ul aria-label="Prices" className="flex flex-col gap-2 sm:gap-0 sm:divide-y sm:divide-line">
           {rows.map((r) => {
             const typed = form.prices[r.key] ?? "";
-            const p = previewRow(r, typed, settings, averageCost);
+            const p = previewRow(r, typed, settings, averageCost, seller);
+            // The minimum depends on the cost only, not on the price typed.
+            const floor = showCost
+              ? checkPrice("0", averageCost, r.base_quantity, settings, seller)
+              : null;
             const below = p.figures?.below_minimum;
             const error = errors[r.key];
             const id = `price-${r.key.replace(":", "-")}`;
@@ -419,8 +508,17 @@ function PriceEditor({
                       {r.base_quantity} × base unit
                     </span>
                   )}
+                  {floor?.branch_cost && (
+                    <span className="block text-xs font-normal text-ink-subtle">
+                      branch cost {formatMoney(floor.branch_cost)} · minimum{" "}
+                      {formatMoney(floor.minimum_price)}
+                    </span>
+                  )}
                 </label>
-                <Cell label="Current">{r.current ? formatMoney(r.current) : "No price"}</Cell>
+                <Cell label="Current">
+                  {r.current ? formatMoney(r.current) : "No price"}
+                  <SourceNote source={r.source} />
+                </Cell>
                 <div className="flex flex-col gap-1 sm:items-end">
                   <input
                     id={id}
@@ -488,7 +586,11 @@ function PriceEditor({
         <Field
           label="Effective from"
           error={errors.effective_from}
-          hint="Today or later, at every branch."
+          hint={
+            where
+              ? `Today or later, at ${where} only.`
+              : "Today or later, at every branch without its own price."
+          }
         >
           {(p) => (
             <input
@@ -547,7 +649,10 @@ function LineRow({ line: l, showCost }: { line: PriceChangeLine; showCost: boole
       )}
     >
       <span className="font-semibold text-ink">{levelUnit(l.level, l.unit_code)}</span>
-      <Cell label="Current">{l.current_price ? formatMoney(l.current_price) : "No price"}</Cell>
+      <Cell label="Current">
+        {l.current_price ? formatMoney(l.current_price) : "No price"}
+        <SourceNote source={l.current_source} />
+      </Cell>
       <Cell label="New">
         <span className="font-bold text-ink">{formatMoney(l.price)}</span>
         {l.requested_price !== l.price && (
@@ -637,7 +742,7 @@ function Request({ change: c }: { change: PriceChange }) {
           >
             {c.product_label}
           </Link>{" "}
-          · {c.stock_code} · Effective {formatDate(c.effective_from)} · all branches
+          · {c.stock_code} · Effective {formatDate(c.effective_from)} · {scopeLabel(c.branch)}
         </p>
       </header>
 
@@ -673,7 +778,7 @@ function Request({ change: c }: { change: PriceChange }) {
 }
 
 function EditRequest({ change: c, onDone }: { change: PriceChange; onDone: () => void }) {
-  const prices = useSkuPrices(c.sku_id);
+  const prices = useSkuPrices(c.sku_id, c.branch?.branch_id ?? null);
   const update = useUpdatePriceChange(c.id);
   const today = prices.data?.as_of ?? c.as_of;
   const [form, setForm] = useState<PriceChangeForm>(() => formFromChange(c));
@@ -692,6 +797,7 @@ function EditRequest({ change: c, onDone }: { change: PriceChange; onDone: () =>
         unit_name: l.unit_code,
         base_quantity: l.base_quantity,
         current: l.current_price ?? null,
+        source: l.current_source ?? null,
       });
 
   const save = () => {
@@ -727,6 +833,8 @@ function EditRequest({ change: c, onDone }: { change: PriceChange; onDone: () =>
         averageCost={prices.data.cost?.average_cost ?? null}
         showCost={prices.data.cost != null}
         today={today}
+        seller={c.seller}
+        where={c.branch?.name ?? null}
       />
       <ErrorNotice
         error={update.error?.code === "VALIDATION_FAILED" ? null : update.error}
@@ -820,7 +928,23 @@ function WhoIsAffected({ change: c }: { change: PriceChange }) {
         ? `Moves to the new prices on ${formatDate(c.effective_from)}, once approved`
         : "No change";
   const rows: Array<[string, string, ReactNode]> = [
-    ["Every branch", "Organization price list", moves],
+    ...(c.branch
+      ? ([
+          [c.branch.name, "Its own branch price, else the organization price", moves],
+          ["Other branches and the main warehouse", "Unchanged", "No change"],
+        ] as Array<[string, string, ReactNode]>)
+      : ([
+          [
+            "Main warehouse and branches on the organization list",
+            "Organization price list",
+            moves,
+          ],
+          [
+            "Branches with their own price",
+            "Their branch price",
+            "No change: a branch price stays until it is changed",
+          ],
+        ] as Array<[string, string, ReactNode]>)),
     [
       "Customer price agreements",
       "—",
@@ -1016,7 +1140,8 @@ function Decision({ change: c }: { change: PriceChange }) {
           <p className="flex items-start gap-2 font-semibold">
             <AlertTriangle aria-hidden className="mt-0.5 size-4 shrink-0" />
             {belowLines.length === 1 ? "A price is" : `${belowLines.length} prices are`} under the
-            minimum {c.settings ? `${c.settings.min_markup_branch_selling}% ` : ""}markup on cost
+            branch minimum{" "}
+            {c.settings ? `(${c.settings.min_markup_branch_selling}% on the branch cost)` : ""}
             {belowLines.some((l) => l.new.below_minimum == null) ? ", or can't be checked" : ""}.
           </p>
           <ul className="ml-6 list-disc">
@@ -1109,6 +1234,7 @@ function PriceHistory({ change: c }: { change: PriceChange }) {
   const [chosen, setChosen] = useState(options[0]?.value ?? "");
   const line = c.lines.find((l) => rowKey(l.level, l.unit_code) === chosen) ?? c.lines[0];
   const history = useSkuPriceHistory(c.sku_id, {
+    branch_id: c.branch?.branch_id,
     level: line?.level,
     unit_code: line?.unit_code,
     limit: 10,

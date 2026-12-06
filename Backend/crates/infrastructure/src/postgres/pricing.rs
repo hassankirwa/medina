@@ -605,7 +605,7 @@ impl PriceStore for PgDirectory {
     ) -> AppResult<Vec<ListedPrice>> {
         sqlx::query(
             "SELECT DISTINCT ON (k.stock_code, p.price_list_id, p.unit_code)
-                    p.sku_id, k.stock_code, k.display_label AS sku_label,
+                    p.sku_id, k.product_id, k.stock_code, k.display_label AS sku_label,
                     d.display_label AS product_label, sc.average_cost::text AS average_cost,
                     l.branch_id, p.unit_code, p.base_quantity, p.price::text AS price,
                     p.effective_from, c.number AS change_number
@@ -634,6 +634,7 @@ impl PriceStore for PgDirectory {
             let branch: Option<Uuid> = row.try_get("branch_id").map_err(db)?;
             Ok(ListedPrice {
                 sku_id: SkuId::from_uuid(row.try_get("sku_id").map_err(db)?),
+                product_id: ProductId::from_uuid(row.try_get("product_id").map_err(db)?),
                 stock_code: u64::try_from(code)
                     .map_err(AppError::internal)
                     .and_then(|n| StockCode::from_sequence(n).map_err(AppError::internal))?,

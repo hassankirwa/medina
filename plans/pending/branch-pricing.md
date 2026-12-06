@@ -241,7 +241,7 @@ Checkpoint: PR 3 (backend 3.1–3.3) and PR 4 (web 3.4), or one PR if review siz
 ## Progress
 | Phase | Status |
 | --- | --- |
-| 0 Ground work | not started (awaiting approval) |
-| 1 Branch prices | not started |
+| 0 Ground work | done (BD-44, BD-45, ADR 0014, designs copied in) |
+| 1 Branch prices | done: backend (6e22e56) and web app; gates `./scripts/check.sh`, `npm run check`, mock e2e green. Added during build: `sites` and `product_id` on `GET /price-lists` (finance may not see every branch through the branch listing; rows link to the product) |
 | 2 Import/export | not started |
 | 3 Transfers | not started |

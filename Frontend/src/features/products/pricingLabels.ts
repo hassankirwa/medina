@@ -62,10 +62,17 @@ export function isChangeTab(v: unknown): v is ChangeTab {
   return CHANGE_TABS.some((t) => t.tab === v);
 }
 
-/** /products/price-lists?status=&q= (status defaults to awaiting approval). */
+/**
+ * /products/price-lists?status=&branch=&level=&own=&below=&flagged= (status defaults to
+ * awaiting approval, level to wholesale, branch to every site you read).
+ */
 export interface PriceListsSearch {
   status?: ChangeTab;
-  q?: string;
+  branch?: string;
+  level?: PriceLevel;
+  own?: boolean;
+  below?: boolean;
+  flagged?: boolean;
 }
 
 /** PCR-00057. */

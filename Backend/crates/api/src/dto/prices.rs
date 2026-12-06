@@ -621,6 +621,7 @@ pub struct BranchPricesDto {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PriceListRowDto {
     pub sku_id: Uuid,
+    pub product_id: Uuid,
     pub stock_code: String,
     pub sku_label: String,
     pub product_label: String,
@@ -642,6 +643,7 @@ impl From<PriceListRow> for PriceListRowDto {
     fn from(r: PriceListRow) -> Self {
         Self {
             sku_id: r.listed.sku_id.as_uuid(),
+            product_id: r.listed.product_id.as_uuid(),
             stock_code: r.listed.stock_code.to_string(),
             sku_label: r.listed.sku_label,
             product_label: r.listed.product_label,
@@ -672,6 +674,8 @@ pub struct PriceListPageDto {
     pub level: PriceLevelDto,
     /// Today at the main warehouse: the prices in force on it.
     pub as_of: String,
+    /// Every site you read prices at, main warehouse first: the branch choices.
+    pub sites: Vec<PriceSiteDto>,
     /// The approved pricing setting the figures use; null without cost access or before one
     /// is approved.
     pub settings: Option<PricingValuesDto>,
@@ -688,6 +692,7 @@ impl From<PriceListPage> for PriceListPageDto {
         Self {
             level: p.level.into(),
             as_of: p.day.to_string(),
+            sites: p.sites.iter().map(Into::into).collect(),
             settings: p.settings.map(|s| s.1.into()),
             items: p.rows.into_iter().map(Into::into).collect(),
             total: p.total,

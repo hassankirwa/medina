@@ -705,8 +705,9 @@ export interface paths {
     get: operations["list_price_changes"];
     put?: never;
     /**
-     * Drafts a price change for one SKU: one or more prices (level and sale unit), an effective
-     *     date and a reason. Prices are rounded by the approved pricing setting. Requires
+     * Drafts a price change for one SKU on the organization list or, with `branch_id`, on a
+     *     branch's own list: one or more prices (level and sale unit), an effective date and a
+     *     reason. Prices are rounded by the approved pricing setting. Requires
      *     `pricing.manage` and an `Idempotency-Key`.
      */
     post: operations["create_price_change"];
@@ -754,11 +755,34 @@ export interface paths {
      * Submits, approves, rejects or withdraws a price change at `expected_version`, under a
      *     lock. Submit and withdraw need `pricing.manage`; approve and reject `pricing.approve`,
      *     never by whoever drafted, edited or submitted it. Approving checks each price against the
-     *     approved setting and the cost at that moment: one under cost × (1 + minimum markup), or
-     *     with no cost, needs `override_below_minimum` and a `comment`. A reject needs a `comment`.
+     *     approved setting and the cost at that moment: one under the branch minimum (branch cost ×
+     *     (1 + branch-selling markup); an organization price meets it too), or with no cost, needs
+     *     `override_below_minimum` and a `comment`. A reject needs a `comment`.
      *     Requires an `Idempotency-Key`. Approved prices take effect on `effective_from`.
      */
     post: operations["step_price_change"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/price-lists": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The price lists screen: at each site, what each priced SKU and unit sells at at one level
+     *     today, from the branch's own list or the organization's, with counts for the filters.
+     *     Requires `pricing.manage`, `pricing.approve` or `pricing.quote`; figures and the cost
+     *     filters need `pricing.manage` or `pricing.approve`.
+     */
+    get: operations["list_price_list_rows"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -1037,6 +1061,29 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/skus/{sku_id}/branch-prices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A SKU's selling prices at every active site, main warehouse first: each branch's own
+     *     price where it has one, else the organization's (BD-44). Requires `pricing.manage`,
+     *     `pricing.approve` or `pricing.quote` (a quoter sees the sites they quote at). Figures
+     *     need `pricing.manage` or `pricing.approve`: the main warehouse's on the company's cost,
+     *     a branch's on its branch cost.
+     */
+    get: operations["get_sku_branch_prices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/skus/{sku_id}/cost": {
     parameters: {
       query?: never;
@@ -1107,8 +1154,9 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A SKU's selling prices in force today per level and sale unit, those approved to start
-     *     later, and its sale units. Requires `pricing.manage`, `pricing.approve` or
+     * A SKU's selling prices in force today per level and sale unit (at `branch_id`, its own
+     *     price where it has one, else the organization's; each price says which), those approved
+     *     to start later, and its sale units. Requires `pricing.manage`, `pricing.approve` or
      *     `pricing.quote`. Cost, markup, margin, minimum and flags need `pricing.manage` or
      *     `pricing.approve` (BD-43) and are null otherwise.
      */
@@ -1787,6 +1835,16 @@ export interface components {
     };
     /** @enum {string} */
     BranchKindDto: "main_warehouse" | "branch";
+    /** @description A SKU's selling prices at every site, main warehouse first. */
+    BranchPricesDto: {
+      cost?: components["schemas"]["SkuCostDto"] | null;
+      product_label: string;
+      sites: components["schemas"]["SitePricesDto"][];
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      stock_code: string;
+    };
     /** @description One SKU at one branch. */
     BranchStockDto: {
       /** @example MAIN */
@@ -2983,12 +3041,13 @@ export interface components {
       source_type: string;
     };
     PriceChangeDto: {
-      /** @description Today at the main warehouse: what `current_price` means. */
+      /** @description Today at the branch, or at the main warehouse: what `current_price` means. */
       as_of: string;
       /** @description Average cost per base unit the approval checked against. */
       average_cost_at_decision?: string | null;
       /** @description The approver approved a price under the minimum markup (or without a cost). */
       below_minimum_overridden: boolean;
+      branch?: components["schemas"]["PriceSiteDto"] | null;
       /** @description The SKU's cost now. */
       cost: components["schemas"]["SkuCostDto"];
       /** Format: date-time */
@@ -3020,6 +3079,8 @@ export interface components {
       product_id: string;
       product_label: string;
       reason: string;
+      /** @description Whose costs the figures are on. */
+      seller: components["schemas"]["SellerDto"];
       settings?: components["schemas"]["PricingValuesDto"] | null;
       /**
        * Format: uuid
@@ -3057,8 +3118,14 @@ export interface components {
       /** @description `(price − current) ÷ current`, percent. */
       change_percent?: string | null;
       current_effective_from?: string | null;
-      /** @description In force today (main warehouse); null when the level and unit have no price. */
+      /**
+       * @description In force today where the change applies (the branch, or the main warehouse); null when
+       *     the level and unit have no price.
+       */
       current_price?: string | null;
+      /** Format: int32 */
+      current_price_change_number?: number | null;
+      current_source?: components["schemas"]["PriceSourceDto"] | null;
       level: components["schemas"]["PriceLevelDto"];
       /** Format: int32 */
       line_no: number;
@@ -3093,6 +3160,12 @@ export interface components {
     };
     PriceChangeRequest: {
       /**
+       * Format: uuid
+       * @description Set this branch's own prices (a branch, never the main warehouse); leave out for the
+       *     organization list, which every branch without its own price follows (BD-44).
+       */
+      branch_id?: string | null;
+      /**
        * @description `YYYY-MM-DD`: today or later at every branch, at most 366 days ahead.
        * @example 2027-01-01
        */
@@ -3121,6 +3194,7 @@ export interface components {
     /** @description A change request in a list. */
     PriceChangeSummaryDto: {
       below_minimum_overridden: boolean;
+      branch?: components["schemas"]["PriceSiteDto"] | null;
       /** Format: date-time */
       created_at: string;
       created_by_name: string;
@@ -3145,10 +3219,16 @@ export interface components {
       /** Format: int32 */
       version: number;
     };
-    /** @description A price against the weighted-average cost of its unit (BD-04). Cost readers only. */
+    /** @description A price against the costs of its unit (BD-04, BD-44). Cost readers only. */
     PriceFiguresDto: {
       /** @description Under `minimum_price`; null when it cannot be checked. */
       below_minimum?: boolean | null;
+      /**
+       * @description The branch cost the minimum is applied to: cost × (1 + transfer markup), 6 places;
+       *     null without a cost or approved settings.
+       * @example 252.960000
+       */
+      branch_cost?: string | null;
       /** @description The margin is under the setting's `margin_flag_below` (shown, never refused). */
       margin_flagged?: boolean | null;
       /**
@@ -3162,14 +3242,15 @@ export interface components {
        */
       markup_percent?: string | null;
       /**
-       * @description cost × (1 + the minimum markup) up to the cent; null without a cost or approved
-       *     settings.
-       * @example 272.80
+       * @description Branch cost × (1 + the branch-selling markup) up to the cent; null without a cost or
+       *     approved settings.
+       * @example 278.26
        */
       minimum_price?: string | null;
       /**
-       * @description Cost of one of the unit: average cost per base unit × base units, 6 places; null
-       *     before the SKU's first costed receipt.
+       * @description The seller's cost of one of the unit, 6 places: average cost per base unit × base
+       *     units for the organization list, the branch cost at a branch; null before the SKU's
+       *     first costed receipt.
        * @example 248.000000
        */
       unit_cost?: string | null;
@@ -3190,8 +3271,71 @@ export interface components {
        */
       unit_code: string;
     };
+    /** @description Rows in scope before the filters `branch_only`, `below_minimum` and `margin_flagged`. */
+    PriceListCountsDto: {
+      /** @description Null without cost access. */
+      below_minimum?: number | null;
+      branch_prices: number;
+      margin_flagged?: number | null;
+    };
+    PriceListPageDto: {
+      /** @description Today at the main warehouse: the prices in force on it. */
+      as_of: string;
+      counts: components["schemas"]["PriceListCountsDto"];
+      items: components["schemas"]["PriceListRowDto"][];
+      level: components["schemas"]["PriceLevelDto"];
+      /**
+       * Format: int32
+       * @description Pass as `offset` for the next page; null on the last.
+       */
+      next_offset?: number | null;
+      settings?: components["schemas"]["PricingValuesDto"] | null;
+      /** @description Every site you read prices at, main warehouse first: the branch choices. */
+      sites: components["schemas"]["PriceSiteDto"][];
+      /** @description Rows after the filters, over every page. */
+      total: number;
+    };
+    /** @description One row of the price lists screen: what one site sells one SKU's unit at. */
+    PriceListRowDto: {
+      /** Format: int64 */
+      base_quantity: number;
+      branch: components["schemas"]["PriceSiteDto"];
+      effective_from: string;
+      figures?: components["schemas"]["PriceFiguresDto"] | null;
+      /** @description The organization list's price for the level and unit, when it has one. */
+      organization_price?: string | null;
+      /** @description What the site sells at: its own price, else the organization's. */
+      price: string;
+      /** Format: int32 */
+      price_change_number: number;
+      /** Format: uuid */
+      product_id: string;
+      product_label: string;
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      source: components["schemas"]["PriceSourceDto"];
+      stock_code: string;
+      unit_code: string;
+    };
     /** @enum {string} */
     PriceRoundingDto: "half_up_whole_shilling" | "half_up_cent";
+    /** @description A site prices are read at. */
+    PriceSiteDto: {
+      /** Format: uuid */
+      branch_id: string;
+      /** @example BR-A */
+      code: string;
+      /** @description The main warehouse sells from the organization list only. */
+      is_main_warehouse: boolean;
+      /** @example Mombasa branch */
+      name: string;
+    };
+    /**
+     * @description Which list a price comes from.
+     * @enum {string}
+     */
+    PriceSourceDto: "organization" | "branch";
     PricingProposalDto: {
       /** @description Why the change was proposed. */
       comment: string;
@@ -4429,12 +4573,27 @@ export interface components {
       /** Format: uuid */
       branch_id: string;
     };
+    /**
+     * @description Whose costs a price is checked on (BD-44).
+     * @enum {string}
+     */
+    SellerDto: "organization" | "branch";
     SetAccessRequest: {
       all_branches?: boolean;
       branch_ids?: string[];
       /** Format: int32 */
       expected_version: number;
       roles: string[];
+    };
+    /** @description What one site sells a SKU at today. */
+    SitePricesDto: {
+      /** @description Today at the site. */
+      as_of: string;
+      branch: components["schemas"]["PriceSiteDto"];
+      /** @description Per level and unit: the branch's own price where it has one, else the organization's. */
+      prices: components["schemas"]["SkuPriceDto"][];
+      /** @description Whose costs `figures` are on. */
+      seller: components["schemas"]["SellerDto"];
     };
     /** @description A SKU's cost in the organization's one pool (BD-07). */
     SkuCostDto: {
@@ -4492,7 +4651,7 @@ export interface components {
        */
       stock_code: string;
     };
-    /** @description A price of the organization's list. */
+    /** @description A price of the organization's list or of a branch's own list. */
     SkuPriceDto: {
       /** Format: date-time */
       approved_at: string;
@@ -4504,6 +4663,11 @@ export interface components {
        * @description Base units in one of `unit_code`.
        */
       base_quantity: number;
+      /**
+       * Format: uuid
+       * @description The branch whose own price it is; null on the organization list.
+       */
+      branch_id?: string | null;
       /** @description In force from this date at each branch's local date. */
       effective_from: string;
       figures?: components["schemas"]["PriceFiguresDto"] | null;
@@ -4519,6 +4683,7 @@ export interface components {
       price_change_id: string;
       /** Format: int32 */
       price_change_number: number;
+      source: components["schemas"]["PriceSourceDto"];
       /** @example box */
       unit_code: string;
     };
@@ -4532,6 +4697,7 @@ export interface components {
     SkuPricesDto: {
       /** @description The day read: today at `branch_id`, or at the main warehouse without one. */
       as_of: string;
+      branch?: components["schemas"]["PriceSiteDto"] | null;
       /** Format: uuid */
       branch_id?: string | null;
       cost?: components["schemas"]["SkuCostDto"] | null;
@@ -4542,6 +4708,8 @@ export interface components {
       product_label: string;
       /** @description Approved prices starting after `as_of`, soonest first. */
       scheduled: components["schemas"]["SkuPriceDto"][];
+      /** @description Whose costs `figures` are on: a branch's, or the company's. */
+      seller: components["schemas"]["SellerDto"];
       settings?: components["schemas"]["PricingValuesDto"] | null;
       /** Format: uuid */
       settings_version_id?: string | null;
@@ -7015,6 +7183,8 @@ export interface operations {
       query?: {
         status?: components["schemas"]["ProposalStatusDto"];
         sku_id?: string;
+        /** @description Only changes to this branch's own prices. */
+        branch_id?: string;
         /** @description 1-200, default 50. */
         limit?: number;
         /** @description `next_before` from the previous page. */
@@ -7100,7 +7270,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description VALIDATION_FAILED naming each field (`effective_from`, `reason`, `lines[i].unit_code`, `lines[i].price`) */
+      /** @description VALIDATION_FAILED naming each field (`branch_id` for the main warehouse or an inactive branch, `effective_from`, `reason`, `lines[i].unit_code`, `lines[i].price`) */
       422: {
         headers: {
           [name: string]: unknown;
@@ -7259,6 +7429,65 @@ export interface operations {
         };
       };
       /** @description A reject or override without a comment */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_price_list_rows: {
+    parameters: {
+      query?: {
+        /** @description One site; default every site you read. */
+        branch_id?: string;
+        /** @description Default `wholesale`. */
+        level?: components["schemas"]["PriceLevelDto"];
+        /** @description Only rows priced by the branch's own list. */
+        branch_only?: boolean;
+        /** @description Rows under the branch minimum or with no cost to check. Cost readers only. */
+        below_minimum?: boolean;
+        /** @description Rows whose margin is under the flag. Cost readers only. */
+        margin_flagged?: boolean;
+        /** @description `next_offset` from the previous page. */
+        offset?: number;
+        /** @description 1-200, default 50. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PriceListPageDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Branch not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       422: {
         headers: {
           [name: string]: unknown;
@@ -8130,6 +8359,43 @@ export interface operations {
       };
     };
   };
+  get_sku_branch_prices: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sku_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BranchPricesDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   get_sku_cost: {
     parameters: {
       query?: never;
@@ -8273,8 +8539,9 @@ export interface operations {
     parameters: {
       query?: {
         /**
-         * @description Read the prices in force today at this branch (its timezone). Default: the main
-         *     warehouse. A quoter needs `pricing.quote` there.
+         * @description Read what this site sells at today (its timezone): a branch's own price where it has
+         *     one, else the organization's. Default: the organization list at the main warehouse.
+         *     A quoter needs `pricing.quote` there.
          */
         branch_id?: string;
       };
@@ -8316,6 +8583,8 @@ export interface operations {
   list_sku_price_history: {
     parameters: {
       query?: {
+        /** @description A branch's own list; default the organization list. */
+        branch_id?: string;
         level?: components["schemas"]["PriceLevelDto"];
         unit_code?: string;
         /** @description 1-200, default 50. */

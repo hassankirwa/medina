@@ -30,7 +30,8 @@ import {
 import { batchAccess, branchesWith, useSkuBatches, useSkuStock } from "./batchesApi";
 import { useCatalogueAccess } from "./access";
 import { formatKes } from "./priceMath";
-import { headlineWholesale, useSkuPrices } from "./pricingReads";
+import { useSkuPrices } from "./pricingApi";
+import { headlineWholesale } from "./pricingReads";
 import { formatQty, humanize } from "./labels";
 import { Loading, ProductsShell } from "./ProductsShell";
 import { AdjustLink } from "./stockParts";
@@ -296,10 +297,20 @@ function ResultCard({
   );
 }
 
-/** The wholesale price in force, excl. VAT; needs price access (quote, manage or approve). */
+/**
+ * The wholesale price in force at the working branch (its own branch price, else the
+ * organization's, BD-44), excl. VAT; needs price access (quote, manage or approve).
+ */
 function Wholesale({ skuId }: { skuId: string }) {
   const access = useCatalogueAccess();
-  const prices = useSkuPrices(skuId, access.prices);
+  const me = useCurrentMe();
+  const here = workingBranch(me);
+  // At the working branch when prices can be read there; else the organization's list.
+  const readsHere =
+    !!here &&
+    (access.cost ||
+      me.branches.some((b) => b.branch.id === here.id && b.permissions.includes("pricing.quote")));
+  const prices = useSkuPrices(access.prices ? skuId : null, readsHere ? here.id : null);
   if (!access.prices) return <span className="text-ink-subtle">Not shown for your role</span>;
   if (prices.isPending) return <>…</>;
   if (prices.error) return <span className="text-danger">Couldn&apos;t load</span>;
@@ -309,6 +320,11 @@ function Wholesale({ skuId }: { skuId: string }) {
     <>
       {formatKes(w.price)}{" "}
       <span className="text-xs font-normal text-ink-subtle">/ {w.unit_code}, excl. VAT</span>
+      <span className="block text-xs font-normal text-ink-subtle">
+        {w.source === "branch"
+          ? `${prices.data.branch?.name ?? "Branch"} price`
+          : "organization price"}
+      </span>
     </>
   );
 }

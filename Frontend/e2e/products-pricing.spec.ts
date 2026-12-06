@@ -43,7 +43,7 @@ test("a product's pricing panel, Pricing tab and change link", async ({ page }) 
     .getByRole("link", { name: "Pricing" })
     .click();
   await expect(page).toHaveURL(/tab=pricing/);
-  await expect(page.getByRole("table", { name: /Prices of SKU-000101/ })).toContainText(
+  await expect(page.getByRole("table", { name: /Prices of SKU-000101, as of/ })).toContainText(
     "Scheduled",
   );
   await expect(page.getByRole("list", { name: "Price history of SKU-000101" })).toContainText(

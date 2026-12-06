@@ -1,34 +1,40 @@
-//! Products → Price lists (/products/price-lists?status=&q=): price change
-//! requests by status for finance and approvers, and the organization's
-//! current price list (wholesale and retail per sale unit, with cost and
-//! margin for cost readers, BD-43). Branch and customer price lists arrive
-//! with Customers / Sales.
+//! Products → Price lists (/products/price-lists?status=&branch=&level=&own=&below=&flagged=):
+//! price change requests by status for finance and approvers, and what every site sells
+//! at today (design screen B, BD-44). A branch sells at its own approved price where it has
+//! one, else at the organization price; the main warehouse sells from the organization list.
+//! Finance and approvers also see the branch cost (cost + transfer markup), the branch
+//! minimum, markup and margin (BD-43); sales staff see the selling price and its source.
 
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import { Search, Settings2 } from "lucide-react";
+import { Settings2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { inputClass } from "../../components/Form";
 import { ErrorNotice } from "../../components/ErrorNotice";
-import { useCurrentMe } from "../me/MeContext";
 import { formatDateTime } from "./labels";
-import { usePriceChanges, useSkuPrices, type SkuPrices } from "./pricingApi";
+import {
+  usePriceChanges,
+  usePriceList,
+  type PriceLevel,
+  type PriceListRow,
+  type PriceSite,
+} from "./pricingApi";
 import {
   CHANGE_STATUS_TONE,
   CHANGE_TABS,
   type ChangeTab,
   type PriceListsSearch,
   LEVEL_LABEL,
+  LEVELS,
   changeStatusLabel,
   priceChangeNumber,
   usePricingAccess,
 } from "./pricingLabels";
-import { formatMoney, formatPercent } from "./pricingMath";
-import { Loading, NoAccess, PhasePlaceholder, ProductsShell } from "./ProductsShell";
-import { useProductList, type ProductSkuSummary } from "./stockApi";
+import { formatMoney, formatPercent, needsOverride } from "./pricingMath";
+import { Loading, NoAccess, ProductsShell } from "./ProductsShell";
 import { formatDate } from "./stockLabels";
 
-export function PriceListsPage({ status, q }: PriceListsSearch) {
+export function PriceListsPage(search: PriceListsSearch) {
+  const { status } = search;
   const access = usePricingAccess();
   if (!access.prices) {
     return (
@@ -54,8 +60,8 @@ export function PriceListsPage({ status, q }: PriceListsSearch) {
             </Link>
           )}
         </header>
-        {access.changes && <PriceChanges tab={status ?? "submitted"} q={q} />}
-        <CurrentPriceList q={q} status={status} />
+        {access.changes && <PriceChanges tab={status ?? "submitted"} search={search} />}
+        <BranchPriceList search={search} />
       </div>
     </ProductsShell>
   );
@@ -63,7 +69,7 @@ export function PriceListsPage({ status, q }: PriceListsSearch) {
 
 const PAGE = 20;
 
-function PriceChanges({ tab, q }: { tab: ChangeTab; q?: string }) {
+function PriceChanges({ tab, search }: { tab: ChangeTab; search: PriceListsSearch }) {
   const [limit, setLimit] = useState(PAGE);
   const changes = usePriceChanges({ ...(tab === "all" ? {} : { status: tab }), limit });
   const items = changes.data?.items ?? [];
@@ -78,7 +84,8 @@ function PriceChanges({ tab, q }: { tab: ChangeTab; q?: string }) {
           Price changes
         </h2>
         <p className="text-sm">
-          New requests start from a product&apos;s page: open it and choose Change price.
+          New requests start from a product&apos;s page, or from a row below: Set branch price or
+          Change list price.
         </p>
       </div>
       <nav aria-label="Price change status" className="min-w-0">
@@ -87,7 +94,7 @@ function PriceChanges({ tab, q }: { tab: ChangeTab; q?: string }) {
             <li key={t.tab} className="shrink-0">
               <Link
                 to="/products/price-lists"
-                search={{ status: t.tab === "submitted" ? undefined : t.tab, q }}
+                search={{ ...search, status: t.tab === "submitted" ? undefined : t.tab }}
                 replace
                 aria-current={t.tab === tab ? "page" : undefined}
                 className={clsx(
@@ -125,8 +132,9 @@ function PriceChanges({ tab, q }: { tab: ChangeTab; q?: string }) {
                   <span className="min-w-0">
                     <span className="block font-semibold break-words">{c.product_label}</span>
                     <span className="block text-sm text-ink-subtle">
-                      {c.stock_code} · {c.line_count} {c.line_count === 1 ? "price" : "prices"} ·
-                      effective {formatDate(c.effective_from)} · by {c.created_by_name},{" "}
+                      {c.branch ? `${c.branch.name} only` : "Organization list"} · {c.stock_code} ·{" "}
+                      {c.line_count} {c.line_count === 1 ? "price" : "prices"} · effective{" "}
+                      {formatDate(c.effective_from)} · by {c.created_by_name},{" "}
                       {formatDateTime(c.created_at)}
                     </span>
                   </span>
@@ -158,234 +166,429 @@ function PriceChanges({ tab, q }: { tab: ChangeTab; q?: string }) {
   );
 }
 
-/** Quote-only readers see prices at their branch; finance reads the organization's list. */
-function useReadBranch(): string | null {
-  const me = useCurrentMe();
-  const access = usePricingAccess();
-  if (access.changes) return null;
-  const quoting = me.branches.filter((b) => b.permissions.includes("pricing.quote"));
-  return (
-    quoting.find((b) => b.branch.id === me.working_branch_id)?.branch.id ??
-    quoting[0]?.branch.id ??
-    null
-  );
+const LIST_PAGE = 50;
+
+/** A setting's percentage without trailing zeros: "2%", "12.5%". */
+function settingPercent(v: string | null | undefined): string {
+  return formatPercent(v, { places: 2 }).replace(/\.?0+%$/, "%");
 }
 
-function CurrentPriceList({ q, status }: { q?: string; status?: ChangeTab }) {
-  const navigate = useNavigate();
+/** "Mombasa branch (MSA)". */
+function siteLabel(b: PriceSite): string {
+  return `${b.name} (${b.code})`;
+}
+
+function BranchPriceList({ search }: { search: PriceListsSearch }) {
   const access = usePricingAccess();
-  const [text, setText] = useState(q ?? "");
-  const [limit, setLimit] = useState(PAGE);
-  const list = useProductList({ q: q || undefined, limit });
-  const branchId = useReadBranch();
-  const rows = (list.data?.items ?? []).flatMap((p) =>
-    p.skus.map((s) => ({ product: p.display_label, productId: p.id, sku: s })),
-  );
-  const cols = access.cost
-    ? "sm:grid-cols-[minmax(0,2fr)_5rem_minmax(5rem,1fr)_minmax(5rem,1fr)_minmax(5rem,1fr)_minmax(6rem,1fr)]"
-    : "sm:grid-cols-[minmax(0,2fr)_5rem_minmax(5rem,1fr)_minmax(5rem,1fr)]";
+  const [limit, setLimit] = useState(LIST_PAGE);
+  const level: PriceLevel = search.level ?? "wholesale";
+  const list = usePriceList({
+    branch_id: search.branch,
+    level,
+    branch_only: search.own || undefined,
+    below_minimum: (access.cost && search.below) || undefined,
+    margin_flagged: (access.cost && search.flagged) || undefined,
+    limit,
+  });
+  const page = list.data;
+  const sites = page?.sites ?? [];
+  const site = sites.find((s) => s.branch_id === search.branch);
+  const settings = page?.settings;
+  const to = (patch: Partial<PriceListsSearch>) => ({ ...search, ...patch });
+  const filters: Array<{ key: "own" | "below" | "flagged"; label: string; count: number }> = [
+    { key: "own", label: "Branch prices only", count: page?.counts.branch_prices ?? 0 },
+  ];
+  if (access.cost) {
+    filters.push(
+      { key: "below", label: "Below minimum", count: page?.counts.below_minimum ?? 0 },
+      { key: "flagged", label: "Margin flagged", count: page?.counts.margin_flagged ?? 0 },
+    );
+  }
+  const filtered = !!(search.own || search.below || search.flagged);
+  const noOwnPrices =
+    !!site && !site.is_main_warehouse && search.own && !search.below && !search.flagged;
 
   return (
     <section aria-labelledby="list-heading" className="glass flex flex-col gap-4 px-5 py-5 sm:px-7">
-      <div className="flex flex-col gap-1">
-        <h2 id="list-heading" className="text-xl font-bold">
-          Current price list
-        </h2>
-        <p className="text-sm">
-          Prices in force today{access.cost ? ", with average cost and gross margin" : ""}. All
-          amounts in KES, excluding VAT.
-        </p>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h2 id="list-heading" className="text-xl font-bold">
+            Prices by branch
+          </h2>
+          <p className="text-sm">
+            Each branch sells from the organization price list unless it has its own approved branch
+            price. All amounts in KES, excluding VAT.
+          </p>
+        </div>
+        <span
+          className={clsx(
+            "chip w-fit shrink-0 px-2.5 py-0.5 text-xs",
+            access.cost ? "bg-brand-50 text-brand-700" : "bg-warning-50 text-warning",
+          )}
+        >
+          {access.cost ? "Finance & approver view" : "Sales view · cost hidden"}
+        </span>
       </div>
-      <form
-        role="search"
-        className="relative"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setLimit(PAGE);
-          void navigate({
-            to: "/products/price-lists",
-            search: { status, q: text.trim() || undefined },
-            replace: true,
-          });
-        }}
-      >
-        <Search
-          aria-hidden
-          className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-ink-subtle"
-        />
-        <input
-          type="search"
-          aria-label="Search the price list"
-          placeholder="Name or stock code, then Enter"
-          className={`${inputClass} pl-9`}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
-      </form>
+      {access.cost && settings && (
+        <ul aria-label="From pricing settings" className="flex flex-wrap gap-2 text-xs">
+          <SettingChip>
+            {settingPercent(settings.min_markup_main_to_branch)} transfer markup
+          </SettingChip>
+          <SettingChip>
+            {settingPercent(settings.min_markup_branch_selling)} minimum branch{" "}
+            {settings.markup_basis}
+          </SettingChip>
+          <SettingChip>
+            Margin under {settingPercent(settings.margin_flag_below)} flagged
+          </SettingChip>
+        </ul>
+      )}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <Segmented label="Branch">
+          <SegmentLink active={!search.branch} search={to({ branch: undefined })}>
+            All branches
+          </SegmentLink>
+          {sites.map((s) => (
+            <SegmentLink
+              key={s.branch_id}
+              active={search.branch === s.branch_id}
+              search={to({ branch: s.branch_id })}
+            >
+              {s.name}
+            </SegmentLink>
+          ))}
+        </Segmented>
+        <Segmented label="Price level">
+          {LEVELS.map((l) => (
+            <SegmentLink
+              key={l}
+              active={level === l}
+              search={to({ level: l === "wholesale" ? undefined : l })}
+            >
+              {LEVEL_LABEL[l]}
+            </SegmentLink>
+          ))}
+        </Segmented>
+      </div>
+      <ul aria-label="Filters" className="flex flex-wrap gap-2">
+        {filters.map((f) => {
+          const on = !!search[f.key];
+          return (
+            <li key={f.key}>
+              <Link
+                to="/products/price-lists"
+                search={to({ [f.key]: on ? undefined : true })}
+                replace
+                aria-pressed={on}
+                className={clsx(
+                  "inline-flex min-h-10 items-center gap-1.5 rounded-full border px-3.5 text-sm font-semibold",
+                  on
+                    ? "border-brand-600 bg-brand-50 text-brand-700"
+                    : "border-line bg-white text-ink hover:text-brand-700",
+                )}
+              >
+                {f.label} <span className="font-normal text-ink-subtle">({f.count})</span>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
       {list.isPending ? (
         <Loading />
       ) : list.error ? (
         <ErrorNotice error={list.error} />
-      ) : rows.length === 0 ? (
-        <p>{q ? "No approved product matches." : "No approved product with a SKU yet."}</p>
+      ) : !page || page.items.length === 0 ? (
+        <div className="rounded-card border border-dashed border-line bg-white/60 px-5 py-6 text-center">
+          <p className="font-semibold">
+            {noOwnPrices
+              ? `${site!.name} uses the organization price list for every product`
+              : filtered
+                ? "No prices match these filters"
+                : "No approved prices yet"}
+          </p>
+          <p className="mt-1 text-sm text-ink-subtle">
+            {noOwnPrices
+              ? `No branch prices are set at ${LEVEL_LABEL[level].toLowerCase()}. ${site!.name} sells every product at the organization price until a branch price is approved.`
+              : filtered
+                ? "Clear a filter or pick another branch."
+                : "A price appears here once its price change request is approved."}
+          </p>
+        </div>
       ) : (
         <>
-          <div
-            aria-hidden
-            className={clsx(
-              "hidden gap-3 rounded-control bg-brand-50/70 px-3 py-2 text-xs font-semibold text-ink-subtle sm:grid",
-              cols,
-            )}
-          >
-            <span>SKU</span>
-            <span>Unit</span>
-            <span className="text-right">Wholesale</span>
-            <span className="text-right">Retail</span>
-            {access.cost && <span className="text-right">Cost</span>}
-            {access.cost && <span className="text-right">Margin W / R</span>}
-          </div>
-          <ul
-            aria-label="Price list"
-            className="flex flex-col gap-2 sm:gap-0 sm:divide-y sm:divide-line"
-          >
-            {rows.map((r) => (
-              <PriceListSku
-                key={r.sku.id}
-                product={r.product}
-                productId={r.productId}
-                sku={r.sku}
-                branchId={branchId}
-                cols={cols}
-                showCost={access.cost}
-              />
-            ))}
-          </ul>
-          {list.data?.next_cursor != null && limit < 200 && (
+          {access.cost ? (
+            <FinanceRows
+              rows={page.items}
+              manage={access.manage}
+              settingsMinimum={settings?.min_markup_branch_selling}
+            />
+          ) : (
+            <SalesRows rows={page.items} level={level} />
+          )}
+          <p className="text-sm text-ink-subtle">
+            {page.items.length} of {page.total} {page.total === 1 ? "price" : "prices"} ·{" "}
+            {LEVEL_LABEL[level].toLowerCase()} · as of {formatDate(page.as_of)}
+            {!access.cost && " · cost, markup and margin are visible to finance and approvers only"}
+          </p>
+          {page.next_offset != null && limit < 200 && (
             <button
               type="button"
               className="btn btn-outline w-full sm:w-auto"
               disabled={list.isFetching}
-              onClick={() => setLimit((l) => Math.min(200, l + PAGE))}
+              onClick={() => setLimit((l) => Math.min(200, l + LIST_PAGE))}
             >
               {list.isFetching ? "Loading…" : "Show more"}
             </button>
           )}
         </>
       )}
-      <PhasePlaceholder
-        title="Branch and customer price lists"
-        note="Arrive with Customers / Sales: agreed prices per customer and quotations."
-      />
     </section>
   );
 }
 
-interface UnitPrices {
-  unit: string;
-  wholesale: SkuPrices["in_force"][number] | undefined;
-  retail: SkuPrices["in_force"][number] | undefined;
-}
-
-function unitsOf(p: SkuPrices): UnitPrices[] {
-  const codes = [...new Set(p.in_force.map((x) => x.unit_code))];
-  return codes
-    .map((unit) => ({
-      unit,
-      wholesale: p.in_force.find((x) => x.level === "wholesale" && x.unit_code === unit),
-      retail: p.in_force.find((x) => x.level === "retail" && x.unit_code === unit),
-    }))
-    .sort(
-      (a, b) => (b.wholesale ?? b.retail)!.base_quantity - (a.wholesale ?? a.retail)!.base_quantity,
-    );
-}
-
-function PriceListSku({
-  product,
-  productId,
-  sku,
-  branchId,
-  cols,
-  showCost,
-}: {
-  product: string;
-  productId: string;
-  sku: ProductSkuSummary;
-  branchId: string | null;
-  cols: string;
-  showCost: boolean;
-}) {
-  const prices = useSkuPrices(sku.id, branchId);
-  const name = (
-    <Link
-      to="/products/p/$productId"
-      params={{ productId }}
-      search={{ tab: "pricing" }}
-      className="min-w-0 font-semibold break-words text-ink hover:text-brand-700"
-    >
-      {product}
-      <span className="block text-xs font-normal text-ink-subtle">
-        {sku.stock_code} · {sku.presentation}
-      </span>
-    </Link>
-  );
-  const shell =
-    "rounded-control border border-line bg-white/70 px-3 py-3 sm:rounded-none sm:border-0 sm:bg-transparent";
-  if (prices.isPending || prices.error || unitsOf(prices.data).length === 0) {
-    return (
-      <li className={clsx(shell, "grid gap-1 sm:items-center sm:gap-3", cols)}>
-        {name}
-        <span className="text-sm text-ink-subtle sm:col-span-5">
-          {prices.isPending
-            ? "Loading prices…"
-            : prices.error
-              ? prices.error.message
-              : "No price yet"}
-        </span>
-      </li>
-    );
-  }
-  const units = unitsOf(prices.data);
+function SettingChip({ children }: { children: ReactNode }) {
   return (
-    <li className={clsx(shell, "flex flex-col gap-2")}>
-      {units.map((u, i) => (
-        <div
-          key={u.unit}
-          className={clsx("grid grid-cols-2 gap-x-3 gap-y-1 sm:items-center", cols)}
-        >
-          <div className="col-span-2 sm:col-span-1">{i === 0 ? name : null}</div>
-          <Cell label="Unit" left>
-            per {u.unit}
-          </Cell>
-          <Cell label={LEVEL_LABEL.wholesale}>{formatMoney(u.wholesale?.price)}</Cell>
-          <Cell label={LEVEL_LABEL.retail}>{formatMoney(u.retail?.price)}</Cell>
-          {showCost && (
-            <Cell label="Cost">
-              {formatMoney((u.wholesale ?? u.retail)?.figures?.unit_cost ?? null)}
-            </Cell>
-          )}
-          {showCost && (
-            <Cell label="Margin W / R">
-              <Margin
-                v={u.wholesale?.figures?.margin_percent}
-                flagged={u.wholesale?.figures?.margin_flagged}
-              />{" "}
-              /{" "}
-              <Margin
-                v={u.retail?.figures?.margin_percent}
-                flagged={u.retail?.figures?.margin_flagged}
-              />
-            </Cell>
-          )}
-        </div>
-      ))}
+    <li className="chip bg-white/80 px-2.5 py-1 text-ink-subtle">
+      <span className="font-semibold text-ink">{children}</span> · from pricing settings
     </li>
   );
 }
 
-function Margin({ v, flagged }: { v?: string | null; flagged?: boolean | null }) {
+function Segmented({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <span className={clsx(flagged && "font-semibold text-warning")}>
-      {formatPercent(v)}
+    <nav aria-label={label} className="min-w-0">
+      <ul className="flex w-fit max-w-full gap-1 overflow-x-auto rounded-control bg-white/70 p-1">
+        {children}
+      </ul>
+    </nav>
+  );
+}
+
+function SegmentLink({
+  active,
+  search,
+  children,
+}: {
+  active: boolean;
+  search: PriceListsSearch;
+  children: ReactNode;
+}) {
+  return (
+    <li className="shrink-0">
+      <Link
+        to="/products/price-lists"
+        search={search}
+        replace
+        aria-current={active ? "true" : undefined}
+        className={clsx(
+          "inline-flex min-h-9 items-center rounded-control px-3.5 text-sm font-semibold whitespace-nowrap",
+          active ? "bg-brand-600 text-white" : "text-ink hover:text-brand-700",
+        )}
+      >
+        {children}
+      </Link>
+    </li>
+  );
+}
+
+function ProductCell({ r }: { r: PriceListRow }) {
+  return (
+    <Link
+      to="/products/p/$productId"
+      params={{ productId: r.product_id }}
+      search={{ tab: "pricing" }}
+      className="min-w-0 font-semibold break-words text-ink hover:text-brand-700"
+    >
+      {r.product_label}
+      <span className="block text-xs font-normal text-ink-subtle">
+        {r.stock_code} · per {r.unit_code}
+      </span>
+    </Link>
+  );
+}
+
+function SourceChip({ r }: { r: PriceListRow }) {
+  return (
+    <span
+      className={clsx(
+        "chip w-fit px-2.5 py-0.5 text-xs whitespace-nowrap",
+        r.source === "branch" ? "bg-brand-600 text-white" : "bg-brand-50 text-brand-700",
+      )}
+      title={`${priceChangeNumber(r.price_change_number)}, from ${formatDate(r.effective_from)}`}
+    >
+      {r.source === "branch" ? "Branch price" : "Organization list"}
+    </span>
+  );
+}
+
+const FINANCE_COLS =
+  "lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1.1fr)_repeat(6,minmax(4.5rem,0.8fr))_minmax(6.5rem,0.9fr)_minmax(7.5rem,1fr)]";
+
+function FinanceRows({
+  rows,
+  manage,
+  settingsMinimum,
+}: {
+  rows: PriceListRow[];
+  manage: boolean;
+  settingsMinimum?: string;
+}) {
+  return (
+    <>
+      <div
+        aria-hidden
+        className={clsx(
+          "hidden gap-3 rounded-control bg-brand-50/70 px-3 py-2 text-xs font-semibold text-ink-subtle lg:grid",
+          FINANCE_COLS,
+        )}
+      >
+        <span>Product</span>
+        <span>Branch</span>
+        <span className="text-right">Organization price</span>
+        <span className="text-right">Branch price</span>
+        <span className="text-right">Branch cost</span>
+        <span className="text-right">
+          Minimum{settingsMinimum ? ` (+${settingPercent(settingsMinimum)})` : ""}
+        </span>
+        <span className="text-right">Markup</span>
+        <span className="text-right">Margin</span>
+        <span>Source</span>
+        <span>Action</span>
+      </div>
+      <ul
+        aria-label="Prices by branch"
+        className="flex flex-col gap-2 lg:gap-0 lg:divide-y lg:divide-line"
+      >
+        {rows.map((r) => {
+          const f = r.figures;
+          const below = !!f && needsOverride(f);
+          const main = r.branch.is_main_warehouse;
+          return (
+            <li
+              key={`${r.sku_id}-${r.unit_code}-${r.branch.branch_id}`}
+              className={clsx(
+                "grid grid-cols-2 gap-x-3 gap-y-2 rounded-control border border-line px-3 py-3 lg:items-center lg:rounded-none lg:border-0",
+                FINANCE_COLS,
+                below ? "bg-danger-50/60" : "bg-white/70 lg:bg-transparent",
+              )}
+            >
+              <div className="col-span-2 lg:col-span-1">
+                <ProductCell r={r} />
+              </div>
+              <Cell label="Branch" left>
+                {siteLabel(r.branch)}
+              </Cell>
+              <Cell label="Organization price">{formatMoney(r.organization_price)}</Cell>
+              <Cell label="Branch price">
+                {r.source === "branch" ? (
+                  <span className="font-semibold">{formatMoney(r.price)}</span>
+                ) : (
+                  "—"
+                )}
+              </Cell>
+              <Cell label="Branch cost">
+                {formatMoney(main ? f?.unit_cost : f?.branch_cost)}
+                <span className="block text-xs text-ink-subtle">
+                  {main ? "main cost" : "transfer price"}
+                </span>
+              </Cell>
+              <Cell label="Minimum">{formatMoney(f?.minimum_price)}</Cell>
+              <Cell label="Markup">{formatPercent(f?.markup_percent, { places: 2 })}</Cell>
+              <Cell label="Margin">
+                <Margin v={f?.margin_percent} flagged={f?.margin_flagged} below={below} />
+              </Cell>
+              <div className="col-span-2 flex flex-col gap-1 lg:col-span-1">
+                <SourceChip r={r} />
+                {below && (
+                  <span className="text-xs font-semibold text-danger">
+                    {f?.minimum_price ? "Below minimum" : "No cost to check"}
+                  </span>
+                )}
+              </div>
+              <div className="col-span-2 lg:col-span-1">
+                {manage && (
+                  <Link
+                    to="/products/p/$productId/price-change/new"
+                    params={{ productId: r.product_id }}
+                    search={{ sku: r.sku_id, branch: main ? undefined : r.branch.branch_id }}
+                    className="btn btn-outline min-h-9 w-full px-3 text-sm lg:w-auto"
+                  >
+                    {main ? "Change list price" : "Set branch price"}
+                  </Link>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+const SALES_COLS = "sm:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_minmax(6rem,1fr)_minmax(8rem,1fr)]";
+
+function SalesRows({ rows, level }: { rows: PriceListRow[]; level: PriceLevel }) {
+  return (
+    <>
+      <div
+        aria-hidden
+        className={clsx(
+          "hidden gap-3 rounded-control bg-brand-50/70 px-3 py-2 text-xs font-semibold text-ink-subtle sm:grid",
+          SALES_COLS,
+        )}
+      >
+        <span>Product</span>
+        <span>Branch</span>
+        <span className="text-right">Selling price · {LEVEL_LABEL[level].toLowerCase()}</span>
+        <span>Source</span>
+      </div>
+      <ul
+        aria-label="Prices by branch"
+        className="flex flex-col gap-2 sm:gap-0 sm:divide-y sm:divide-line"
+      >
+        {rows.map((r) => (
+          <li
+            key={`${r.sku_id}-${r.unit_code}-${r.branch.branch_id}`}
+            className={clsx(
+              "grid grid-cols-2 gap-x-3 gap-y-2 rounded-control border border-line bg-white/70 px-3 py-3 sm:items-center sm:rounded-none sm:border-0 sm:bg-transparent",
+              SALES_COLS,
+            )}
+          >
+            <div className="col-span-2 sm:col-span-1">
+              <ProductCell r={r} />
+            </div>
+            <Cell label="Branch" left>
+              {siteLabel(r.branch)}
+            </Cell>
+            <Cell label="Selling price">
+              <span className="font-semibold">{formatMoney(r.price)}</span>
+            </Cell>
+            <div>
+              <SourceChip r={r} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function Margin({
+  v,
+  flagged,
+  below,
+}: {
+  v?: string | null;
+  flagged?: boolean | null;
+  below?: boolean;
+}) {
+  return (
+    <span
+      className={clsx(
+        below ? "font-semibold text-danger" : flagged && "font-semibold text-warning",
+      )}
+    >
+      {formatPercent(v, { places: 2 })}
       {flagged && <span className="sr-only"> (below the margin flag)</span>}
     </span>
   );
@@ -393,8 +596,8 @@ function Margin({ v, flagged }: { v?: string | null; flagged?: boolean | null })
 
 function Cell({ label, left, children }: { label: string; left?: boolean; children: ReactNode }) {
   return (
-    <div className={clsx("flex flex-col text-sm tabular-nums", !left && "sm:text-right")}>
-      <span className="text-xs font-semibold text-ink-subtle sm:hidden">{label}</span>
+    <div className={clsx("flex flex-col text-sm tabular-nums", !left && "lg:text-right")}>
+      <span className="text-xs font-semibold text-ink-subtle lg:hidden">{label}</span>
       <span>{children}</span>
     </div>
   );

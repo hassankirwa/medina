@@ -596,7 +596,11 @@ const priceLists = createRoute({
   path: "/products/price-lists",
   validateSearch: (s: Record<string, unknown>): PriceListsSearch => ({
     status: isChangeTab(s.status) && s.status !== "submitted" ? s.status : undefined,
-    q: str(s.q),
+    branch: str(s.branch),
+    level: s.level === "retail" ? "retail" : undefined,
+    own: s.own === true || s.own === "true" ? true : undefined,
+    below: s.below === true || s.below === "true" ? true : undefined,
+    flagged: s.flagged === true || s.flagged === "true" ? true : undefined,
   }),
   component: function PriceListsRoute() {
     return (
@@ -622,13 +626,21 @@ const pricingSettings = createRoute({
 const newPriceChange = createRoute({
   getParentRoute: () => app,
   path: "/products/p/$productId/price-change/new",
-  validateSearch: (s: Record<string, unknown>): { sku?: string } => ({ sku: str(s.sku) }),
+  validateSearch: (s: Record<string, unknown>): { sku?: string; branch?: string } => ({
+    sku: str(s.sku),
+    branch: str(s.branch),
+  }),
   component: function NewPriceChangeRoute() {
     const { productId } = newPriceChange.useParams();
-    const { sku } = newPriceChange.useSearch();
+    const { sku, branch } = newPriceChange.useSearch();
     return (
       <Loading>
-        <ProductsLazy.NewPriceChangePage key={productId} productId={productId} sku={sku} />
+        <ProductsLazy.NewPriceChangePage
+          key={productId}
+          productId={productId}
+          sku={sku}
+          branch={branch}
+        />
       </Loading>
     );
   },

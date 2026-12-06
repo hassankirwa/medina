@@ -175,19 +175,34 @@ export function minimumPrice(
   minimum: string,
   basis: MarkupBasis,
 ): string | null {
-  const c = parseDec(unitCost ?? null);
-  const m = parseDec(minimum);
+  const value = raise(unitCost, minimum, basis);
+  return value ? toFixed(round(value, 2, "ceil"), 2) : null;
+}
+
+/** `cost` raised by `percent` on the basis: cost × (1 + m), or cost ÷ (1 − m). Exact. */
+function raise(cost: string | null | undefined, percent: string, basis: MarkupBasis): Dec | null {
+  const c = parseDec(cost ?? null);
+  const m = parseDec(percent);
   if (!c || !m) return null;
   const fraction = div(m, HUNDRED, 12)!;
-  let value: Dec | null;
   if (basis === "markup")
-    value = mul(c, { v: rescaleUp(ONE, fraction.s) + fraction.v, s: fraction.s });
-  else {
-    const rest = sub(ONE, fraction);
-    if (rest.v <= 0n) return null;
-    value = div(c, rest, 12);
-  }
-  return value ? toFixed(round(value, 2, "ceil"), 2) : null;
+    return mul(c, { v: rescaleUp(ONE, fraction.s) + fraction.v, s: fraction.s });
+  const rest = sub(ONE, fraction);
+  if (rest.v <= 0n) return null;
+  return div(c, rest, 12);
+}
+
+/**
+ * What a branch pays the main warehouse for a unit costing `unitCost` (BD-20, BD-23): the
+ * transfer price, cost raised by the transfer markup, half away from zero to 6 places.
+ * KES 248.00 at 2%: 252.960000.
+ */
+export function transferCost(
+  unitCost: string | null | undefined,
+  settings: Pick<PricingValues, "markup_basis" | "min_markup_main_to_branch">,
+): string | null {
+  const value = raise(unitCost, settings.min_markup_main_to_branch, settings.markup_basis);
+  return value ? toFixed(round(value, 6), 6) : null;
 }
 
 /** `average × base units`, half away from zero to 6 places (the cost of one unit). */
@@ -222,6 +237,7 @@ export function percentError(raw: string, max: string, maxInclusive = true): str
 
 export interface PriceFigures {
   unit_cost: string | null;
+  branch_cost: string | null;
   markup_percent: string | null;
   margin_percent: string | null;
   minimum_price: string | null;
@@ -238,27 +254,39 @@ export interface PricingValues {
 }
 
 /**
- * A price against the weighted-average cost of its unit, as the API's `check`: both
- * levels use the branch-selling minimum. Without a cost or settings the checks are null.
+ * Who sells at a price (BD-44): the organization list (sold at the main warehouse, earning
+ * on the company's cost, inherited by branches) or a branch (earning on its branch cost).
+ */
+export type Seller = "organization" | "branch";
+
+/**
+ * A price against the costs of its unit, as the API's `check`. The minimum is always the
+ * branch's: branch cost (cost + transfer markup) + the branch-selling markup, because a
+ * branch sells an organization price it inherits. Markup and margin are on the seller's
+ * cost. Without a cost or settings the checks are null.
  */
 export function checkPrice(
   price: string,
   averageCost: string | null | undefined,
   baseQuantity: number,
   settings: PricingValues | null | undefined,
+  seller: Seller = "organization",
 ): PriceFigures {
-  const cost = unitCost(averageCost, baseQuantity);
+  const company = isZero(averageCost) ? null : unitCost(averageCost, baseQuantity);
+  const branch = company && settings ? transferCost(company, settings) : null;
+  const cost = seller === "branch" ? branch : company;
   const margin = cost ? marginPercent(price, cost) : null;
   const minimum =
-    cost && settings
-      ? minimumPrice(cost, settings.min_markup_branch_selling, settings.markup_basis)
+    branch && settings
+      ? minimumPrice(branch, settings.min_markup_branch_selling, settings.markup_basis)
       : null;
   return {
     unit_cost: cost,
+    branch_cost: branch,
     markup_percent: cost ? markupPercent(price, cost) : null,
     margin_percent: margin,
     minimum_price: minimum,
-    below_minimum: cost && settings ? minimum == null || lessThan(price, minimum) : null,
+    below_minimum: branch && settings ? minimum == null || lessThan(price, minimum) : null,
     margin_flagged: margin && settings ? lessThan(margin, settings.margin_flag_below) : null,
   };
 }

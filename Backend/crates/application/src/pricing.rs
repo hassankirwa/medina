@@ -372,6 +372,8 @@ pub struct PriceListCounts {
 pub struct PriceListPage {
     pub level: PriceLevel,
     pub day: Date,
+    /// Every site the caller reads prices at, main warehouse first: the branch choices.
+    pub sites: Vec<Branch>,
     pub settings: Option<(SettingProposal, PricingSettings)>,
     pub rows: Vec<PriceListRow>,
     pub total: usize,
@@ -402,7 +404,8 @@ where
     let offset = q.offset.unwrap_or(0) as usize;
     let org = principal.organization_id();
     let level = q.level.unwrap_or(PriceLevel::Wholesale);
-    let mut sites = sites(store, principal).await?;
+    let readable = sites(store, principal).await?;
+    let mut sites = readable.clone();
     if let Some(b) = q.branch {
         sites.retain(|s| s.id == b);
         if sites.is_empty() {
@@ -495,6 +498,7 @@ where
     Ok(PriceListPage {
         level,
         day,
+        sites: readable,
         settings,
         rows: page,
         total,

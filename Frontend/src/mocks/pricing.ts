@@ -961,7 +961,10 @@ export const pricingHandlers = [
       .filter((c) => (!status || c.status === status) && (!sku || c.sku_id === sku))
       .sort((a, b) => b.number - a.number)
       .map((c) => summaryDto(s, c));
-    return HttpResponse.json(page(items, url) satisfies Schemas["PriceChangePage"]);
+    return HttpResponse.json({
+      ...page(items, url),
+      as_of: today(),
+    } satisfies Schemas["PriceChangePage"]);
   }),
 
   http.post("*/api/v1/price-changes", async ({ request }) => {

@@ -566,6 +566,53 @@ async fn a_price_change_needs_approved_settings_and_a_second_person(pool: PgPool
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_sku_deactivated_after_drafting_takes_no_price(pool: PgPool) {
+    let s = Shop::new(pool).await;
+    s.approve_settings().await;
+    s.set_cost("2.48").await;
+    let today = s.latest_today().await;
+    let change = s
+        .draft(
+            &s.finance,
+            &today,
+            json!([{"level": "wholesale", "unit_code": "box", "price": "320"}]),
+        )
+        .await;
+    s.step(
+        &s.finance,
+        &change,
+        "submit",
+        json!({"expected_version": 1}),
+    )
+    .await;
+    // A steward retires the SKU while the request waits for approval.
+    sqlx::query("UPDATE skus SET status = 'inactive' WHERE id = $1")
+        .bind(s.sku)
+        .execute(&s.w.pool)
+        .await
+        .expect("deactivate");
+    let (status, body) = s
+        .step(
+            &s.director,
+            &change,
+            "approve",
+            json!({"expected_version": 2}),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "INVALID_STATE"),
+        "{body}"
+    );
+    let prices: i64 = sqlx::query_scalar("SELECT count(*) FROM sku_prices WHERE sku_id = $1")
+        .bind(s.sku)
+        .fetch_one(&s.w.pool)
+        .await
+        .expect("count");
+    assert_eq!(prices, 0, "nothing put on the price list");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn a_price_under_the_minimum_markup_needs_an_explained_override(pool: PgPool) {
     let s = Shop::new(pool).await;
     s.approve_settings().await;

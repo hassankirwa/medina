@@ -463,4 +463,8 @@ pub struct PriceChangePage {
     /// Newest first.
     pub items: Vec<PriceChangeSummaryDto>,
     pub next_before: Option<Uuid>,
+    /// Today at the main warehouse: an approved change dated after it is scheduled, not in
+    /// force.
+    #[schema(example = "2026-12-06")]
+    pub as_of: String,
 }

@@ -112,7 +112,10 @@ pub fn check(
     level: PriceLevel,
     settings: Option<&PricingSettings>,
 ) -> PriceCheck {
+    // A zero average (only free goods ever received) is no cost: the price then needs the
+    // below-minimum override like a SKU with no cost yet.
     let unit_cost = average_cost
+        .filter(|a| *a > Decimal::ZERO)
         .and_then(|a| a.checked_mul(Decimal::from(base_quantity)))
         .map(round_cost);
     let markup = unit_cost.and_then(|c| crate::costing::markup(price, c));
@@ -210,6 +213,21 @@ mod tests {
             margin_flag_below: d("15"),
             rounding: PriceRounding::HalfUpWholeShilling,
         }
+    }
+
+    #[test]
+    fn a_zero_average_cost_is_treated_as_no_cost() {
+        // Only free goods ever received: any price must need the below-minimum override.
+        let s = settings(MarkupBasis::Markup);
+        let c = check(
+            d("1.00"),
+            Some(d("0")),
+            100,
+            PriceLevel::Wholesale,
+            Some(&s),
+        );
+        assert_eq!(c.unit_cost, None);
+        assert!(c.needs_override());
     }
 
     #[test]

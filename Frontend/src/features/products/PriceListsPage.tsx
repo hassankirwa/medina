@@ -26,7 +26,7 @@ import {
 import { formatMoney, formatPercent } from "./pricingMath";
 import { Loading, NoAccess, PhasePlaceholder, ProductsShell } from "./ProductsShell";
 import { useProductList, type ProductSkuSummary } from "./stockApi";
-import { formatDate, localToday } from "./stockLabels";
+import { formatDate } from "./stockLabels";
 
 export function PriceListsPage({ status, q }: PriceListsSearch) {
   const access = usePricingAccess();
@@ -66,7 +66,6 @@ const PAGE = 20;
 function PriceChanges({ tab, q }: { tab: ChangeTab; q?: string }) {
   const [limit, setLimit] = useState(PAGE);
   const changes = usePriceChanges({ ...(tab === "all" ? {} : { status: tab }), limit });
-  const today = localToday();
   const items = changes.data?.items ?? [];
   const label = CHANGE_TABS.find((t) => t.tab === tab)?.label ?? "";
   return (
@@ -137,7 +136,7 @@ function PriceChanges({ tab, q }: { tab: ChangeTab; q?: string }) {
                       CHANGE_STATUS_TONE[c.status],
                     )}
                   >
-                    {changeStatusLabel(c, today)}
+                    {changeStatusLabel(c, changes.data?.as_of ?? c.effective_from)}
                   </span>
                 </Link>
               </li>

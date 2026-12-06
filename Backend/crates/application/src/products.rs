@@ -30,6 +30,7 @@ use crate::ports::products::{
     ProductPage, ProductProfile, ProductStore, ProductsOverview, ProfileValues, ReadScope,
     ReorderRule,
 };
+use crate::ports::settings::SettingsStore;
 use crate::ports::store::OrganizationStore;
 use crate::pricing::{can_read_cost, can_read_prices};
 
@@ -379,7 +380,7 @@ pub struct ProductQuery {
 /// Products by name with profile and stock. Needs `catalogue.read`; stock is shown over the
 /// caller's stock branches (none: stock is null). Filtering by stock status needs stock
 /// access, by expiry batch access.
-pub async fn list_products<S: ProductStore + OrganizationStore + PriceStore>(
+pub async fn list_products<S: ProductStore + OrganizationStore + PriceStore + SettingsStore>(
     store: &S,
     principal: &Principal,
     query: &ProductQuery,
@@ -422,7 +423,7 @@ pub async fn list_products<S: ProductStore + OrganizationStore + PriceStore>(
         stock_status: query.stock_status,
         expiring: query.expiring,
     };
-    let page = store
+    let mut page = store
         .list_products(
             principal.organization_id(),
             &filter,
@@ -431,6 +432,33 @@ pub async fn list_products<S: ProductStore + OrganizationStore + PriceStore>(
             limit,
         )
         .await?;
+    // The margin flag on the exact margin, as the price screens decide it (review 2026-12-06).
+    if scope.cost {
+        let settings =
+            match crate::settings::effective_pricing(store, principal.organization_id()).await {
+                Ok((_, s)) => Some(s),
+                // No approved settings yet: nothing to flag against.
+                Err(AppError::Precondition {
+                    code: "PRICING_SETTINGS_NOT_APPROVED",
+                    ..
+                }) => None,
+                Err(e) => return Err(e),
+            };
+        if let Some(settings) = settings {
+            for sku in page.items.iter_mut().flat_map(|p| p.skus.iter_mut()) {
+                if let Some(w) = &sku.wholesale {
+                    sku.margin_flagged = medina_domain::pricing::check(
+                        w.price,
+                        sku.average_cost,
+                        w.base_quantity,
+                        medina_domain::pricing::PriceLevel::Wholesale,
+                        Some(&settings),
+                    )
+                    .margin_flagged;
+                }
+            }
+        }
+    }
     Ok((page, scope.stock))
 }
 

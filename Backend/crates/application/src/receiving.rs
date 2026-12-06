@@ -399,6 +399,18 @@ pub async fn post_receipt<S: GoodsReceiptStore>(
     store
         .post_receipt(&principal.command(request_id, Some(idempotency)), id)
         .await
+        .map(|r| visible(principal, r))
+}
+
+/// Landed cost per line is cost (BD-43): only holders of `pricing.manage` or
+/// `pricing.approve` see it. Others get the receipt without it (review 2026-12-06).
+fn visible(principal: &Principal, mut receipt: GoodsReceipt) -> GoodsReceipt {
+    if !crate::pricing::can_read_cost(principal) {
+        for line in &mut receipt.lines {
+            line.cost = None;
+        }
+    }
+    receipt
 }
 
 pub async fn get_receipt<S: GoodsReceiptStore>(
@@ -410,6 +422,7 @@ pub async fn get_receipt<S: GoodsReceiptStore>(
     store
         .get_receipt(principal.organization_id(), id)
         .await?
+        .map(|r| visible(principal, r))
         .ok_or(AppError::NotFound("goods receipt"))
 }
 
@@ -420,9 +433,15 @@ pub async fn list_receipts<S: GoodsReceiptStore>(
     page: Page,
 ) -> AppResult<Paged<GoodsReceipt>> {
     principal.require(Permission::PurchaseOrderRead)?;
-    store
+    let mut paged = store
         .list_receipts(principal.organization_id(), filter, page)
-        .await
+        .await?;
+    paged.items = paged
+        .items
+        .into_iter()
+        .map(|r| visible(principal, r))
+        .collect();
+    Ok(paged)
 }
 
 /// Every field of a decision that is wrong, or the decision to record. `line_unit` is the

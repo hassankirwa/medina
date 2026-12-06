@@ -314,9 +314,11 @@ pub async fn list_changes<S: PriceStore>(
     filter: &PriceChangeFilter,
     before: Option<PriceChangeId>,
     limit: Option<u32>,
-) -> AppResult<(PriceChangePage, Vec<PricedSku>)> {
+) -> AppResult<(PriceChangePage, Vec<PricedSku>, Date)> {
     require_cost(principal)?;
     let limit = page_limit(limit)?;
+    // Today at the main warehouse: what "approved, in force" is judged against.
+    let today = store.local_date(principal.organization_id(), None).await?;
     let page = store
         .list_changes(principal.organization_id(), filter, before, limit)
         .await?;
@@ -325,7 +327,7 @@ pub async fn list_changes<S: PriceStore>(
     for id in ids {
         skus.push(priced_sku(store, principal, id).await?);
     }
-    Ok((page, skus))
+    Ok((page, skus, today))
 }
 
 // ---------------------------------------------------------------------------------------

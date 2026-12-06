@@ -3072,6 +3072,12 @@ export interface components {
       unit_code: string;
     };
     PriceChangePage: {
+      /**
+       * @description Today at the main warehouse: an approved change dated after it is scheduled, not in
+       *     force.
+       * @example 2026-12-06
+       */
+      as_of: string;
       /** @description Newest first. */
       items: components["schemas"]["PriceChangeSummaryDto"][];
       /** Format: uuid */
@@ -4897,6 +4903,11 @@ export interface components {
       /** Format: int64 */
       base_quantity: number;
       effective_from: string;
+      /**
+       * @description The margin is under the approved flag threshold, judged on the exact margin; null as
+       *     `unit_cost`, or before pricing settings are approved.
+       */
+      margin_flagged?: boolean | null;
       /**
        * @description Gross margin `(price − cost) ÷ price`, percent; null as `unit_cost`.
        * @example 22.50

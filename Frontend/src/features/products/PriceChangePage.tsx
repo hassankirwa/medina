@@ -114,7 +114,8 @@ export function NewPriceChangePage({ productId, sku }: { productId: string; sku?
 function NewRequest({ product, sku, skus }: { product: Product; sku: Sku; skus: Sku[] }) {
   const navigate = useNavigate();
   const prices = useSkuPrices(sku.id);
-  const today = localToday();
+  // The server's date (branch time zone) decides "today", never the browser's clock.
+  const today = prices.data?.as_of ?? localToday();
   const [form, setForm] = useState<PriceChangeForm>(() => emptyForm(today));
   const [errors, setErrors] = useState<FormErrors>({});
   const create = useCreatePriceChange();
@@ -612,7 +613,7 @@ export function PriceChangeDetailPage({ id }: { id: string }) {
 function Request({ change: c }: { change: PriceChange }) {
   const access = usePricingAccess();
   const [editing, setEditing] = useState(false);
-  const today = localToday();
+  const today = c.as_of;
   const showCost = access.cost;
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-5">
@@ -674,7 +675,7 @@ function Request({ change: c }: { change: PriceChange }) {
 function EditRequest({ change: c, onDone }: { change: PriceChange; onDone: () => void }) {
   const prices = useSkuPrices(c.sku_id);
   const update = useUpdatePriceChange(c.id);
-  const today = localToday();
+  const today = prices.data?.as_of ?? c.as_of;
   const [form, setForm] = useState<PriceChangeForm>(() => formFromChange(c));
   const [errors, setErrors] = useState<FormErrors>({});
 

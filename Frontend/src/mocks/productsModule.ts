@@ -12,6 +12,7 @@ import { delay, http, HttpResponse } from "msw";
 import type { Me, Schemas } from "../api/client";
 import type { CatalogueRecord } from "../features/products/api";
 import {
+  marginFlagged,
   marginPercent,
   roundDecimal,
   sumDecimals,
@@ -19,7 +20,7 @@ import {
 } from "../features/products/priceMath";
 import { catalogueRecords } from "./catalogue";
 import { branches as BRANCHES, personas } from "./personas";
-import { averageCost, onHandFrom, pricesOn, pricingHandlers, resetPricing } from "./pricing";
+import { averageCost, BD04, onHandFrom, pricesOn, pricingHandlers, resetPricing } from "./pricing";
 
 type Rec = CatalogueRecord;
 type Product = Extract<Rec, { entity: "product" }>;
@@ -679,6 +680,12 @@ function wholesaleOf(skuId: string, me: Me): Schemas["WholesalePriceDto"] | null
     effective_from: w.effective_from,
     unit_cost: unitCost,
     margin_percent: avg ? marginPercent(w.price, timesQuantity(avg, w.base_quantity)) : null,
+    margin_flagged: avg
+      ? marginFlagged(
+          marginPercent(w.price, timesQuantity(avg, w.base_quantity)),
+          BD04.margin_flag_below,
+        )
+      : null,
   };
 }
 

@@ -11010,9 +11010,15 @@
       "PriceChangePage": {
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "as_of"
         ],
         "properties": {
+          "as_of": {
+            "type": "string",
+            "description": "Today at the main warehouse: an approved change dated after it is scheduled, not in\nforce.",
+            "example": "2026-12-06"
+          },
           "items": {
             "type": "array",
             "items": {
@@ -15260,6 +15266,13 @@
           },
           "effective_from": {
             "type": "string"
+          },
+          "margin_flagged": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The margin is under the approved flag threshold, judged on the exact margin; null as\n`unit_cost`, or before pricing settings are approved."
           },
           "margin_percent": {
             "type": [

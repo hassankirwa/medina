@@ -191,6 +191,11 @@ pub fn average_after_receipt(
         return receipt_cost();
     };
     if on_hand_before <= 0 {
+        // Free goods alone (bonus, value zero) are no evidence of cost: keep the last known
+        // average rather than dropping it to zero (review 2026-12-06).
+        if value.is_zero() {
+            return Ok(average);
+        }
         return receipt_cost();
     }
     Decimal::from(on_hand_before)
@@ -291,6 +296,20 @@ mod tests {
             goods_value: d(value),
             base_quantity: base,
         }
+    }
+
+    #[test]
+    fn free_goods_into_empty_stock_keep_the_last_known_average() {
+        // Bonus-only receipt (value zero) after stock ran out: the average stays 12.50.
+        assert_eq!(
+            average_after_receipt(0, Some(d("12.5")), 50, d("0")),
+            Ok(d("12.5"))
+        );
+        // With stock on hand, free goods dilute the average as usual: 100 at 12.50 + 25 free.
+        assert_eq!(
+            average_after_receipt(100, Some(d("12.5")), 25, d("0")),
+            Ok(d("10"))
+        );
     }
 
     #[test]

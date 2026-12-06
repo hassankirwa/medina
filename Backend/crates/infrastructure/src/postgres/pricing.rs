@@ -292,6 +292,21 @@ async fn approve(
             ),
         ));
     }
+    // The SKU may have been deactivated since the request was drafted (review 2026-12-06).
+    let sku_status: Option<String> = sqlx::query_scalar(
+        "SELECT status::text FROM skus WHERE organization_id = $1 AND id = $2 FOR SHARE",
+    )
+    .bind(org.as_uuid())
+    .bind(change.sku_id.as_uuid())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    if sku_status.as_deref() != Some("approved") {
+        return Err(AppError::InvalidState(format!(
+            "price change {} is for a SKU that is no longer approved; reject it",
+            change.number
+        )));
+    }
     for l in &change.lines {
         let still: Option<i64> = sqlx::query_scalar(
             "SELECT (numerator / denominator)::bigint FROM sku_uoms

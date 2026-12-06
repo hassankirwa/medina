@@ -44,6 +44,9 @@ pub struct WholesalePriceDto {
     /// Gross margin `(price − cost) ÷ price`, percent; null as `unit_cost`.
     #[schema(example = "22.50")]
     pub margin_percent: Option<String>,
+    /// The margin is under the approved flag threshold, judged on the exact margin; null as
+    /// `unit_cost`, or before pricing settings are approved.
+    pub margin_flagged: Option<bool>,
 }
 
 fn wholesale(s: &SkuSummary) -> Option<WholesalePriceDto> {
@@ -63,6 +66,7 @@ fn wholesale(s: &SkuSummary) -> Option<WholesalePriceDto> {
         effective_from: date(w.effective_from),
         unit_cost: check.unit_cost.map(money),
         margin_percent: check.margin_percent.map(|m| format!("{m:.2}")),
+        margin_flagged: s.margin_flagged,
     })
 }
 

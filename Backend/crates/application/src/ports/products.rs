@@ -187,6 +187,9 @@ pub struct SkuSummary {
     /// The wholesale price in force in the SKU's smallest priced sale unit (its default
     /// unit); `None` without price scope or price.
     pub wholesale: Option<UnitPrice>,
+    /// The wholesale margin is under the approved flag threshold (exact, not rounded);
+    /// `None` without cost access, a price, a cost or approved settings.
+    pub margin_flagged: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

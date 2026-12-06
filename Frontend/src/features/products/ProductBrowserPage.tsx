@@ -24,7 +24,7 @@ import { useCurrentMe } from "../me/MeContext";
 import { useCatalogueAccess } from "./access";
 import { formatQty, humanize } from "./labels";
 import { formatKes, formatKesCompact } from "./priceMath";
-import { isFlagged, usePricingSettings, type PricingValues } from "./pricingReads";
+import { usePricingSettings, type PricingValues } from "./pricingReads";
 import { MarginText } from "./pricingParts";
 import { Loading, ProductsShell, StatusBadge } from "./ProductsShell";
 import {
@@ -717,7 +717,7 @@ function ProductRow({
             render={(s) => (
               <MarginText
                 margin={s.wholesale?.margin_percent}
-                flagged={isFlagged(s.wholesale?.margin_percent, pricing.settings)}
+                flagged={s.wholesale?.margin_flagged === true}
               />
             )}
           />

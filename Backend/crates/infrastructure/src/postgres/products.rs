@@ -917,6 +917,7 @@ impl ProductStore for PgDirectory {
                         }),
                         _ => None,
                     },
+                    margin_flagged: None,
                 });
             }
             for item in &mut items {

@@ -236,6 +236,20 @@ impl PricingSettings {
         )
         .map_err(|e| errors.push(e))
         .ok();
+        // A margin is a share of the price: 100% or more can never be met (review 2026-12-06).
+        if basis == Some(MarkupBasis::Margin) {
+            for (field, value) in [
+                ("min_markup_main_to_branch", main),
+                ("min_markup_branch_selling", branch),
+            ] {
+                if value.is_some_and(|v| v >= HUNDRED) {
+                    errors.push(invalid(
+                        at(field),
+                        "must be under 100 when prices are set as a margin",
+                    ));
+                }
+            }
+        }
         match (basis, main, branch, flag, rounding) {
             (Some(markup_basis), Some(main), Some(branch), Some(flag), Some(rounding))
                 if errors.is_empty() =>
@@ -276,6 +290,18 @@ mod tests {
             margin_flag_below: flag.into(),
             rounding: "half_up_whole_shilling".into(),
         }
+    }
+
+    #[test]
+    fn a_margin_minimum_must_be_under_one_hundred() {
+        let mut i = input("2", "100", "15");
+        assert!(PricingSettings::parse("", &i).is_ok(), "fine as a markup");
+        i.markup_basis = "margin".into();
+        let errors = PricingSettings::parse("", &i).unwrap_err();
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].field, "min_markup_branch_selling");
+        i.min_markup_branch_selling = "99.99".into();
+        assert!(PricingSettings::parse("", &i).is_ok());
     }
 
     #[test]

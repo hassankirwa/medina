@@ -237,10 +237,29 @@ impl Desk {
         .await
     }
 
+    /// Posts as the clerk, who sees no landed cost (BD-43), and returns the receipt as
+    /// finance reads it, with the cost of each line.
     async fn posted(&self, receipt: &Value) -> Value {
         let (status, body) = self.post_receipt(receipt).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        body
+        for line in body["lines"].as_array().expect("lines") {
+            assert_eq!(
+                line["cost"],
+                Value::Null,
+                "cost hidden from the clerk: {body}"
+            );
+        }
+        let path = format!("{RECEIPTS}/{}", id(&body));
+        let seen = self.ok(&self.clerk, &path).await;
+        assert!(
+            seen["lines"]
+                .as_array()
+                .expect("lines")
+                .iter()
+                .all(|l| l["cost"].is_null()),
+            "and on reading it again: {seen}"
+        );
+        self.ok(&self.finance, &path).await
     }
 
     async fn reverse(&self, receipt: &Value) {

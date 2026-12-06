@@ -190,7 +190,7 @@ pub async fn list(
         status,
         sku: q.sku_id.map(SkuId::from_uuid),
     };
-    let (page, skus) = pricing::list_changes(
+    let (page, skus, today) = pricing::list_changes(
         &state.directory,
         &p,
         &filter,
@@ -219,6 +219,7 @@ pub async fn list(
     Ok(Json(PriceChangePage {
         items,
         next_before: page.next_before.map(|b| b.as_uuid()),
+        as_of: today.to_string(),
     }))
 }
 

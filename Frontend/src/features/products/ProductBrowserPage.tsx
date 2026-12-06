@@ -94,7 +94,7 @@ export function ProductBrowserPage({ search }: { search: CatalogueSearch }) {
 
         <SummaryCards branch={search.branch} />
 
-        <section aria-label="Product list" className="glass flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+        <section aria-label="Product list" className="flex min-w-0 flex-col gap-4">
           <ViewTabs search={search} go={go} />
           <Filters search={search} go={go} />
           <ProductTable key={JSON.stringify(listFilterFor(search))} search={search} go={go} />
@@ -126,7 +126,7 @@ function SummaryCards({ branch }: { branch?: string }) {
   return (
     <ul
       aria-label="Summary"
-      className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-5"
+      className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-5"
       aria-busy={overview.isPending}
     >
       <Card label="Active products" value={o ? formatQty(o.active_products) : null}>
@@ -231,7 +231,12 @@ function Card({
   children?: ReactNode;
 }) {
   return (
-    <li className={clsx("glass flex min-w-0 flex-col gap-1 px-4 py-4", className)}>
+    <li
+      className={clsx(
+        "flex min-w-0 flex-col gap-1 bg-white px-3 py-3 max-lg:last:odd:col-span-2 sm:px-4 sm:py-4",
+        className,
+      )}
+    >
       <span className="text-sm font-semibold">{label}</span>
       <span
         className={clsx(

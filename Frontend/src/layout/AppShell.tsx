@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import clsx from "clsx";
 import { ChevronLeft, Lock } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
 import { Logo } from "../components/Logo";
@@ -14,21 +15,49 @@ export interface Crumb {
 }
 
 /**
- * Signed-in frame: frosted top bar (logo, breadcrumb, branch, user), page, footer.
+ * Signed-in frame: top bar (logo, breadcrumb, branch, user), page, footer.
  * Phone: compact bar with a back link instead of the breadcrumb (plan §2.5).
+ *
+ * `home` (the workspace launcher): a floating frosted bar over the waves, content in a
+ * centred column. `module` (every module): the app fills the window: an edge-to-edge bar
+ * with the module's `subnav` attached below it, a flat surface, content across the full
+ * width, and `.glass` panels flattened (styles.css `.module-frame`).
  */
-export function AppShell({ crumbs, children }: { crumbs: Crumb[]; children: ReactNode }) {
+export function AppShell({
+  crumbs,
+  children,
+  variant = "module",
+  subnav,
+}: {
+  crumbs: Crumb[];
+  children: ReactNode;
+  variant?: "home" | "module";
+  subnav?: ReactNode;
+}) {
   const me = useCurrentMe();
   const branch = workingBranch(me);
   const parent = crumbs.length > 1 ? crumbs[crumbs.length - 2] : undefined;
+  const home = variant === "home";
 
   return (
-    <div className="flex min-h-dvh flex-col">
-      <WaveBackground />
-      <header className="sticky top-0 z-30 px-3 pt-3 sm:px-6 sm:pt-4">
-        <div className="glass flex min-h-16 items-center gap-3 px-3 py-2 sm:min-h-20 sm:gap-5 sm:px-6">
+    <div className={clsx("flex min-h-dvh flex-col", !home && "module-frame bg-surface")}>
+      {home && <WaveBackground />}
+      <header
+        className={clsx(
+          "sticky top-0 z-30",
+          home ? "px-3 pt-3 sm:px-6 sm:pt-4" : "border-b border-line bg-white/95 backdrop-blur",
+        )}
+      >
+        <div
+          className={clsx(
+            "flex items-center gap-3 sm:gap-5",
+            home
+              ? "glass min-h-16 px-3 py-2 sm:min-h-20 sm:px-6"
+              : "min-h-14 px-3 py-1.5 sm:min-h-16 sm:px-6 lg:px-8",
+          )}
+        >
           <Link to="/workspace" aria-label="Medina workspace home" className="shrink-0">
-            <Logo className="w-20 sm:w-24" />
+            <Logo className={home ? "w-20 sm:w-24" : "w-16 sm:w-20"} />
           </Link>
           <span aria-hidden className="hidden h-10 w-px bg-line sm:block" />
           <nav aria-label="Breadcrumb" className="hidden min-w-0 flex-1 sm:block">
@@ -67,6 +96,7 @@ export function AppShell({ crumbs, children }: { crumbs: Crumb[]; children: Reac
             <UserMenu />
           </div>
         </div>
+        {!home && subnav && <div className="px-3 sm:px-6 lg:px-8">{subnav}</div>}
       </header>
       {/* Outside the sticky header, so the page never scrolls under it. */}
       {parent?.to && (
@@ -78,11 +108,25 @@ export function AppShell({ crumbs, children }: { crumbs: Crumb[]; children: Reac
         </Link>
       )}
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pt-6 pb-10 sm:px-6 sm:pt-10">
+      <main
+        className={clsx(
+          "w-full flex-1",
+          home
+            ? "mx-auto max-w-7xl px-4 pt-6 pb-10 sm:px-6 sm:pt-10"
+            : "px-4 pt-4 pb-8 sm:px-6 sm:pt-6 lg:px-8",
+        )}
+      >
         {children}
       </main>
 
-      <footer className="flex w-full flex-col items-center gap-2 px-4 pb-5 text-sm sm:flex-row sm:justify-between sm:px-9">
+      <footer
+        className={clsx(
+          "flex w-full flex-col items-center gap-2 text-sm sm:flex-row sm:justify-between",
+          home
+            ? "px-4 pb-5 sm:px-9"
+            : "border-t border-line bg-white px-3 py-3 text-xs sm:px-6 lg:px-8",
+        )}
+      >
         <p>
           Current branch:{" "}
           <span className="font-semibold text-ink">

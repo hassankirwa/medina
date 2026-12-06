@@ -136,7 +136,7 @@ function Detail({ product: p, tab }: { product: Product; tab?: DetailTab }) {
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[999_1_38rem] flex-col gap-5">
           <nav aria-label="Product sections" className="min-w-0">
-            <ul className="flex gap-1.5 overflow-x-auto pb-1">
+            <ul className="flex [scrollbar-width:none] overflow-x-auto border-b border-line">
               {visibleTabs.map((t) => {
                 const on = tab === t.tab;
                 return (
@@ -148,10 +148,10 @@ function Detail({ product: p, tab }: { product: Product; tab?: DetailTab }) {
                       replace
                       aria-current={on ? "page" : undefined}
                       className={clsx(
-                        "inline-flex min-h-10 items-center rounded-control border px-4 font-semibold whitespace-nowrap transition",
+                        "-mb-px inline-flex min-h-11 items-center border-b-2 px-3 font-semibold whitespace-nowrap transition",
                         on
-                          ? "border-brand-600 bg-brand-600 text-white"
-                          : "border-line bg-white/80 text-ink hover:border-brand-400",
+                          ? "border-brand-600 text-brand-700"
+                          : "border-transparent text-ink-muted hover:border-line hover:text-brand-700",
                       )}
                     >
                       {t.label}
@@ -241,7 +241,7 @@ function Header({
   ].filter(Boolean);
 
   return (
-    <section className="glass flex flex-wrap items-center gap-5 px-5 py-5 sm:px-6">
+    <section className="flex flex-wrap items-center gap-5">
       <span className="grid size-16 shrink-0 place-items-center rounded-2xl bg-brand-50 text-brand-700 sm:size-20">
         <Package aria-hidden className="size-9" />
       </span>
@@ -353,7 +353,7 @@ function SummaryCards({
   return (
     <ul
       aria-label="Summary"
-      className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4"
+      className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-4"
     >
       <Card label="Sellable (all my branches)">
         {!access.stock ? (
@@ -411,7 +411,7 @@ function SummaryCards({
 
 function Card({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <li className="glass flex min-w-0 flex-col gap-1 px-4 py-4">
+    <li className="flex min-w-0 flex-col gap-1 bg-white px-3 py-3 sm:px-4 sm:py-4">
       <span className="text-sm font-semibold">{label}</span>
       {children}
     </li>

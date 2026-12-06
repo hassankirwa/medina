@@ -39,6 +39,7 @@
 
   /* Surfaces */
   --color-canvas: #eaf2fe;
+  --color-surface: #f3f6fb; /* inside a module: flat, so the screen reads as one app */
   --color-line: #d6e2f5;
 
   --radius-card: 1.25rem;
@@ -78,6 +79,11 @@
   /* Frosted card: the main surface in every design. */
   .glass {
     @apply rounded-card border border-white/70 bg-white/75 shadow-card backdrop-blur-xl;
+  }
+  /* Inside a module the panels are flat sheets on the surface, not floating cards.
+     Dialogs and sheets render in a portal, outside the frame, and keep the frosted look. */
+  .module-frame .glass {
+    @apply rounded-lg border-line bg-white shadow-none backdrop-blur-none;
   }
 
   .btn {

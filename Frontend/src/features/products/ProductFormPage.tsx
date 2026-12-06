@@ -2,7 +2,8 @@
 //! basics and composition, classification, units, stock rules and codes, with a
 //! sticky summary. "Save as draft" and "Submit for review" go through the catalogue
 //! draft and review flow (ADR 0009): another steward approves. The profile and the
-//! reorder rules use their own endpoints. Prices arrive with pricing (phase 2).
+//! reorder rules use their own endpoints. Prices are never set here: the pricing
+//! section shows the prices in force and links to a price change request (BD-42).
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation } from "@tanstack/react-query";
@@ -87,6 +88,10 @@ import {
   type DraftRef,
   type SkuStock,
 } from "./productFormApi";
+import { formatKes } from "./priceMath";
+import { headlineWholesale, useSkuPrices } from "./pricingReads";
+import { PriceChangeLink } from "./pricingParts";
+import { PricingPanelBody } from "./ProductPricing";
 import { Loading, NoAccess, ProductsShell } from "./ProductsShell";
 import { RecordPicker } from "./RecordPicker";
 
@@ -273,10 +278,15 @@ function ProductFormView({
         : (saved.formulation?.display_label ?? null)
       : null;
   const rulesSet = Object.values(form.rules).filter((r) => r.reorder_at.trim()).length;
+  const access = useCatalogueAccess();
+  const skuPrices = useSkuPrices(saved.sku?.id ?? "", access.prices && skuApproved);
+  const wholesale = skuPrices.data ? headlineWholesale(skuPrices.data) : null;
+  const wholesaleText = wholesale ? `${formatKes(wholesale.price)} / ${wholesale.unit_code}` : null;
   const checks = checklist(form, {
     categoryName,
     barcodes: skuApproved ? liveBarcodes.length : null,
     rulesSet,
+    wholesale: wholesaleText,
   });
 
   const apiErrors: Record<string, string> = {};
@@ -463,9 +473,10 @@ function ProductFormView({
             otherSkus={otherSkus}
           />
           <Section id="pricing" n={4} title="Pricing">
-            <Placeholder
-              title="Arrives with pricing (phase 2)"
-              note="Cost price, wholesale and retail prices, margins and agent discounts are set once pricing arrives. Price changes will go to approval there."
+            <PricingSection
+              productId={saved.product?.id ?? null}
+              sku={skuApproved ? saved.sku : null}
+              productApproved={saved.product?.status === "approved"}
             />
           </Section>
           <StockRulesSection
@@ -503,7 +514,18 @@ function ProductFormView({
                 }
               />
               <SummaryRow label="Category" value={categoryName ?? "—"} />
-              <SummaryRow label="Prices" value="Phase 2" />
+              <SummaryRow
+                label="Wholesale"
+                value={
+                  !skuApproved
+                    ? "After approval"
+                    : !access.prices
+                      ? "Set by price change"
+                      : skuPrices.isPending
+                        ? "…"
+                        : (wholesaleText ?? "None yet")
+                }
+              />
             </dl>
             <ul aria-label="Checklist" className="space-y-2 border-t border-line pt-3 text-sm">
               {checks.map((c) => (
@@ -635,6 +657,52 @@ function Section({
       </h2>
       <div className="mt-5 space-y-5">{children}</div>
     </section>
+  );
+}
+
+/**
+ * Prices aren't set in the product form: they go through price change requests
+ * that a second person approves (BD-42). This shows the prices in force and links
+ * to propose a change.
+ */
+function PricingSection({
+  productId,
+  sku,
+  productApproved,
+}: {
+  productId: string | null;
+  sku: Sku | null;
+  productApproved: boolean;
+}) {
+  const access = useCatalogueAccess();
+  if (!productId || !sku || !productApproved)
+    return (
+      <Placeholder
+        title="Prices come after approval"
+        note="Prices aren't set on the product. Once the product and its SKU are approved, finance proposes wholesale and retail prices in a price change request, and a second person approves it."
+      />
+    );
+  if (!access.prices)
+    return (
+      <Placeholder
+        title="Set by price change requests"
+        note="Prices show to finance, approvers and those who quote prices. Finance proposes changes; a second person approves them."
+      />
+    );
+  return (
+    <div className="space-y-3">
+      <PricingPanelBody productId={productId} skus={[sku]} />
+      <div className="flex flex-wrap items-center gap-3">
+        {access.priceManage && (
+          <PriceChangeLink productId={productId} className="btn btn-outline">
+            Propose a price change
+          </PriceChangeLink>
+        )}
+        <p className="text-sm text-ink-subtle">
+          Prices change through a request with an effective date; a second person approves it.
+        </p>
+      </div>
+    </div>
   );
 }
 

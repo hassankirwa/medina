@@ -13,7 +13,7 @@ export function ArrivesWith({
   children,
 }: {
   title: string;
-  /** "pricing (phase 2)", "stock take"... */
+  /** "stock take", "uploads"... */
   what: string;
   className?: string;
   children?: ReactNode;

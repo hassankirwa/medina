@@ -20,7 +20,7 @@ test("finance requests a price change from the product page", async ({ page }) =
   await expectNoHorizontalScroll(page);
   await page.getByRole("button", { name: "Submit for approval" }).click();
 
-  await expect(page.locator(".chip", { hasText: "PCR-00006" })).toBeVisible();
+  await expect(page.locator(".chip", { hasText: "PCR-00009" })).toBeVisible();
   await expect(page.locator(".chip", { hasText: "Awaiting approval" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve price change" })).toBeDisabled();
   await expect(page.getByText(/You drafted, edited or submitted this price change/)).toBeVisible();

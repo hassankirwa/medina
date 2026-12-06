@@ -28,9 +28,45 @@ describe("products catalogue", () => {
 
     const summary = screen.getByRole("list", { name: "Summary" });
     await waitFor(() => expect(within(summary).getByText("5")).toBeVisible()); // active products
-    expect(within(summary).getByText("Arrives with pricing (phase 2)")).toBeVisible();
     expect(screen.getByText(/Showing 1–5 of 5 products/)).toBeVisible();
-    expect(screen.getByText(/Prices and margins arrive with pricing \(phase 2\)/)).toBeVisible();
+    expect(screen.getByText(/Prices are the wholesale list per unit/)).toBeVisible();
+  });
+
+  it("shows cost readers the wholesale price, cost, margin with its flag, and stock value", async () => {
+    signInAs("director", "/products");
+    const table = await screen.findByRole("table", { name: "Products" });
+    expect(within(table).getByRole("columnheader", { name: "Cost" })).toBeVisible();
+    const para = row(table, /Paracetamol/);
+    expect(within(para).getByText("KES 320.00")).toBeVisible();
+    expect(within(para).getByText("/box")).toBeVisible();
+    expect(within(para).getByText("KES 248.00")).toBeVisible();
+    await waitFor(() => expect(within(para).getByText("22.5%")).toBeVisible());
+    // 360.00 on a cost of 330.00 is an 8.33% margin, under the 15% threshold.
+    const metro = row(table, /Metronidazole/);
+    await waitFor(() =>
+      expect(within(metro).getByRole("img", { name: "Under the margin threshold" })).toBeVisible(),
+    );
+    expect(within(metro).getByText(/8\.33%/)).toBeVisible();
+    // Salbutamol is priced but has no cost yet.
+    expect(within(row(table, /Salbutamol/)).getByText("KES 640.00")).toBeVisible();
+    await waitFor(() => expect(screen.getByText(/margins under 15% are flagged/)).toBeVisible());
+
+    const summary = screen.getByRole("list", { name: "Summary" });
+    // 1,300 capsules × 6.10 + 2,570 tablets × 2.48 + 30 tablets × 3.30.
+    await waitFor(() => expect(within(summary).getByText("KES 14,402.60")).toBeVisible());
+    expect(within(summary).getByText(/1 SKU has no cost yet/)).toBeVisible();
+  });
+
+  it("shows those who quote prices but never cost or margin", async () => {
+    signInAs("head", "/products");
+    const table = await screen.findByRole("table", { name: "Products" });
+    expect(within(table).getByRole("columnheader", { name: "Wholesale" })).toBeVisible();
+    expect(within(table).queryByRole("columnheader", { name: "Cost" })).toBeNull();
+    expect(within(table).queryByRole("columnheader", { name: "Margin" })).toBeNull();
+    expect(within(row(table, /Paracetamol/)).getByText("KES 320.00")).toBeVisible();
+    expect(within(table).queryByText("KES 248.00")).toBeNull();
+    const summary = screen.getByRole("list", { name: "Summary" });
+    expect(await within(summary).findByText("Needs pricing access (finance)")).toBeVisible();
   });
 
   it("keeps the search, tab and filters in the URL", async () => {
@@ -71,6 +107,8 @@ describe("products catalogue", () => {
     signInAs("steward", "/products");
     const table = await screen.findByRole("table", { name: "Products" });
     expect(within(table).getByText(/Stock \(no access\)/)).toBeVisible();
+    // Catalogue stewards see no price (BD-43).
+    expect(within(table).queryByRole("columnheader", { name: "Wholesale" })).toBeNull();
     expect(screen.getAllByText("Needs stock access").length).toBeGreaterThan(0);
     expect(screen.queryByRole("radio", { name: /Low stock/ })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Location" })).toBeNull();
@@ -140,6 +178,73 @@ describe("product detail", () => {
     expect(screen.getByRole("region", { name: "Customer price agreements" })).toHaveTextContent(
       "Arrives with the customers module",
     );
+  });
+
+  it("shows finance the costs, prices with markup and margin, and the way to change them", async () => {
+    await openParacetamol("finance");
+    const summary = screen.getByRole("list", { name: "Summary" });
+    await waitFor(() => expect(within(summary).getByText("KES 320.00")).toBeVisible());
+    expect(within(summary).getByText(/margin on cost KES 248\.00/)).toBeVisible();
+
+    const panel = screen.getByRole("region", { name: "Pricing" });
+    await waitFor(() => expect(within(panel).getByText(/Last receipt cost/)).toBeVisible());
+    expect(within(panel).getByText(/GRN-00202/)).toBeVisible();
+    expect(within(panel).getByText("KES 250.00")).toBeVisible();
+    expect(within(panel).getByText("Weighted-average cost")).toBeVisible();
+    expect(within(panel).getByText("KES 248.00")).toBeVisible();
+    expect(within(panel).getByText("Wholesale (per box)")).toBeVisible();
+    expect(within(panel).getByText(/markup 29\.03%/)).toBeVisible();
+    expect(within(panel).getByText("Retail (per strip)")).toBeVisible();
+    expect(within(panel).getByText("KES 40.00")).toBeVisible();
+    expect(within(panel).getByText(/Wholesale \(per box\) from/)).toBeVisible();
+
+    const change = screen.getByRole("link", { name: /Change price/ });
+    expect(change.getAttribute("href")).toMatch(/^\/products\/p\/[^/]+\/price-change\/new$/);
+    expect(within(panel).getByRole("link", { name: "Change →" })).toBeVisible();
+    // Customer agreements wait for the customers module.
+    expect(screen.getByRole("region", { name: "Customer price agreements" })).toHaveTextContent(
+      "Arrives with the customers module",
+    );
+  });
+
+  it("lists prices in force, scheduled and their history on the Pricing tab", async () => {
+    await openParacetamol("finance");
+    await userEvent.click(
+      within(screen.getByRole("navigation", { name: "Product sections" })).getByRole("link", {
+        name: "Pricing",
+      }),
+    );
+    const table = await screen.findByRole("table", { name: /Prices of SKU-000101/ });
+    expect(within(table).getByText("Scheduled")).toBeVisible();
+    expect(within(table).getByText("KES 330.00")).toBeVisible();
+    expect(within(table).getByRole("columnheader", { name: "Margin" })).toBeVisible();
+    // Minimum is cost plus the 10% branch selling markup: 248.00 × 1.10.
+    expect(within(table).getAllByText("KES 272.80").length).toBeGreaterThan(0);
+    const history = await screen.findByRole("list", { name: "Price history of SKU-000101" });
+    expect(within(history).getByText("KES 300.00")).toBeVisible();
+    expect(within(history).getAllByText(/approved by Grace Wanjiku/).length).toBeGreaterThan(1);
+
+    await userEvent.click(
+      within(screen.getByRole("navigation", { name: "Product sections" })).getByRole("link", {
+        name: "Suppliers",
+      }),
+    );
+    const suppliers = await screen.findByRole("region", { name: "Suppliers" });
+    await waitFor(() => expect(within(suppliers).getByText(/GRN-00202/)).toBeVisible());
+  });
+
+  it("shows those who quote the prices, never the cost or margin", async () => {
+    signInAs("head", "/products");
+    const table = await screen.findByRole("table", { name: "Products" });
+    await userEvent.click(within(table).getByRole("link", { name: /Paracetamol/ }));
+    const panel = await screen.findByRole("region", { name: "Pricing" });
+    await waitFor(() => expect(within(panel).getByText("Wholesale (per box)")).toBeVisible());
+    expect(within(panel).queryByText(/Last receipt cost/)).toBeNull();
+    expect(within(panel).queryByText(/markup/)).toBeNull();
+    expect(
+      within(screen.getByRole("list", { name: "Summary" })).getByText("per box · excl. VAT"),
+    ).toBeVisible();
+    expect(screen.queryByRole("link", { name: /Change price/ })).toBeNull();
   });
 
   it("keeps the section tab in the URL", async () => {

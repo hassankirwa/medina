@@ -6,7 +6,9 @@
 //! request or proposal (SELF_APPROVAL), a rejection needs a comment, and a
 //! price under cost × (1 + minimum) is approved only with the override and a
 //! comment. Arithmetic is exact (the screens' pricingMath), never floats.
-//! Served through productsModule.ts's handler list.
+//! Served through productsModule.ts's handler list. This is the one pricing
+//! store: productsModule reads costs and prices from here (list, overview,
+//! batches) and tells it the quantity on hand.
 
 import { http, HttpResponse } from "msw";
 import type { Me, Schemas } from "../api/client";
@@ -102,9 +104,9 @@ interface Price {
 interface Cost {
   average_cost: string | null;
   last_receipt_cost: string | null;
+  last_goods_receipt_id: string | null;
   last_goods_receipt_number: number | null;
   last_received_on: string | null;
-  on_hand: number;
   version: number;
 }
 
@@ -141,6 +143,34 @@ export function resetPricing(): void {
   db = null;
 }
 
+/** Quantity on hand per SKU (base units), from the products module's batches. */
+let onHand: (skuId: string) => number = () => 0;
+export function onHandFrom(source: (skuId: string) => number): void {
+  onHand = source;
+}
+
+/** Weighted-average cost per base unit (6 places), or null before the first costed receipt. */
+export function averageCost(skuId: string): string | null {
+  return state().costs.get(skuId)?.average_cost ?? null;
+}
+
+/** Prices in force on `day` (latest start per level and unit) and those starting later. */
+export function pricesOn(skuId: string, day: string): { now: Price[]; later: Price[] } {
+  const s = state();
+  const mine = s.prices.filter((p) => p.sku_id === skuId);
+  const keys = new Set(mine.map((p) => `${p.level}:${p.unit_code}`));
+  const now = [...keys]
+    .map((k) => {
+      const [level, unit] = k.split(":") as [Level, string];
+      return inForce(s, skuId, level, unit, day);
+    })
+    .filter((p): p is Price => !!p);
+  const later = mine
+    .filter((p) => p.effective_from > day)
+    .sort((a, b) => a.effective_from.localeCompare(b.effective_from));
+  return { now, later };
+}
+
 export const BD04: Values = {
   markup_basis: "markup",
   min_markup_main_to_branch: "2",
@@ -157,7 +187,6 @@ function skuByCode(code: string): Sku | undefined {
 
 function seed(): State {
   seq = 0;
-  const T = "2026-06-20T09:00:00Z";
   const s: State = { proposals: [], changes: [], prices: [], costs: new Map(), keys: new Map() };
   s.proposals.push({
     id: nextId(),
@@ -181,25 +210,28 @@ function seed(): State {
 
   const para = skuByCode("SKU-000101");
   const metro = skuByCode("SKU-000102");
+  const salbu = skuByCode("SKU-000103");
+  const amox = [...catalogueRecords().values()].find(
+    (r): r is Sku => r.entity === "sku" && r.display_label.startsWith("Amoxicillin"),
+  );
   const t = today();
-  if (para)
-    s.costs.set(para.id, {
-      average_cost: "2.480000",
-      last_receipt_cost: "2.620000",
-      last_goods_receipt_number: 12,
-      last_received_on: addDays(t, -14),
-      on_hand: 2400,
-      version: 4,
+  // Costs: salbutamol was received before costing, so it has stock but no cost.
+  let grn = 200;
+  const cost = (sku: Sku | undefined, average: string, last: string, receivedOn: string) => {
+    if (!sku) return;
+    grn += 1;
+    s.costs.set(sku.id, {
+      average_cost: average,
+      last_receipt_cost: last,
+      last_goods_receipt_id: `50000000-0000-4000-8000-000000000${grn}`,
+      last_goods_receipt_number: grn,
+      last_received_on: receivedOn,
+      version: 3,
     });
-  if (metro)
-    s.costs.set(metro.id, {
-      average_cost: "3.150000",
-      last_receipt_cost: "3.150000",
-      last_goods_receipt_number: 9,
-      last_received_on: addDays(t, -40),
-      on_hand: 900,
-      version: 1,
-    });
+  };
+  cost(amox, "6.100000", "6.050000", "2026-11-12");
+  cost(para, "2.480000", "2.500000", "2026-11-21");
+  cost(metro, "3.300000", "3.300000", "2026-10-30");
 
   const approved = (
     sku: Sku | undefined,
@@ -208,32 +240,33 @@ function seed(): State {
     lines: Array<[Level, string, string]>,
   ) => {
     if (!sku) return;
-    const c = change(s, sku.id, effective, reason, lines, FINANCE, T);
+    const at = `${effective < t ? effective : "2026-11-20"}T07:00:00Z`;
+    const c = change(s, sku.id, effective, reason, lines, FINANCE, at);
     c.status = "approved";
     c.version = 3;
     c.submitted_by = FINANCE;
-    c.submitted_at = T;
+    c.submitted_at = at;
     c.decided_by = DIRECTOR;
-    c.decided_at = T;
+    c.decided_at = at;
     c.settings_version_id = s.proposals[0]!.id;
-    publish(s, c, DIRECTOR, T);
+    publish(s, c, DIRECTOR, at);
   };
-  approved(para, "2026-02-01", "Opening price list (synthetic)", [["wholesale", "box", "305.00"]]);
-  approved(para, "2026-07-01", "Annual review (synthetic)", [
+  // PCR-00001 to 00003: the price list in force (paracetamol's first price superseded).
+  approved(para, "2026-06-01", "Opening price list (synthetic)", [["wholesale", "box", "300.00"]]);
+  approved(para, "2026-10-01", "Annual review (synthetic)", [
     ["wholesale", "box", "320.00"],
     ["retail", "box", "380.00"],
     ["retail", "strip", "40.00"],
   ]);
-  approved(metro, "2026-07-01", "Annual review (synthetic)", [
-    ["wholesale", "box", "450.00"],
-    ["retail", "box", "520.00"],
-  ]);
+  // 360.00 on a box cost of 330.00: an 8.33% margin, under the 15% flag.
+  approved(metro, "2026-09-15", "Opening price list (synthetic)", [["wholesale", "box", "360.00"]]);
   if (para) {
+    // PCR-00004: awaiting approval.
     const c = change(
       s,
       para.id,
       addDays(t, 25),
-      "Supplier cost increase on GRN-00012 (synthetic supplier). Keeps wholesale margin above 20%.",
+      "Supplier cost increase on GRN-00202 (synthetic supplier). Keeps wholesale margin above 20%.",
       [
         ["wholesale", "box", "336.00"],
         ["retail", "box", "399.00"],
@@ -247,6 +280,7 @@ function seed(): State {
     c.submitted_by = FINANCE;
     c.submitted_at = "2026-11-28T10:25:00Z";
   }
+  // PCR-00005: a draft under the minimum markup.
   if (metro)
     change(
       s,
@@ -257,6 +291,15 @@ function seed(): State {
       FINANCE,
       "2026-11-30T09:00:00Z",
     );
+  // PCR-00006 to 00008: the rest of the list, and a wholesale price approved to start later.
+  approved(amox, "2026-10-01", "Opening price list (synthetic)", [
+    ["wholesale", "pack", "760.00"],
+    ["retail", "pack", "850.00"],
+  ]);
+  approved(salbu, "2026-09-15", "Opening price list (synthetic)", [
+    ["wholesale", "inhaler", "640.00"],
+  ]);
+  approved(para, addDays(t, 14), "Freight surcharge (synthetic)", [["wholesale", "box", "330.00"]]);
   return s;
 }
 
@@ -384,14 +427,19 @@ function effective(s: State): Proposal | null {
   );
 }
 
+/** Approved sellable units, largest first; a SKU with none is sold in its base unit. */
 function saleUnits(skuId: string): Array<{ unit_code: string; base_quantity: number }> {
-  return [...catalogueRecords().values()]
+  const units = [...catalogueRecords().values()]
     .filter(
       (r): r is Extract<Rec, { entity: "sku_uom" }> =>
         r.entity === "sku_uom" && r.sku_id === skuId && r.status === "approved" && r.can_sell,
     )
     .map((u) => ({ unit_code: u.unit_code, base_quantity: u.numerator / u.denominator }))
     .sort((a, b) => b.base_quantity - a.base_quantity);
+  const sku = catalogueRecords().get(skuId);
+  if (units.length === 0 && sku?.entity === "sku")
+    return [{ unit_code: sku.base_unit, base_quantity: 1 }];
+  return units;
 }
 
 function skuInfo(skuId: string) {
@@ -407,25 +455,21 @@ function skuInfo(skuId: string) {
 function costDto(s: State, skuId: string): Schemas["SkuCostDto"] {
   const c = s.costs.get(skuId);
   const avg = c?.average_cost ?? null;
-  const value = avg ? unitCost(avg, c?.on_hand ?? 0) : null;
+  const held = onHand(skuId);
+  const value = avg ? unitCost(avg, held) : null;
   return {
     sku_id: skuId,
     average_cost: avg,
     average_cost_display: avg ? roundPrice(avg, "half_up_cent") : null,
     last_receipt_cost: c?.last_receipt_cost ?? null,
-    last_goods_receipt_id: c?.last_goods_receipt_number ? nextIdFor(skuId) : null,
+    last_goods_receipt_id: c?.last_goods_receipt_id ?? null,
     last_goods_receipt_number: c?.last_goods_receipt_number ?? null,
     last_received_on: c?.last_received_on ?? null,
-    on_hand: c?.on_hand ?? 0,
+    on_hand: held,
     stock_value: value ? roundPrice(value, "half_up_cent") : null,
     updated_at: c ? "2026-11-20T08:00:00Z" : null,
     version: c?.version ?? 0,
   };
-}
-
-/** A stable synthetic receipt id per SKU. */
-function nextIdFor(skuId: string): string {
-  return `50000000-${skuId.slice(9)}`;
 }
 
 function inForce(s: State, skuId: string, level: Level, unit: string, day: string) {
@@ -823,12 +867,23 @@ export const pricingHandlers = [
     });
   }),
 
+  http.get("*/api/v1/skus/:skuId/cost", ({ params, request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    if (!costReader(me))
+      return err(403, "FORBIDDEN", "pricing.manage or pricing.approve is required");
+    const info = skuInfo(String(params.skuId));
+    if (!info) return err(404, "NOT_FOUND", "no such SKU");
+    return HttpResponse.json(costDto(state(), info.sku.id) satisfies Schemas["SkuCostDto"]);
+  }),
+
   http.get("*/api/v1/skus/:skuId/prices", ({ params, request }) => {
     const me = who(request);
     if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
     const branch = new URL(request.url).searchParams.get("branch_id");
     const finance = costReader(me);
-    if (!finance && !(branch && can(me, "pricing.quote", branch)))
+    // Without a branch, pricing.quote anywhere will do; at a branch, it must be held there.
+    if (!finance && !can(me, "pricing.quote", branch))
       return err(
         403,
         "FORBIDDEN",
@@ -862,8 +917,8 @@ export const pricingHandlers = [
         unit_cost: finance ? unitCost(avg, u.base_quantity) : null,
       })),
       cost: finance ? costDto(s, info.sku.id) : null,
-      settings: e?.value ?? null,
-      settings_version_id: e?.id ?? null,
+      settings: finance ? (e?.value ?? null) : null,
+      settings_version_id: finance ? (e?.id ?? null) : null,
       in_force: current.map((p) => priceDto(s, p, finance)),
       scheduled: s.prices
         .filter((p) => p.sku_id === info.sku.id && p.effective_from > t)

@@ -4,13 +4,22 @@
 //! held as batches per branch and location, and every figure is derived from
 //! them the way the API derives it (usable = available and not expired; worst
 //! status wins). Expiry dates are relative to today so the windows stay real.
+//! Pricing reads: weighted-average cost per SKU, prices per level and unit with
+//! effective dates, and the pricing settings in force; cost, margin and value at
+//! cost only for `pricing.manage`/`pricing.approve` (BD-43).
 
 import { delay, http, HttpResponse } from "msw";
 import type { Me, Schemas } from "../api/client";
 import type { CatalogueRecord } from "../features/products/api";
+import {
+  marginPercent,
+  roundDecimal,
+  sumDecimals,
+  timesQuantity,
+} from "../features/products/priceMath";
 import { catalogueRecords } from "./catalogue";
 import { branches as BRANCHES, personas } from "./personas";
-import { pricingHandlers, resetPricing } from "./pricing";
+import { averageCost, onHandFrom, pricesOn, pricingHandlers, resetPricing } from "./pricing";
 
 type Rec = CatalogueRecord;
 type Product = Extract<Rec, { entity: "product" }>;
@@ -108,6 +117,9 @@ const QA_LOC = {
 };
 
 let db: Store = seed();
+
+// Pricing values stock at cost from the batches held here.
+onHandFrom((skuId) => quantities(db.lots.filter((l) => l.sku_id === skuId)).on_hand);
 
 export function resetProductsModule(): void {
   db = seed();
@@ -544,6 +556,7 @@ function listItem(
   p: Product,
   stockBranches: string[] | null,
   batchBranches: string[],
+  me: Me,
 ): Schemas["ProductListItemDto"] {
   const f = formulationOf(p);
   const m = p.manufacturer_id ? catalogueRecords().get(p.manufacturer_id) : null;
@@ -595,7 +608,10 @@ function listItem(
       usable: st ? st.q.usable : null,
       on_hand: st ? st.q.on_hand : null,
       stock_status: st ? st.status : null,
+      average_cost: readsCost(me) ? averageCost(s.id) : null,
+      wholesale: wholesaleOf(s.id, me),
     })),
+    wholesale: skus.map((k) => wholesaleOf(k.id, me)).find(Boolean) ?? null,
     usable: stockBranches ? usable : null,
     on_hand: stockBranches ? onHand : null,
     stock_status: stockStatus,
@@ -631,6 +647,74 @@ function errBody(
   fields: Array<{ field: string; message: string }> = [],
 ) {
   return { code, message, request_id: "mock-idem", details: { fields } };
+}
+
+// ---------------------------------------------------------------- pricing
+
+/** Cost, margin and value at cost: `pricing.manage` or `pricing.approve` (BD-43). */
+function readsCost(me: Me): boolean {
+  const org = me.organization_permissions;
+  return org.includes("pricing.manage") || org.includes("pricing.approve");
+}
+
+/** Selling prices: cost readers, or `pricing.quote` anywhere. */
+function readsPrices(me: Me): boolean {
+  return readsCost(me) || orgPerms(me).has("pricing.quote");
+}
+
+/** The wholesale price of the smallest priced sale unit, with its margin for cost readers. */
+function wholesaleOf(skuId: string, me: Me): Schemas["WholesalePriceDto"] | null {
+  if (!readsPrices(me)) return null;
+  const w = pricesOn(skuId, today())
+    .now.filter((p) => p.level === "wholesale")
+    .sort((a, b) => a.base_quantity - b.base_quantity)[0];
+  if (!w) return null;
+  const avg = readsCost(me) ? averageCost(skuId) : null;
+  const unitCost = avg ? roundDecimal(timesQuantity(avg, w.base_quantity), 2) : null;
+  return {
+    sku_id: skuId,
+    unit_code: w.unit_code,
+    base_quantity: w.base_quantity,
+    price: w.price,
+    effective_from: w.effective_from,
+    unit_cost: unitCost,
+    margin_percent: avg ? marginPercent(w.price, timesQuantity(avg, w.base_quantity)) : null,
+  };
+}
+
+function lotValue(l: Lot): string | null {
+  const average = averageCost(l.sku_id);
+  if (!average) return null;
+  const q = l.available + l.quarantine + l.damaged + l.expired;
+  return roundDecimal(timesQuantity(average, q), 2);
+}
+
+function stockValue(stockBranches: string[], batchBranches: string[]) {
+  const held = db.lots.filter((l) => stockBranches.includes(l.branch_id));
+  const valued = (pred: (l: Lot) => boolean) =>
+    roundDecimal(
+      sumDecimals(
+        held
+          .filter((l) => batchBranches.includes(l.branch_id) && pred(l))
+          .map((l) => lotValue(l) ?? "0"),
+      ),
+      2,
+    );
+  const withoutCost = new Set(
+    held.filter((l) => !averageCost(l.sku_id) && quantities([l]).on_hand > 0).map((l) => l.sku_id),
+  );
+  const batches = batchBranches.length > 0;
+  return {
+    stock_value: roundDecimal(sumDecimals(held.map((l) => lotValue(l) ?? "0")), 2) ?? "0.00",
+    skus_without_cost: withoutCost.size,
+    expired_value: batches ? valued((l) => daysLeft(l.expires_on) <= 0) : null,
+    expiring_within_30_days_value: batches
+      ? valued((l) => daysLeft(l.expires_on) >= 1 && daysLeft(l.expires_on) <= 30)
+      : null,
+    expiring_in_31_to_90_days_value: batches
+      ? valued((l) => daysLeft(l.expires_on) >= 31 && daysLeft(l.expires_on) <= 90)
+      : null,
+  } satisfies Schemas["StockValueDto"];
 }
 
 // ----------------------------------------------------------------- handlers
@@ -683,7 +767,7 @@ export const productsModuleHandlers = [
     if (!s) return err(404, "NOT_FOUND", "no such branch");
     const products = records().filter((r): r is Product => r.entity === "product");
     const approved = products.filter((p) => p.status === "approved");
-    const items = approved.map((p) => listItem(p, s.stock, s.batch));
+    const items = approved.map((p) => listItem(p, s.stock, s.batch, me));
     const batchesWithStock = db.lots.filter((l) => s.stock.includes(l.branch_id));
     const distinct = (pred: (l: Lot) => boolean) =>
       new Set(batchesWithStock.filter(pred).map((l) => l.batch_id)).size;
@@ -712,6 +796,7 @@ export const productsModuleHandlers = [
                 return d >= 31 && d <= 90;
               }),
               quarantine_batches: distinct((l) => l.quarantine > 0),
+              value: readsCost(me) ? stockValue(s.stock, s.batch) : null,
             },
     } satisfies Schemas["ProductsOverviewDto"]);
   }),
@@ -740,7 +825,7 @@ export const productsModuleHandlers = [
     let items = records()
       .filter((r): r is Product => r.entity === "product" && r.status === status)
       .filter(() => steward || status === "approved")
-      .map((p) => listItem(p, s.stock.length ? s.stock : null, s.batch));
+      .map((p) => listItem(p, s.stock.length ? s.stock : null, s.batch, me));
     if (q)
       items = items.filter((i) =>
         norm(
@@ -1012,6 +1097,7 @@ export const productsModuleHandlers = [
     const after = sp.get("after");
     const start = after ? rows.findIndex((l) => `${l.batch_id}:${l.location_id}` === after) + 1 : 0;
     const page = rows.slice(start, start + limit);
+    const cost = readsCost(me);
     const items = page.map((l) => {
       const k = catalogueRecords().get(l.sku_id) as Sku;
       const p = catalogueRecords().get(k.product_id);
@@ -1039,6 +1125,8 @@ export const productsModuleHandlers = [
         location_name: l.location_name,
         quantities: quantities([l]),
         first_received_at: l.received_at,
+        average_cost: cost ? averageCost(k.id) : null,
+        value_at_cost: cost ? lotValue(l) : null,
       };
     });
     // The API's cursor is opaque; this mock uses batch:location.

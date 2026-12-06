@@ -7,9 +7,8 @@ test("the catalogue keeps its tab and filters in the URL at every size", async (
   await signInAs(page, "Grace Wanjiku", "/products");
   const table = page.getByRole("table", { name: "Products" });
   await expect(table.getByRole("link", { name: /Paracetamol/ })).toBeVisible();
-  await expect(page.getByRole("list", { name: "Summary" })).toContainText(
-    "Arrives with pricing (phase 2)",
-  );
+  // The director approves prices, so reads stock value at cost (BD-43).
+  await expect(page.getByRole("list", { name: "Summary" })).toContainText("KES 14,402.60");
   await expectNoHorizontalScroll(page);
 
   await page.getByRole("radio", { name: /Low stock/ }).click();
@@ -45,8 +44,9 @@ test("a product shows stock by branch, batches in pick order and its movements",
   await expect(page.getByRole("table", { name: "Batches in pick order" })).toContainText(
     "1st · FEFO",
   );
-  // Finance drafts price changes; the director only approves them.
+  // The director approves prices; finance proposes them (BD-42).
   await expect(page.getByRole("link", { name: /Change price/ })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Pricing" })).toContainText("Wholesale (per box)");
   await expectNoHorizontalScroll(page);
 
   await page

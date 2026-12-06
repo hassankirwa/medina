@@ -1,7 +1,8 @@
 //! Stock adjustment (StockAdjust design, phase 1): what happened, which batch, how
 //! many, and a note; posted straight to the ledger with one Idempotency-Key per
-//! intent. Value at cost and value-based approval arrive with pricing (phase 2);
-//! photo evidence arrives with uploads.
+//! intent. Cost readers (BD-43) see the movement's value at weighted-average cost;
+//! value-based finance approval isn't built yet, and photo evidence arrives with
+//! uploads.
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -11,6 +12,9 @@ import { ErrorNotice } from "../../components/ErrorNotice";
 import { Field, inputClass, SelectField, TextField } from "../../components/Form";
 import { useIdempotencyKey } from "../../lib/idempotency";
 import { useCurrentMe } from "../me/MeContext";
+import { useCatalogueAccess } from "./access";
+import { formatKes, roundDecimal, timesQuantity } from "./priceMath";
+import { useSkuCost } from "./pricingReads";
 import {
   useAdjustmentPostings,
   useBranchSkuBalances,
@@ -168,6 +172,9 @@ function AdjustForm({
   const fields = formFieldErrors(post.error);
   const done = post.isSuccess ? post.data : null;
   const baseQty = draft.qty != null && unit ? toBase(draft.qty, unit) : null;
+  const access = useCatalogueAccess();
+  const cost = useSkuCost(sku?.id ?? "", access.cost && !!sku);
+  const value = movementValue(access.cost, cost, baseQty, sign);
 
   /** Anything the user changes starts a new intent once a post has finished. */
   function edit(fn: () => void) {
@@ -485,8 +492,16 @@ function AdjustForm({
               </div>
               <div className="min-w-[10rem] flex-1 rounded-control bg-brand-50/70 px-4 py-2.5">
                 <p className="text-xs text-ink-subtle">Value at cost</p>
-                <p className="text-sm font-semibold text-ink-muted">
-                  Arrives with pricing (phase 2)
+                <p
+                  className={clsx(
+                    value.amount
+                      ? "text-lg font-extrabold"
+                      : "text-sm font-semibold text-ink-muted",
+                    value.amount && (sign < 0 ? "text-danger" : "text-success"),
+                  )}
+                  aria-live="polite"
+                >
+                  {value.text}
                 </p>
               </div>
             </div>
@@ -556,6 +571,7 @@ function AdjustForm({
                     : "—"}
               </Row>
               <Row label="Branch">{branch?.name ?? "—"}</Row>
+              <Row label="Value at cost">{value.text}</Row>
             </dl>
             {done ? (
               <div className="flex items-start gap-2 rounded-control bg-success-50 px-4 py-3 text-sm font-semibold text-success">
@@ -567,8 +583,7 @@ function AdjustForm({
               </div>
             ) : (
               <p className="rounded-control bg-brand-50/70 px-4 py-3 text-sm font-semibold text-ink">
-                Posts straight away. Value limits and finance approval arrive with pricing (phase
-                2).
+                Posts straight away. Value limits with finance approval aren&apos;t built yet.
               </p>
             )}
             {post.error && <AdjustError error={post.error} />}
@@ -607,6 +622,24 @@ function AdjustForm({
       </div>
     </div>
   );
+}
+
+/** The movement at weighted-average cost: `± base quantity × average cost`, in cents. */
+function movementValue(
+  canRead: boolean,
+  cost: ReturnType<typeof useSkuCost>,
+  baseQty: number | null,
+  sign: number,
+): { text: string; amount: string | null } {
+  if (!canRead) return { text: "Shown to finance only", amount: null };
+  if (cost.isPending) return { text: "…", amount: null };
+  if (cost.error) return { text: "Couldn't load the cost", amount: null };
+  if (!cost.data.average_cost) return { text: "No cost yet for this SKU", amount: null };
+  if (baseQty == null) return { text: "—", amount: null };
+  const amount = roundDecimal(timesQuantity(cost.data.average_cost, baseQty), 2);
+  if (amount == null) return { text: "—", amount: null };
+  const shown = formatKes(amount);
+  return { text: sign < 0 ? `− ${shown}` : `+ ${shown}`, amount };
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {

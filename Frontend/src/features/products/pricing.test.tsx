@@ -53,7 +53,7 @@ describe("price change request", () => {
     await userEvent.type(screen.getByLabelText("Reason"), "Supplier cost increase");
     await userEvent.click(screen.getByRole("button", { name: "Submit for approval" }));
 
-    await screen.findByText("PCR-00006", { selector: ".chip" });
+    await screen.findByText("PCR-00009", { selector: ".chip" });
     expect(await screen.findByText("Awaiting approval", { selector: ".chip" })).toBeVisible();
     const timeline = screen.getByRole("list", { name: "Approval timeline" });
     expect(within(timeline).getByText("Requested by you")).toBeVisible();
@@ -83,7 +83,7 @@ describe("price change request", () => {
     expect(within(timeline).getByText("“Agreed with supplier terms”")).toBeVisible();
     // The new price is in the history, scheduled ahead of the one in force.
     const history = screen.getByRole("list", { name: "Price history" });
-    await waitFor(() => expect(within(history).getAllByRole("listitem")).toHaveLength(3));
+    await waitFor(() => expect(within(history).getAllByRole("listitem")).toHaveLength(4));
   });
 
   it("a price under the minimum markup needs the override and a reason", async () => {
@@ -95,7 +95,7 @@ describe("price change request", () => {
     switchTo("director", "/products/price-lists");
     await openRequest("PCR-00005");
     expect(await screen.findByText(/A price is under the minimum 10% markup/)).toBeVisible();
-    expect(screen.getByText(/Wholesale · per box: 330.00 \(minimum 346.50\)/)).toBeVisible();
+    expect(screen.getByText(/Wholesale · per box: 330.00 \(minimum 363.00\)/)).toBeVisible();
     const approve = screen.getByRole("button", { name: "Approve price change" });
     expect(approve).toBeDisabled();
     await userEvent.click(screen.getByRole("checkbox", { name: /Approve below the minimum/ }));

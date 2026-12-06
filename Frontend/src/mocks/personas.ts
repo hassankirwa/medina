@@ -357,9 +357,9 @@ export const personas: Persona[] = [
       ["finance_officer"],
       ["accounts.read", "catalogue.read", "pricing.approve", "pricing.manage"],
       [
-        [branches.main, ["inventory.stock.read"]],
-        [branches.mombasa, ["inventory.stock.read"]],
-        [branches.kisumu, ["inventory.stock.read"]],
+        [branches.main, ["inventory.batch.read", "inventory.stock.read"]],
+        [branches.mombasa, ["inventory.batch.read", "inventory.stock.read"]],
+        [branches.kisumu, ["inventory.batch.read", "inventory.stock.read"]],
       ],
       branches.main,
     ),

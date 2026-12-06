@@ -503,15 +503,19 @@ function ProductTable({
         <table
           className={clsx(
             "w-full border-collapse text-sm",
-            access.cost ? "min-w-[70rem]" : access.prices ? "min-w-[64rem]" : "min-w-[60rem]",
+            access.cost
+              ? "min-w-[56rem] xl:min-w-[70rem]"
+              : access.prices
+                ? "min-w-[50rem] xl:min-w-[64rem]"
+                : "min-w-[46rem] xl:min-w-[60rem]",
           )}
         >
           <caption className="sr-only">Products</caption>
           <thead className="bg-brand-50/70 text-left text-xs font-semibold text-ink-muted">
             <tr>
               <Th>Product</Th>
-              <Th>Code</Th>
-              <Th>Category</Th>
+              <Th className={WIDE_ONLY}>Code</Th>
+              <Th className={WIDE_ONLY}>Category</Th>
               <Th>Pack</Th>
               <Th>
                 Stock (
@@ -570,10 +574,25 @@ function ProductTable({
   );
 }
 
-function Th({ children, right }: { children: ReactNode; right?: boolean }) {
+/** Code and Category step aside below 1280px so stock, price and status stay in view. */
+const WIDE_ONLY = "hidden xl:table-cell";
+
+function Th({
+  children,
+  right,
+  className,
+}: {
+  children: ReactNode;
+  right?: boolean;
+  className?: string;
+}) {
   return (
     <th
-      className={clsx("border-b border-line px-3.5 py-3 whitespace-nowrap", right && "text-right")}
+      className={clsx(
+        "border-b border-line px-3.5 py-3 whitespace-nowrap",
+        right && "text-right",
+        className,
+      )}
     >
       {children}
     </th>
@@ -640,11 +659,17 @@ function ProductRow({
           )}
         </div>
         {facts.length > 0 && <p className="mt-0.5 text-xs">{facts.join(" · ")}</p>}
+        {p.skus.length > 0 && (
+          // The Code column is hidden on narrower screens; the code stays findable here.
+          <p className="mt-0.5 font-mono text-[0.75rem] text-ink-subtle xl:hidden">
+            {p.skus.map((s) => s.stock_code).join(" · ")}
+          </p>
+        )}
       </td>
-      <td className="px-3.5 py-3 font-mono text-[0.8rem] whitespace-nowrap">
+      <td className={clsx("px-3.5 py-3 font-mono text-[0.8rem] whitespace-nowrap", WIDE_ONLY)}>
         {p.skus.length === 0 ? "—" : p.skus.map((s) => <div key={s.id}>{s.stock_code}</div>)}
       </td>
-      <td className="min-w-[7rem] px-3.5 py-3">{p.category?.name ?? "—"}</td>
+      <td className={clsx("min-w-[7rem] px-3.5 py-3", WIDE_ONLY)}>{p.category?.name ?? "—"}</td>
       <td className="px-3.5 py-3 whitespace-nowrap">
         {p.skus.length === 0 ? "—" : p.skus.map((s) => <div key={s.id}>{s.presentation}</div>)}
       </td>

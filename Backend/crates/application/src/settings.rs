@@ -5,7 +5,7 @@
 //! - Approve or reject with the approve permission, never by someone who drafted, edited or
 //!   submitted the proposal (`SELF_APPROVAL`); a rejection needs a comment.
 //! - The approved proposal is the version in force from its approval. Nothing is in force
-//!   until someone approves one: [`effective_pricing`] refuses (`SETTINGS_NOT_APPROVED`).
+//!   until someone approves one: [`effective_pricing`] refuses (`PRICING_SETTINGS_NOT_APPROVED`).
 
 use medina_domain::identity::Permission;
 use medina_domain::settings::{
@@ -80,7 +80,7 @@ pub async fn effective_pricing<S: SettingsStore>(
         .effective(organization, SettingKey::Pricing)
         .await?
         .ok_or_else(|| AppError::Precondition {
-            code: "SETTINGS_NOT_APPROVED",
+            code: "PRICING_SETTINGS_NOT_APPROVED",
             message: "no pricing settings are approved yet: finance proposes them and a \
                       second person approves them"
                 .into(),

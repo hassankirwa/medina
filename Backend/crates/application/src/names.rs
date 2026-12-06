@@ -97,6 +97,17 @@ pub async fn for_cost_changes<S: NameStore>(
     fetch(store, principal, &request).await
 }
 
+/// The people named by IDs the caller already read through a checked use case.
+pub async fn for_users<S: NameStore>(
+    store: &S,
+    principal: &Principal,
+    users: impl IntoIterator<Item = medina_domain::shared::ids::UserId>,
+) -> AppResult<Names> {
+    let mut request = NameRequest::default();
+    request.users.extend(users);
+    fetch(store, principal, &request).await
+}
+
 async fn fetch<S: NameStore>(
     store: &S,
     principal: &Principal,

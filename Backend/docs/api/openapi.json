@@ -3260,6 +3260,406 @@
         ]
       }
     },
+    "/api/v1/price-changes": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Price change requests, newest first. Requires `pricing.manage` or `pricing.approve`.",
+        "operationId": "list_price_changes",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProposalStatusDto"
+            }
+          },
+          {
+            "name": "sku_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "`next_before` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceChangePage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Drafts a price change for one SKU: one or more prices (level and sale unit), an effective\ndate and a reason. Prices are rounded by the approved pricing setting. Requires\n`pricing.manage` and an `Idempotency-Key`.",
+        "operationId": "create_price_change",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceChangeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PRICING_SETTINGS_NOT_APPROVED, INVALID_STATE (SKU not approved) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED naming each field (`effective_from`, `reason`, `lines[i].unit_code`, `lines[i].price`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/price-changes/{price_change_id}": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "One price change: each new price against the price in force today, change %, and margin\nnow and new against the latest weighted-average cost. Requires `pricing.manage` or\n`pricing.approve`.",
+        "operationId": "get_price_change",
+        "parameters": [
+          {
+            "name": "price_change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceChangeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Edits a draft. Requires `pricing.manage` and `expected_version`; the editor can no longer\napprove it.",
+        "operationId": "update_price_change",
+        "parameters": [
+          {
+            "name": "price_change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceChangePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceChangeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (no longer a draft) or PRICING_SETTINGS_NOT_APPROVED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/price-changes/{price_change_id}/{step}": {
+      "post": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Submits, approves, rejects or withdraws a price change at `expected_version`, under a\nlock. Submit and withdraw need `pricing.manage`; approve and reject `pricing.approve`,\nnever by whoever drafted, edited or submitted it. Approving checks each price against the\napproved setting and the cost at that moment: one under cost × (1 + minimum markup), or\nwith no cost, needs `override_below_minimum` and a `comment`. A reject needs a `comment`.\nRequires an `Idempotency-Key`. Approved prices take effect on `effective_from`.",
+        "operationId": "step_price_change",
+        "parameters": [
+          {
+            "name": "price_change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProposalStepPath"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceChangeStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceChangeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, or SELF_APPROVAL: the approver drafted, edited or submitted it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, PRICING_SETTINGS_NOT_APPROVED, BELOW_MINIMUM_MARKUP (approve without the override), EFFECTIVE_DATE_PASSED or UNIT_CHANGED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A reject or override without a comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/product-categories": {
       "get": {
         "tags": [
@@ -3370,7 +3770,7 @@
         "tags": [
           "products"
         ],
-        "summary": "The catalogue by name with each product's category, schedule, approved SKUs and stock\nacross the caller's branches. Requires `catalogue.read`; stock fields are null without\n`inventory.stock.read` (and `nearest_expiry` without `inventory.batch.read`). No prices:\nthey arrive with pricing (phase 2).",
+        "summary": "The catalogue by name with each product's category, schedule, approved SKUs and stock\nacross the caller's branches. Requires `catalogue.read`; stock fields are null without\n`inventory.stock.read` (and `nearest_expiry` without `inventory.batch.read`). With\n`pricing.quote`, `pricing.manage` or `pricing.approve`, each SKU and product carries the\nwholesale price of its default unit; cost and margin need `pricing.manage` or\n`pricing.approve` (BD-43).",
         "operationId": "list_products",
         "parameters": [
           {
@@ -3510,7 +3910,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Figures for the catalogue's summary cards: active, inactive and prescription products,\ncategories in use; with `inventory.stock.read`, products below reorder level, out of stock\nor without a SKU, and batches expired, expiring within 30 or 31-90 days, or in quarantine.\nRequires `catalogue.read`. No stock value: it arrives with pricing (phase 2).",
+        "summary": "Figures for the catalogue's summary cards: active, inactive and prescription products,\ncategories in use; with `inventory.stock.read`, products below reorder level, out of stock\nor without a SKU, and batches expired, expiring within 30 or 31-90 days, or in quarantine.\nRequires `catalogue.read`. Stock value at weighted-average cost (and of the expiry cards)\nneeds `pricing.manage` or `pricing.approve` (BD-43).",
         "operationId": "get_products_overview",
         "parameters": [
           {
@@ -4806,6 +5206,171 @@
         ]
       }
     },
+    "/api/v1/skus/{sku_id}/prices": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "A SKU's selling prices in force today per level and sale unit, those approved to start\nlater, and its sale units. Requires `pricing.manage`, `pricing.approve` or\n`pricing.quote`. Cost, markup, margin, minimum and flags need `pricing.manage` or\n`pricing.approve` (BD-43) and are null otherwise.",
+        "operationId": "get_sku_prices",
+        "parameters": [
+          {
+            "name": "sku_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "Read the prices in force today at this branch (its timezone). Default: the main\nwarehouse. A quoter needs `pricing.quote` there.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkuPricesDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "SKU or branch not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/skus/{sku_id}/prices/history": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Every price the SKU has had or is scheduled to have, latest effective date first, with\nthe change that set it. Requires `pricing.manage`, `pricing.approve` or `pricing.quote`.",
+        "operationId": "list_sku_price_history",
+        "parameters": [
+          {
+            "name": "sku_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PriceLevelDto"
+            }
+          },
+          {
+            "name": "unit_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "`next_before` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkuPricePage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/skus/{sku_id}/reorder-rules/{branch_id}": {
       "put": {
         "tags": [
@@ -5062,7 +5627,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Batches with stock, one row per batch and location, soonest expiry first, with quantity\nper bucket and days left. Requires `inventory.stock.read` and `inventory.batch.read` (at\neach branch shown). No value at cost: it arrives with pricing (phase 2).",
+        "summary": "Batches with stock, one row per batch and location, soonest expiry first, with quantity\nper bucket and days left. Requires `inventory.stock.read` and `inventory.batch.read` (at\neach branch shown). Value at weighted-average cost needs `pricing.manage` or\n`pricing.approve` (BD-43), null otherwise.",
         "operationId": "list_stock_batches",
         "parameters": [
           {
@@ -6986,6 +7551,13 @@
           "quantities"
         ],
         "properties": {
+          "average_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The SKU's weighted-average cost per base unit, 6 places; null without\n`pricing.manage` or `pricing.approve`, or before a costed receipt."
+          },
           "base_unit": {
             "type": "string"
           },
@@ -7066,6 +7638,13 @@
           },
           "stock_code": {
             "type": "string"
+          },
+          "value_at_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "On hand here (every bucket) × average cost, KES; null as `average_cost`."
           }
         }
       },
@@ -10155,6 +10734,567 @@
           }
         }
       },
+      "PriceChangeDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "status",
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "product_id",
+          "product_label",
+          "effective_from",
+          "reason",
+          "created_by",
+          "created_by_name",
+          "created_at",
+          "updated_by",
+          "updated_by_name",
+          "updated_at",
+          "below_minimum_overridden",
+          "version",
+          "as_of",
+          "cost",
+          "lines"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "description": "Today at the main warehouse: what `current_price` means."
+          },
+          "average_cost_at_decision": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Average cost per base unit the approval checked against."
+          },
+          "below_minimum_overridden": {
+            "type": "boolean",
+            "description": "The approver approved a price under the minimum markup (or without a cost)."
+          },
+          "cost": {
+            "$ref": "#/components/schemas/SkuCostDto",
+            "description": "The SKU's cost now."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who approved, rejected or withdrew it."
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision_comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effective_from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceChangeLineDto"
+            }
+          },
+          "needs_override": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Approving now needs `override_below_minimum`; null before settings are approved."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Per organization, from 1 (PCR-00057)."
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_label": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "settings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PricingValuesDto",
+                "description": "The approved setting now; null before one is approved."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settings_version_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The pricing setting version the approval checked against."
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatusDto"
+          },
+          "stock_code": {
+            "type": "string"
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "submitted_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "submitted_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updated_by_name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send back as `expected_version`."
+          }
+        }
+      },
+      "PriceChangeLineDto": {
+        "type": "object",
+        "description": "One new price, against the price in force today and the latest cost.",
+        "required": [
+          "line_no",
+          "level",
+          "unit_code",
+          "base_quantity",
+          "requested_price",
+          "price",
+          "new"
+        ],
+        "properties": {
+          "approved_below_minimum": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "approved_minimum_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Recorded at approval: the minimum then, and whether the price was under it."
+          },
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "change_percent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`(price − current) ÷ current`, percent."
+          },
+          "current_effective_from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In force today (main warehouse); null when the level and unit have no price."
+          },
+          "level": {
+            "$ref": "#/components/schemas/PriceLevelDto"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "new": {
+            "$ref": "#/components/schemas/PriceFiguresDto",
+            "description": "The new price against the latest cost (\"margin new\")."
+          },
+          "now": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceFiguresDto",
+                "description": "The current price against the latest cost (\"margin now\")."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "type": "string",
+            "description": "As rounded by the setting: what takes effect."
+          },
+          "requested_price": {
+            "type": "string",
+            "description": "As typed."
+          },
+          "unit_code": {
+            "type": "string"
+          }
+        }
+      },
+      "PriceChangePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceChangeSummaryDto"
+            },
+            "description": "Newest first."
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "PriceChangePatch": {
+        "type": "object",
+        "description": "Changes to a draft. Absent fields stay; `lines` replaces every line.",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "effective_from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PriceLineRequest"
+            }
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PriceChangeRequest": {
+        "type": "object",
+        "required": [
+          "sku_id",
+          "effective_from",
+          "reason",
+          "lines"
+        ],
+        "properties": {
+          "effective_from": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`: today or later at every branch, at most 366 days ahead.",
+            "example": "2027-01-01"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceLineRequest"
+            },
+            "description": "1-20 prices, one per level and unit."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, 1-1000 characters (required)."
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PriceChangeStepRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to reject and to override; optional otherwise. 1-1000 characters."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          },
+          "override_below_minimum": {
+            "type": "boolean",
+            "description": "Approve although a price is under cost × (1 + minimum markup), or the SKU has no\ncost to check against. Recorded with the comment."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PriceChangeSummaryDto": {
+        "type": "object",
+        "description": "A change request in a list.",
+        "required": [
+          "id",
+          "number",
+          "status",
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "product_label",
+          "effective_from",
+          "reason",
+          "line_count",
+          "created_by_name",
+          "created_at",
+          "below_minimum_overridden",
+          "version"
+        ],
+        "properties": {
+          "below_minimum_overridden": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effective_from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "product_label": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatusDto"
+          },
+          "stock_code": {
+            "type": "string"
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PriceFiguresDto": {
+        "type": "object",
+        "description": "A price against the weighted-average cost of its unit (BD-04). Cost readers only.",
+        "properties": {
+          "below_minimum": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Under `minimum_price`; null when it cannot be checked."
+          },
+          "margin_flagged": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The margin is under the setting's `margin_flag_below` (shown, never refused)."
+          },
+          "margin_percent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Gross margin `(price − cost) ÷ price`, percent.",
+            "example": "22.50"
+          },
+          "markup_percent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`(price − cost) ÷ cost`, percent.",
+            "example": "29.03"
+          },
+          "minimum_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "cost × (1 + the minimum markup) up to the cent; null without a cost or approved\nsettings.",
+            "example": "272.80"
+          },
+          "unit_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cost of one of the unit: average cost per base unit × base units, 6 places; null\nbefore the SKU's first costed receipt.",
+            "example": "248.000000"
+          }
+        }
+      },
+      "PriceLevelDto": {
+        "type": "string",
+        "enum": [
+          "wholesale",
+          "retail"
+        ]
+      },
+      "PriceLineRequest": {
+        "type": "object",
+        "description": "One new price.",
+        "required": [
+          "level",
+          "unit_code",
+          "price"
+        ],
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/PriceLevelDto"
+          },
+          "price": {
+            "type": "string",
+            "description": "KES excluding VAT, at most 2 places; rounded by the approved setting (BD-04).",
+            "example": "336.00"
+          },
+          "unit_code": {
+            "type": "string",
+            "description": "A unit the SKU is sold in (approved, `can_sell`).",
+            "example": "box"
+          }
+        },
+        "additionalProperties": false
+      },
       "PriceRoundingDto": {
         "type": "string",
         "enum": [
@@ -10720,6 +11860,17 @@
             ],
             "format": "int64",
             "description": "Sum of the SKUs' sellable stock over the branches read (each SKU in its own base\nunit); null without stock access."
+          },
+          "wholesale": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WholesalePriceDto",
+                "description": "The first SKU's (by stock code) wholesale price with one; null without pricing access\nor price. Prices are the wholesale list, excluding customer agreements."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -10971,6 +12122,13 @@
           "presentation"
         ],
         "properties": {
+          "average_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Weighted-average cost per base unit, 6 places; null without `pricing.manage` or\n`pricing.approve`, or before a costed receipt."
+          },
           "base_unit": {
             "type": "string",
             "example": "tablet"
@@ -11014,6 +12172,17 @@
             ],
             "format": "int64",
             "description": "Sellable over the branches read; null without stock access."
+          },
+          "wholesale": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WholesalePriceDto",
+                "description": "Null without pricing access (`pricing.quote`, `.manage` or `.approve`) or price."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -11029,7 +12198,7 @@
       },
       "ProductsOverviewDto": {
         "type": "object",
-        "description": "Figures for the catalogue's summary cards. No stock value: that arrives with pricing.",
+        "description": "Figures for the catalogue's summary cards.",
         "required": [
           "active_products",
           "inactive_products",
@@ -12646,6 +13815,34 @@
           }
         }
       },
+      "SaleUnitDto": {
+        "type": "object",
+        "description": "A unit the SKU is sold in (approved, `can_sell`).",
+        "required": [
+          "unit_code",
+          "unit_name",
+          "base_quantity"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unit_code": {
+            "type": "string"
+          },
+          "unit_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Average cost × base units, 6 places; null without cost access or a cost."
+          },
+          "unit_name": {
+            "type": "string"
+          }
+        }
+      },
       "ScheduleDto": {
         "type": "string",
         "description": "Over the counter or prescription only.",
@@ -13040,6 +14237,196 @@
           }
         ]
       },
+      "SkuPriceDto": {
+        "type": "object",
+        "description": "A price of the organization's list.",
+        "required": [
+          "id",
+          "level",
+          "unit_code",
+          "base_quantity",
+          "price",
+          "effective_from",
+          "price_change_id",
+          "price_change_number",
+          "approved_by",
+          "approved_by_name",
+          "approved_at"
+        ],
+        "properties": {
+          "approved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approved_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "approved_by_name": {
+            "type": "string"
+          },
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Base units in one of `unit_code`."
+          },
+          "effective_from": {
+            "type": "string",
+            "description": "In force from this date at each branch's local date."
+          },
+          "figures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceFiguresDto",
+                "description": "Null without `pricing.manage` or `pricing.approve`, and on history pages."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "level": {
+            "$ref": "#/components/schemas/PriceLevelDto"
+          },
+          "price": {
+            "type": "string",
+            "description": "KES excluding VAT.",
+            "example": "320.00"
+          },
+          "price_change_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "price_change_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unit_code": {
+            "type": "string",
+            "example": "box"
+          }
+        }
+      },
+      "SkuPricePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkuPriceDto"
+            },
+            "description": "Latest effective date first; `figures` is null here."
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "SkuPricesDto": {
+        "type": "object",
+        "description": "A SKU's prices as of a day.",
+        "required": [
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "product_id",
+          "product_label",
+          "as_of",
+          "units",
+          "in_force",
+          "scheduled"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "description": "The day read: today at `branch_id`, or at the main warehouse without one."
+          },
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkuCostDto",
+                "description": "Weighted-average cost (BD-07); null without `pricing.manage` or `pricing.approve`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "in_force": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkuPriceDto"
+            },
+            "description": "The price in force per level and unit."
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_label": {
+            "type": "string"
+          },
+          "scheduled": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkuPriceDto"
+            },
+            "description": "Approved prices starting after `as_of`, soonest first."
+          },
+          "settings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PricingValuesDto",
+                "description": "The approved pricing setting the figures are checked against; null without cost\naccess or before one is approved."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "settings_version_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaleUnitDto"
+            }
+          }
+        }
+      },
       "SkuRequest": {
         "type": "object",
         "required": [
@@ -13345,6 +14732,17 @@
             "format": "int64",
             "description": "Batches with stock in quarantine."
           },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StockValueDto",
+                "description": "Value at weighted-average cost; null without `pricing.manage` or `pricing.approve`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "without_sku": {
             "type": "integer",
             "format": "int64",
@@ -13360,6 +14758,45 @@
           "below_reorder",
           "out_of_stock"
         ]
+      },
+      "StockValueDto": {
+        "type": "object",
+        "description": "Stock at weighted-average cost (BD-07) over `stock_branch_ids`, KES excluding VAT.",
+        "required": [
+          "stock_value",
+          "skus_without_cost"
+        ],
+        "properties": {
+          "expired_value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Value of the batches in each expiry card; null without batch read anywhere."
+          },
+          "expiring_in_31_to_90_days_value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiring_within_30_days_value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "skus_without_cost": {
+            "type": "integer",
+            "format": "int64",
+            "description": "SKUs holding stock with no cost yet (received before costing, or never received)."
+          },
+          "stock_value": {
+            "type": "string",
+            "description": "On hand in every bucket × average cost; SKUs without a cost are left out.",
+            "example": "18400000.00"
+          }
+        }
       },
       "StrengthDto": {
         "type": "object",
@@ -13805,6 +15242,55 @@
           "active",
           "disabled"
         ]
+      },
+      "WholesalePriceDto": {
+        "type": "object",
+        "description": "The wholesale price of a SKU's default unit (its smallest priced sale unit), with its\nmargin on weighted-average cost for cost readers (BD-43).",
+        "required": [
+          "sku_id",
+          "unit_code",
+          "base_quantity",
+          "price",
+          "effective_from"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "effective_from": {
+            "type": "string"
+          },
+          "margin_percent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Gross margin `(price − cost) ÷ price`, percent; null as `unit_cost`.",
+            "example": "22.50"
+          },
+          "price": {
+            "type": "string",
+            "description": "KES excluding VAT, in force today.",
+            "example": "320.00"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit_code": {
+            "type": "string",
+            "example": "box"
+          },
+          "unit_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Average cost of one unit, 2 places; null without `pricing.manage`/`pricing.approve`\nor before a costed receipt.",
+            "example": "248.00"
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -13855,11 +15341,11 @@
     },
     {
       "name": "products",
-      "description": "Products module (phase 1): categories and product profiles, the catalogue with stock and its overview, reorder rules per SKU and branch, batches with expiry, a SKU's stock by branch and movements. Prices arrive with pricing (phase 2)"
+      "description": "Products module (phase 1): categories and product profiles, the catalogue with stock and its overview, reorder rules per SKU and branch, batches with expiry, a SKU's stock by branch and movements. With pricing access, list items carry the wholesale price of each SKU's default unit and, for cost readers, its margin; the overview and batches carry value at weighted-average cost"
     },
     {
       "name": "pricing",
-      "description": "Pricing (phase 2): the governed pricing setting, proposed by finance and approved by a second person (ADR 0007, BD-04, BD-42), and each SKU's moving weighted-average landed cost with its history (BD-07)"
+      "description": "Pricing (phase 2): the governed pricing setting, proposed by finance and approved by a second person (ADR 0007, BD-04, BD-42), each SKU's moving weighted-average landed cost with its history (BD-07), and selling prices per SKU, level and sale unit, effective-dated, changed only by a price change request approved by a second person (BD-42)"
     }
   ]
 }

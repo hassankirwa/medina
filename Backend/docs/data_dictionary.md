@@ -665,7 +665,7 @@ One row per received SKU of an organization: its one cost pool (BD-07). Changed 
 Reading costs needs `pricing.manage` or `pricing.approve`; a SKU of another organization is not found.
 
 ## Governed settings (ADR 0007), first key `pricing` (BD-04, BD-42, 2026-12-06)
-Migration `20261206000003_governed_settings.sql`: permission `pricing.approve` (organization; `finance_officer`, `director`, and `super_admin` through the BD-40 trigger), `setting_proposal_numbers` and `setting_proposals`. Written by `postgres/settings.rs`; audit events `settings.proposal.created`, `.updated` (before and after), `.submitted`, `.approved` (with the value and the version it replaces), `.rejected` and `.withdrawn` (object `setting_proposal`; the comment as the reason); idempotency scopes `settings.proposal.create` and `settings.proposal.{submit,approve,reject,withdraw}`. **No migration approves a value**: until a person approves one the setting has none, and `settings::effective_pricing` refuses (`SETTINGS_NOT_APPROVED`).
+Migration `20261206000003_governed_settings.sql`: permission `pricing.approve` (organization; `finance_officer`, `director`, and `super_admin` through the BD-40 trigger), `setting_proposal_numbers` and `setting_proposals`. Written by `postgres/settings.rs`; audit events `settings.proposal.created`, `.updated` (before and after), `.submitted`, `.approved` (with the value and the version it replaces), `.rejected` and `.withdrawn` (object `setting_proposal`; the comment as the reason); idempotency scopes `settings.proposal.create` and `settings.proposal.{submit,approve,reject,withdraw}`. **No migration approves a value**: until a person approves one the setting has none, and `settings::effective_pricing` refuses (`PRICING_SETTINGS_NOT_APPROVED`).
 
 ### setting_proposals
 | Column | Type | Meaning |
@@ -684,3 +684,55 @@ Migration `20261206000003_governed_settings.sql`: permission `pricing.approve` (
 | version | integer | `expected_version` for draft edits |
 
 Four eyes: the application refuses a decision (approve or reject) by anyone with a `created`, `updated` or `submitted` audit event on the proposal, or who is its drafter, last editor or submitter (`SELF_APPROVAL`); the database refuses an approver or rejecter who is the drafter or the submitter (`setting_proposals_four_eyes`). A decided or withdrawn proposal never changes, a submitted one is frozen, and none is deleted (trigger `setting_proposals_guard`).
+
+## Selling prices and price change requests (BD-04, BD-42, BD-43, 2026-12-06)
+Migration `20261206000004_prices.sql`: `price_lists`, enums `price_level` (`wholesale`, `retail`) and `price_change_status`, `price_change_numbers`, `price_changes`, `price_change_lines`, `sku_prices`. Written by `postgres/pricing.rs`; audit events `pricing.price_change.created`, `.updated` (before and after), `.submitted`, `.approved` (with the setting version, the cost per base unit, each line's minimum and whether it was under it, and the override), `.rejected` and `.withdrawn` (object `price_change`; the reason or decision comment as the reason); idempotency scopes `pricing.price_change.create` and `pricing.price_change.{submit,approve,reject,withdraw}`. Money is VAT-exclusive KES; no VAT rate is stored (BD-05 open).
+
+### price_lists
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| kind | text | `organization` only in phase 2; one per organization (`price_lists_one_organization_list`), made on the first price change. Branch and customer lists are new kinds later |
+| name | text | |
+
+### price_changes
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| number | integer | Per organization from 1 (`price_change_numbers`, no gaps); shown as PCR-00001 |
+| price_list_id, sku_id | uuid | One SKU per change |
+| status | `price_change_status` | `draft -> submitted -> approved` or `rejected`; `withdrawn` from draft or submitted |
+| effective_from | date | Today or later at every branch (the latest local date of the organization's active branches), at most 366 days ahead; checked again at approval (`EFFECTIVE_DATE_PASSED`) |
+| reason | text | Why, 1-1000 characters, required |
+| created_by/at, updated_by/at, submitted_by/at | | The drafter, last editor and submitter |
+| decided_by/at, decision_comment | | Approver, rejecter or withdrawer; a rejection and an override need a comment |
+| settings_proposal_id | uuid | The approved pricing setting version the approval checked against |
+| average_cost_at_decision | numeric(20,6) | Weighted-average cost per base unit at approval (null: none yet) |
+| below_minimum_overridden | boolean | The approver approved a price under cost x (1 + minimum markup), or without a cost |
+| version | integer | `expected_version` for edits and steps |
+
+Guards: a decided change never changes; number, list, SKU and drafter never change; date and reason change only while a draft; four eyes held by `price_changes_four_eyes` (and by the application over every editor, `SELF_APPROVAL`); never deleted.
+
+### price_change_lines
+| Column | Type | Meaning |
+| --- | --- | --- |
+| price_change_id, line_no | | 1-20 lines; one per `level` and `unit_code` |
+| level | `price_level` | |
+| unit_code, sku_uom_id, base_quantity | | The approved sale unit version (`can_sell`) priced and its base units; approval refuses if it changed (`UNIT_CHANGED`) |
+| requested_price | numeric(14,2) | As typed |
+| price | numeric(14,2) | Rounded by the approved setting's rounding: what takes effect |
+| minimum_price, below_minimum | | Set at approval: cost of the unit x (1 + minimum markup) up to the cent, and whether the price was under it (null: no cost) |
+
+Written only while the change is a draft; while it is submitted, only the approval columns are set.
+
+### sku_prices (append-only)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, price_list_id, sku_id | uuid | |
+| level, unit_code, base_quantity | | |
+| price | numeric(14,2) | VAT-exclusive KES |
+| effective_from | date | In force at a branch from this local date until a later row for the same level and unit; the later approval wins on the same date. Reads compute the branch's date (`now() AT TIME ZONE branches.timezone`, the main warehouse's without a branch), so no job runs at midnight |
+| price_change_id, line_no | | The approved change and line that set it |
+| approved_by, approved_at | | |
+
+Reads: prices need `pricing.manage`, `pricing.approve` or `pricing.quote` (at the branch asked for). Cost, markup, margin, minimum, flags and value at cost need `pricing.manage` or `pricing.approve` (BD-43); elsewhere those fields are null. The products list shows the wholesale price of each SKU's default unit (its smallest priced sale unit); the overview gives stock value at weighted-average cost (every bucket) over the stock-read branches, and the value of expired, 1-30 and 31-90 day batches over batch-read branches; batch rows give `value_at_cost`.

@@ -1,7 +1,7 @@
 //! Products module routes, phase 1 (product owner, 2026-12-05): categories and product
 //! profiles (BD-41: no approval step for profile edits yet), reorder rules per SKU and
 //! branch, the catalogue with stock and its overview, batches with expiry, and a SKU's stock
-//! by branch and movements. Prices and values arrive with pricing (phase 2).
+//! by branch and movements. Phase 2 adds wholesale prices and value at cost (BD-43).
 
 use std::str::FromStr;
 
@@ -174,8 +174,10 @@ pub struct ProductListQuery {
 
 /// The catalogue by name with each product's category, schedule, approved SKUs and stock
 /// across the caller's branches. Requires `catalogue.read`; stock fields are null without
-/// `inventory.stock.read` (and `nearest_expiry` without `inventory.batch.read`). No prices:
-/// they arrive with pricing (phase 2).
+/// `inventory.stock.read` (and `nearest_expiry` without `inventory.batch.read`). With
+/// `pricing.quote`, `pricing.manage` or `pricing.approve`, each SKU and product carries the
+/// wholesale price of its default unit; cost and margin need `pricing.manage` or
+/// `pricing.approve` (BD-43).
 #[utoipa::path(get, path = "/api/v1/products", operation_id = "list_products", tag = "products", security(("bearer" = [])),
     params(ProductListQuery),
     responses(
@@ -229,7 +231,8 @@ pub struct OverviewQuery {
 /// Figures for the catalogue's summary cards: active, inactive and prescription products,
 /// categories in use; with `inventory.stock.read`, products below reorder level, out of stock
 /// or without a SKU, and batches expired, expiring within 30 or 31-90 days, or in quarantine.
-/// Requires `catalogue.read`. No stock value: it arrives with pricing (phase 2).
+/// Requires `catalogue.read`. Stock value at weighted-average cost (and of the expiry cards)
+/// needs `pricing.manage` or `pricing.approve` (BD-43).
 #[utoipa::path(get, path = "/api/v1/products/overview", operation_id = "get_products_overview", tag = "products", security(("bearer" = [])),
     params(OverviewQuery),
     responses(
@@ -471,7 +474,8 @@ pub struct BatchQuery {
 
 /// Batches with stock, one row per batch and location, soonest expiry first, with quantity
 /// per bucket and days left. Requires `inventory.stock.read` and `inventory.batch.read` (at
-/// each branch shown). No value at cost: it arrives with pricing (phase 2).
+/// each branch shown). Value at weighted-average cost needs `pricing.manage` or
+/// `pricing.approve` (BD-43), null otherwise.
 #[utoipa::path(get, path = "/api/v1/stock/batches", operation_id = "list_stock_batches", tag = "products", security(("bearer" = [])),
     params(BatchQuery),
     responses(

@@ -30,7 +30,7 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, goods_receipts, imports, me, pricing, products,
+        audit, branches, catalogue, goods_receipts, imports, me, prices, pricing, products,
         purchase_orders, search, stock, suppliers, users,
     };
     Router::new()
@@ -74,6 +74,17 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/skus/{sku_id}/cost/history",
             get(pricing::sku_cost_history),
+        )
+        .route("/skus/{sku_id}/prices", get(prices::sku_prices))
+        .route("/skus/{sku_id}/prices/history", get(prices::price_history))
+        .route("/price-changes", get(prices::list).post(prices::create))
+        .route(
+            "/price-changes/{price_change_id}",
+            get(prices::get).patch(prices::update),
+        )
+        .route(
+            "/price-changes/{price_change_id}/{step}",
+            post(prices::step),
         )
         .route("/settings/pricing", get(pricing::get_settings))
         .route("/settings/pricing/history", get(pricing::history))

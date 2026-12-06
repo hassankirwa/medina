@@ -174,3 +174,16 @@ typed_id!(
     /// One change of a SKU's weighted-average cost (BD-07).
     CostChangeId
 );
+typed_id!(
+    /// A list of selling prices: the organization's own in phase 2; branch and customer lists
+    /// later.
+    PriceListId
+);
+typed_id!(
+    /// A request to change one SKU's prices, approved by a second person (BD-42).
+    PriceChangeId
+);
+typed_id!(
+    /// One price of a SKU at a level and in a unit, in force from its effective date.
+    SkuPriceId
+);

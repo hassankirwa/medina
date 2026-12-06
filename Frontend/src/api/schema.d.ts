@@ -694,6 +694,77 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/price-changes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Price change requests, newest first. Requires `pricing.manage` or `pricing.approve`. */
+    get: operations["list_price_changes"];
+    put?: never;
+    /**
+     * Drafts a price change for one SKU: one or more prices (level and sale unit), an effective
+     *     date and a reason. Prices are rounded by the approved pricing setting. Requires
+     *     `pricing.manage` and an `Idempotency-Key`.
+     */
+    post: operations["create_price_change"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/price-changes/{price_change_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One price change: each new price against the price in force today, change %, and margin
+     *     now and new against the latest weighted-average cost. Requires `pricing.manage` or
+     *     `pricing.approve`.
+     */
+    get: operations["get_price_change"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edits a draft. Requires `pricing.manage` and `expected_version`; the editor can no longer
+     *     approve it.
+     */
+    patch: operations["update_price_change"];
+    trace?: never;
+  };
+  "/api/v1/price-changes/{price_change_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Submits, approves, rejects or withdraws a price change at `expected_version`, under a
+     *     lock. Submit and withdraw need `pricing.manage`; approve and reject `pricing.approve`,
+     *     never by whoever drafted, edited or submitted it. Approving checks each price against the
+     *     approved setting and the cost at that moment: one under cost × (1 + minimum markup), or
+     *     with no cost, needs `override_below_minimum` and a `comment`. A reject needs a `comment`.
+     *     Requires an `Idempotency-Key`. Approved prices take effect on `effective_from`.
+     */
+    post: operations["step_price_change"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/product-categories": {
     parameters: {
       query?: never;
@@ -722,8 +793,10 @@ export interface paths {
     /**
      * The catalogue by name with each product's category, schedule, approved SKUs and stock
      *     across the caller's branches. Requires `catalogue.read`; stock fields are null without
-     *     `inventory.stock.read` (and `nearest_expiry` without `inventory.batch.read`). No prices:
-     *     they arrive with pricing (phase 2).
+     *     `inventory.stock.read` (and `nearest_expiry` without `inventory.batch.read`). With
+     *     `pricing.quote`, `pricing.manage` or `pricing.approve`, each SKU and product carries the
+     *     wholesale price of its default unit; cost and margin need `pricing.manage` or
+     *     `pricing.approve` (BD-43).
      */
     get: operations["list_products"];
     put?: never;
@@ -745,7 +818,8 @@ export interface paths {
      * Figures for the catalogue's summary cards: active, inactive and prescription products,
      *     categories in use; with `inventory.stock.read`, products below reorder level, out of stock
      *     or without a SKU, and batches expired, expiring within 30 or 31-90 days, or in quarantine.
-     *     Requires `catalogue.read`. No stock value: it arrives with pricing (phase 2).
+     *     Requires `catalogue.read`. Stock value at weighted-average cost (and of the expiry cards)
+     *     needs `pricing.manage` or `pricing.approve` (BD-43).
      */
     get: operations["get_products_overview"];
     put?: never;
@@ -1025,6 +1099,48 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/skus/{sku_id}/prices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A SKU's selling prices in force today per level and sale unit, those approved to start
+     *     later, and its sale units. Requires `pricing.manage`, `pricing.approve` or
+     *     `pricing.quote`. Cost, markup, margin, minimum and flags need `pricing.manage` or
+     *     `pricing.approve` (BD-43) and are null otherwise.
+     */
+    get: operations["get_sku_prices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/skus/{sku_id}/prices/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Every price the SKU has had or is scheduled to have, latest effective date first, with
+     *     the change that set it. Requires `pricing.manage`, `pricing.approve` or `pricing.quote`.
+     */
+    get: operations["list_sku_price_history"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/skus/{sku_id}/reorder-rules/{branch_id}": {
     parameters: {
       query?: never;
@@ -1081,7 +1197,8 @@ export interface paths {
     /**
      * Batches with stock, one row per batch and location, soonest expiry first, with quantity
      *     per bucket and days left. Requires `inventory.stock.read` and `inventory.batch.read` (at
-     *     each branch shown). No value at cost: it arrives with pricing (phase 2).
+     *     each branch shown). Value at weighted-average cost needs `pricing.manage` or
+     *     `pricing.approve` (BD-43), null otherwise.
      */
     get: operations["list_stock_batches"];
     put?: never;
@@ -1587,6 +1704,11 @@ export interface components {
     BatchStepRequest: Record<string, never>;
     /** @description One batch at one location. */
     BatchStockDto: {
+      /**
+       * @description The SKU's weighted-average cost per base unit, 6 places; null without
+       *     `pricing.manage` or `pricing.approve`, or before a costed receipt.
+       */
+      average_cost?: string | null;
       base_unit: string;
       /** Format: uuid */
       batch_id: string;
@@ -1624,6 +1746,8 @@ export interface components {
       sku_id: string;
       sku_label: string;
       stock_code: string;
+      /** @description On hand here (every bucket) × average cost, KES; null as `average_cost`. */
+      value_at_cost?: string | null;
     };
     BatchStockPage: {
       /** @description By expiry (soonest first), then batch and location. */
@@ -2858,6 +2982,208 @@ export interface components {
       source_id: string;
       source_type: string;
     };
+    PriceChangeDto: {
+      /** @description Today at the main warehouse: what `current_price` means. */
+      as_of: string;
+      /** @description Average cost per base unit the approval checked against. */
+      average_cost_at_decision?: string | null;
+      /** @description The approver approved a price under the minimum markup (or without a cost). */
+      below_minimum_overridden: boolean;
+      /** @description The SKU's cost now. */
+      cost: components["schemas"]["SkuCostDto"];
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      created_by_name: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      /**
+       * Format: uuid
+       * @description Who approved, rejected or withdrew it.
+       */
+      decided_by?: string | null;
+      decided_by_name?: string | null;
+      decision_comment?: string | null;
+      effective_from: string;
+      /** Format: uuid */
+      id: string;
+      lines: components["schemas"]["PriceChangeLineDto"][];
+      /** @description Approving now needs `override_below_minimum`; null before settings are approved. */
+      needs_override?: boolean | null;
+      /**
+       * Format: int32
+       * @description Per organization, from 1 (PCR-00057).
+       */
+      number: number;
+      /** Format: uuid */
+      product_id: string;
+      product_label: string;
+      reason: string;
+      settings?: components["schemas"]["PricingValuesDto"] | null;
+      /**
+       * Format: uuid
+       * @description The pricing setting version the approval checked against.
+       */
+      settings_version_id?: string | null;
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      status: components["schemas"]["ProposalStatusDto"];
+      stock_code: string;
+      /** Format: date-time */
+      submitted_at?: string | null;
+      /** Format: uuid */
+      submitted_by?: string | null;
+      submitted_by_name?: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      /** Format: uuid */
+      updated_by: string;
+      updated_by_name: string;
+      /**
+       * Format: int32
+       * @description Send back as `expected_version`.
+       */
+      version: number;
+    };
+    /** @description One new price, against the price in force today and the latest cost. */
+    PriceChangeLineDto: {
+      approved_below_minimum?: boolean | null;
+      /** @description Recorded at approval: the minimum then, and whether the price was under it. */
+      approved_minimum_price?: string | null;
+      /** Format: int64 */
+      base_quantity: number;
+      /** @description `(price − current) ÷ current`, percent. */
+      change_percent?: string | null;
+      current_effective_from?: string | null;
+      /** @description In force today (main warehouse); null when the level and unit have no price. */
+      current_price?: string | null;
+      level: components["schemas"]["PriceLevelDto"];
+      /** Format: int32 */
+      line_no: number;
+      /** @description The new price against the latest cost ("margin new"). */
+      new: components["schemas"]["PriceFiguresDto"];
+      now?: components["schemas"]["PriceFiguresDto"] | null;
+      /** @description As rounded by the setting: what takes effect. */
+      price: string;
+      /** @description As typed. */
+      requested_price: string;
+      unit_code: string;
+    };
+    PriceChangePage: {
+      /** @description Newest first. */
+      items: components["schemas"]["PriceChangeSummaryDto"][];
+      /** Format: uuid */
+      next_before?: string | null;
+    };
+    /** @description Changes to a draft. Absent fields stay; `lines` replaces every line. */
+    PriceChangePatch: {
+      effective_from?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+      lines?: components["schemas"]["PriceLineRequest"][] | null;
+      reason?: string | null;
+    };
+    PriceChangeRequest: {
+      /**
+       * @description `YYYY-MM-DD`: today or later at every branch, at most 366 days ahead.
+       * @example 2027-01-01
+       */
+      effective_from: string;
+      /** @description 1-20 prices, one per level and unit. */
+      lines: components["schemas"]["PriceLineRequest"][];
+      /** @description Why, 1-1000 characters (required). */
+      reason: string;
+      /** Format: uuid */
+      sku_id: string;
+    };
+    PriceChangeStepRequest: {
+      /** @description Required to reject and to override; optional otherwise. 1-1000 characters. */
+      comment?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      /**
+       * @description Approve although a price is under cost × (1 + minimum markup), or the SKU has no
+       *     cost to check against. Recorded with the comment.
+       */
+      override_below_minimum?: boolean;
+    };
+    /** @description A change request in a list. */
+    PriceChangeSummaryDto: {
+      below_minimum_overridden: boolean;
+      /** Format: date-time */
+      created_at: string;
+      created_by_name: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      decided_by_name?: string | null;
+      effective_from: string;
+      /** Format: uuid */
+      id: string;
+      line_count: number;
+      /** Format: int32 */
+      number: number;
+      product_label: string;
+      reason: string;
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      status: components["schemas"]["ProposalStatusDto"];
+      stock_code: string;
+      /** Format: date-time */
+      submitted_at?: string | null;
+      /** Format: int32 */
+      version: number;
+    };
+    /** @description A price against the weighted-average cost of its unit (BD-04). Cost readers only. */
+    PriceFiguresDto: {
+      /** @description Under `minimum_price`; null when it cannot be checked. */
+      below_minimum?: boolean | null;
+      /** @description The margin is under the setting's `margin_flag_below` (shown, never refused). */
+      margin_flagged?: boolean | null;
+      /**
+       * @description Gross margin `(price − cost) ÷ price`, percent.
+       * @example 22.50
+       */
+      margin_percent?: string | null;
+      /**
+       * @description `(price − cost) ÷ cost`, percent.
+       * @example 29.03
+       */
+      markup_percent?: string | null;
+      /**
+       * @description cost × (1 + the minimum markup) up to the cent; null without a cost or approved
+       *     settings.
+       * @example 272.80
+       */
+      minimum_price?: string | null;
+      /**
+       * @description Cost of one of the unit: average cost per base unit × base units, 6 places; null
+       *     before the SKU's first costed receipt.
+       * @example 248.000000
+       */
+      unit_cost?: string | null;
+    };
+    /** @enum {string} */
+    PriceLevelDto: "wholesale" | "retail";
+    /** @description One new price. */
+    PriceLineRequest: {
+      level: components["schemas"]["PriceLevelDto"];
+      /**
+       * @description KES excluding VAT, at most 2 places; rounded by the approved setting (BD-04).
+       * @example 336.00
+       */
+      price: string;
+      /**
+       * @description A unit the SKU is sold in (approved, `can_sell`).
+       * @example box
+       */
+      unit_code: string;
+    };
     /** @enum {string} */
     PriceRoundingDto: "half_up_whole_shilling" | "half_up_cent";
     PricingProposalDto: {
@@ -3073,6 +3399,7 @@ export interface components {
        *     unit); null without stock access.
        */
       usable?: number | null;
+      wholesale?: components["schemas"]["WholesalePriceDto"] | null;
     };
     ProductListPage: {
       items: components["schemas"]["ProductListItemDto"][];
@@ -3169,6 +3496,11 @@ export interface components {
       original_label?: string | null;
     };
     ProductSkuDto: {
+      /**
+       * @description Weighted-average cost per base unit, 6 places; null without `pricing.manage` or
+       *     `pricing.approve`, or before a costed receipt.
+       */
+      average_cost?: string | null;
       /** @example tablet */
       base_unit: string;
       display_label: string;
@@ -3186,13 +3518,14 @@ export interface components {
        * @description Sellable over the branches read; null without stock access.
        */
       usable?: number | null;
+      wholesale?: components["schemas"]["WholesalePriceDto"] | null;
     };
     /**
      * @description How a product stands across the branches read.
      * @enum {string}
      */
     ProductStockStatusDto: "in_stock" | "below_reorder" | "out_of_stock" | "no_sku";
-    /** @description Figures for the catalogue's summary cards. No stock value: that arrives with pricing. */
+    /** @description Figures for the catalogue's summary cards. */
     ProductsOverviewDto: {
       /** Format: int64 */
       active_products: number;
@@ -3968,6 +4301,15 @@ export interface components {
       name: string;
       permissions: string[];
     };
+    /** @description A unit the SKU is sold in (approved, `can_sell`). */
+    SaleUnitDto: {
+      /** Format: int64 */
+      base_quantity: number;
+      unit_code: string;
+      /** @description Average cost × base units, 6 places; null without cost access or a cost. */
+      unit_cost?: string | null;
+      unit_name: string;
+    };
     /**
      * @description Over the counter or prescription only.
      * @enum {string}
@@ -4144,6 +4486,65 @@ export interface components {
        */
       stock_code: string;
     };
+    /** @description A price of the organization's list. */
+    SkuPriceDto: {
+      /** Format: date-time */
+      approved_at: string;
+      /** Format: uuid */
+      approved_by: string;
+      approved_by_name: string;
+      /**
+       * Format: int64
+       * @description Base units in one of `unit_code`.
+       */
+      base_quantity: number;
+      /** @description In force from this date at each branch's local date. */
+      effective_from: string;
+      figures?: components["schemas"]["PriceFiguresDto"] | null;
+      /** Format: uuid */
+      id: string;
+      level: components["schemas"]["PriceLevelDto"];
+      /**
+       * @description KES excluding VAT.
+       * @example 320.00
+       */
+      price: string;
+      /** Format: uuid */
+      price_change_id: string;
+      /** Format: int32 */
+      price_change_number: number;
+      /** @example box */
+      unit_code: string;
+    };
+    SkuPricePage: {
+      /** @description Latest effective date first; `figures` is null here. */
+      items: components["schemas"]["SkuPriceDto"][];
+      /** Format: uuid */
+      next_before?: string | null;
+    };
+    /** @description A SKU's prices as of a day. */
+    SkuPricesDto: {
+      /** @description The day read: today at `branch_id`, or at the main warehouse without one. */
+      as_of: string;
+      /** Format: uuid */
+      branch_id?: string | null;
+      cost?: components["schemas"]["SkuCostDto"] | null;
+      /** @description The price in force per level and unit. */
+      in_force: components["schemas"]["SkuPriceDto"][];
+      /** Format: uuid */
+      product_id: string;
+      product_label: string;
+      /** @description Approved prices starting after `as_of`, soonest first. */
+      scheduled: components["schemas"]["SkuPriceDto"][];
+      settings?: components["schemas"]["PricingValuesDto"] | null;
+      /** Format: uuid */
+      settings_version_id?: string | null;
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      stock_code: string;
+      units: components["schemas"]["SaleUnitDto"][];
+    };
     SkuRequest: {
       /**
        * @description Base stock unit code (`tablet`, `bottle`…), lower case.
@@ -4302,6 +4703,7 @@ export interface components {
        * @description Batches with stock in quarantine.
        */
       quarantine_batches?: number | null;
+      value?: components["schemas"]["StockValueDto"] | null;
       /**
        * Format: int64
        * @description Approved products without an approved SKU.
@@ -4313,6 +4715,23 @@ export interface components {
      * @enum {string}
      */
     StockStatusDto: "in_stock" | "below_reorder" | "out_of_stock";
+    /** @description Stock at weighted-average cost (BD-07) over `stock_branch_ids`, KES excluding VAT. */
+    StockValueDto: {
+      /** @description Value of the batches in each expiry card; null without batch read anywhere. */
+      expired_value?: string | null;
+      expiring_in_31_to_90_days_value?: string | null;
+      expiring_within_30_days_value?: string | null;
+      /**
+       * Format: int64
+       * @description SKUs holding stock with no cost yet (received before costing, or never received).
+       */
+      skus_without_cost: number;
+      /**
+       * @description On hand in every bucket × average cost; SKUs without a cost are left out.
+       * @example 18400000.00
+       */
+      stock_value: string;
+    };
     /** @description `500 mg`, or `250 mg` per `5 ml`. Amounts are decimal strings, kept exactly. */
     StrengthDto: {
       /** @example 250 */
@@ -4470,6 +4889,35 @@ export interface components {
     };
     /** @enum {string} */
     UserStatusDto: "invited" | "active" | "disabled";
+    /**
+     * @description The wholesale price of a SKU's default unit (its smallest priced sale unit), with its
+     *     margin on weighted-average cost for cost readers (BD-43).
+     */
+    WholesalePriceDto: {
+      /** Format: int64 */
+      base_quantity: number;
+      effective_from: string;
+      /**
+       * @description Gross margin `(price − cost) ÷ price`, percent; null as `unit_cost`.
+       * @example 22.50
+       */
+      margin_percent?: string | null;
+      /**
+       * @description KES excluding VAT, in force today.
+       * @example 320.00
+       */
+      price: string;
+      /** Format: uuid */
+      sku_id: string;
+      /** @example box */
+      unit_code: string;
+      /**
+       * @description Average cost of one unit, 2 places; null without `pricing.manage`/`pricing.approve`
+       *     or before a costed receipt.
+       * @example 248.00
+       */
+      unit_cost?: string | null;
+    };
   };
   responses: never;
   parameters: never;
@@ -6551,6 +6999,265 @@ export interface operations {
       };
     };
   };
+  list_price_changes: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["ProposalStatusDto"];
+        sku_id?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_before` from the previous page. */
+        before?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PriceChangePage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_price_change: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PriceChangeRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PriceChangeDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description PRICING_SETTINGS_NOT_APPROVED, INVALID_STATE (SKU not approved) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each field (`effective_from`, `reason`, `lines[i].unit_code`, `lines[i].price`) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_price_change: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        price_change_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PriceChangeDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_price_change: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        price_change_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PriceChangePatch"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PriceChangeDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (no longer a draft) or PRICING_SETTINGS_NOT_APPROVED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_price_change: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        price_change_id: string;
+        step: components["schemas"]["ProposalStepPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PriceChangeStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PriceChangeDto"];
+        };
+      };
+      /** @description FORBIDDEN, or SELF_APPROVAL: the approver drafted, edited or submitted it */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, PRICING_SETTINGS_NOT_APPROVED, BELOW_MINIMUM_MARKUP (approve without the override), EFFECTIVE_DATE_PASSED or UNIT_CHANGED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description A reject or override without a comment */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_product_categories: {
     parameters: {
       query?: never;
@@ -7523,6 +8230,102 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["MovementPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_sku_prices: {
+    parameters: {
+      query?: {
+        /**
+         * @description Read the prices in force today at this branch (its timezone). Default: the main
+         *     warehouse. A quoter needs `pricing.quote` there.
+         */
+        branch_id?: string;
+      };
+      header?: never;
+      path: {
+        sku_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SkuPricesDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description SKU or branch not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_sku_price_history: {
+    parameters: {
+      query?: {
+        level?: components["schemas"]["PriceLevelDto"];
+        unit_code?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_before` from the previous page. */
+        before?: string;
+      };
+      header?: never;
+      path: {
+        sku_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SkuPricePage"];
         };
       };
       403: {

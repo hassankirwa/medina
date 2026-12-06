@@ -9,6 +9,7 @@ mod inventory;
 pub mod jobs;
 mod names;
 mod organization;
+mod pricing;
 mod procurement;
 mod products;
 mod purchase_orders;

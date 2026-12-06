@@ -281,6 +281,25 @@ pub struct SkuCostDto {
     pub version: i32,
 }
 
+impl SkuCostDto {
+    /// A SKU with no cost row: nothing received yet.
+    pub fn none(sku_id: Uuid) -> Self {
+        Self {
+            sku_id,
+            average_cost: None,
+            average_cost_display: None,
+            last_receipt_cost: None,
+            last_goods_receipt_id: None,
+            last_goods_receipt_number: None,
+            last_received_on: None,
+            on_hand: 0,
+            stock_value: None,
+            updated_at: None,
+            version: 0,
+        }
+    }
+}
+
 impl From<SkuCost> for SkuCostDto {
     fn from(c: SkuCost) -> Self {
         Self {

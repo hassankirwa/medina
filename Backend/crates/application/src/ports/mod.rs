@@ -8,6 +8,7 @@ pub mod imports;
 pub mod inventory;
 pub mod jobs;
 pub mod names;
+pub mod pricing;
 pub mod procurement;
 pub mod products;
 pub mod readiness;

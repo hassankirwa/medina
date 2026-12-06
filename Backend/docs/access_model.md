@@ -129,6 +129,16 @@ None.
 
 <!-- END GENERATED -->
 
+## Pricing visibility (BD-43, provisional)
+
+| What | Who |
+| --- | --- |
+| Selling prices (`/skus/{id}/prices`, price history, wholesale price on the products list) | `pricing.manage`, `pricing.approve`, or `pricing.quote` at the branch read |
+| Cost, markup, margin, minimum price, flags, stock and batch value at cost | `pricing.manage` or `pricing.approve` only (finance, director, super admin). Not `catalogue.approve`, not `pricing.quote`; null for everyone else |
+| Price change requests: read | `pricing.manage` or `pricing.approve` |
+| Price change requests: draft, edit, submit, withdraw | `pricing.manage` |
+| Price change requests: approve, reject | `pricing.approve`, never the drafter, an editor or the submitter (`SELF_APPROVAL`) |
+
 ## Safeguards
 
 - **No self-service escalation.** Users cannot change their own roles, branch scope or membership status.

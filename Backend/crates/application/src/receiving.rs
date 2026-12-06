@@ -100,7 +100,7 @@ fn push(errors: &mut Vec<FieldError>, field: impl Into<String>, message: impl In
 }
 
 /// `YYYY-MM-DD`.
-fn day(raw: &str) -> Option<Date> {
+pub(crate) fn day(raw: &str) -> Option<Date> {
     let mut parts = raw.trim().splitn(3, '-');
     let (y, m, d) = (parts.next()?, parts.next()?, parts.next()?);
     if y.len() != 4 || m.len() != 2 || d.len() != 2 {

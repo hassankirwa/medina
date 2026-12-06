@@ -79,7 +79,7 @@ async fn load(
     .transpose()
 }
 
-async fn effective_in(
+pub(super) async fn effective_in(
     conn: &mut PgConnection,
     org: OrganizationId,
     key: SettingKey,

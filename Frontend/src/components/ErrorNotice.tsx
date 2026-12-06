@@ -9,11 +9,21 @@ const FRIENDLY: Record<string, string> = {
 };
 
 /** An API error as people read it: the message, plus the request ID for support (rule 8). */
-export function ErrorNotice({ error, className }: { error: unknown; className?: string }) {
+export function ErrorNotice({
+  error,
+  className,
+  friendly,
+}: {
+  error: unknown;
+  className?: string;
+  /** A screen's own words for some codes, ahead of the shared ones. */
+  friendly?: Record<string, string>;
+}) {
   if (!error) return null;
   const api = error instanceof ApiError ? error : null;
+  const words = api ? (friendly?.[api.code] ?? FRIENDLY[api.code]) : undefined;
   const message =
-    (api && FRIENDLY[api.code] && api.code !== "VALIDATION_FAILED" ? FRIENDLY[api.code] : null) ??
+    (api && words && api.code !== "VALIDATION_FAILED" ? words : null) ??
     (error instanceof Error ? error.message : "Something went wrong.");
   return (
     <div

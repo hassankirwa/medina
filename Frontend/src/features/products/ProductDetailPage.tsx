@@ -24,6 +24,7 @@ import {
 import { History } from "./History";
 import { formatDateTime, formatQty, formatStrength, humanize, unitFactor } from "./labels";
 import { Loading, PhasePlaceholder, ProductsShell, StatusBadge } from "./ProductsShell";
+import { usePricingAccess } from "./pricingLabels";
 import { ReorderRuleDialog } from "./ReorderRuleDialog";
 import {
   skuStockQuery,
@@ -227,6 +228,7 @@ function Header({
   stockStatus: ProductStockStatus | null;
 }) {
   const access = useCatalogueAccess();
+  const pricing = usePricingAccess();
   const formulation = useRecord<Formulation>("formulations", p.formulation_id);
   const manufacturer = useRecord<Manufacturer>("manufacturers", p.manufacturer_id);
   const first = skus[0];
@@ -286,21 +288,15 @@ function Header({
             <SlidersHorizontal aria-hidden className="size-4" /> Adjust stock
           </Link>
         )}
-        <button
-          type="button"
-          disabled
-          className="btn btn-outline"
-          title="Price changes arrive with pricing (phase 2)"
-          aria-describedby="change-price-note"
-        >
-          <Tag aria-hidden className="size-4" /> Change price
-          <span className="rounded-full bg-line/60 px-1.5 py-0.5 text-[0.65rem] font-bold tracking-wide uppercase">
-            Phase 2
-          </span>
-        </button>
-        <span id="change-price-note" className="sr-only">
-          Price changes arrive with pricing (phase 2).
-        </span>
+        {pricing.manage && skus.length > 0 && p.status === "approved" && (
+          <Link
+            to="/products/p/$productId/price-change/new"
+            params={{ productId: p.id }}
+            className="btn btn-outline"
+          >
+            <Tag aria-hidden className="size-4" /> Change price
+          </Link>
+        )}
         {access.draft && p.status !== "inactive" && (
           <Link
             to="/products/p/$productId/edit"

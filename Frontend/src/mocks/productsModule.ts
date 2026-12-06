@@ -10,6 +10,7 @@ import type { Me, Schemas } from "../api/client";
 import type { CatalogueRecord } from "../features/products/api";
 import { catalogueRecords } from "./catalogue";
 import { branches as BRANCHES, personas } from "./personas";
+import { pricingHandlers, resetPricing } from "./pricing";
 
 type Rec = CatalogueRecord;
 type Product = Extract<Rec, { entity: "product" }>;
@@ -110,6 +111,7 @@ let db: Store = seed();
 
 export function resetProductsModule(): void {
   db = seed();
+  resetPricing();
 }
 
 function seed(): Store {
@@ -1047,4 +1049,7 @@ export const productsModuleHandlers = [
         start + limit < rows.length && last ? `${last.batch_id}:${last.location_id}` : null,
     } satisfies Schemas["BatchStockPage"]);
   }),
+
+  // Pricing (phase 2): settings, prices and price change requests.
+  ...pricingHandlers,
 ];

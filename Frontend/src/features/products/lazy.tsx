@@ -69,3 +69,15 @@ export const StockAdjustPage = lazy(() =>
 export const AdjustmentsPage = lazy(() =>
   import("./AdjustmentsPage").then((m) => ({ default: m.AdjustmentsPage })),
 );
+export const NewPriceChangePage = lazy(() =>
+  import("./PriceChangePage").then((m) => ({ default: m.NewPriceChangePage })),
+);
+export const PriceChangeDetailPage = lazy(() =>
+  import("./PriceChangePage").then((m) => ({ default: m.PriceChangeDetailPage })),
+);
+export const PriceListsPage = lazy(() =>
+  import("./PriceListsPage").then((m) => ({ default: m.PriceListsPage })),
+);
+export const PricingSettingsPage = lazy(() =>
+  import("./PricingSettingsPage").then((m) => ({ default: m.PricingSettingsPage })),
+);

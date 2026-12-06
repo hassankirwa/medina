@@ -30,6 +30,10 @@ export type BranchPrices = Schemas["BranchPricesDto"];
 export type SitePrices = Schemas["SitePricesDto"];
 export type PriceListPage = Schemas["PriceListPageDto"];
 export type PriceListRow = Schemas["PriceListRowDto"];
+export type PriceFileFormat = Schemas["PriceFileFormatDto"];
+export type PriceImportCheck = Schemas["PriceImportCheckDto"];
+export type PriceImportRow = Schemas["PriceImportRowDto"];
+export type ImportedPriceChangeRequest = Schemas["ImportedPriceChangeRequest"];
 
 export const pricingKey = ["pricing"] as const;
 
@@ -199,6 +203,123 @@ export function useStepPriceChange() {
       if (change.status === "approved")
         void qc.invalidateQueries({ queryKey: ["products-stock", "list"] });
     },
+  });
+}
+
+// ------------------------------------------------------------ import and export
+
+/** The file name from `Content-Disposition`, else the fallback. */
+function fileNameOf(response: Response, fallback: string): string {
+  const header = response.headers.get("Content-Disposition") ?? "";
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header);
+  return m?.[1] ? decodeURIComponent(m[1]) : fallback;
+}
+
+/** Hand a downloaded file to the browser. */
+export function saveFile(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+export interface PriceExport {
+  /** A branch's own list; left out for the organization list. */
+  branch_id?: string;
+  level?: PriceLevel;
+  format: PriceFileFormat;
+}
+
+/** One list's prices today as .xlsx or .csv, saved by the browser. */
+export function useExportPriceList() {
+  return useMutation<string, ApiError, PriceExport>({
+    mutationFn: async (query) => {
+      let name = `prices.${query.format}`;
+      const blob = await call<Blob>(
+        api.GET("/api/v1/price-lists/export", { params: { query }, parseAs: "blob" }).then((r) => {
+          name = fileNameOf(r.response, name);
+          return r as unknown as { data?: Blob; error?: unknown; response: Response };
+        }),
+      );
+      saveFile(blob, name);
+      return name;
+    },
+  });
+}
+
+/** The blank import template. */
+export function useDownloadPriceTemplate() {
+  return useMutation<string, ApiError, PriceFileFormat>({
+    mutationFn: async (format) => {
+      let name = `price-import-template.${format}`;
+      const blob = await call<Blob>(
+        api
+          .GET("/api/v1/price-lists/template", { params: { query: { format } }, parseAs: "blob" })
+          .then((r) => {
+            name = fileNameOf(r.response, name);
+            return r as unknown as { data?: Blob; error?: unknown; response: Response };
+          }),
+      );
+      saveFile(blob, name);
+      return name;
+    },
+  });
+}
+
+/** The file's column for each field; a field left out is matched by name. */
+export interface ColumnChoice {
+  product_code?: string;
+  branch_code?: string;
+  price_level?: string;
+  new_price?: string;
+  effective_date?: string;
+}
+
+export const IMPORT_FIELDS = [
+  "product_code",
+  "branch_code",
+  "price_level",
+  "new_price",
+  "effective_date",
+] as const satisfies ReadonlyArray<keyof ColumnChoice>;
+export type ImportField = (typeof IMPORT_FIELDS)[number];
+
+/** Read a file and check every row against today's prices. Nothing is stored. */
+export function useCheckPriceImport() {
+  return useMutation<
+    PriceImportCheck,
+    ApiError,
+    { file: File; effective_from?: string; columns: ColumnChoice }
+  >({
+    mutationFn: ({ file, effective_from, columns }) =>
+      call(
+        api.POST("/api/v1/price-lists/import/check", {
+          params: { query: { file_name: file.name, effective_from, ...columns } },
+          // The body is the file's bytes, sent as is.
+          body: file as unknown as number[],
+          bodySerializer: (b: unknown) => b as BodyInit,
+          headers: { "Content-Type": "application/octet-stream" },
+        }),
+      ),
+  });
+}
+
+/** A draft request from a checked file's Ok rows. */
+export function useCreateImportedChange() {
+  const save = useSaveChange();
+  return useMutation<PriceChange, ApiError, { body: ImportedPriceChangeRequest; key: string }>({
+    mutationFn: ({ body, key }) =>
+      call(
+        api.POST("/api/v1/price-changes/import", {
+          params: { header: { "Idempotency-Key": key } },
+          body,
+        }),
+      ),
+    onSuccess: save,
   });
 }
 

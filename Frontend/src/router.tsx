@@ -623,6 +623,20 @@ const pricingSettings = createRoute({
   },
 });
 
+// Price list import and export (design B2): the list to export first in the URL.
+const priceImport = createRoute({
+  getParentRoute: () => app,
+  path: "/products/price-lists/import",
+  validateSearch: (s: Record<string, unknown>): { branch?: string } => ({ branch: str(s.branch) }),
+  component: function PriceImportRoute() {
+    return (
+      <Loading>
+        <ProductsLazy.PriceImportPage {...priceImport.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
 const newPriceChange = createRoute({
   getParentRoute: () => app,
   path: "/products/p/$productId/price-change/new",
@@ -697,6 +711,7 @@ const routeTree = root.addChildren([
     quarantine,
     priceLists,
     pricingSettings,
+    priceImport,
     newPriceChange,
     priceChange,
     stockTake,

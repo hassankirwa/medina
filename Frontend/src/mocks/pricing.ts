@@ -74,18 +74,21 @@ interface Proposal {
 }
 
 interface Line {
+  sku_id: string;
   level: Level;
   unit_code: string;
   requested_price: string;
   price: string;
   approved_minimum_price?: string | null;
   approved_below_minimum?: boolean | null;
+  approved_average_cost?: string | null;
 }
 
 interface Change {
   id: string;
   number: number;
-  sku_id: string;
+  /** The product's request; null for an imported one, whose lines name their SKUs. */
+  sku_id: string | null;
   /** A branch's own list; null for the organization list. */
   branch_id: string | null;
   effective_from: string;
@@ -364,6 +367,7 @@ function change(
     effective_from: effective,
     reason,
     lines: lines.map(([level, unit_code, price]) => ({
+      sku_id: skuId,
       level,
       unit_code,
       requested_price: price,
@@ -389,15 +393,15 @@ function change(
 }
 
 function publish(s: State, c: Change, by: string, at: string) {
-  const units = saleUnits(c.sku_id);
   for (const l of c.lines)
     s.prices.push({
       id: nextId(),
-      sku_id: c.sku_id,
+      sku_id: l.sku_id,
       branch_id: c.branch_id,
       level: l.level,
       unit_code: l.unit_code,
-      base_quantity: units.find((u) => u.unit_code === l.unit_code)?.base_quantity ?? 1,
+      base_quantity:
+        saleUnits(l.sku_id).find((u) => u.unit_code === l.unit_code)?.base_quantity ?? 1,
       price: l.price,
       effective_from: c.effective_from,
       price_change_id: c.id,
@@ -521,14 +525,13 @@ function costDto(s: State, skuId: string): Schemas["SkuCostDto"] {
 /** Like the API: a line repeating the price already in force from `day` is refused. */
 function refuseUnchanged(
   s: State,
-  skuId: string,
   day: string,
-  lines: Array<{ level: Level; unit_code: string; price: string }>,
+  lines: Array<{ sku_id: string; level: Level; unit_code: string; price: string }>,
   errors: FieldErr[],
   branch: string | null = null,
 ) {
   lines.forEach((l, i) => {
-    const now = inForce(s, skuId, l.level, l.unit_code, day, branch);
+    const now = inForce(s, l.sku_id, l.level, l.unit_code, day, branch);
     const [a, b] = [parseDec(l.price), parseDec(now?.price)];
     if (a && b && cmp(a, b) === 0)
       errors.push({
@@ -623,19 +626,19 @@ function proposalDto(p: Proposal): Schemas["PricingProposalDto"] {
 }
 
 function changeDto(s: State, c: Change): Schemas["PriceChangeDto"] {
-  const info = skuInfo(c.sku_id);
+  const info = c.sku_id ? skuInfo(c.sku_id) : null;
   const t = today();
   const settings = effective(s);
-  const avg = s.costs.get(c.sku_id)?.average_cost ?? null;
-  const units = saleUnits(c.sku_id);
   const seller = sellerAt(c.branch_id);
   const site = siteOf(c.branch_id);
   const lines = c.lines.map((l, i): Schemas["PriceChangeLineDto"] => {
-    const base = units.find((u) => u.unit_code === l.unit_code)?.base_quantity ?? 1;
-    const current = inForce(s, c.sku_id, l.level, l.unit_code, t, c.branch_id);
+    const info = skuInfo(l.sku_id);
+    const avg = s.costs.get(l.sku_id)?.average_cost ?? null;
+    const base = saleUnits(l.sku_id).find((u) => u.unit_code === l.unit_code)?.base_quantity ?? 1;
+    const current = inForce(s, l.sku_id, l.level, l.unit_code, t, c.branch_id);
     return {
       line_no: i + 1,
-      sku_id: c.sku_id,
+      sku_id: l.sku_id,
       stock_code: info?.sku.stock_code ?? "",
       sku_label: info?.sku.display_label ?? "",
       product_id: info?.sku.product_id ?? "",
@@ -654,6 +657,7 @@ function changeDto(s: State, c: Change): Schemas["PriceChangeDto"] {
       new: figures(checkPrice(l.price, avg, base, settings?.value, seller)),
       approved_minimum_price: l.approved_minimum_price ?? null,
       approved_below_minimum: l.approved_below_minimum ?? null,
+      approved_average_cost: l.approved_average_cost ?? null,
     };
   });
   return {
@@ -664,16 +668,16 @@ function changeDto(s: State, c: Change): Schemas["PriceChangeDto"] {
     branch: site ? siteDto(site) : null,
     seller,
     sku_id: c.sku_id,
-    sku_label: info?.sku.display_label ?? "",
-    stock_code: info?.sku.stock_code ?? "",
-    product_id: info?.sku.product_id ?? "",
-    product_label: info?.product_label ?? "",
-    product_count: 1,
+    sku_label: info?.sku.display_label ?? null,
+    stock_code: info?.sku.stock_code ?? null,
+    product_id: info?.sku.product_id ?? null,
+    product_label: info?.product_label ?? null,
+    product_count: new Set(c.lines.map((l) => skuInfo(l.sku_id)?.sku.product_id ?? l.sku_id)).size,
     effective_from: c.effective_from,
     reason: c.reason,
     as_of: t,
     lines,
-    cost: costDto(s, c.sku_id),
+    cost: c.sku_id ? costDto(s, c.sku_id) : null,
     settings: settings?.value ?? null,
     settings_version_id: c.settings_version_id,
     needs_override: settings ? lines.some((l) => needsOverride(l.new)) : null,
@@ -710,7 +714,7 @@ function summaryDto(s: State, c: Change): Schemas["PriceChangeSummaryDto"] {
     effective_from: d.effective_from,
     reason: d.reason,
     line_count: d.lines.length,
-    sku_count: 1,
+    sku_count: new Set(c.lines.map((l) => l.sku_id)).size,
     below_minimum_overridden: d.below_minimum_overridden,
     created_at: d.created_at,
     created_by_name: d.created_by_name,
@@ -769,6 +773,7 @@ function linesFrom(
       });
     if (level && unit && rounded && rounded !== "0.00")
       out.push({
+        sku_id: skuId,
         level,
         unit_code: unit.unit_code,
         requested_price: roundPrice(l.price!, "half_up_cent")!,
@@ -832,6 +837,347 @@ function valuesErrors(v: Partial<Values> | undefined, errors: FieldErr[]): Value
   check("min_markup_branch_selling", "1000", true);
   check("margin_flag_below", "100", false);
   return errors.length ? null : (v as Values);
+}
+
+// ----------------------------------------------------------------- import and export
+// Like the API's price_import (BD-45), for CSV files: mock mode writes and reads CSV only
+// (an .xlsx export comes back as CSV). The same columns, matching and row checks.
+
+const IMPORT_COLUMNS = [
+  "product_code",
+  "branch_code",
+  "price_level",
+  "new_price",
+  "effective_date",
+] as const;
+type ImportColumn = (typeof IMPORT_COLUMNS)[number];
+const INFO_COLUMNS = ["product_name", "sale_unit", "current_price", "source", "organization_price"];
+const COST_COLUMNS = ["cost", "minimum_price", "markup_percent", "margin_percent", "below_minimum"];
+const ALIASES: Record<ImportColumn, string[]> = {
+  product_code: ["productcode", "code", "stockcode", "sku", "skucode", "itemcode"],
+  branch_code: ["branchcode", "branch", "list", "pricelist"],
+  price_level: ["pricelevel", "level", "priceunit"],
+  new_price: ["newprice", "newpricekes", "price", "newsellingprice"],
+  effective_date: ["effectivedate", "effectivefrom", "date", "from"],
+};
+const MAX_IMPORT_ROWS = 5000;
+const squash = (h: string) => h.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+const levelCode = (level: Level, unit: string) => `${level}_${unit}`.toUpperCase();
+
+function toCsv(rows: string[][]): string {
+  const cell = (v: string) => (/[",\r\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+  return "\uFEFF" + rows.map((r) => r.map(cell).join(",")).join("\r\n") + "\r\n";
+}
+
+/** RFC 4180 CSV: quoted cells may hold commas, quotes ("") and line breaks. */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else cell += ch;
+  }
+  if (cell || row.length) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+function csvFile(name: string, rows: string[][]) {
+  return new HttpResponse(toCsv(rows), {
+    status: 200,
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${name}"`,
+    },
+  });
+}
+
+/** One list's prices today, as the API's export table. */
+function exportTable(
+  s: State,
+  branch: (typeof SITES)[number] | null,
+  levels: Level[],
+  costs: boolean,
+): string[][] {
+  const header = [...IMPORT_COLUMNS, ...INFO_COLUMNS, ...(costs ? COST_COLUMNS : [])];
+  const out: string[][] = [header];
+  const t = today();
+  const settings = effective(s)?.value;
+  const code = branch ? branch.code : "ORG";
+  const skus = [...new Set(s.prices.map((p) => p.sku_id))]
+    .map((id) => skuInfo(id))
+    .filter((i): i is NonNullable<typeof i> => !!i)
+    .sort((a, b) => a.sku.stock_code.localeCompare(b.sku.stock_code));
+  for (const info of skus)
+    for (const level of levels)
+      for (const u of saleUnits(info.sku.id)) {
+        const p = inForce(s, info.sku.id, level, u.unit_code, t, branch?.id ?? null);
+        if (!p) continue;
+        const org = inForce(s, info.sku.id, level, u.unit_code, t);
+        const row = [
+          info.sku.stock_code,
+          code,
+          levelCode(level, u.unit_code),
+          "",
+          "",
+          info.product_label,
+          u.unit_code,
+          p.price,
+          p.branch_id ? "branch" : "organization",
+          org?.price ?? "",
+        ];
+        if (costs) {
+          const avg = s.costs.get(info.sku.id)?.average_cost ?? null;
+          const f = checkPrice(p.price, avg, p.base_quantity, settings, sellerAt(branch?.id));
+          row.push(
+            (branch ? f.branch_cost : f.unit_cost) ?? "",
+            f.minimum_price ?? "",
+            f.markup_percent ?? "",
+            f.margin_percent ?? "",
+            f.below_minimum == null ? "" : f.below_minimum ? "yes" : "no",
+          );
+        }
+        out.push(row);
+      }
+  return out;
+}
+
+type ImportRowDto = Schemas["PriceImportRowDto"];
+
+function checkImport(
+  s: State,
+  me: Me,
+  fileName: string,
+  text: string,
+  q: URLSearchParams,
+): { status: number; body: unknown } {
+  const settings = effective(s);
+  if (!settings)
+    return body(409, "PRICING_SETTINGS_NOT_APPROVED", "no pricing setting is approved yet");
+  const ext = /\.([a-z]+)$/i.exec(fileName.trim())?.[1]?.toLowerCase();
+  if (ext !== "csv" && ext !== "xlsx" && ext !== "xls")
+    return body(422, "VALIDATION_FAILED", "request validation failed", [
+      { field: "file_name", message: "must end in .xlsx, .xls or .csv" },
+    ]);
+  if (ext !== "csv")
+    return body(422, "VALIDATION_FAILED", "request validation failed", [
+      { field: "file", message: "mock mode reads CSV files only: export as CSV" },
+    ]);
+  const errors: FieldErr[] = [];
+  const day = q.get("effective_from") ? dateError(q.get("effective_from")!, errors) : today();
+  if (errors.length || !day)
+    return body(422, "VALIDATION_FAILED", "request validation failed", errors);
+  const cells = parseCsv(text.replace(/^\uFEFF/, ""))
+    .map((r, i) => [i + 1, r.map((c) => c.trim())] as const)
+    .filter(([, r]) => r.some((c) => c !== ""));
+  if (!cells.length)
+    return body(422, "VALIDATION_FAILED", "request validation failed", [
+      { field: "file", message: "is empty" },
+    ]);
+  const [, header] = cells.shift()!;
+  if (cells.length > MAX_IMPORT_ROWS)
+    return body(422, "VALIDATION_FAILED", "request validation failed", [
+      {
+        field: "file",
+        message: `has ${cells.length} rows; an import reads up to ${MAX_IMPORT_ROWS}`,
+      },
+    ]);
+  const names = header
+    .filter((h) => h)
+    .slice(0, 30)
+    .map((h) => `"${h}"`)
+    .join(", ");
+  const at = new Map<ImportColumn, number>();
+  for (const field of IMPORT_COLUMNS) {
+    const chosen = q.get(field);
+    const found = chosen
+      ? header.findIndex((h) => h === chosen.trim())
+      : (() => {
+          const exact = header.findIndex((h) => squash(h) === squash(field));
+          return exact >= 0 ? exact : header.findIndex((h) => ALIASES[field].includes(squash(h)));
+        })();
+    if (found >= 0 && ![...at.values()].includes(found)) at.set(field, found);
+    else if (field !== "effective_date")
+      errors.push({
+        field: `columns.${field}`,
+        message: names
+          ? `no column of the file matches; choose one of ${names}`
+          : "no column of the file matches: the first row has no column names",
+      });
+  }
+  if (errors.length) return body(422, "VALIDATION_FAILED", "request validation failed", errors);
+  const cell = (r: readonly string[], f: ImportColumn) => {
+    const i = at.get(f);
+    return i == null ? "" : (r[i] ?? "");
+  };
+  const columns = header.map((h, i) => ({
+    file_column: h,
+    field: [...at.entries()].find(([, j]) => j === i)?.[0] ?? null,
+    sample: cells[0]?.[1][i] ?? "",
+  }));
+
+  // The list: the first row that names one.
+  let list: (typeof SITES)[number] | "ORG" | null = null;
+  for (const [, r] of cells) {
+    const code = cell(r, "branch_code").toUpperCase();
+    if (code === "ORG") list = "ORG";
+    else list = SITES.find((b) => b.code === code && b.kind === "branch") ?? null;
+    if (list) break;
+  }
+  const listCode = list === "ORG" ? "ORG" : (list?.code ?? null);
+  const branchId = list && list !== "ORG" ? list.id : null;
+  const finance = costReader(me);
+  const seen = new Set<string>();
+  const rows: ImportRowDto[] = cells.map(([number, r]) => {
+    const notes: string[] = [];
+    const product_code = cell(r, "product_code");
+    const price_level = cell(r, "price_level");
+    const typed = cell(r, "new_price");
+    const row: ImportRowDto = {
+      row: number,
+      product_code,
+      price_level,
+      new_price_text: typed,
+      result: "error",
+      notes,
+    };
+    const code = cell(r, "branch_code").toUpperCase();
+    if (code !== listCode)
+      notes.push(
+        !code
+          ? "branch_code is blank: ORG for the organization list, or a branch code"
+          : SITES.some((b) => b.code === code && b.kind === "main_warehouse")
+            ? `${code} is the main warehouse, which sells from the organization list: use ORG`
+            : code === "ORG" || SITES.some((b) => b.code === code)
+              ? `another list: this file is for ${listCode ?? "?"}; import each list in its own file`
+              : `unknown branch code ${code}`,
+      );
+    const sku = product_code ? skuByCode(product_code) : undefined;
+    if (!product_code) notes.push("product_code is blank");
+    else if (!sku) notes.push(`unknown product code ${product_code}`);
+    else if (sku.status !== "approved")
+      notes.push(`${sku.stock_code} is ${sku.status}: only an approved SKU is priced`);
+    const info = sku && sku.status === "approved" ? skuInfo(sku.id) : null;
+    if (info) {
+      row.sku_id = info.sku.id;
+      row.product_label = info.product_label;
+    }
+    const m = /^(wholesale|retail)[_ -](.+)$/.exec(price_level.trim().toLowerCase());
+    const units = info ? saleUnits(info.sku.id) : [];
+    if (!m) notes.push(`price_level "${price_level}" is not like WHOLESALE_BOX or RETAIL_STRIP`);
+    else if (info) {
+      const unit = units.find((u) => u.unit_code === m[2]!.trim());
+      if (unit) {
+        row.level = m[1] as Level;
+        row.unit_code = unit.unit_code;
+      } else
+        notes.push(
+          `${info.sku.stock_code} is not sold per ${m[2]}; it is sold per ${units.map((u) => u.unit_code).join(", ")}`,
+        );
+    }
+    if (!typed) {
+      if (!notes.length) {
+        row.result = "no_change";
+        notes.push("new_price is blank: left as it is");
+      }
+      return row;
+    }
+    if (typed.includes(","))
+      notes.push(
+        `${typed} is not a number: use a dot for cents and no thousands separator (299.00)`,
+      );
+    else {
+      const pe = priceError(typed);
+      const rounded = pe ? null : roundPrice(typed, settings.value.rounding);
+      if (pe) notes.push(`${typed}: ${pe}`);
+      else if (rounded === "0.00") notes.push(`${typed}: rounds to KES 0.00`);
+      else row.new_price = rounded;
+    }
+    const date = cell(r, "effective_date");
+    if (date && date !== day)
+      notes.push(
+        `effective_date ${date} differs from the request's ${day}; one request takes effect on one date`,
+      );
+    if (info && row.level && row.unit_code) {
+      const key = `${info.sku.id}:${row.level}:${row.unit_code}`;
+      if (seen.has(key)) notes.push("the same product, level and unit is in the file twice");
+      seen.add(key);
+      const now = inForce(s, info.sku.id, row.level, row.unit_code, day, branchId);
+      row.current_price = now?.price ?? null;
+      row.current_source = now ? (now.branch_id ? "branch" : "organization") : null;
+      if (finance && row.new_price) {
+        const base = units.find((u) => u.unit_code === row.unit_code)?.base_quantity ?? 1;
+        const avg = s.costs.get(info.sku.id)?.average_cost ?? null;
+        row.figures = figures(
+          checkPrice(row.new_price, avg, base, settings.value, sellerAt(branchId)),
+        );
+      }
+    }
+    if (notes.length) return row;
+    const [a, b] = [parseDec(row.new_price), parseDec(row.current_price)];
+    if (a && b && cmp(a, b) === 0) {
+      row.result = "no_change";
+      notes.push("already the price: left as it is");
+      return row;
+    }
+    row.result = "ok";
+    if (row.figures && needsOverride(row.figures))
+      notes.push(
+        row.figures.minimum_price
+          ? `under the minimum ${row.figures.minimum_price}: approval needs the override`
+          : "no cost to check against: approval needs the override",
+      );
+    else if (row.figures?.margin_flagged) notes.push("margin under the flag");
+    return row;
+  });
+  const ok = rows.filter((r) => r.result === "ok");
+  return {
+    status: 200,
+    body: {
+      file_name: fileName.trim(),
+      format: "csv",
+      sheet: null,
+      columns,
+      list:
+        list === "ORG"
+          ? { code: "ORG", branch: null }
+          : list
+            ? { code: list.code, branch: siteDto(list) }
+            : null,
+      effective_from: day,
+      settings: finance ? settings.value : null,
+      rows,
+      counts: {
+        ok: ok.length,
+        no_change: rows.filter((r) => r.result === "no_change").length,
+        errors: rows.filter((r) => r.result === "error").length,
+        below_minimum: finance
+          ? ok.filter((r) => r.figures && needsOverride(r.figures)).length
+          : null,
+        margin_flagged: finance ? ok.filter((r) => r.figures?.margin_flagged).length : null,
+      },
+    } satisfies Schemas["PriceImportCheckDto"],
+  };
 }
 
 // ----------------------------------------------------------------- handlers
@@ -1196,7 +1542,7 @@ export const pricingHandlers = [
       .filter(
         (c) =>
           (!status || c.status === status) &&
-          (!sku || c.sku_id === sku) &&
+          (!sku || c.sku_id === sku || c.lines.some((l) => l.sku_id === sku)) &&
           (!branch || c.branch_id === branch),
       )
       .sort((a, b) => b.number - a.number)
@@ -1240,7 +1586,7 @@ export const pricingHandlers = [
       const date = dateError(input.effective_from, errors);
       const reason = reasonError("reason", input.reason, errors);
       const lines = linesFrom(info.sku.id, input.lines, e.value.rounding, errors);
-      if (!errors.length && date) refuseUnchanged(s, info.sku.id, date, lines, errors, branch);
+      if (!errors.length && date) refuseUnchanged(s, date, lines, errors, branch);
       if (errors.length || !date || !reason)
         return body(422, "VALIDATION_FAILED", "request validation failed", errors);
       const c = change(
@@ -1289,10 +1635,19 @@ export const pricingHandlers = [
     const errors: FieldErr[] = [];
     const date = input.effective_from != null ? dateError(input.effective_from, errors) : null;
     const reason = input.reason != null ? reasonError("reason", input.reason, errors) : null;
+    // An imported request's lines are not edited one by one (like the API).
+    if (input.lines != null && !c.sku_id)
+      errors.push({
+        field: "lines",
+        message:
+          "an imported request's prices are not edited here: withdraw it and import the file again",
+      });
     const lines =
-      input.lines != null ? linesFrom(c.sku_id, input.lines, e.value.rounding, errors) : null;
+      input.lines != null && c.sku_id
+        ? linesFrom(c.sku_id, input.lines, e.value.rounding, errors)
+        : null;
     if (!errors.length && (date || lines))
-      refuseUnchanged(s, c.sku_id, date ?? c.effective_from, lines ?? c.lines, errors, c.branch_id);
+      refuseUnchanged(s, date ?? c.effective_from, lines ?? c.lines, errors, c.branch_id);
     if (errors.length) return err(422, "VALIDATION_FAILED", "request validation failed", errors);
     if (date) c.effective_from = date;
     if (reason) c.reason = reason;
@@ -1354,9 +1709,12 @@ export const pricingHandlers = [
           ...l,
           approved_minimum_price: dto.lines[i]?.new.minimum_price ?? null,
           approved_below_minimum: dto.lines[i]?.new.below_minimum ?? null,
+          approved_average_cost: s.costs.get(l.sku_id)?.average_cost ?? null,
         }));
         c.below_minimum_overridden = override && !!dto.needs_override;
-        c.average_cost_at_decision = s.costs.get(c.sku_id)?.average_cost ?? null;
+        c.average_cost_at_decision = c.sku_id
+          ? (s.costs.get(c.sku_id)?.average_cost ?? null)
+          : null;
         c.settings_version_id = e.id;
         publish(s, c, me.user_id, at);
       }
@@ -1371,6 +1729,121 @@ export const pricingHandlers = [
       c.status = next;
       c.version += 1;
       return { status: 200, body: changeDto(s, c) };
+    });
+  }),
+  http.get("*/api/v1/price-lists/export", ({ request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    const q = new URL(request.url).searchParams;
+    const branchId = q.get("branch_id");
+    const finance = costReader(me);
+    if (!finance && !can(me, "pricing.quote", branchId))
+      return err(403, "FORBIDDEN", "pricing.manage, pricing.approve or pricing.quote is required");
+    const levels: Level[] = q.get("level") ? [q.get("level") as Level] : ["wholesale", "retail"];
+    let branch: (typeof SITES)[number] | null = null;
+    if (!branchId) {
+      if (!finance)
+        return err(
+          403,
+          "FORBIDDEN",
+          "exporting the organization list needs pricing.manage or pricing.approve",
+        );
+    } else {
+      branch = sitesFor(me).find((b) => b.id === branchId) ?? null;
+      if (!branch) return err(404, "NOT_FOUND", "no such branch");
+      if (branch.kind === "main_warehouse")
+        return err(422, "VALIDATION_FAILED", "request validation failed", [
+          {
+            field: "branch_id",
+            message: "the main warehouse sells from the organization list: export that instead",
+          },
+        ]);
+    }
+    const s = state();
+    return csvFile(
+      `prices-${branch?.code ?? "ORG"}-${today()}.csv`,
+      exportTable(s, branch, levels, finance),
+    );
+  }),
+
+  http.get("*/api/v1/price-lists/template", ({ request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    if (!can(me, "pricing.manage")) return err(403, "FORBIDDEN", "pricing.manage is required");
+    return csvFile("price-import-template.csv", [[...IMPORT_COLUMNS]]);
+  }),
+
+  http.post("*/api/v1/price-lists/import/check", async ({ request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    if (!can(me, "pricing.manage")) return err(403, "FORBIDDEN", "pricing.manage is required");
+    const q = new URL(request.url).searchParams;
+    const res = checkImport(state(), me, q.get("file_name") ?? "", await request.text(), q);
+    return HttpResponse.json(res.body as object, { status: res.status });
+  }),
+
+  http.post("*/api/v1/price-changes/import", async ({ request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    if (!can(me, "pricing.manage")) return err(403, "FORBIDDEN", "pricing.manage is required");
+    const input = (await request.json()) as {
+      branch_id?: string | null;
+      effective_from?: string;
+      reason?: string;
+      lines?: Array<Input & { sku_id?: string }>;
+    };
+    return idempotent(request.headers.get("Idempotency-Key"), () => {
+      const s = state();
+      const e = effective(s);
+      if (!e)
+        return body(409, "PRICING_SETTINGS_NOT_APPROVED", "no pricing setting is approved yet");
+      const errors: FieldErr[] = [];
+      const branch = input.branch_id ?? null;
+      const site = branch ? siteOf(branch) : null;
+      if (branch && !site) return body(404, "NOT_FOUND", "no such branch");
+      if (site?.kind === "main_warehouse")
+        errors.push({
+          field: "branch_id",
+          message:
+            "the main warehouse sells from the organization list: leave branch_id out to change it",
+        });
+      const date = dateError(input.effective_from, errors);
+      const reason = reasonError("reason", input.reason, errors);
+      const raw = input.lines ?? [];
+      if (raw.length < 1 || raw.length > MAX_IMPORT_ROWS)
+        errors.push({ field: "lines", message: `1-${MAX_IMPORT_ROWS} prices` });
+      const lines: Line[] = [];
+      const seen = new Set<string>();
+      raw.forEach((l, i) => {
+        const info = skuInfo(l.sku_id ?? "");
+        if (!info || info.sku.status !== "approved") {
+          errors.push({ field: `lines[${i}].sku_id`, message: "is not an approved SKU" });
+          return;
+        }
+        const one: Line[] = [];
+        const lineErrors: FieldErr[] = [];
+        const built = linesFrom(info.sku.id, [l], e.value.rounding, lineErrors);
+        for (const fe of lineErrors)
+          errors.push({
+            field: fe.field.replace(/^lines\[0\]/, `lines[${i}]`),
+            message: fe.message,
+          });
+        one.push(...built);
+        for (const b of one) {
+          const key = `${b.sku_id}:${b.level}:${b.unit_code}`;
+          if (seen.has(key))
+            errors.push({ field: `lines[${i}]`, message: "repeats a product, level and unit" });
+          seen.add(key);
+          lines.push(b);
+        }
+      });
+      if (!errors.length && date) refuseUnchanged(s, date, lines, errors, branch);
+      if (errors.length || !date || !reason)
+        return body(422, "VALIDATION_FAILED", "request validation failed", errors);
+      const c = change(s, "", date, reason, [], me.user_id, new Date().toISOString(), branch);
+      c.sku_id = null;
+      c.lines = lines;
+      return { status: 201, body: changeDto(s, c) };
     });
   }),
 ];

@@ -623,6 +623,17 @@ where
     // Match the columns: the choice where given, else by name.
     let mut at: BTreeMap<&'static str, usize> = BTreeMap::new();
     let mut errors: Vec<FieldError> = Vec::new();
+    // Named in the error, so the person can choose one without opening the file again.
+    let mut names: Vec<String> = header
+        .iter()
+        .filter(|h| !h.trim().is_empty())
+        .take(30)
+        .map(|h| format!("\"{}\"", h.trim()))
+        .collect();
+    if header.len() > 30 {
+        names.push("…".into());
+    }
+    let names = names.join(", ");
     for field in IMPORT_COLUMNS {
         let found = match choice.chosen(field) {
             Some(name) => header.iter().position(|h| h.trim() == name.trim()),
@@ -642,7 +653,11 @@ where
             _ if field == "effective_date" => {}
             _ => errors.push(FieldError {
                 field: format!("columns.{field}"),
-                message: "no column of the file matches; choose one".into(),
+                message: if names.is_empty() {
+                    "no column of the file matches: the first row has no column names".into()
+                } else {
+                    format!("no column of the file matches; choose one of {names}")
+                },
             }),
         }
     }

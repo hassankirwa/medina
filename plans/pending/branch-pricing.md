@@ -258,5 +258,5 @@ Checkpoint: PR 3 (backend 3.1–3.3) and PR 4 (web 3.4), or one PR if review siz
 | --- | --- |
 | 0 Ground work | done (BD-44, BD-45, ADR 0014, designs copied in) |
 | 1 Branch prices | done: backend (6e22e56) and web app; gates `./scripts/check.sh`, `npm run check`, mock e2e green. Added during build: `sites` and `product_id` on `GET /price-lists` (finance may not see every branch through the branch listing; rows link to the product) |
-| 2 Import/export | in progress on `price-import` (from main after #13 and #14 merged) |
+| 2 Import/export | done on `price-import`: export (77d8b30), multi-product requests (fbb3165), import check and draft (25df836), web screen B2; gates `./scripts/check.sh`, `npm run check`, mock e2e green. Added during build: a missing column's error names the file's columns so the screen can ask for them; mock mode reads and writes CSV only |
 | 3 Transfers | not started |

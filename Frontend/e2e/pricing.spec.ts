@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { expectNoHorizontalScroll, signInAs } from "./helpers";
 
@@ -104,4 +105,61 @@ test("finance proposes pricing settings; approval waits for someone else", async
   await expect(pending).toContainText("Awaiting approval");
   await expect(pending.getByRole("button", { name: "Approve settings" })).toBeDisabled();
   await expectNoHorizontalScroll(page);
+});
+
+test("finance exports Mombasa prices, edits one and imports it back as a draft", async ({
+  page,
+}) => {
+  await signInAs(page, "Joyce Otieno", "/products/price-lists");
+  await page.getByRole("link", { name: /Import & export/ }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Import & export price lists" }),
+  ).toBeVisible();
+
+  // Export Mombasa's list as CSV (mock mode writes CSV only).
+  await page.getByLabel("List", { exact: true }).selectOption({ label: "Mombasa branch (MSA)" });
+  await page.getByLabel("CSV (UTF-8)").check();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("button", { name: "Export Mombasa branch prices" }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^prices-MSA-\d{4}-\d{2}-\d{2}\.csv$/);
+  const exported = (await readFile((await download.path())!, "utf8")).replace(/^\uFEFF/, "");
+  const lines = exported.trim().split("\r\n");
+  expect(lines[0]).toMatch(/^product_code,branch_code,price_level,new_price,effective_date,/);
+  expect(lines[0]).toContain(",cost,minimum_price,");
+
+  // A new wholesale box price for paracetamol; every other row stays blank (no change).
+  const edited = lines
+    .map((l) =>
+      l.startsWith("SKU-000101,MSA,WHOLESALE_BOX,")
+        ? l.replace("SKU-000101,MSA,WHOLESALE_BOX,,", "SKU-000101,MSA,WHOLESALE_BOX,300.00,")
+        : l,
+    )
+    .join("\r\n");
+  expect(edited).not.toEqual(exported.trim());
+
+  await page.getByRole("button", { name: "Next: upload a file" }).click();
+  await page.getByLabel("Excel or CSV file").setInputFiles({
+    name: "mombasa-prices.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(edited, "utf8"),
+  });
+  await page.getByRole("button", { name: "Read file" }).click();
+  await expect(page.getByText("Read OK")).toBeVisible();
+  await page.getByRole("button", { name: "Check rows", exact: true }).click();
+
+  const results = page.getByRole("list", { name: "Row results" });
+  await expect(results.getByRole("button", { name: /Ready/ })).toContainText("1");
+  await expect(results.getByRole("button", { name: /Error/ })).toContainText("0");
+  await expectNoHorizontalScroll(page);
+  await page.getByLabel("Reason").fill("December Mombasa price review");
+  await page.getByRole("button", { name: /Create price change request · 1 line/ }).click();
+
+  await expect(
+    page.getByRole("heading", { name: "Draft PCR-00011 created with 1 line" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Open PCR-00011" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Price change request" })).toBeVisible();
+  await expect(page.getByText(/1 products? · imported/)).toBeVisible();
 });

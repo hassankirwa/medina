@@ -225,13 +225,13 @@ export function useStepPricingProposal() {
   return useMutation<
     PricingProposal,
     ApiError,
-    { id: string; step: ProposalStep; expected_version: number; comment?: string; key: string }
+    { id: string; step: ProposalStep; comment?: string; key: string }
   >({
-    mutationFn: ({ id, step, expected_version, comment, key }) =>
+    mutationFn: ({ id, step, comment, key }) =>
       call(
         api.POST("/api/v1/settings/pricing/proposals/{proposal_id}/{step}", {
           params: { path: { proposal_id: id, step }, header: { "Idempotency-Key": key } },
-          body: { expected_version, comment: comment || null },
+          body: { comment: comment || null },
         }),
       ),
     onSuccess: changed,

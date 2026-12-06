@@ -149,7 +149,6 @@ function Pending({ proposal: p }: { proposal: PricingProposal }) {
       {
         id: p.id,
         step: s,
-        expected_version: p.version,
         comment: s === "approve" || s === "reject" ? comment.trim() : undefined,
         key: k.key(),
       },
@@ -348,7 +347,7 @@ function ProposalForm({
     const then = (p: PricingProposal) => {
       if (!andSubmit) return onDone?.();
       submit.mutate(
-        { id: p.id, step: "submit", expected_version: p.version, key: submitKey.key() },
+        { id: p.id, step: "submit", key: submitKey.key() },
         {
           onSuccess: () => {
             submitKey.renew();

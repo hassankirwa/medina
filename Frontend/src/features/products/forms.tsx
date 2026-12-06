@@ -292,55 +292,7 @@ export function RecordFields({
             />
           </div>
           {form.kind === "device" && (
-            <fieldset className="grid gap-4 rounded-control border border-line bg-white/70 p-4 sm:grid-cols-3">
-              <legend className="px-1 font-bold text-ink">Device attributes</legend>
-              <TextField
-                label="Size"
-                value={form.device_size}
-                onChange={set("device_size")}
-                error={errors["device_attributes.size"]}
-                placeholder="Medium"
-              />
-              <TextField
-                label="Capacity"
-                value={form.device_capacity_amount}
-                onChange={set("device_capacity_amount")}
-                inputMode="decimal"
-                error={
-                  errors["device_attributes.capacity.amount"] ??
-                  errors["device_attributes.capacity"]
-                }
-                placeholder="5"
-              />
-              <SelectField
-                label="Capacity unit"
-                value={form.device_capacity_unit}
-                onChange={set("device_capacity_unit")}
-                options={enumOptions(CONTENT_UNITS).map((o) => ({ ...o, label: o.value }))}
-              />
-              <TextField
-                label="Gauge"
-                value={form.device_gauge}
-                onChange={set("device_gauge")}
-                inputMode="numeric"
-                error={errors["device_attributes.gauge"]}
-                placeholder="23"
-              />
-              <SelectField
-                label="Sterile"
-                value={form.device_sterile}
-                onChange={set("device_sterile")}
-                options={yesNo}
-                placeholder="Not stated"
-              />
-              <SelectField
-                label="Needle included"
-                value={form.device_needle}
-                onChange={set("device_needle")}
-                options={yesNo}
-                placeholder="Not stated"
-              />
-            </fieldset>
+            <DeviceAttributeFields form={form} setForm={setForm} errors={errors} />
           )}
           {errors.device_attributes && (
             <p role="alert" className="text-sm text-danger">
@@ -546,4 +498,68 @@ export function RecordFields({
         </div>
       );
   }
+}
+
+/** A device's size, capacity, gauge and flags (shared with the new product page). */
+export function DeviceAttributeFields({
+  form,
+  setForm,
+  errors,
+}: {
+  form: FormState;
+  setForm: Dispatch<SetStateAction<FormState>>;
+  errors: Record<string, string>;
+}) {
+  const set =
+    <K extends keyof FormState>(k: K) =>
+    (v: FormState[K]) =>
+      setForm((f) => ({ ...f, [k]: v }));
+  return (
+    <fieldset className="grid gap-4 rounded-control border border-line bg-white/70 p-4 sm:grid-cols-3">
+      <legend className="px-1 font-bold text-ink">Device attributes</legend>
+      <TextField
+        label="Size"
+        value={form.device_size}
+        onChange={set("device_size")}
+        error={errors["device_attributes.size"]}
+        placeholder="Medium"
+      />
+      <TextField
+        label="Capacity"
+        value={form.device_capacity_amount}
+        onChange={set("device_capacity_amount")}
+        inputMode="decimal"
+        error={errors["device_attributes.capacity.amount"] ?? errors["device_attributes.capacity"]}
+        placeholder="5"
+      />
+      <SelectField
+        label="Capacity unit"
+        value={form.device_capacity_unit}
+        onChange={set("device_capacity_unit")}
+        options={enumOptions(CONTENT_UNITS).map((o) => ({ ...o, label: o.value }))}
+      />
+      <TextField
+        label="Gauge"
+        value={form.device_gauge}
+        onChange={set("device_gauge")}
+        inputMode="numeric"
+        error={errors["device_attributes.gauge"]}
+        placeholder="23"
+      />
+      <SelectField
+        label="Sterile"
+        value={form.device_sterile}
+        onChange={set("device_sterile")}
+        options={yesNo}
+        placeholder="Not stated"
+      />
+      <SelectField
+        label="Needle included"
+        value={form.device_needle}
+        onChange={set("device_needle")}
+        options={yesNo}
+        placeholder="Not stated"
+      />
+    </fieldset>
+  );
 }

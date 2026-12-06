@@ -3260,6 +3260,452 @@
         ]
       }
     },
+    "/api/v1/product-categories": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "The organization's product categories, by name. Requires `catalogue.read`.",
+        "operationId": "list_product_categories",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCategoryList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Adds a category. Requires `catalogue.draft` and an `Idempotency-Key`.",
+        "operationId": "create_product_category",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductCategoryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductCategoryDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DUPLICATE_NAME (the name, case aside, is taken) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/products": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "The catalogue by name with each product's category, schedule, approved SKUs and stock\nacross the caller's branches. Requires `catalogue.read`; stock fields are null without\n`inventory.stock.read` (and `nearest_expiry` without `inventory.batch.read`). No prices:\nthey arrive with pricing (phase 2).",
+        "operationId": "list_products",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`draft`, `in_review`, `approved` or `inactive`; default `approved`. Users with only\n`catalogue.read` see approved products only (another status returns an empty page).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Typed text: a word of the name, source wording, brand or an ingredient starting with\nit, or a stock code (`SKU-000123`). At most 100 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "category_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "schedule",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ScheduleDto"
+            }
+          },
+          {
+            "name": "stock_status",
+            "in": "query",
+            "description": "Needs `inventory.stock.read`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProductStockStatusDto"
+            }
+          },
+          {
+            "name": "expiring",
+            "in": "query",
+            "description": "Only products holding a batch that expires within 90 days (not yet expired). Needs\n`inventory.batch.read`.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "Stock at this branch only (default: every branch where the caller reads stock).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_cursor` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductListPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No `catalogue.read`; or a stock filter without stock access, or `branch_id` without `inventory.stock.read` there",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`branch_id` is outside the caller's branches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/products/overview": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Figures for the catalogue's summary cards: active, inactive and prescription products,\ncategories in use; with `inventory.stock.read`, products below reorder level, out of stock\nor without a SKU, and batches expired, expiring within 30 or 31-90 days, or in quarantine.\nRequires `catalogue.read`. No stock value: it arrives with pricing (phase 2).",
+        "operationId": "get_products_overview",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "Stock figures for this branch only (default: every branch where the caller reads\nstock).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductsOverviewDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`branch_id` is outside the caller's branches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/products/{product_id}/profile": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "A product's profile. Requires `catalogue.read`; unapproved products are visible only to\nthose who draft or review.",
+        "operationId": "get_product_profile",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductProfileDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Replaces a product's profile (category, schedule, PPB number, storage, cold chain) while\nthe product is a draft or approved. Requires `catalogue.draft`, an `Idempotency-Key` and\n`expected_version` (0 before the first write). Audited; no approval step in phase 1\n(BD-41).",
+        "operationId": "update_product_profile",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductProfileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductProfileDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The product, or the category, is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (product in review or inactive) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/purchase-orders": {
       "get": {
         "tags": [
@@ -3702,6 +4148,472 @@
             }
           },
           "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/skus/{sku_id}/movements": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Postings that moved one SKU across the caller's stock branches, newest first, with their\nlines for that SKU. Requires `inventory.stock.read`; lot numbers and expiry also need\n`inventory.batch.read` at the posting's branch.",
+        "operationId": "list_sku_movements",
+        "parameters": [
+          {
+            "name": "sku_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "This branch only (default: every branch where the caller reads stock).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "`next_before` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovementPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/skus/{sku_id}/reorder-rules/{branch_id}": {
+      "put": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Sets a SKU's reorder level and maximum at a branch, in base units. Requires\n`inventory.rules.manage` at the branch, an `Idempotency-Key` and `expected_version` (0\nfor a new rule). Audited.",
+        "operationId": "set_reorder_rule",
+        "parameters": [
+          {
+            "name": "sku_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderRuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReorderRuleDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The SKU or branch is not found in the caller's scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (inactive SKU) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`reorder_at` below 0, or `max` not above it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Removes a SKU's reorder rule at a branch. Requires `inventory.rules.manage` at the\nbranch, an `Idempotency-Key` and `expected_version`. Audited.",
+        "operationId": "remove_reorder_rule",
+        "parameters": [
+          {
+            "name": "sku_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "expected_version",
+            "in": "query",
+            "description": "The rule's `version` you last read.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No rule, or the SKU or branch is not found in the caller's scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/skus/{sku_id}/stock": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "One SKU at every branch where the caller reads stock: quantities by bucket, the reorder\nrule and the status against it, and whether the caller may change the rule there.\nRequires `inventory.stock.read`.",
+        "operationId": "get_sku_stock_by_branch",
+        "parameters": [
+          {
+            "name": "sku_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "This branch only (default: every branch where the caller reads stock).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkuStockByBranch"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The SKU is not in the caller's organization, or `branch_id` is outside the caller's branches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/stock/batches": {
+      "get": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Batches with stock, one row per batch and location, soonest expiry first, with quantity\nper bucket and days left. Requires `inventory.stock.read` and `inventory.batch.read` (at\neach branch shown). No value at cost: it arrives with pricing (phase 2).",
+        "operationId": "list_stock_batches",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "This branch only (default: every branch where the caller reads stock and batches).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sku_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "expiry",
+            "in": "query",
+            "description": "Days to expiry at the branch's local date.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ExpiryWindowDto"
+            }
+          },
+          {
+            "name": "bucket",
+            "in": "query",
+            "description": "Only rows holding stock in this bucket (`quarantine` for the quarantine card).",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StockBucketDto"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_cursor` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchStockPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`branch_id` is outside the caller's branches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -5501,6 +6413,135 @@
         "type": "object",
         "additionalProperties": false
       },
+      "BatchStockDto": {
+        "type": "object",
+        "description": "One batch at one location.",
+        "required": [
+          "batch_id",
+          "lot_number",
+          "expires_on",
+          "expiry_precision",
+          "days_left",
+          "expired",
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "base_unit",
+          "product_id",
+          "product_label",
+          "branch_id",
+          "branch_code",
+          "branch_name",
+          "location_id",
+          "location_code",
+          "location_name",
+          "quantities"
+        ],
+        "properties": {
+          "base_unit": {
+            "type": "string"
+          },
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_code": {
+            "type": "string"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "days_left": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days from the branch's local date to `expires_on`; 0 or less means expired."
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "expires_on": {
+            "type": "string",
+            "description": "The first day the batch may not be used. A month-only expiry is its first day."
+          },
+          "expiry_precision": {
+            "type": "string",
+            "description": "`day` or `month`."
+          },
+          "first_received_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "First receipt of the batch at this location, if it came in by receipt."
+          },
+          "location_code": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "location_name": {
+            "type": "string"
+          },
+          "lot_number": {
+            "type": "string",
+            "example": "PN-2406"
+          },
+          "manufactured_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_label": {
+            "type": "string"
+          },
+          "quantities": {
+            "$ref": "#/components/schemas/BucketQuantitiesDto"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string"
+          }
+        }
+      },
+      "BatchStockPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BatchStockDto"
+            },
+            "description": "By expiry (soonest first), then batch and location."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "BranchAccessDto": {
         "type": "object",
         "required": [
@@ -5581,6 +6622,52 @@
           "branch"
         ]
       },
+      "BranchStockDto": {
+        "type": "object",
+        "description": "One SKU at one branch.",
+        "required": [
+          "branch_id",
+          "branch_code",
+          "branch_name",
+          "quantities",
+          "status",
+          "can_manage_rule"
+        ],
+        "properties": {
+          "branch_code": {
+            "type": "string",
+            "example": "MAIN"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "can_manage_rule": {
+            "type": "boolean",
+            "description": "The caller holds `inventory.rules.manage` here."
+          },
+          "quantities": {
+            "$ref": "#/components/schemas/BucketQuantitiesDto"
+          },
+          "reorder_rule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReorderRuleDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/StockStatusDto",
+            "description": "`usable` against the rule."
+          }
+        }
+      },
       "BrandDto": {
         "allOf": [
           {
@@ -5631,6 +6718,47 @@
           }
         },
         "additionalProperties": false
+      },
+      "BucketQuantitiesDto": {
+        "type": "object",
+        "description": "Stock in base units, by bucket.",
+        "required": [
+          "usable",
+          "available",
+          "quarantine",
+          "damaged",
+          "expired",
+          "on_hand"
+        ],
+        "properties": {
+          "available": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The `available` bucket, expired batches included (they are not sellable)."
+          },
+          "damaged": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expired": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Every bucket."
+          },
+          "quarantine": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "usable": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sellable now: `available` stock of batches not expired at the branch's local date."
+          }
+        }
       },
       "CataloguePage": {
         "type": "object",
@@ -5847,6 +6975,22 @@
           }
         ],
         "description": "Any catalogue record; `entity` says which."
+      },
+      "CategoryRefDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
       },
       "Collection": {
         "type": "string",
@@ -6307,6 +7451,16 @@
           }
         },
         "additionalProperties": false
+      },
+      "ExpiryWindowDto": {
+        "type": "string",
+        "description": "Days to expiry, at the branch's local date.",
+        "enum": [
+          "expired",
+          "within_30_days",
+          "within_31_to_90_days",
+          "short_dated"
+        ]
       },
       "FlagAnswer": {
         "type": "string",
@@ -7702,6 +8856,154 @@
           "suspended"
         ]
       },
+      "MovementDto": {
+        "type": "object",
+        "description": "A posting that moved the SKU, with its lines for that SKU.",
+        "required": [
+          "posting_id",
+          "branch_id",
+          "branch_code",
+          "site_seq",
+          "kind",
+          "source_type",
+          "source_id",
+          "net_quantity",
+          "posted_by",
+          "posted_by_name",
+          "posted_at",
+          "lines"
+        ],
+        "properties": {
+          "branch_code": {
+            "type": "string"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PostingKindDto"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MovementLineDto"
+            }
+          },
+          "net_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sum of the lines: the net change of the SKU's stock (a bucket move nets to zero)."
+          },
+          "posted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "posted_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "posted_by_name": {
+            "type": "string"
+          },
+          "posting_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reverses_posting_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "site_seq": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "source_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_type": {
+            "type": "string",
+            "description": "`goods_receipt`, `stock_adjustment`, `quality_decision`, `posting_reversal`…"
+          }
+        }
+      },
+      "MovementLineDto": {
+        "type": "object",
+        "required": [
+          "location_id",
+          "location_code",
+          "batch_id",
+          "bucket",
+          "quantity"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bucket": {
+            "$ref": "#/components/schemas/StockBucketDto"
+          },
+          "expires_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "location_code": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lot_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null without `inventory.batch.read` at the branch."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Signed base units: positive added, negative taken."
+          }
+        }
+      },
+      "MovementPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MovementDto"
+            },
+            "description": "Newest first."
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Pass as `before` for older movements; absent on the last page."
+          }
+        }
+      },
       "OrderLineRequest": {
         "type": "object",
         "required": [
@@ -8103,6 +9405,63 @@
           }
         }
       },
+      "ProductCategoryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "product_count",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Analgesics"
+          },
+          "product_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Approved products in the category."
+          }
+        }
+      },
+      "ProductCategoryList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductCategoryDto"
+            },
+            "description": "By name, ignoring case."
+          }
+        }
+      },
+      "ProductCategoryRequest": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "1-100 characters; spaces are trimmed and runs of spaces kept as one. Unique in the\norganization, ignoring case.",
+            "example": "Analgesics"
+          }
+        },
+        "additionalProperties": false
+      },
       "ProductDto": {
         "allOf": [
           {
@@ -8193,6 +9552,321 @@
           }
         ]
       },
+      "ProductListItemDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "display_label",
+          "generic_names",
+          "cold_chain",
+          "skus"
+        ],
+        "properties": {
+          "atc_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "brand_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CategoryRefDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cold_chain": {
+            "type": "boolean"
+          },
+          "display_label": {
+            "type": "string"
+          },
+          "dosage_form": {
+            "type": "string",
+            "description": "Dosage form",
+            "enum": [
+              "tablet",
+              "capsule",
+              "syrup",
+              "suspension",
+              "solution",
+              "powder",
+              "injection",
+              "cream",
+              "ointment",
+              "gel",
+              "lotion",
+              "drops",
+              "spray",
+              "inhaler",
+              "suppository",
+              "pessary",
+              "patch",
+              "lozenge",
+              "granules"
+            ]
+          },
+          "generic_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Active ingredients, alphabetically."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "medicine (needs formulation_id), device (needs device_attributes) or other",
+            "enum": [
+              "medicine",
+              "device",
+              "other"
+            ]
+          },
+          "manufacturer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "nearest_expiry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Earliest expiry of sellable stock, at branches where the caller reads batches."
+          },
+          "on_hand": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "original_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "skus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductSkuDto"
+            },
+            "description": "Approved SKUs, by stock code."
+          },
+          "status": {
+            "type": "string",
+            "description": "`draft`, `in_review`, `approved` or `inactive`."
+          },
+          "stock_status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProductStockStatusDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usable": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Sum of the SKUs' sellable stock over the branches read (each SKU in its own base\nunit); null without stock access."
+          }
+        }
+      },
+      "ProductListPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "stock_branch_ids"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductListItemDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "stock_branch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Stock is shown over these branches; empty without stock access (stock fields null)."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Products matching the filters, over every page."
+          }
+        }
+      },
+      "ProductProfileDto": {
+        "type": "object",
+        "description": "A product's profile: non-identity facts, editable after approval. A product never given\none has every field empty and `version` 0.",
+        "required": [
+          "product_id",
+          "cold_chain",
+          "version",
+          "updated_by_you"
+        ],
+        "properties": {
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CategoryRefDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cold_chain": {
+            "type": "boolean",
+            "description": "Kept at 2-8°C."
+          },
+          "ppb_registration_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pharmacy and Poisons Board registration number, as printed."
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "storage_instructions": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Store below 25°C in a dry place"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "updated_by_you": {
+            "type": "boolean",
+            "description": "The caller made the last change."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send as `expected_version` to change it; 0 before the first write."
+          }
+        }
+      },
+      "ProductProfileRequest": {
+        "type": "object",
+        "description": "The whole profile; a field left out is cleared.",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "category_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "One of the organization's categories."
+          },
+          "cold_chain": {
+            "type": "boolean"
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The profile's `version` you last read (0 before the first write)."
+          },
+          "ppb_registration_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 50 characters; blank clears it."
+          },
+          "schedule": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScheduleDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "storage_instructions": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 500 characters; blank clears it."
+          }
+        },
+        "additionalProperties": false
+      },
       "ProductRequest": {
         "type": "object",
         "required": [
@@ -8267,6 +9941,121 @@
           }
         },
         "additionalProperties": false
+      },
+      "ProductSkuDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "stock_code",
+          "display_label",
+          "base_unit",
+          "presentation"
+        ],
+        "properties": {
+          "base_unit": {
+            "type": "string",
+            "example": "tablet"
+          },
+          "display_label": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "on_hand": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "presentation": {
+            "type": "string",
+            "example": "box of 100"
+          },
+          "stock_code": {
+            "type": "string",
+            "example": "SKU-000123"
+          },
+          "stock_status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StockStatusDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usable": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Sellable over the branches read; null without stock access."
+          }
+        }
+      },
+      "ProductStockStatusDto": {
+        "type": "string",
+        "description": "How a product stands across the branches read.",
+        "enum": [
+          "in_stock",
+          "below_reorder",
+          "out_of_stock",
+          "no_sku"
+        ]
+      },
+      "ProductsOverviewDto": {
+        "type": "object",
+        "description": "Figures for the catalogue's summary cards. No stock value: that arrives with pricing.",
+        "required": [
+          "active_products",
+          "inactive_products",
+          "prescription_products",
+          "categories_in_use",
+          "stock_branch_ids"
+        ],
+        "properties": {
+          "active_products": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "categories_in_use": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Categories holding an approved product."
+          },
+          "inactive_products": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "prescription_products": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Approved products whose profile says `rx`."
+          },
+          "stock": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StockOverviewDto",
+                "description": "Over `stock_branch_ids`; null without stock access."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stock_branch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
       },
       "PurchaseOrderDto": {
         "type": "object",
@@ -9047,6 +10836,77 @@
           }
         }
       },
+      "ReorderRuleDto": {
+        "type": "object",
+        "required": [
+          "branch_id",
+          "sku_id",
+          "reorder_at",
+          "max",
+          "version",
+          "updated_by",
+          "updated_at"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "max": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The most to hold (base units); always above `reorder_at`."
+          },
+          "reorder_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Available stock at or below this is below the reorder level (base units)."
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send as `expected_version` to change or remove it."
+          }
+        }
+      },
+      "ReorderRuleRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reorder_at",
+          "max"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The rule's `version` you last read; 0 when the branch has no rule for the SKU yet."
+          },
+          "max": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole base units, above `reorder_at`."
+          },
+          "reorder_at": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole base units, 0 or more."
+          }
+        },
+        "additionalProperties": false
+      },
       "ReplaceDraftRequest": {
         "anyOf": [
           {
@@ -9657,6 +11517,14 @@
           }
         }
       },
+      "ScheduleDto": {
+        "type": "string",
+        "description": "Over the counter or prescription only.",
+        "enum": [
+          "otc",
+          "rx"
+        ]
+      },
       "SearchHitDto": {
         "type": "object",
         "required": [
@@ -9995,6 +11863,31 @@
         },
         "additionalProperties": false
       },
+      "SkuStockByBranch": {
+        "type": "object",
+        "required": [
+          "sku_id",
+          "branches",
+          "total"
+        ],
+        "properties": {
+          "branches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BranchStockDto"
+            },
+            "description": "Every branch where the caller reads stock (or the one asked for), with or without\nstock there."
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "total": {
+            "$ref": "#/components/schemas/BucketQuantitiesDto",
+            "description": "Sums over `branches`."
+          }
+        }
+      },
       "SkuStockDto": {
         "type": "object",
         "description": "One SKU's stock at the branch searched for, in its base unit.",
@@ -10189,6 +12082,72 @@
           "quarantine",
           "damaged",
           "expired"
+        ]
+      },
+      "StockOverviewDto": {
+        "type": "object",
+        "required": [
+          "below_reorder",
+          "out_of_stock",
+          "without_sku"
+        ],
+        "properties": {
+          "below_reorder": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Approved products with a SKU at or below its reorder level at a branch, stock left."
+          },
+          "expired_batches": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Batches with stock that have expired (branch local date). The four batch counts\ncover branches with `inventory.batch.read` and are null without it anywhere."
+          },
+          "expiring_in_31_to_90_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Batches with stock expiring in 31-90 days."
+          },
+          "expiring_within_30_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Batches with stock expiring in 1-30 days."
+          },
+          "out_of_stock": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Approved products with SKUs but nothing sellable at the branches read."
+          },
+          "quarantine_batches": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Batches with stock in quarantine."
+          },
+          "without_sku": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Approved products without an approved SKU."
+          }
+        }
+      },
+      "StockStatusDto": {
+        "type": "string",
+        "description": "How stock stands at a branch.",
+        "enum": [
+          "in_stock",
+          "below_reorder",
+          "out_of_stock"
         ]
       },
       "StrengthDto": {
@@ -10682,6 +12641,10 @@
     {
       "name": "stock",
       "description": "Stock ledger: balances, postings and reconciliation per site; reasoned adjustments and reversals"
+    },
+    {
+      "name": "products",
+      "description": "Products module (phase 1): categories and product profiles, the catalogue with stock and its overview, reorder rules per SKU and branch, batches with expiry, a SKU's stock by branch and movements. Prices arrive with pricing (phase 2)"
     }
   ]
 }

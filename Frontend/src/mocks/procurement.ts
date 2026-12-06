@@ -333,6 +333,11 @@ export function resetProcurement(): void {
   db = seed();
 }
 
+/** The mock's stock locations, shared with the stock ledger mock. */
+export function mockLocations(): Schemas["LocationDto"][] {
+  return db.locations;
+}
+
 // ---------------------------------------------------------------- helpers
 
 function err(

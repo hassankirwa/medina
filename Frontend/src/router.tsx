@@ -24,6 +24,7 @@ import { WorkspacePage } from "./features/workspace/WorkspacePage";
 import { NotFoundPage } from "./layout/NotFoundPage";
 import type { Collection } from "./features/products/api";
 import { isCollection } from "./features/products/labels";
+import { catalogueSearch, DETAIL_TABS, type DetailTab } from "./features/products/stockLabels";
 import {
   CataloguePage,
   EditDraftPage,
@@ -36,11 +37,16 @@ import {
   ProductDetailPage,
   RecordPage,
   ReviewQueuePage,
+  SectionPlaceholderPage,
 } from "./features/products/lazy";
 import * as Procurement from "./features/procurement/lazy";
+import * as ProductsLazy from "./features/products/lazy";
 import { ORDER_STATUSES } from "./features/procurement/labels";
 import type { OrderStatus } from "./features/procurement/api";
 import type { SupplierView } from "./features/procurement/SuppliersPage";
+import { isBatchView } from "./features/products/batches";
+import type { BatchesSearch } from "./features/products/BatchesPage";
+import type { LookupSearch } from "./features/products/LookupPage";
 
 type RedirectSearch = { redirect?: string };
 const redirectSearch = (s: Record<string, unknown>): RedirectSearch => ({
@@ -142,13 +148,11 @@ const moduleRoute = createRoute({
 const products = createRoute({
   getParentRoute: () => app,
   path: "/products",
-  validateSearch: (s: Record<string, unknown>): { q?: string } => ({
-    q: typeof s.q === "string" && s.q !== "" ? s.q : undefined,
-  }),
+  validateSearch: catalogueSearch,
   component: function ProductsRoute() {
     return (
       <Loading>
-        <ProductBrowserPage q={products.useSearch().q} />
+        <ProductBrowserPage search={products.useSearch()} />
       </Loading>
     );
   },
@@ -157,10 +161,18 @@ const products = createRoute({
 const productDetail = createRoute({
   getParentRoute: () => app,
   path: "/products/p/$productId",
+  validateSearch: (s: Record<string, unknown>): { tab?: DetailTab } => ({
+    tab: DETAIL_TABS.find((t) => t === s.tab),
+  }),
   component: function ProductDetailRoute() {
+    const { productId } = productDetail.useParams();
     return (
       <Loading>
-        <ProductDetailPage productId={productDetail.useParams().productId} />
+        <ProductDetailPage
+          key={productId}
+          productId={productId}
+          tab={productDetail.useSearch().tab}
+        />
       </Loading>
     );
   },
@@ -289,6 +301,63 @@ const importRun = createRoute({
     return (
       <Loading>
         <ImportRunPage key={runId} runId={runId} existing={existing} reason={reason} />
+      </Loading>
+    );
+  },
+});
+
+// Products sections that wait for later modules (placeholders, phase 1).
+const placeholderRoute = (path: string, section: "prices" | "stocktake" | "categories") =>
+  createRoute({
+    getParentRoute: () => app,
+    path,
+    component: function PlaceholderRoute() {
+      return (
+        <Loading>
+          <SectionPlaceholderPage section={section} />
+        </Loading>
+      );
+    },
+  });
+const priceLists = placeholderRoute("/products/price-lists", "prices");
+const stockTake = placeholderRoute("/products/stock-take", "stocktake");
+const categoriesAndUnits = placeholderRoute("/products/categories", "categories");
+
+// Stock adjustment (StockAdjust design): branch and pack in the URL.
+const stockAdjust = createRoute({
+  getParentRoute: () => app,
+  path: "/products/p/$productId/adjust",
+  validateSearch: (s: Record<string, unknown>): { branch?: string; sku?: string } => ({
+    branch: typeof s.branch === "string" && s.branch !== "" ? s.branch : undefined,
+    sku: typeof s.sku === "string" && s.sku !== "" ? s.sku : undefined,
+  }),
+  component: function StockAdjustRoute() {
+    const { productId } = stockAdjust.useParams();
+    const { branch, sku } = stockAdjust.useSearch();
+    return (
+      <Loading>
+        <ProductsLazy.StockAdjustPage
+          key={productId}
+          productId={productId}
+          branch={branch}
+          sku={sku}
+        />
+      </Loading>
+    );
+  },
+});
+
+const adjustments = createRoute({
+  getParentRoute: () => app,
+  path: "/products/adjustments",
+  validateSearch: (s: Record<string, unknown>): { branch?: string } => ({
+    branch: typeof s.branch === "string" && s.branch !== "" ? s.branch : undefined,
+  }),
+  component: function AdjustmentsRoute() {
+    const { branch } = adjustments.useSearch();
+    return (
+      <Loading>
+        <ProductsLazy.AdjustmentsPage key={branch ?? ""} branch={branch} />
       </Loading>
     );
   },
@@ -455,6 +524,71 @@ const quarantine = createRoute({
   },
 });
 
+// New / edit product on one page (NewProduct design, screen 4).
+const newProduct = createRoute({
+  getParentRoute: () => app,
+  path: "/products/new",
+  component: function NewProductRoute() {
+    return (
+      <Loading>
+        <ProductsLazy.NewProductPage />
+      </Loading>
+    );
+  },
+});
+
+const editProduct = createRoute({
+  getParentRoute: () => app,
+  path: "/products/p/$productId/edit",
+  validateSearch: (s: Record<string, unknown>): { saved?: boolean } => ({
+    saved: s.saved === true || s.saved === "true" ? true : undefined,
+  }),
+  component: function EditProductRoute() {
+    const { productId } = editProduct.useParams();
+    const { saved } = editProduct.useSearch();
+    return (
+      <Loading>
+        <ProductsLazy.EditProductPage key={productId} productId={productId} savedNotice={saved} />
+      </Loading>
+    );
+  },
+});
+
+// Products → Batches & expiry (design 3) and the mobile lookup (design 7).
+const batchesRoute = createRoute({
+  getParentRoute: () => app,
+  path: "/products/batches",
+  validateSearch: (s: Record<string, unknown>): BatchesSearch => ({
+    view: isBatchView(s.view) && s.view !== "short" ? s.view : undefined,
+    branch: str(s.branch),
+    product: str(s.product),
+  }),
+  component: function BatchesRoute() {
+    return (
+      <Loading>
+        <ProductsLazy.BatchesPage {...batchesRoute.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const lookupRoute = createRoute({
+  getParentRoute: () => app,
+  path: "/products/lookup",
+  validateSearch: (s: Record<string, unknown>): LookupSearch => ({
+    q: str(s.q),
+    product: str(s.product),
+  }),
+  component: function LookupRoute() {
+    const { q, product } = lookupRoute.useSearch();
+    return (
+      <Loading>
+        <ProductsLazy.LookupPage q={q} product={product} />
+      </Loading>
+    );
+  },
+});
+
 const routeTree = root.addChildren([
   index,
   signIn,
@@ -478,6 +612,8 @@ const routeTree = root.addChildren([
     importHome,
     importMappings,
     importRun,
+    stockAdjust,
+    adjustments,
     orders,
     newOrder,
     order,
@@ -489,6 +625,13 @@ const routeTree = root.addChildren([
     suppliers,
     supplier,
     quarantine,
+    priceLists,
+    stockTake,
+    categoriesAndUnits,
+    newProduct,
+    editProduct,
+    batchesRoute,
+    lookupRoute,
   ]),
 ]);
 

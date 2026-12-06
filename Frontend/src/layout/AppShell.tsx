@@ -82,7 +82,7 @@ export function AppShell({ crumbs, children }: { crumbs: Crumb[]; children: Reac
         {children}
       </main>
 
-      <footer className="mx-auto flex w-full max-w-7xl flex-col items-center gap-2 px-4 pb-6 text-sm sm:flex-row sm:justify-between sm:px-6">
+      <footer className="flex w-full flex-col items-center gap-2 px-4 pb-5 text-sm sm:flex-row sm:justify-between sm:px-9">
         <p>
           Current branch:{" "}
           <span className="font-semibold text-ink">

@@ -1,302 +1,599 @@
-//! Product browser (Appendix A.5): approved products for everyone with catalogue
-//! access. Typing searches by name, generic, brand or ATC code; with stock access
-//! each SKU shows what is available at the working branch.
+//! Products catalogue (design 1, Main): summary cards, status tabs, search and
+//! filters held in the URL, and a table of approved products with stock over the
+//! branches the user reads, the nearest expiry and the stock status. Prices,
+//! margins and stock value arrive with pricing (phase 2).
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
-import { PackageSearch, Search, SearchX } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  PackageSearch,
+  Plus,
+  Search,
+  Upload,
+} from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
+import { inputClass } from "../../components/Form";
 import { StatusScreen } from "../../components/StatusScreen";
 import { useCurrentMe } from "../me/MeContext";
-import { workingBranch } from "../me/access";
-import {
-  searchable,
-  useCatalogueList,
-  useProductSearch,
-  type Product,
-  type SearchHit,
-} from "./api";
+import { useCatalogueAccess } from "./access";
 import { formatQty, humanize } from "./labels";
 import { Loading, ProductsShell, StatusBadge } from "./ProductsShell";
-import { useCatalogueAccess } from "./access";
+import {
+  useProductCategories,
+  useProductList,
+  useProductsOverview,
+  type ProductListItem,
+  type ProductsOverview,
+} from "./stockApi";
+import {
+  EXPIRY_TEXT_TONE,
+  PRODUCT_STOCK_BAR,
+  PRODUCT_STOCK_LABEL,
+  PRODUCT_STOCK_TONE,
+  SCHEDULE_SHORT,
+  SCHEDULE_TONE,
+  STOCK_FILTERS,
+  daysUntil,
+  expiryBand,
+  formatDate,
+  listFilterFor,
+  pageRange,
+  sellableShare,
+  type CatalogueSearch,
+  type CatalogueView,
+} from "./stockLabels";
 
-const TIER_LABEL: Record<SearchHit["tier"], string> = {
-  atc_code: "ATC group",
-  exact: "Exact match",
-  prefix: "Starts with",
-  words: "All words",
-};
+const PAGE_SIZE = 50;
 
-const MATCHED_LABEL: Record<SearchHit["matched_on"], string> = {
-  atc_code: "ATC code",
-  name: "name",
-  source_label: "source wording",
-  brand: "brand",
-  generic: "generic name",
-  words: "words",
-};
-
-export function ProductBrowserPage({ q = "" }: { q?: string }) {
+export function ProductBrowserPage({ search }: { search: CatalogueSearch }) {
+  const access = useCatalogueAccess();
   const navigate = useNavigate();
-  const [text, setText] = useState(q);
-  const input = useRef<HTMLInputElement>(null);
-
-  // Keep the URL in step with what's typed, so a search can be shared or reloaded.
-  useEffect(() => {
-    const t = setTimeout(() => {
-      if (text !== q)
-        void navigate({ to: "/products", search: { q: text || undefined }, replace: true });
-    }, 250);
-    return () => clearTimeout(t);
-  }, [text, q, navigate]);
+  const go = (next: CatalogueSearch) => {
+    void navigate({ to: "/products", search: clean(next), replace: true });
+  };
 
   return (
     <ProductsShell tab="browse">
-      <div className="text-center">
-        <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">Products</h1>
-        <p className="mt-2 text-lg">Find a medicine or item by name, generic, brand or ATC code.</p>
-      </div>
-      <form
-        role="search"
-        className="mx-auto mt-6 max-w-3xl"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void navigate({ to: "/products", search: { q: text || undefined }, replace: true });
-        }}
-      >
-        <label className="glass flex min-h-14 items-center gap-3 rounded-2xl px-4 focus-within:ring-2 focus-within:ring-brand-400">
-          <Search aria-hidden className="size-6 shrink-0 text-ink" />
-          <input
-            ref={input}
-            type="search"
-            autoFocus
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => e.key === "Escape" && setText("")}
-            placeholder="Amoxicillin, Synthamox, J01…"
-            aria-label="Search products"
-            className="min-w-0 flex-1 bg-transparent text-lg text-ink outline-none placeholder:text-ink-subtle"
-          />
-        </label>
-      </form>
-      <div className="mx-auto mt-6 max-w-5xl">
-        {searchable(q) ? <SearchResults q={q} /> : <ApprovedList hint={q.trim() !== ""} />}
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-0 flex-1 basis-72">
+            <h1 className="text-3xl font-extrabold tracking-tight">Products</h1>
+            <p className="mt-1">Catalogue, stock across branches and expiry in one place.</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {access.importStage && (
+              <Link to="/products/import" className="btn btn-outline">
+                <Upload aria-hidden className="size-4" /> Import CSV
+              </Link>
+            )}
+            <button
+              type="button"
+              disabled
+              className="btn btn-outline"
+              title="Export arrives in a later release"
+            >
+              <Download aria-hidden className="size-4" /> Export
+            </button>
+            {access.draft && (
+              <Link to="/products/new" className="btn btn-primary">
+                <Plus aria-hidden className="size-5" /> New product
+              </Link>
+            )}
+          </div>
+        </div>
+
+        <SummaryCards branch={search.branch} />
+
+        <section aria-label="Product list" className="glass flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+          <ViewTabs search={search} go={go} />
+          <Filters search={search} go={go} />
+          <ProductTable key={JSON.stringify(listFilterFor(search))} search={search} go={go} />
+        </section>
       </div>
     </ProductsShell>
   );
 }
 
-function SearchResults({ q }: { q: string }) {
+function clean(s: CatalogueSearch): CatalogueSearch {
+  const out: CatalogueSearch = {};
+  for (const [k, v] of Object.entries(s)) if (v) (out as Record<string, unknown>)[k] = v;
+  return out;
+}
+
+// ------------------------------------------------------------------ cards
+
+function SummaryCards({ branch }: { branch?: string }) {
+  const access = useCatalogueAccess();
+  const overview = useProductsOverview(branch);
+  if (overview.error) return <ErrorNotice error={overview.error} />;
+  const o = overview.data;
+  const s = o?.stock;
+  // Batch counts are null without batch access (expiry detail), never zero.
+  const expiring =
+    s?.expiring_within_30_days != null && s.expiring_in_31_to_90_days != null
+      ? s.expiring_within_30_days + s.expiring_in_31_to_90_days
+      : null;
+  return (
+    <ul
+      aria-label="Summary"
+      className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 lg:grid-cols-5"
+      aria-busy={overview.isPending}
+    >
+      <Card label="Active products" value={o ? formatQty(o.active_products) : null}>
+        {o &&
+          `across ${formatQty(o.categories_in_use)} ${o.categories_in_use === 1 ? "category" : "categories"}`}
+      </Card>
+      <Card
+        label="Below reorder level"
+        value={s ? formatQty(s.below_reorder) : null}
+        tone={s && s.below_reorder > 0 ? "text-warning" : undefined}
+      >
+        <StockNote o={o} stock={access.stock}>
+          <Link to="/products" search={{ view: "low", branch }} className="link text-xs">
+            Show them →
+          </Link>
+        </StockNote>
+      </Card>
+      <Card
+        label="Out of stock"
+        value={s ? formatQty(s.out_of_stock) : null}
+        tone={s && s.out_of_stock > 0 ? "text-danger" : undefined}
+      >
+        <StockNote o={o} stock={access.stock}>
+          {s && `${formatQty(s.without_sku)} more without a SKU`}
+        </StockNote>
+      </Card>
+      <Card
+        label="Batches expiring ≤ 90 days"
+        value={expiring != null ? formatQty(expiring) : null}
+        tone={expiring ? "text-warning" : undefined}
+      >
+        <StockNote o={o} stock={access.stock}>
+          {s && s.expired_batches == null && "Needs batch access"}
+          {s && s.expired_batches != null && (
+            <>
+              {formatQty(s.expired_batches)} expired · {formatQty(s.quarantine_batches ?? 0)} in
+              quarantine
+              {access.batches && (
+                <>
+                  {" · "}
+                  <Link to="/products/batches" className="link">
+                    Review batches →
+                  </Link>
+                </>
+              )}
+            </>
+          )}
+        </StockNote>
+      </Card>
+      <li className="glass flex flex-col gap-1 px-4 py-4 min-[420px]:col-span-2 lg:col-span-1">
+        <span className="text-sm font-semibold">Stock value (cost)</span>
+        <span className="text-sm text-ink-subtle">Arrives with pricing (phase 2)</span>
+      </li>
+    </ul>
+  );
+}
+
+function StockNote({
+  o,
+  stock,
+  children,
+}: {
+  o: ProductsOverview | undefined;
+  stock: boolean;
+  children: ReactNode;
+}) {
+  if (!o) return null;
+  if (!stock || !o.stock) return <>Needs stock access</>;
+  return <>{children}</>;
+}
+
+function Card({
+  label,
+  value,
+  tone,
+  children,
+}: {
+  label: string;
+  value: string | null;
+  tone?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <li className="glass flex min-w-0 flex-col gap-1 px-4 py-4">
+      <span className="text-sm font-semibold">{label}</span>
+      <span className={clsx("text-3xl font-extrabold text-ink", tone)}>{value ?? "—"}</span>
+      <span className="text-xs text-ink-subtle">{children}</span>
+    </li>
+  );
+}
+
+// ------------------------------------------------------------------- tabs
+
+function ViewTabs({ search, go }: { search: CatalogueSearch; go: (s: CatalogueSearch) => void }) {
+  const access = useCatalogueAccess();
+  const overview = useProductsOverview(search.branch);
+  const o = overview.data;
+  const tabs: Array<{ view?: CatalogueView; label: string; count?: number | null; show: boolean }> =
+    [
+      { label: "All products", count: o?.active_products, show: true },
+      { view: "low", label: "Low stock", count: o?.stock?.below_reorder, show: access.stock },
+      { view: "expiring", label: "Expiring soon", show: access.stock && access.batches },
+      { view: "rx", label: "Prescription (Rx)", count: o?.prescription_products, show: true },
+      { view: "inactive", label: "Inactive", count: o?.inactive_products, show: access.steward },
+    ];
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Product view"
+      className="flex flex-wrap gap-1.5 border-b border-line pb-3"
+    >
+      {tabs
+        .filter((t) => t.show)
+        .map((t) => {
+          const on = search.view === t.view;
+          return (
+            <button
+              key={t.view ?? "all"}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => go({ ...search, view: t.view })}
+              className={clsx(
+                "inline-flex min-h-10 items-center gap-2 rounded-control px-3.5 font-semibold transition",
+                on ? "bg-brand-100 text-brand-700" : "text-ink-muted hover:bg-white/80",
+              )}
+            >
+              {t.label}
+              {t.count != null && <span className="text-xs opacity-80">{formatQty(t.count)}</span>}
+            </button>
+          );
+        })}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- filters
+
+function Filters({ search, go }: { search: CatalogueSearch; go: (s: CatalogueSearch) => void }) {
   const me = useCurrentMe();
   const access = useCatalogueAccess();
-  const branch = workingBranch(me);
-  const withStock = access.stock && branch != null;
-  const search = useProductSearch(q, withStock ? branch.id : null);
+  const categories = useProductCategories();
+  const [text, setText] = useState(search.q ?? "");
+  // When the URL loses its search (Clear), the box empties too.
+  const [shownQ, setShownQ] = useState(search.q);
+  if (search.q !== shownQ) {
+    setShownQ(search.q);
+    if (!search.q) setText("");
+  }
+  const input = useRef<HTMLInputElement>(null);
+  // Reads the latest filters when the timer fires, so a filter picked meanwhile stays.
+  const commit = useEffectEvent((typed: string) => {
+    const q = typed.trim();
+    if (q !== (search.q ?? "")) go({ ...search, q: q || undefined });
+  });
 
-  if (search.isPending) return <Loading label="Searching…" />;
-  if (search.error) return <ErrorNotice error={search.error} />;
-  const { items, truncated } = search.data;
-  if (items.length === 0) {
+  // Keep the URL in step with what's typed, so a search can be shared or reloaded.
+  useEffect(() => {
+    const t = setTimeout(() => commit(text), 250);
+    return () => clearTimeout(t);
+  }, [text]);
+
+  // Ctrl/⌘ K jumps to search, as the design's hint says.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        input.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const stockBranches = me.branches
+    .filter(
+      (b) =>
+        b.branch.active &&
+        (b.permissions.includes("inventory.stock.read") ||
+          me.organization_permissions.includes("inventory.stock.read")),
+    )
+    .map((b) => b.branch);
+
+  const select =
+    "min-h-11 rounded-control border border-line bg-white px-3 font-medium text-ink outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-200";
+
+  return (
+    <form
+      role="search"
+      className="flex flex-wrap items-center gap-2.5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        go({ ...search, q: text.trim() || undefined });
+      }}
+    >
+      <label className="relative min-w-0 flex-1 basis-64">
+        <span className="sr-only">Search products</span>
+        <Search
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-ink"
+        />
+        <input
+          ref={input}
+          type="search"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => e.key === "Escape" && setText("")}
+          placeholder="Search by brand, ingredient or stock code"
+          aria-label="Search products"
+          className={clsx(inputClass, "pr-16 pl-10")}
+        />
+        <kbd className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 rounded-full bg-brand-50 px-2 py-0.5 text-xs font-semibold text-ink-muted sm:inline">
+          Ctrl K
+        </kbd>
+      </label>
+      <select
+        aria-label="Category"
+        className={clsx(select, "min-w-0 flex-1 basis-40 sm:flex-none")}
+        value={search.category ?? ""}
+        onChange={(e) => go({ ...search, category: e.target.value || undefined })}
+      >
+        <option value="">All categories</option>
+        {(categories.data ?? []).map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Schedule"
+        className={clsx(select, "min-w-0 flex-1 basis-32 sm:flex-none")}
+        value={search.schedule ?? ""}
+        disabled={search.view === "rx"}
+        onChange={(e) =>
+          go({ ...search, schedule: (e.target.value || undefined) as CatalogueSearch["schedule"] })
+        }
+      >
+        <option value="">OTC &amp; Rx</option>
+        <option value="otc">OTC only</option>
+        <option value="rx">Rx only</option>
+      </select>
+      {access.stock && (
+        <>
+          <select
+            aria-label="Location"
+            className={clsx(select, "min-w-0 flex-1 basis-40 sm:flex-none")}
+            value={search.branch ?? ""}
+            onChange={(e) => go({ ...search, branch: e.target.value || undefined })}
+          >
+            <option value="">All my branches</option>
+            {stockBranches.map((b) => (
+              <option key={b.id} value={b.id}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Stock"
+            className={clsx(select, "min-w-0 flex-1 basis-40 sm:flex-none")}
+            value={search.stock ?? ""}
+            disabled={search.view === "low"}
+            onChange={(e) =>
+              go({ ...search, stock: (e.target.value || undefined) as CatalogueSearch["stock"] })
+            }
+          >
+            <option value="">Any stock</option>
+            {STOCK_FILTERS.map((s) => (
+              <option key={s} value={s}>
+                {PRODUCT_STOCK_LABEL[s]}
+              </option>
+            ))}
+          </select>
+        </>
+      )}
+    </form>
+  );
+}
+
+// ------------------------------------------------------------------ table
+
+function ProductTable({
+  search,
+  go,
+}: {
+  search: CatalogueSearch;
+  go: (s: CatalogueSearch) => void;
+}) {
+  const access = useCatalogueAccess();
+  // Cursors of the pages seen, so Prev goes back without the API paging backwards.
+  const [cursors, setCursors] = useState<Array<string | undefined>>([undefined]);
+  const pageIndex = cursors.length - 1;
+  const filter = { ...listFilterFor(search), limit: PAGE_SIZE, after: cursors[pageIndex] };
+  const page = useProductList(filter);
+  const filtered = Object.keys(clean({ ...search, view: undefined })).length > 0 || !!search.view;
+
+  if (page.isPending) return <Loading label="Loading products…" />;
+  if (page.error) return <ErrorNotice error={page.error} />;
+  const { items, total, next_cursor, stock_branch_ids } = page.data;
+
+  if (items.length === 0 && pageIndex === 0) {
     return (
-      <div className="glass mx-auto max-w-md px-6 py-8">
-        <StatusScreen icon={SearchX} title="No approved product matches">
-          <p>
-            Nothing matches “{q}”. Search finds whole words and word beginnings, not spelling
-            variants.
-          </p>
+      <div className="mx-auto max-w-md px-2 py-8">
+        <StatusScreen
+          icon={PackageSearch}
+          title={filtered ? "No product matches" : "No products yet"}
+        >
+          {filtered ? (
+            <>
+              <p>
+                Nothing matches these filters. Search finds word beginnings, not spelling variants.
+              </p>
+              <button type="button" className="btn btn-outline mt-3" onClick={() => go({})}>
+                Clear search and filters
+              </button>
+            </>
+          ) : (
+            <p>Products appear here once a second steward approves them.</p>
+          )}
         </StatusScreen>
       </div>
     );
   }
-  return (
-    <section aria-label="Search results" className={clsx(search.isFetching && "opacity-70")}>
-      <p className="mb-3 text-sm">
-        {items.length} {items.length === 1 ? "product" : "products"}
-        {truncated && ", more match: type more to narrow"}
-        {withStock ? (
-          <>
-            {" "}
-            · stock at <span className="font-semibold text-ink">{branch.name}</span>
-          </>
-        ) : access.stock ? (
-          " · choose a working branch to see stock"
-        ) : null}
-      </p>
-      <ul className="space-y-3">
-        {items.map((hit) => (
-          <li key={hit.product_id}>
-            <HitCard hit={hit} withStock={withStock} />
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
-function HitCard({ hit, withStock }: { hit: SearchHit; withStock: boolean }) {
-  return (
-    <Link
-      to="/products/p/$productId"
-      params={{ productId: hit.product_id }}
-      className="glass block px-4 py-4 transition hover:ring-2 hover:ring-brand-300 sm:px-6"
-    >
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <h2 className="text-lg font-bold text-ink">{hit.display_label}</h2>
-          <p className="mt-0.5 text-sm">
-            {[
-              hit.generic_names.join(" + "),
-              hit.dosage_form && humanize(hit.dosage_form),
-              hit.route && humanize(hit.route),
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-          <div className="mt-2 flex flex-wrap gap-1.5">
-            <span className="chip bg-brand-50 px-2.5 py-0.5 text-xs text-brand-700">
-              {TIER_LABEL[hit.tier]}: {MATCHED_LABEL[hit.matched_on]}
-            </span>
-            {hit.atc_code && (
-              <span className="chip bg-white px-2.5 py-0.5 text-xs text-ink-muted ring-1 ring-line">
-                ATC {hit.atc_code}
-              </span>
-            )}
-            {hit.manufacturer_name && (
-              <span className="chip bg-white px-2.5 py-0.5 text-xs text-ink-muted ring-1 ring-line">
-                {hit.manufacturer_name}
-                {!hit.manufacturer_verified && " (unverified)"}
-              </span>
-            )}
-          </div>
-        </div>
-        {withStock && hit.available != null && (
-          <div className="shrink-0 text-left sm:text-right">
-            <p
-              className={clsx(
-                "text-2xl font-extrabold",
-                hit.available > 0 ? "text-success" : "text-ink-subtle",
-              )}
-            >
-              {formatQty(hit.available)}
-            </p>
-            <p className="text-xs">available (base units)</p>
-          </div>
-        )}
-      </div>
-      {hit.skus.length > 0 ? (
-        <ul className="mt-3 divide-y divide-line rounded-control border border-line bg-white/70">
-          {hit.skus.map((s) => (
-            <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-              <span className="min-w-0">
-                <span className="font-semibold text-ink">{s.display_label}</span>
-                <span className="ml-2 text-xs text-ink-subtle">{s.stock_code}</span>
-              </span>
-              {s.stock && (
-                <span className="text-sm">
-                  <span className="font-bold text-ink">{formatQty(s.stock.available)}</span>{" "}
-                  available · {formatQty(s.stock.on_hand)} on hand ({s.base_unit})
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mt-3 text-sm text-ink-subtle">
-          No approved SKU yet: it can't be stocked or sold.
-        </p>
-      )}
-    </Link>
-  );
-}
-
-/** With nothing typed: approved products, oldest first, a page at a time. */
-function ApprovedList({ hint }: { hint: boolean }) {
-  const [pages, setPages] = useState<Array<string | undefined>>([undefined]);
-  return (
-    <section aria-label="Approved products">
-      {hint && (
-        <p className="mb-3 text-center text-sm">Type at least two letters or digits to search.</p>
-      )}
-      <ul className="grid gap-3 sm:grid-cols-2">
-        {pages.map((after, i) => (
-          <ApprovedPage
-            key={after ?? "first"}
-            after={after}
-            last={i === pages.length - 1}
-            onMore={(next) => setPages((p) => [...p, next])}
-          />
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function ApprovedPage({
-  after,
-  last,
-  onMore,
-}: {
-  after?: string;
-  last: boolean;
-  onMore: (next: string) => void;
-}) {
-  const page = useCatalogueList("products", { status: "approved", after, limit: 24 });
-  if (page.isPending)
-    return (
-      <li className="sm:col-span-2">
-        <Loading />
-      </li>
-    );
-  if (page.error)
-    return (
-      <li className="sm:col-span-2">
-        <ErrorNotice error={page.error} />
-      </li>
-    );
-  const items = page.data.items as Product[];
-  if (!after && items.length === 0) {
-    return (
-      <li className="sm:col-span-2">
-        <div className="glass mx-auto max-w-md px-6 py-8">
-          <StatusScreen icon={PackageSearch} title="No approved products yet">
-            <p>Products appear here once a second steward approves them.</p>
-          </StatusScreen>
-        </div>
-      </li>
-    );
-  }
+  const showStock = access.stock && stock_branch_ids.length > 0;
   return (
     <>
-      {items.map((p) => (
-        <li key={p.id}>
+      <div
+        className={clsx(
+          "overflow-x-auto rounded-control border border-line bg-white/80",
+          page.isFetching && "opacity-70",
+        )}
+      >
+        <table className="w-full min-w-[60rem] border-collapse text-sm">
+          <caption className="sr-only">Products</caption>
+          <thead className="bg-brand-50/70 text-left text-xs font-semibold text-ink-muted">
+            <tr>
+              <Th>Product</Th>
+              <Th>Code</Th>
+              <Th>Category</Th>
+              <Th>Pack</Th>
+              <Th>
+                Stock (
+                {stock_branch_ids.length > 1
+                  ? `${stock_branch_ids.length} branches`
+                  : stock_branch_ids.length === 1
+                    ? "1 branch"
+                    : "no access"}
+                )
+              </Th>
+              <Th>Nearest expiry</Th>
+              <Th>Status</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((p) => (
+              <ProductRow key={p.id} p={p} showStock={showStock} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <p>
+          {pageRange(pageIndex, PAGE_SIZE, items.length, total)}{" "}
+          {total === 1 ? "product" : "products"} · Prices and margins arrive with pricing (phase 2)
+        </p>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className="btn btn-outline min-h-10 px-3"
+            disabled={pageIndex === 0}
+            onClick={() => setCursors((c) => c.slice(0, -1))}
+          >
+            <ChevronLeft aria-hidden className="size-4" /> Prev
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline min-h-10 px-3"
+            disabled={!next_cursor}
+            onClick={() => next_cursor && setCursors((c) => [...c, next_cursor])}
+          >
+            Next <ChevronRight aria-hidden className="size-4" />
+          </button>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Th({ children }: { children: ReactNode }) {
+  return <th className="border-b border-line px-3.5 py-3 whitespace-nowrap">{children}</th>;
+}
+
+function ProductRow({ p, showStock }: { p: ProductListItem; showStock: boolean }) {
+  const facts = [
+    p.generic_names.join(" + "),
+    p.dosage_form && humanize(p.dosage_form),
+    p.brand_name ?? p.manufacturer_name,
+  ].filter(Boolean);
+  const days = p.nearest_expiry ? daysUntil(p.nearest_expiry) : null;
+  return (
+    <tr className="border-b border-line/70 align-top last:border-0 hover:bg-brand-50/40">
+      <td className="max-w-[24rem] min-w-[15rem] px-3.5 py-3">
+        <div className="flex flex-wrap items-center gap-1.5">
           <Link
             to="/products/p/$productId"
             params={{ productId: p.id }}
-            className="glass flex h-full items-start justify-between gap-3 px-4 py-4 transition hover:ring-2 hover:ring-brand-300"
+            className="font-bold text-ink hover:text-brand-700"
           >
-            <span className="min-w-0">
-              <span className="block font-bold text-ink">{p.display_label}</span>
-              <span className="block text-sm">
-                {humanize(p.kind)}
-                {p.atc_code && ` · ATC ${p.atc_code}`}
-              </span>
-            </span>
-            <StatusBadge status={p.status} />
+            {p.display_label}
           </Link>
-        </li>
-      ))}
-      {last && page.data.next_cursor && (
-        <li className="flex justify-center sm:col-span-2">
-          <button
-            type="button"
-            className="btn btn-outline"
-            onClick={() => onMore(page.data.next_cursor as string)}
-          >
-            Show more
-          </button>
-        </li>
-      )}
-    </>
+          {p.schedule && (
+            <span className={clsx("chip px-2 py-0.5 text-xs", SCHEDULE_TONE[p.schedule])}>
+              {SCHEDULE_SHORT[p.schedule]}
+            </span>
+          )}
+          {p.cold_chain && (
+            <span className="chip bg-info-50 px-2 py-0.5 text-xs text-brand-700">2–8 °C</span>
+          )}
+        </div>
+        {facts.length > 0 && <p className="mt-0.5 text-xs">{facts.join(" · ")}</p>}
+      </td>
+      <td className="px-3.5 py-3 font-mono text-[0.8rem] whitespace-nowrap">
+        {p.skus.length === 0 ? "—" : p.skus.map((s) => <div key={s.id}>{s.stock_code}</div>)}
+      </td>
+      <td className="px-3.5 py-3 whitespace-nowrap">{p.category?.name ?? "—"}</td>
+      <td className="px-3.5 py-3 whitespace-nowrap">
+        {p.skus.length === 0 ? "—" : p.skus.map((s) => <div key={s.id}>{s.presentation}</div>)}
+      </td>
+      <td className="px-3.5 py-3 whitespace-nowrap">
+        {!showStock || p.skus.length === 0 ? (
+          <span className="text-ink-subtle">—</span>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            {p.skus.map((s) => (
+              <div key={s.id} className="flex items-center gap-2.5">
+                <span
+                  className="h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-line/70"
+                  title={`${formatQty(s.usable ?? 0)} of ${formatQty(s.on_hand ?? 0)} on hand can be sold`}
+                >
+                  <span
+                    className={clsx(
+                      "block h-full rounded-full",
+                      PRODUCT_STOCK_BAR[s.stock_status ?? "out_of_stock"],
+                    )}
+                    style={{ width: `${sellableShare(s.usable, s.on_hand)}%` }}
+                  />
+                </span>
+                <b className="text-ink">{formatQty(s.usable ?? 0)}</b>
+                <span className="text-xs text-ink-subtle">{s.base_unit}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </td>
+      <td
+        className={clsx(
+          "px-3.5 py-3 whitespace-nowrap",
+          days != null && EXPIRY_TEXT_TONE[expiryBand(days)],
+        )}
+      >
+        {p.nearest_expiry ? formatDate(p.nearest_expiry, "month") : "—"}
+      </td>
+      <td className="px-3.5 py-3 whitespace-nowrap">
+        {p.status !== "approved" ? (
+          <StatusBadge status={p.status as "draft" | "in_review" | "approved" | "inactive"} />
+        ) : p.stock_status ? (
+          <span className={clsx("chip px-2.5 py-0.5 text-xs", PRODUCT_STOCK_TONE[p.stock_status])}>
+            {PRODUCT_STOCK_LABEL[p.stock_status]}
+          </span>
+        ) : (
+          <StatusBadge status="approved" />
+        )}
+      </td>
+    </tr>
   );
 }

@@ -237,6 +237,52 @@ pub fn check_reason(kind: PostingKind, reason: Option<&str>) -> Result<(), Inven
     }
 }
 
+/// A SKU's reorder rule at one branch, in its base unit (products module phase 1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ReorderLevels {
+    /// Available stock at or below this is below the reorder level.
+    pub reorder_at: i64,
+    /// The most to hold; always above `reorder_at`.
+    pub max: i64,
+}
+
+impl ReorderLevels {
+    pub fn new(reorder_at: i64, max: i64) -> Result<Self, InventoryError> {
+        if reorder_at < 0 {
+            return Err(invalid("reorder_at", "must be zero or more"));
+        }
+        if max > MAX_QUANTITY {
+            return Err(invalid("max", "is too large"));
+        }
+        if max <= reorder_at {
+            return Err(invalid("max", "must be above the reorder level"));
+        }
+        Ok(Self { reorder_at, max })
+    }
+}
+
+/// How a SKU stands at a branch, or across branches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StockStatus {
+    /// Some sellable stock, and not at or below a reorder level.
+    InStock,
+    /// Sellable stock at or below the reorder level.
+    BelowReorder,
+    /// Nothing sellable (no available stock of an unexpired batch).
+    OutOfStock,
+}
+
+/// The status of `available` sellable units against an optional rule. Without a rule, any
+/// stock is in stock.
+pub fn stock_status(available: i64, rule: Option<ReorderLevels>) -> StockStatus {
+    match rule {
+        _ if available <= 0 => StockStatus::OutOfStock,
+        Some(r) if available <= r.reorder_at => StockStatus::BelowReorder,
+        _ => StockStatus::InStock,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -416,5 +462,32 @@ mod tests {
             assert_eq!(kind.as_str().parse::<PostingKind>(), Ok(*kind));
         }
         assert!("reserved".parse::<StockBucket>().is_err());
+    }
+    #[test]
+    fn reorder_levels_keep_max_above_the_level() {
+        assert_eq!(
+            ReorderLevels::new(10, 40),
+            Ok(ReorderLevels {
+                reorder_at: 10,
+                max: 40
+            })
+        );
+        assert!(ReorderLevels::new(0, 1).is_ok());
+        assert_eq!(ReorderLevels::new(-1, 5).unwrap_err().field, "reorder_at");
+        assert_eq!(ReorderLevels::new(5, 5).unwrap_err().field, "max");
+        assert_eq!(
+            ReorderLevels::new(0, MAX_QUANTITY + 1).unwrap_err().field,
+            "max"
+        );
+    }
+
+    #[test]
+    fn stock_status_compares_sellable_stock_with_the_rule() {
+        let rule = ReorderLevels::new(10, 40).ok();
+        assert_eq!(stock_status(0, rule), StockStatus::OutOfStock);
+        assert_eq!(stock_status(0, None), StockStatus::OutOfStock);
+        assert_eq!(stock_status(10, rule), StockStatus::BelowReorder);
+        assert_eq!(stock_status(11, rule), StockStatus::InStock);
+        assert_eq!(stock_status(1, None), StockStatus::InStock);
     }
 }

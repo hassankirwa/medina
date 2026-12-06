@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { expectNoHorizontalScroll, signInAs } from "./helpers";
 
-test("the Products tile opens the product browser, and search shows branch stock", async ({
+test("the Products tile opens the catalogue, and search shows stock and batches", async ({
   page,
 }) => {
   await signInAs(page, "Grace Wanjiku");
@@ -10,14 +10,15 @@ test("the Products tile opens the product browser, and search shows branch stock
   await expect(page.getByRole("heading", { name: "Products", level: 1 })).toBeVisible();
 
   await page.getByRole("searchbox", { name: "Search products" }).fill("amox");
-  const results = page.getByRole("region", { name: "Search results" });
-  await expect(results.getByText(/stock at/)).toContainText("Nairobi HQ");
-  await expect(results.getByText("1,200").first()).toBeVisible();
   await expect(page).toHaveURL(/q=amox/);
+  const table = page.getByRole("table", { name: "Products" });
+  await expect(table.getByRole("link")).toHaveCount(1);
+  await expect(table.getByText("1,200")).toBeVisible();
   await expectNoHorizontalScroll(page);
 
-  await results.getByRole("link", { name: /Amoxicillin \(synthetic\)/ }).click();
-  await expect(page.getByRole("table", { name: "Stock by location and batch" })).toContainText(
+  await table.getByRole("link", { name: /Amoxicillin \(synthetic\)/ }).click();
+  await expect(page.getByRole("table", { name: /Stock of .* by branch/ })).toContainText("1,200");
+  await expect(page.getByRole("table", { name: "Batches in pick order" })).toContainText(
     "SYN-LOT-1",
   );
   await expectNoHorizontalScroll(page);

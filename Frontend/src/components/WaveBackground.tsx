@@ -10,12 +10,12 @@ export function WaveBackground() {
       >
         <defs>
           <linearGradient id="wave-bl" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#9cc0f7" stopOpacity="0.55" />
-            <stop offset="1" stopColor="#1d5ee6" stopOpacity="0.85" />
+            <stop offset="0" stopColor="#bcd3fb" stopOpacity="0.45" />
+            <stop offset="1" stopColor="#4f86ee" stopOpacity="0.6" />
           </linearGradient>
           <linearGradient id="wave-tr" x1="1" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#1d5ee6" stopOpacity="0.75" />
-            <stop offset="1" stopColor="#bcd3fb" stopOpacity="0.15" />
+            <stop offset="0" stopColor="#4f86ee" stopOpacity="0.55" />
+            <stop offset="1" stopColor="#bcd3fb" stopOpacity="0.08" />
           </linearGradient>
           <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="0">
             <stop offset="0" stopColor="#fff" stopOpacity="0" />
@@ -24,8 +24,13 @@ export function WaveBackground() {
           </linearGradient>
         </defs>
         <path d="M0 640 C 240 680 420 800 560 1000 L 0 1000 Z" fill="url(#wave-bl)" />
-        <path d="M0 720 C 200 760 360 860 450 1000 L 0 1000 Z" fill="#1d5ee6" opacity="0.35" />
-        <path d="M0 770 C 220 800 400 900 500 1000" fill="none" stroke="#e53935" strokeWidth="3" />
+        <path d="M0 760 C 200 800 340 880 420 1000 L 0 1000 Z" fill="#1d5ee6" opacity="0.18" />
+        <path
+          d="M0 770 C 220 800 400 900 500 1000"
+          fill="none"
+          stroke="#e53935"
+          strokeWidth="2.5"
+        />
         <path
           d="M1600 60 C 1460 250 1330 420 1120 560 C 1350 500 1500 420 1600 360 Z"
           fill="url(#wave-tr)"
@@ -34,7 +39,7 @@ export function WaveBackground() {
           d="M1600 90 C 1490 270 1400 380 1260 480"
           fill="none"
           stroke="#e53935"
-          strokeWidth="3"
+          strokeWidth="2.5"
         />
         <path
           d="M-50 560 C 400 420 900 520 1650 260"

@@ -14,6 +14,7 @@ pub mod names;
 pub mod organization;
 pub mod ports;
 pub mod procurement;
+pub mod products;
 pub mod purchase_orders;
 pub mod receiving;
 

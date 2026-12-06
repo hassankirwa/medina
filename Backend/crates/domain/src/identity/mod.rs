@@ -94,6 +94,7 @@ permissions! {
     CountApprove => ("inventory.count.approve", Branch),
     AdjustPost => ("inventory.adjust.post", Branch),
     WriteOffPost => ("inventory.writeoff.post", Branch),
+    ReorderRulesManage => ("inventory.rules.manage", Branch),
     TransferRequest => ("transfers.request", Branch),
     TransferApprove => ("transfers.approve", Branch),
     TransferDispatch => ("transfers.dispatch", Branch),

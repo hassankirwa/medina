@@ -48,3 +48,24 @@ export const ImportRunPage = lazy(() =>
 export const MappingsPage = lazy(() =>
   import("./MappingsPage").then((m) => ({ default: m.MappingsPage })),
 );
+export const SectionPlaceholderPage = lazy(() =>
+  import("./SectionPlaceholderPage").then((m) => ({ default: m.SectionPlaceholderPage })),
+);
+export const NewProductPage = lazy(() =>
+  import("./ProductFormPage").then((m) => ({ default: m.NewProductPage })),
+);
+export const EditProductPage = lazy(() =>
+  import("./ProductFormPage").then((m) => ({ default: m.EditProductPage })),
+);
+export const BatchesPage = lazy(() =>
+  import("./BatchesPage").then((m) => ({ default: m.BatchesPage })),
+);
+export const LookupPage = lazy(() =>
+  import("./LookupPage").then((m) => ({ default: m.LookupPage })),
+);
+export const StockAdjustPage = lazy(() =>
+  import("./StockAdjustPage").then((m) => ({ default: m.StockAdjustPage })),
+);
+export const AdjustmentsPage = lazy(() =>
+  import("./AdjustmentsPage").then((m) => ({ default: m.AdjustmentsPage })),
+);

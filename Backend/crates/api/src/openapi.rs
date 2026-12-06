@@ -6,8 +6,8 @@ use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
 use crate::routes::{
-    audit, branches, catalogue, goods_receipts, health, imports, me, purchase_orders, search,
-    stock, suppliers, users,
+    audit, branches, catalogue, goods_receipts, health, imports, me, products, purchase_orders,
+    search, stock, suppliers, users,
 };
 
 struct BearerAuth;
@@ -45,6 +45,10 @@ impl Modify for BearerAuth {
         imports::list_mappings, imports::propose_mapping, imports::review_mapping,
         stock::balances, stock::postings, stock::reconciliation, stock::adjust,
         stock::posting, stock::reverse,
+        products::list_categories, products::create_category, products::list,
+        products::overview, products::get_profile, products::update_profile,
+        products::sku_stock, products::set_rule, products::remove_rule, products::movements,
+        products::batches,
         suppliers::list, suppliers::create, suppliers::get, suppliers::update,
         suppliers::list_items, suppliers::create_item, suppliers::update_item,
         purchase_orders::list, purchase_orders::create, purchase_orders::get,
@@ -56,6 +60,8 @@ impl Modify for BearerAuth {
     components(schemas(
         ErrorBody, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
         imports::MappingStep, crate::dto::purchase_orders::OrderStepPath,
+        crate::dto::products::ExpiryWindowDto, crate::dto::products::ProductStockStatusDto,
+        crate::dto::products::ScheduleDto,
     )),
     modifiers(&BearerAuth),
     tags(
@@ -68,6 +74,7 @@ impl Modify for BearerAuth {
         (name = "imports", description = "Import files: staging, dosage-form mappings, parsing, drafting and batch review"),
         (name = "procurement", description = "Suppliers and what each sells; purchase orders approved by a second person; goods receipts into quarantine, released or held by a verifier"),
         (name = "stock", description = "Stock ledger: balances, postings and reconciliation per site; reasoned adjustments and reversals"),
+        (name = "products", description = "Products module (phase 1): categories and product profiles, the catalogue with stock and its overview, reorder rules per SKU and branch, batches with expiry, a SKU's stock by branch and movements. Prices arrive with pricing (phase 2)"),
     )
 )]
 pub struct ApiDoc;

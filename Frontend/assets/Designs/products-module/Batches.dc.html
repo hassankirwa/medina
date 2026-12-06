@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Batches and expiry</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0D1B4C;background:#E8F0FC}
+a{color:#0A4FD1;text-decoration:none}a:hover{color:#073A9E}
+.card{background:#fff;border:1px solid #D6E2F5;border-radius:16px;padding:18px 20px}
+.btn{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 18px;border-radius:10px;font:600 14px Inter,sans-serif;cursor:pointer;box-sizing:border-box;border:1px solid #0A4FD1;background:#fff;color:#0A4FD1}
+.sel{height:40px;border:1px solid #C9D7EE;border-radius:10px;background:#fff;padding:0 12px;font:500 14px Inter,sans-serif;color:#0D1B4C}
+.chip{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+th{font-size:12px;font-weight:600;color:#4A5A7A;text-align:left;padding:12px 14px;background:#F3F7FE;border-bottom:1px solid #D6E2F5;white-space:nowrap}
+td{font-size:14px;padding:12px 14px;border-bottom:1px solid #EAF0FA;white-space:nowrap}
+</style>
+</helmet>
+<div style="min-height:100vh;box-sizing:border-box;padding:16px 24px 24px;display:flex;flex-direction:column;gap:16px;max-width:1600px;margin:0 auto">
+  <header style="background:rgba(255,255,255,.85);border:1px solid #D6E2F5;border-radius:18px;padding:10px 22px;display:flex;align-items:center;gap:22px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:10px">
+      <svg width="40" height="28" viewBox="0 0 40 28" aria-hidden="true"><path d="M2 26 L12 4 L20 18 L28 4 L38 26" fill="none" stroke="#1A4FB8" stroke-width="5" stroke-linejoin="round"></path><path d="M26 4 Q38 4 34 14" fill="none" stroke="#D7262B" stroke-width="4"></path></svg>
+      <div style="display:flex;flex-direction:column;line-height:1.05"><span style="font-weight:800;font-size:20px;color:#1A4FB8;letter-spacing:.5px">MEDINA</span><span style="font-size:9px;font-weight:700;color:#1A4FB8;letter-spacing:.4px">REMEDIES LIMITED</span></div>
+    </div>
+    <div style="width:1px;height:36px;background:#D6E2F5"></div>
+    <nav aria-label="Breadcrumb" style="font-size:18px;font-weight:600"><a href="Main.dc.html" style="color:#0D1B4C">Workspace / Products</a> / Batches &amp; expiry</nav>
+    <div style="flex:1"></div>
+    <button class="btn" style="border-color:#C9D7EE;color:#0D1B4C;border-radius:999px">Nairobi HQ ▾</button>
+    <div style="display:flex;align-items:center;gap:10px">
+      <div style="width:40px;height:40px;border-radius:50%;background:#0A4FD1;color:#fff;display:grid;place-items:center;font-weight:700">HK</div>
+      <div style="line-height:1.2"><div style="font-weight:700">Hassan Kirwa</div><div style="font-size:13px;color:#4A5A7A">Inventory Manager</div></div>
+    </div>
+  </header>
+
+  <nav aria-label="Products sections" style="display:flex;gap:6px;flex-wrap:wrap">
+    <a href="Main.dc.html" style="padding:10px 16px;color:#0D1B4C;font-weight:600">Products</a>
+    <a href="Batches.dc.html" style="padding:10px 18px;border-radius:10px;background:#0A4FD1;color:#fff;font-weight:600">Batches &amp; expiry</a>
+    <a href="PriceChange.dc.html" style="padding:10px 16px;color:#0D1B4C;font-weight:600">Price lists</a>
+    <a href="StockAdjust.dc.html" style="padding:10px 16px;color:#0D1B4C;font-weight:600">Stock adjustments</a>
+    <a href="#" style="padding:10px 16px;color:#0D1B4C;font-weight:600">Stock take</a>
+  </nav>
+
+  <div style="display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap">
+    <div style="flex:1;min-width:280px">
+      <h1 style="margin:0;font-size:30px;font-weight:800">Batches &amp; expiry</h1>
+      <p style="margin:4px 0 0;color:#4A5A7A;font-size:15px">Pick first-expiry-first-out (FEFO). Act on short-dated stock before it becomes a write-off.</p>
+    </div>
+    <button class="btn">⇩ Export expiry report</button>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px">
+    <button onClick="{{f0}}" class="card" style="text-align:left;cursor:pointer;border:1.5px solid #F5B5B7;font-family:inherit;color:inherit"><div style="font-size:13px;color:#A3161B;font-weight:700">Expired · block sale</div><div style="font-size:28px;font-weight:800;margin-top:4px">1 batch</div><div style="font-size:12px;color:#4A5A7A">KES 9,600 at cost</div></button>
+    <button onClick="{{f1}}" class="card" style="text-align:left;cursor:pointer;border:1.5px solid #F7C98B;font-family:inherit;color:inherit"><div style="font-size:13px;color:#92400E;font-weight:700">Expires in 0–30 days</div><div style="font-size:28px;font-weight:800;margin-top:4px">2 batches</div><div style="font-size:12px;color:#4A5A7A">KES 22,400 at cost</div></button>
+    <button onClick="{{f2}}" class="card" style="text-align:left;cursor:pointer;font-family:inherit;color:inherit"><div style="font-size:13px;color:#4A5A7A;font-weight:700">Expires in 31–90 days</div><div style="font-size:28px;font-weight:800;margin-top:4px">3 batches</div><div style="font-size:12px;color:#4A5A7A">KES 62,200 at cost</div></button>
+    <button onClick="{{f3}}" class="card" style="text-align:left;cursor:pointer;font-family:inherit;color:inherit"><div style="font-size:13px;color:#4A5A7A;font-weight:700">In quarantine</div><div style="font-size:28px;font-weight:800;margin-top:4px">5 batches</div><div style="font-size:12px;color:#4A5A7A">awaiting supplier return</div></button>
+  </div>
+
+  <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+    <section class="card" style="flex:999 1 700px;min-width:0;display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <label style="flex:1;min-width:240px;display:flex;align-items:center;gap:10px;height:42px;border:1px solid #C9D7EE;border-radius:10px;padding:0 12px;background:#fff">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0D1B4C" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+          <input aria-label="Search batches" placeholder="Batch number or product" style="border:0;outline:0;flex:1;font:500 14px Inter,sans-serif">
+        </label>
+        <select class="sel" aria-label="Expiry window"><option>Next 90 days</option><option>Next 30 days</option><option>Expired</option></select>
+        <select class="sel" aria-label="Location"><option>All locations</option></select>
+        <span style="font-size:13px;color:#4A5A7A">Filter: <b style="color:#0D1B4C">{{filterLabel}}</b></span>
+      </div>
+      <div style="overflow-x:auto;border:1px solid #D6E2F5;border-radius:12px">
+        <table style="border-collapse:collapse;width:100%;min-width:900px">
+          <thead><tr><th>Batch</th><th>Product</th><th>Location</th><th style="text-align:right">Qty</th><th>Expiry</th><th>Days left</th><th style="text-align:right">Value (cost)</th><th>Next step</th></tr></thead>
+          <tbody>
+            <sc-for list="{{rows}}" as="r" hint-placeholder-count="7">
+              <tr>
+                <td style="font-family:ui-monospace,monospace;font-size:13px">{{r.batch}}</td>
+                <td><div style="font-weight:700">{{r.product}}</div><div style="font-size:12px;color:#4A5A7A">{{r.code}}</div></td>
+                <td>{{r.loc}}</td>
+                <td style="text-align:right">{{r.qty}}</td>
+                <td>{{r.exp}}</td>
+                <td><span class="chip" style="{{r.dStyle}}">{{r.days}}</span></td>
+                <td style="text-align:right">{{r.value}}</td>
+                <td><button class="btn" style="height:34px;padding:0 12px;font-size:13px">{{r.action}}</button></td>
+              </tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <aside style="flex:1 1 320px;min-width:280px;display:flex;flex-direction:column;gap:16px">
+      <section class="card">
+        <h2 style="margin:0 0 4px;font-size:18px">Expiry over the next 12 months</h2>
+        <p style="margin:0 0 14px;font-size:13px;color:#4A5A7A">Stock value at cost, by month of expiry</p>
+        <div style="display:flex;align-items:flex-end;gap:6px;height:130px;border-bottom:1px solid #D6E2F5">
+          <sc-for list="{{bars}}" as="b" hint-placeholder-count="12">
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%;justify-content:flex-end"><div style="{{b.style}}"></div></div>
+          </sc-for>
+        </div>
+        <div style="display:flex;gap:6px;margin-top:6px">
+          <sc-for list="{{bars}}" as="b" hint-placeholder-count="12"><div style="flex:1;text-align:center;font-size:11px;color:#4A5A7A">{{b.m}}</div></sc-for>
+        </div>
+      </section>
+      <section class="card">
+        <h2 style="margin:0 0 10px;font-size:18px">Rules in force</h2>
+        <div style="display:flex;flex-direction:column;gap:10px;font-size:14px">
+          <div>● Expired batches are blocked at order entry and picking.</div>
+          <div>● Sales orders reserve the earliest-expiring batch first.</div>
+          <div>● Customers can refuse stock with under <b>[MIN. SHELF LIFE]</b> months left.</div>
+          <div>● Write-offs above KES 20,000 need finance approval.</div>
+        </div>
+      </section>
+    </aside>
+  </div>
+  <div style="text-align:right;font-size:13px;color:#4A5A7A">Sample data · Screen design · Today 05 Dec 2026</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+  constructor(p){ super(p); this.state = { f: 'all' }; }
+  renderVals() {
+    const red = 'background:#FDE2E2;color:#A3161B', amb = 'background:#FEF3C7;color:#92400E', blu = 'background:#E3EDFD;color:#1A4FB8';
+    const all = [
+      { k:'exp', batch:'CZ-2311', product:'Cetrizine 10 mg', code:'MED-00230', loc:'Mombasa branch', qty:'32 boxes', exp:'30 Nov 2026', days:'Expired 5 d', dStyle:red, value:'KES 9,600', action:'Quarantine' },
+      { k:'30', batch:'OR-2312', product:'ORS Sachets', code:'MED-00505', loc:'Nairobi warehouse', qty:'120 boxes', exp:'31 Dec 2026', days:'26 days', dStyle:amb, value:'KES 16,800', action:'Return to supplier' },
+      { k:'30', batch:'OR-2312', product:'ORS Sachets', code:'MED-00505', loc:'Mombasa branch', qty:'40 boxes', exp:'31 Dec 2026', days:'26 days', dStyle:amb, value:'KES 5,600', action:'Clearance price' },
+      { k:'90', batch:'MF-2312', product:'Metformin 500 mg', code:'MED-00612', loc:'Nairobi warehouse', qty:'60 boxes', exp:'15 Jan 2027', days:'41 days', dStyle:blu, value:'KES 11,400', action:'Transfer to Mombasa' },
+      { k:'90', batch:'BF-2401', product:'Brufen 400 mg', code:'MED-00140', loc:'Nairobi warehouse', qty:'70 boxes', exp:'31 Jan 2027', days:'57 days', dStyle:blu, value:'KES 20,300', action:'Prioritise in sales' },
+      { k:'90', batch:'AM-2402', product:'Amoxil 500 mg', code:'MED-00311', loc:'Nairobi warehouse', qty:'50 boxes', exp:'28 Feb 2027', days:'85 days', dStyle:blu, value:'KES 30,500', action:'Prioritise in sales' }
+    ];
+    const f = this.state.f;
+    const rows = all.filter(r => f === 'all' || (f === 'exp' && r.k === 'exp') || (f === '30' && r.k === '30') || (f === '90' && r.k === '90') || f === 'q');
+    const vals = [21,9,13,30,12,18,26,40,22,35,48,30], months = ['Dec','Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov'];
+    return {
+      rows, filterLabel: { all:'All short-dated', exp:'Expired', '30':'0–30 days', '90':'31–90 days', q:'Quarantine' }[f],
+      f0: () => this.setState({ f: this.state.f === 'exp' ? 'all' : 'exp' }), f1: () => this.setState({ f: this.state.f === '30' ? 'all' : '30' }),
+      f2: () => this.setState({ f: this.state.f === '90' ? 'all' : '90' }), f3: () => this.setState({ f: 'all' }),
+      bars: vals.map((v, i) => ({ m: months[i], style: 'width:100%;border-radius:4px 4px 0 0;height:' + Math.round(v / 48 * 100) + '%;background:' + (i === 0 ? '#D97706' : i < 3 ? '#F2B35B' : '#7FA6EC') }))
+    };
+  }
+}
+</script>
+</body>
+</html>

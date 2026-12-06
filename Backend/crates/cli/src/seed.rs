@@ -49,10 +49,11 @@ const BRANCHES: &[SeedBranch] = &[
 const USERS: &[(&str, &str, &[&str], &[&str])] = &[
     // Admins are also the catalogue stewards (product owner, 2026-11-27). Two of them, so
     // one approves what the other drafts (ADR 0009's four eyes).
+    // admin@ is also the super admin (BD-40): every module, still never approving its own work.
     (
         "admin@medina.test",
         "Dev Admin",
-        &["system_admin", "catalogue_steward"],
+        &["system_admin", "catalogue_steward", "super_admin"],
         &[],
     ),
     (

@@ -33,6 +33,7 @@ ABBR = {
     "finance_officer": "Fin", "warehouse_operator": "WH", "receiving_clerk": "Recv",
     "receiving_verifier": "Verif", "quality_officer": "QA", "branch_operator": "BrOp",
     "stock_planner": "Plan", "catalogue_steward": "Cat", "auditor": "Aud",
+    "super_admin": "Super",
 }
 
 

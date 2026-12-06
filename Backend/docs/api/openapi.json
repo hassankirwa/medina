@@ -6997,6 +6997,703 @@
         ]
       }
     },
+    "/api/v1/transfers": {
+      "get": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "Transfers to or from the sites the caller reads, newest first. Requires a transfer\npermission or `inventory.stock.read` at a site.",
+        "operationId": "list_transfers",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TransferStatusDto"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "Sent from or to this site.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "open_short",
+            "in": "query",
+            "description": "`true`: only transfers with a short quantity not yet settled.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "`next_before` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The branch is not one the caller reads",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "Drafts a transfer from the main warehouse to a branch. Requires `transfers.request` at\nthe receiving branch and an `Idempotency-Key`.",
+        "operationId": "create_transfer",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A branch is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: the sites (main warehouse to an active branch), a line's SKU, unit or quantity, the note",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transfers/{transfer_id}": {
+      "get": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "One transfer with its lines, batches and resolutions. Readers at either site.",
+        "operationId": "get_transfer",
+        "parameters": [
+          {
+            "name": "transfer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "Edits a draft's note or lines. Requires `transfers.request` at the receiving branch and\nan `Idempotency-Key`.",
+        "operationId": "update_transfer",
+        "parameters": [
+          {
+            "name": "transfer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (no longer a draft) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transfers/{transfer_id}/dispatch": {
+      "post": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "Dispatches an approved transfer from the batches picked: one ledger posting moves them\ninto the supplying site's transit location, and each line's transfer price is fixed at\nthe organization average cost plus the transfer markup. Requires `transfers.dispatch` at\nthe supplying site, an approved pricing setting and an `Idempotency-Key`.",
+        "operationId": "dispatch_transfer",
+        "parameters": [
+          {
+            "name": "transfer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (not approved), INSUFFICIENT_STOCK, NO_COST (a SKU has no average cost yet), PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED naming each pick: line, batch (of the line's SKU, not expired), location (a store location of the supplying site), quantity (a line's picks total at most its quantity)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transfers/{transfer_id}/receive": {
+      "post": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "Receives a dispatched transfer: what arrived of each batch, good or damaged. The supplying\nsite's transit releases it and the branch receives it (available or damaged) in one\ntransaction, and the branch's own average cost of each SKU moves. What is neither\nreceived nor damaged stays short until resolved. Requires `transfers.receive` at the\nbranch and an `Idempotency-Key`.",
+        "operationId": "receive_transfer",
+        "parameters": [
+          {
+            "name": "transfer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (not dispatched), NO_RECEIVING_LOCATION, PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: location_id, or a pick (every dispatched batch once; received plus damaged at most what was sent; an expired batch is recorded as damaged)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transfers/{transfer_id}/resolutions": {
+      "post": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "Settles part of a batch's short quantity: found (received now, at the transfer's\nreceiving location, moving the branch cost) or lost (written off from transit at the\nsupplying site). Requires `transfers.approve` at the supplying site, a reason and an\n`Idempotency-Key`.",
+        "operationId": "resolve_transfer",
+        "parameters": [
+          {
+            "name": "transfer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (not received), BATCH_EXPIRED (found stock that has expired is written off instead) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: line_no, pick_no, quantity (at most what is open), reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/transfers/{transfer_id}/steps": {
+      "post": {
+        "tags": [
+          "transfers"
+        ],
+        "summary": "Submits, approves, rejects or cancels. Submitting and cancelling before approval need\n`transfers.request` at the receiving branch; approving, rejecting and cancelling an\napproved transfer need `transfers.approve` at the supplying site, and whoever drafted,\nedited or submitted it may not decide it. Rejecting and cancelling need a comment.",
+        "operationId": "step_transfer",
+        "parameters": [
+          {
+            "name": "transfer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/users": {
       "get": {
         "tags": [
@@ -9088,6 +9785,27 @@
         },
         "additionalProperties": false
       },
+      "DispatchRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "picks"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "picks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickRequest"
+            },
+            "description": "The batches picked; a line's picks total at most its quantity. A line left out is\nnot sent."
+          }
+        },
+        "additionalProperties": false
+      },
       "DraftRequest": {
         "anyOf": [
           {
@@ -11129,6 +11847,36 @@
             "description": "Dosage-form wordings with no approved mapping, most rows first: what to map next."
           }
         }
+      },
+      "PickRequest": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "batch_id",
+          "location_id",
+          "quantity"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A store location of the supplying site."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In the line's unit."
+          }
+        },
+        "additionalProperties": false
       },
       "PostReceiptRequest": {
         "type": "object",
@@ -14374,6 +15122,65 @@
           "posted"
         ]
       },
+      "ReceiveRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "picks"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "location_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Where it is put away; default the branch's first active store location."
+          },
+          "picks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceivedPickRequest"
+            },
+            "description": "One per dispatched batch. What is neither received nor damaged is short."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReceivedPickRequest": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "pick_no",
+          "received",
+          "damaged"
+        ],
+        "properties": {
+          "damaged": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Arrived damaged (kept in the `damaged` bucket)."
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pick_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "received": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Arrived in good condition, in the line's unit."
+          }
+        },
+        "additionalProperties": false
+      },
       "ReconciliationDto": {
         "type": "object",
         "required": [
@@ -14910,6 +15717,13 @@
         ],
         "description": "Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`."
       },
+      "ResolutionKindDto": {
+        "type": "string",
+        "enum": [
+          "found",
+          "lost"
+        ]
+      },
       "ResolveFlagRequest": {
         "type": "object",
         "required": [
@@ -14931,6 +15745,44 @@
           },
           "resolution": {
             "$ref": "#/components/schemas/FlagAnswer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ResolveRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "line_no",
+          "pick_no",
+          "kind",
+          "quantity",
+          "reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ResolutionKindDto"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pick_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "At most the batch's open short quantity, in the line's unit."
+          },
+          "reason": {
+            "type": "string",
+            "description": "1-500 characters."
           }
         },
         "additionalProperties": false
@@ -16520,6 +17372,807 @@
         },
         "additionalProperties": false
       },
+      "TransferDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "reference",
+          "from_branch",
+          "to_branch",
+          "status",
+          "costs_visible",
+          "lines",
+          "open_short",
+          "resolutions",
+          "created_by",
+          "created_by_name",
+          "created_at",
+          "updated_by",
+          "updated_by_name",
+          "updated_at",
+          "available_stock",
+          "receiving_locations",
+          "version"
+        ],
+        "properties": {
+          "available_stock": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransferStockDto"
+            },
+            "description": "For a dispatcher of an approved transfer: stock to pick from."
+          },
+          "cancel_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cancelled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelled_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "cancelled_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "costs_visible": {
+            "type": "boolean",
+            "description": "Whether average costs, transfer prices and values are shown to this reader."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision_comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dispatch_posting_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "dispatched_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "dispatched_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "dispatched_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_branch": {
+            "$ref": "#/components/schemas/TransferSiteDto"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransferLineDto"
+            }
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Per organization, from 1."
+          },
+          "open_short": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Short and not yet settled, over every batch, in line units."
+          },
+          "receipt_posting_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "received_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "received_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "received_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "receiving_location_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "receiving_location_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "receiving_locations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LocationDto"
+            },
+            "description": "For a receiver of a dispatched transfer: where it can be put away."
+          },
+          "reference": {
+            "type": "string",
+            "example": "TR-00042"
+          },
+          "release_posting_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "resolutions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransferResolutionDto"
+            }
+          },
+          "settings_proposal_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The pricing setting the transfer prices were fixed with."
+          },
+          "status": {
+            "$ref": "#/components/schemas/TransferStatusDto"
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "submitted_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "submitted_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to_branch": {
+            "$ref": "#/components/schemas/TransferSiteDto"
+          },
+          "total_value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cost readers only, once dispatched: the sum of the lines' values (KES)."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updated_by_name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send back as `expected_version`."
+          }
+        }
+      },
+      "TransferLineDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "unit_code",
+          "quantity",
+          "base_quantity",
+          "dispatched",
+          "picks"
+        ],
+        "properties": {
+          "average_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cost readers only, fixed at dispatch: the organization's average cost per base unit\nthen (6 decimals, KES)."
+          },
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The quantity in the SKU's base unit."
+          },
+          "dispatched": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Dispatched, in the unit (0 before dispatch)."
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "picks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransferPickDto"
+            }
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Asked for, in the unit."
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string"
+          },
+          "transfer_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cost readers only: one of the line's unit at transfer cost (2 decimals)."
+          },
+          "transfer_unit_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cost readers only: per base unit, the average plus the transfer markup."
+          },
+          "unit_code": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cost readers only: `transfer_price` × dispatched."
+          }
+        }
+      },
+      "TransferLineRequest": {
+        "type": "object",
+        "required": [
+          "sku_id",
+          "unit_code",
+          "quantity"
+        ],
+        "properties": {
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "1-1,000,000 of the unit.",
+            "example": 40
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit_code": {
+            "type": "string",
+            "description": "One of the SKU's approved units, or its base unit.",
+            "example": "BOX"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransferPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransferSummaryDto"
+            }
+          },
+          "next_before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Pass as `before` for the next (older) page; absent on the last."
+          }
+        }
+      },
+      "TransferPatch": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/TransferLineRequest"
+            },
+            "description": "Replaces every line when given."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`null` clears the note; leave it out to keep it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransferPickDto": {
+        "type": "object",
+        "required": [
+          "pick_no",
+          "batch_id",
+          "lot_number",
+          "expires_on",
+          "expiry_precision",
+          "from_location_id",
+          "from_location_code",
+          "quantity",
+          "found_quantity",
+          "lost_quantity",
+          "open_short"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "damaged_quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "expires_on": {
+            "type": "string"
+          },
+          "expiry_precision": {
+            "type": "string",
+            "description": "`day` or `month`."
+          },
+          "found_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Short quantities settled since: found (received later) and lost (written off)."
+          },
+          "from_location_code": {
+            "type": "string"
+          },
+          "from_location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lost_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lot_number": {
+            "type": "string"
+          },
+          "open_short": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Short and not yet settled."
+          },
+          "pick_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Dispatched, in the line's unit."
+          },
+          "received_quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Set at receipt."
+          }
+        }
+      },
+      "TransferRequest": {
+        "type": "object",
+        "required": [
+          "from_branch_id",
+          "to_branch_id",
+          "lines"
+        ],
+        "properties": {
+          "from_branch_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The supplying site: the main warehouse."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TransferLineRequest"
+            },
+            "description": "1-200 lines, one per SKU and unit."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to_branch_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The receiving branch."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransferResolutionDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "line_no",
+          "pick_no",
+          "kind",
+          "quantity",
+          "reason",
+          "sender_posting_id",
+          "resolved_by",
+          "resolved_by_name",
+          "resolved_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ResolutionKindDto"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pick_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "receipt_posting_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "At the branch, when found."
+          },
+          "resolved_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolved_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "resolved_by_name": {
+            "type": "string"
+          },
+          "sender_posting_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "At the supplying site: out of transit."
+          }
+        }
+      },
+      "TransferSiteDto": {
+        "type": "object",
+        "description": "A site at either end of a transfer.",
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "MSA"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "TransferStatusDto": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "submitted",
+          "approved",
+          "rejected",
+          "cancelled",
+          "dispatched",
+          "received"
+        ]
+      },
+      "TransferStepDto": {
+        "type": "string",
+        "enum": [
+          "submit",
+          "approve",
+          "reject",
+          "cancel"
+        ]
+      },
+      "TransferStepRequest": {
+        "type": "object",
+        "required": [
+          "step",
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to reject or cancel: why."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "step": {
+            "$ref": "#/components/schemas/TransferStepDto"
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransferStockDto": {
+        "type": "object",
+        "description": "Available stock of a line's SKU at the supplying site, to pick from (soonest expiry first).",
+        "required": [
+          "sku_id",
+          "location_id",
+          "location_code",
+          "batch_id",
+          "lot_number",
+          "expires_on",
+          "expiry_precision",
+          "base_quantity"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Available, in the SKU's base unit."
+          },
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_on": {
+            "type": "string"
+          },
+          "expiry_precision": {
+            "type": "string"
+          },
+          "location_code": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lot_number": {
+            "type": "string"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TransferSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "reference",
+          "from_branch",
+          "to_branch",
+          "status",
+          "line_count",
+          "open_short",
+          "created_by",
+          "created_by_name",
+          "created_at",
+          "version"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "dispatched_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "from_branch": {
+            "$ref": "#/components/schemas/TransferSiteDto"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "open_short": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Short and not yet settled, in line units."
+          },
+          "received_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reference": {
+            "type": "string",
+            "example": "TR-00042"
+          },
+          "status": {
+            "$ref": "#/components/schemas/TransferStatusDto"
+          },
+          "to_branch": {
+            "$ref": "#/components/schemas/TransferSiteDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "UnmappedFormDto": {
         "type": "object",
         "required": [
@@ -16683,6 +18336,10 @@
     {
       "name": "products",
       "description": "Products module (phase 1): categories and product profiles, the catalogue with stock and its overview, reorder rules per SKU and branch, batches with expiry, a SKU's stock by branch and movements. With pricing access, list items carry the wholesale price of each SKU's default unit and, for cost readers, its margin; the overview and batches carry value at weighted-average cost"
+    },
+    {
+      "name": "transfers",
+      "description": "Stock transfers from the main warehouse to a branch (ADR 0014): requested by the branch, approved by a second person at the main warehouse, dispatched from picked batches into transit at a transfer price (organization average cost plus the transfer markup), received with short and damaged quantities, short quantities settled as found or lost; each branch keeps its own moving-average cost"
     },
     {
       "name": "pricing",

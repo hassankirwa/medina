@@ -13,6 +13,7 @@ use crate::ports::names::{NameRequest, NameStore, Names};
 use crate::ports::procurement::{PurchaseOrder, SupplierItem};
 use crate::ports::receiving::{GoodsReceipt, QualityDecision};
 use crate::ports::settings::SettingProposal;
+use crate::ports::transfers::{Transfer, TransferSummary};
 
 pub async fn for_orders<S: NameStore>(
     store: &S,
@@ -47,6 +48,52 @@ pub async fn for_receipts<S: NameStore>(
         request.users.extend(r.posted_by);
         request.skus.extend(r.lines.iter().map(|l| l.sku_id));
     }
+    fetch(store, principal, &request).await
+}
+
+/// The people, SKUs and locations of transfers.
+pub async fn for_transfers<S: NameStore>(
+    store: &S,
+    principal: &Principal,
+    transfers: &[&Transfer],
+) -> AppResult<Names> {
+    let mut request = NameRequest::default();
+    for t in transfers {
+        request.users.extend([t.created_by, t.updated_by]);
+        request.users.extend(
+            [
+                t.submitted_by,
+                t.decided_by,
+                t.cancelled_by,
+                t.dispatched_by,
+                t.received_by,
+            ]
+            .into_iter()
+            .flatten(),
+        );
+        request
+            .users
+            .extend(t.resolutions.iter().map(|r| r.resolved_by));
+        request.skus.extend(t.lines.iter().map(|l| l.sku_id));
+        request.locations.extend(
+            t.lines
+                .iter()
+                .flat_map(|l| &l.picks)
+                .map(|p| p.from_location_id),
+        );
+        request.locations.extend(t.receiving_location_id);
+    }
+    fetch(store, principal, &request).await
+}
+
+/// The people who drafted transfers in a list.
+pub async fn for_transfer_list<S: NameStore>(
+    store: &S,
+    principal: &Principal,
+    transfers: &[TransferSummary],
+) -> AppResult<Names> {
+    let mut request = NameRequest::default();
+    request.users.extend(transfers.iter().map(|t| t.created_by));
     fetch(store, principal, &request).await
 }
 

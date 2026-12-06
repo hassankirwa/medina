@@ -21,5 +21,6 @@ pub mod products;
 pub mod purchase_orders;
 pub mod receiving;
 pub mod settings;
+pub mod transfers;
 
 pub use error::{AppError, AppResult};

@@ -7,7 +7,7 @@
 
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import { Settings2 } from "lucide-react";
+import { FileSpreadsheet, Settings2 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { formatDateTime } from "./labels";
@@ -54,11 +54,20 @@ export function PriceListsPage(search: PriceListsSearch) {
               price change request.
             </p>
           </div>
-          {access.changes && (
-            <Link to="/products/price-lists/settings" className="btn btn-outline shrink-0">
-              <Settings2 aria-hidden className="size-5" /> Pricing settings
+          <div className="flex shrink-0 flex-wrap gap-2">
+            <Link
+              to="/products/price-lists/import"
+              search={search.branch ? { branch: search.branch } : {}}
+              className="btn btn-outline"
+            >
+              <FileSpreadsheet aria-hidden className="size-5" /> Import &amp; export
             </Link>
-          )}
+            {access.changes && (
+              <Link to="/products/price-lists/settings" className="btn btn-outline">
+                <Settings2 aria-hidden className="size-5" /> Pricing settings
+              </Link>
+            )}
+          </div>
         </header>
         {access.changes && <PriceChanges tab={status ?? "submitted"} search={search} />}
         <BranchPriceList search={search} />
@@ -84,8 +93,8 @@ function PriceChanges({ tab, search }: { tab: ChangeTab; search: PriceListsSearc
           Price changes
         </h2>
         <p className="text-sm">
-          New requests start from a product&apos;s page, or from a row below: Set branch price or
-          Change list price.
+          New requests start from a product&apos;s page, from a row below (Set branch price or
+          Change list price), or from an edited export under Import &amp; export.
         </p>
       </div>
       <nav aria-label="Price change status" className="min-w-0">
@@ -130,9 +139,12 @@ function PriceChanges({ tab, search }: { tab: ChangeTab; search: PriceListsSearc
                 >
                   <span className="font-bold">{priceChangeNumber(c.number)}</span>
                   <span className="min-w-0">
-                    <span className="block font-semibold break-words">{c.product_label}</span>
+                    <span className="block font-semibold break-words">
+                      {c.product_label ?? `${c.sku_count} products · imported`}
+                    </span>
                     <span className="block text-sm text-ink-subtle">
-                      {c.branch ? `${c.branch.name} only` : "Organization list"} · {c.stock_code} ·{" "}
+                      {c.branch ? `${c.branch.name} only` : "Organization list"} ·{" "}
+                      {c.stock_code ? `${c.stock_code} · ` : ""}
                       {c.line_count} {c.line_count === 1 ? "price" : "prices"} · effective{" "}
                       {formatDate(c.effective_from)} · by {c.created_by_name},{" "}
                       {formatDateTime(c.created_at)}

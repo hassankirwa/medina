@@ -7,8 +7,10 @@ publish.workspace = true
 
 [dependencies]
 medina-domain.workspace = true
+calamine.workspace = true
 csv.workspace = true
 hex.workspace = true
+rust_xlsxwriter.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

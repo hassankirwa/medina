@@ -14,6 +14,7 @@ pub mod jobs;
 pub mod names;
 pub mod organization;
 pub mod ports;
+pub mod price_import;
 pub mod pricing;
 pub mod procurement;
 pub mod products;

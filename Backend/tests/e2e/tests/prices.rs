@@ -1158,3 +1158,274 @@ async fn a_branch_has_its_own_price_and_the_main_warehouse_has_none(pool: PgPool
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+/// A file download: status, the header value and the body as text (CSV) or bytes.
+async fn download(s: &Shop, user: &TestUser, path: &str) -> (StatusCode, String, Vec<u8>) {
+    let (status, headers, bytes) = Call::get(path).token(&user.token).send_raw(&s.w.app).await;
+    let disposition = headers
+        .get("content-disposition")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    (status, disposition, bytes)
+}
+
+fn csv_rows(bytes: &[u8]) -> Vec<Vec<String>> {
+    String::from_utf8(bytes.to_vec())
+        .expect("utf-8")
+        .lines()
+        .map(|l| l.split(',').map(String::from).collect())
+        .collect()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_price_list_exports_for_editing_with_cost_for_finance_only(pool: PgPool) {
+    let s = Shop::new(pool.clone()).await;
+    let today = s.latest_today().await;
+    s.approve_settings().await;
+    s.set_cost("2.48").await;
+    s.approved(
+        &today,
+        json!([{"level": "wholesale", "unit_code": "box", "price": "320"}]),
+    )
+    .await;
+
+    // Finance: the organization list, as CSV, with the read-only cost columns.
+    let (status, disposition, bytes) = download(
+        &s,
+        &s.finance,
+        "/api/v1/price-lists/export?format=csv&level=wholesale",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(disposition.contains("prices-org-"), "{disposition}");
+    let rows = csv_rows(&bytes);
+    assert_eq!(
+        rows[0][..5],
+        [
+            "product_code",
+            "branch_code",
+            "price_level",
+            "new_price",
+            "effective_date"
+        ]
+    );
+    assert!(rows[0].contains(&"minimum_price".to_string()));
+    let box_row = &rows[1];
+    assert_eq!(box_row[1..4], ["ORG", "WHOLESALE_BOX", ""]);
+    let at = |name: &str| rows[0].iter().position(|c| c == name).expect(name);
+    assert_eq!(box_row[at("current_price")], "320.00");
+    // The organization list is checked against the branch minimum (BD-44).
+    assert_eq!(box_row[at("cost")], "248.00");
+    assert_eq!(box_row[at("minimum_price")], "278.26");
+
+    // The agent quotes at BR-A: BR-A's prices (the organization's here), no cost.
+    let path = format!(
+        "/api/v1/price-lists/export?format=csv&branch_id={}",
+        s.w.br_a.id
+    );
+    let (status, disposition, bytes) = download(&s, &s.agent, &path).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(disposition.contains("prices-br-a-"), "{disposition}");
+    let rows = csv_rows(&bytes);
+    assert!(!rows[0].contains(&"cost".to_string()));
+    assert_eq!(rows[1][1], "BR-A");
+    // Never the organization list for a quoter, nor a list for the main warehouse.
+    let (status, ..) = download(&s, &s.agent, "/api/v1/price-lists/export").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let path = format!("/api/v1/price-lists/export?branch_id={}", s.w.main.id);
+    let (status, ..) = download(&s, &s.finance, &path).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // The blank template, as Excel.
+    let (status, disposition, bytes) = download(&s, &s.agent, "/api/v1/price-lists/template").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(disposition.contains("price-import-template.xlsx"));
+    assert_eq!(&bytes[..2], b"PK", "an xlsx file is a zip");
+}
+
+async fn check_import(s: &Shop, user: &TestUser, file: &str, bytes: &[u8]) -> (StatusCode, Value) {
+    Call::post(format!("/api/v1/price-lists/import/check?file_name={file}"))
+        .token(&user.token)
+        .csv(bytes)
+        .send(&s.w.app)
+        .await
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_edited_export_imports_back_as_one_draft_request(pool: PgPool) {
+    let s = Shop::new(pool.clone()).await;
+    let today = s.latest_today().await;
+    s.approve_settings().await;
+    s.set_cost("2.48").await;
+    s.approved(
+        &today,
+        json!([{"level": "wholesale", "unit_code": "box", "price": "320"},
+               {"level": "retail", "unit_code": "strip", "price": "40"}]),
+    )
+    .await;
+
+    // Export BR-A (it follows the organization list) as CSV, unchanged: every row no change.
+    let path = format!(
+        "/api/v1/price-lists/export?format=csv&branch_id={}",
+        s.w.br_a.id
+    );
+    let (status, _, exported) = download(&s, &s.finance, &path).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, checked) = check_import(&s, &s.finance, "br-a.csv", &exported).await;
+    assert_eq!(status, StatusCode::OK, "{checked}");
+    assert_eq!(checked["list"]["code"], "BR-A");
+    assert_eq!(checked["counts"]["ok"], 0);
+    assert!(checked["counts"]["no_change"].as_u64().unwrap() >= 2);
+    let code = checked["rows"][0]["product_code"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    // The same file as Excel reads too.
+    let path = format!("/api/v1/price-lists/export?branch_id={}", s.w.br_a.id);
+    let (_, _, xlsx) = download(&s, &s.finance, &path).await;
+    let (status, checked) = check_import(&s, &s.finance, "br-a.xlsx", &xlsx).await;
+    assert_eq!(status, StatusCode::OK, "{checked}");
+    assert_eq!(checked["sheet"], "Prices");
+    assert_eq!(checked["counts"]["errors"], 0);
+
+    // An edited file: one row per kind of result.
+    let file = format!(
+        "Code,branch_code,price_level,new_price,product_name\n\
+         {code},BR-A,WHOLESALE_BOX,300,ok\n\
+         {code},BR-A,RETAIL_STRIP,27,under the 27.83 minimum\n\
+         {code},BR-A,WHOLESALE_STRIP,\"3,40\",decimal comma\n\
+         SKU-999999,BR-A,WHOLESALE_BOX,100,unknown code\n\
+         {code},ORG,RETAIL_BOX,500,another list\n\
+         {code},BR-A,RETAIL_CARTON,10,not sold per carton\n\
+         {code},BR-A,WHOLESALE_BOX,301,twice\n\
+         {code},BR-A,RETAIL_BOX,,blank\n"
+    );
+    let (status, checked) = check_import(&s, &s.finance, "edited.csv", file.as_bytes()).await;
+    assert_eq!(status, StatusCode::OK, "{checked}");
+    let col = checked["columns"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["file_column"] == "Code")
+        .unwrap();
+    assert_eq!(col["field"], "product_code", "matched by an alias");
+    let results: Vec<&str> = checked["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["result"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        results,
+        [
+            "ok",
+            "ok",
+            "error",
+            "error",
+            "error",
+            "error",
+            "error",
+            "no_change"
+        ]
+    );
+    let rows = &checked["rows"];
+    assert_eq!(rows[0]["row"], 2);
+    assert_eq!(rows[0]["current_price"], "320.00");
+    assert_eq!(rows[0]["current_source"], "organization");
+    assert_eq!(rows[1]["figures"]["minimum_price"], "27.83");
+    assert!(rows[1]["notes"][0].as_str().unwrap().contains("override"));
+    assert!(rows[2]["notes"][0].as_str().unwrap().contains("use a dot"));
+    assert!(
+        rows[3]["notes"][0]
+            .as_str()
+            .unwrap()
+            .contains("unknown product code")
+    );
+    assert!(
+        rows[4]["notes"][0]
+            .as_str()
+            .unwrap()
+            .contains("another list")
+    );
+    assert!(
+        rows[5]["notes"][0]
+            .as_str()
+            .unwrap()
+            .contains("not sold per carton")
+    );
+    assert!(rows[6]["notes"][0].as_str().unwrap().contains("twice"));
+    assert_eq!(checked["counts"]["below_minimum"], 1);
+
+    // A quoter cannot import; a file without the columns names what is missing.
+    let (status, _) = check_import(&s, &s.agent, "edited.csv", file.as_bytes()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = check_import(&s, &s.finance, "x.csv", b"a,b\n1,2\n").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(fields(&body).contains(&"columns.product_code".to_string()));
+
+    // The Ok rows become one draft request on BR-A's list.
+    let lines: Vec<Value> = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["result"] == "ok")
+        .map(|r| {
+            json!({"sku_id": r["sku_id"], "level": r["level"], "unit_code": r["unit_code"],
+                   "price": r["new_price"]})
+        })
+        .collect();
+    let (status, draft) = s
+        .post(
+            &s.finance,
+            "/api/v1/price-changes/import",
+            json!({"branch_id": s.w.br_a.id, "effective_from": today,
+                   "reason": "Imported from edited.csv", "lines": lines}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{draft}");
+    assert_eq!(draft["status"], "draft");
+    assert_eq!(draft["sku_id"], Value::Null);
+    assert_eq!(draft["product_count"], 1);
+    assert_eq!(draft["branch"]["code"], "BR-A");
+    assert_eq!(draft["lines"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        draft["lines"][0]["product_label"],
+        draft["lines"][1]["product_label"]
+    );
+    assert_eq!(draft["needs_override"], true);
+
+    // Nothing is live until it is approved; then BR-A sells at 300.
+    let (status, c) = s
+        .step(&s.finance, &draft, "submit", json!({"expected_version": 1}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+    let (status, c) = s
+        .step(
+            &s.director,
+            &c,
+            "approve",
+            json!({"expected_version": 2, "override_below_minimum": true,
+                   "comment": "Strip price matches walk-in trade"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+    assert_eq!(c["lines"][0]["approved_average_cost"], "2.480000");
+    let at_a = s
+        .ok(
+            &s.finance,
+            &format!("/api/v1/skus/{}/prices?branch_id={}", s.sku, s.w.br_a.id),
+        )
+        .await;
+    let box_price = at_a["in_force"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["level"] == "wholesale" && p["unit_code"] == "box")
+        .unwrap();
+    assert_eq!(
+        (&box_price["price"], &box_price["source"]),
+        (&json!("300.00"), &json!("branch"))
+    );
+}

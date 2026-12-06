@@ -18,6 +18,8 @@ license = "UNLICENSED"
 publish = false
 
 [workspace.dependencies]
+calamine = "0.39"
+rust_xlsxwriter = "0.105"
 medina-domain = { path = "crates/domain" }
 medina-application = { path = "crates/application" }
 medina-infrastructure = { path = "crates/infrastructure" }

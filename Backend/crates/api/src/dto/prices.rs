@@ -355,6 +355,12 @@ pub struct PriceChangeStepRequest {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PriceChangeLineDto {
     pub line_no: i32,
+    /// The SKU the line prices (every line of a one-product request names the same one).
+    pub sku_id: Uuid,
+    pub stock_code: String,
+    pub sku_label: String,
+    pub product_id: Uuid,
+    pub product_label: String,
     pub level: PriceLevelDto,
     pub unit_code: String,
     pub base_quantity: i64,
@@ -378,6 +384,8 @@ pub struct PriceChangeLineDto {
     /// Recorded at approval: the minimum then, and whether the price was under it.
     pub approved_minimum_price: Option<String>,
     pub approved_below_minimum: Option<bool>,
+    /// The SKU's average cost per base unit the approval checked against.
+    pub approved_average_cost: Option<String>,
 }
 
 impl From<LineView> for PriceChangeLineDto {
@@ -385,6 +393,11 @@ impl From<LineView> for PriceChangeLineDto {
         let l: PriceChangeLine = v.line;
         Self {
             line_no: l.line_no,
+            sku_id: v.sku.id.as_uuid(),
+            stock_code: v.sku.stock_code.to_string(),
+            sku_label: v.sku.display_label,
+            product_id: v.sku.product_id.as_uuid(),
+            product_label: v.sku.product_label,
             level: l.level.into(),
             unit_code: l.unit_code,
             base_quantity: l.base_quantity,
@@ -399,6 +412,7 @@ impl From<LineView> for PriceChangeLineDto {
             new: v.new.into(),
             approved_minimum_price: l.minimum_price.map(money),
             approved_below_minimum: l.below_minimum,
+            approved_average_cost: l.average_cost.map(cost),
         }
     }
 }
@@ -413,11 +427,15 @@ pub struct PriceChangeDto {
     pub branch: Option<PriceSiteDto>,
     /// Whose costs the figures are on.
     pub seller: SellerDto,
-    pub sku_id: Uuid,
-    pub stock_code: String,
-    pub sku_label: String,
-    pub product_id: Uuid,
-    pub product_label: String,
+    /// The one SKU of a request made from its product's page; null for an imported request
+    /// that prices many products (each line names its SKU).
+    pub sku_id: Option<Uuid>,
+    pub stock_code: Option<String>,
+    pub sku_label: Option<String>,
+    pub product_id: Option<Uuid>,
+    pub product_label: Option<String>,
+    /// How many products the lines price.
+    pub product_count: usize,
     pub effective_from: String,
     pub reason: String,
     pub created_by: Uuid,
@@ -448,8 +466,8 @@ pub struct PriceChangeDto {
     pub version: i32,
     /// Today at the branch, or at the main warehouse: what `current_price` means.
     pub as_of: String,
-    /// The SKU's cost now.
-    pub cost: SkuCostDto,
+    /// The SKU's cost now; null for a multi-product request (see each line's figures).
+    pub cost: Option<SkuCostDto>,
     /// The approved setting now; null before one is approved.
     pub settings: Option<PricingValuesDto>,
     /// Approving now needs `override_below_minimum`; null before settings are approved.
@@ -470,11 +488,12 @@ impl PriceChangeDto {
                 SellerDto::Organization
             },
             branch: v.branch.as_ref().map(Into::into),
-            sku_id: v.sku.id.as_uuid(),
-            stock_code: v.sku.stock_code.to_string(),
-            sku_label: v.sku.display_label,
-            product_id: v.sku.product_id.as_uuid(),
-            product_label: v.sku.product_label,
+            sku_id: v.sku.as_ref().map(|s| s.id.as_uuid()),
+            stock_code: v.sku.as_ref().map(|s| s.stock_code.to_string()),
+            sku_label: v.sku.as_ref().map(|s| s.display_label.clone()),
+            product_id: v.sku.as_ref().map(|s| s.product_id.as_uuid()),
+            product_label: v.sku.as_ref().map(|s| s.product_label.clone()),
+            product_count: v.product_count,
             effective_from: c.effective_from.to_string(),
             reason: c.reason,
             created_by: c.created_by.as_uuid(),
@@ -495,10 +514,11 @@ impl PriceChangeDto {
             settings_version_id: c.settings_proposal_id.map(|s| s.as_uuid()),
             version: c.version,
             as_of: v.today.to_string(),
-            cost: v
-                .cost
-                .map(Into::into)
-                .unwrap_or_else(|| SkuCostDto::none(v.sku.id.as_uuid())),
+            cost: v.sku.as_ref().map(|s| {
+                v.cost
+                    .map(Into::into)
+                    .unwrap_or_else(|| SkuCostDto::none(s.id.as_uuid()))
+            }),
             settings: v.settings.map(|s| s.1.into()),
             needs_override: v.needs_override,
             lines: v.lines.into_iter().map(Into::into).collect(),
@@ -514,13 +534,16 @@ pub struct PriceChangeSummaryDto {
     pub status: ProposalStatusDto,
     /// The branch whose own prices it sets; null for the organization list.
     pub branch: Option<PriceSiteDto>,
-    pub sku_id: Uuid,
-    pub stock_code: String,
-    pub sku_label: String,
-    pub product_label: String,
+    /// The one SKU of a one-product request; null for an imported, multi-product one.
+    pub sku_id: Option<Uuid>,
+    pub stock_code: Option<String>,
+    pub sku_label: Option<String>,
+    pub product_label: Option<String>,
     pub effective_from: String,
     pub reason: String,
     pub line_count: usize,
+    /// How many SKUs the lines price.
+    pub sku_count: usize,
     pub created_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -536,22 +559,29 @@ pub struct PriceChangeSummaryDto {
 impl PriceChangeSummaryDto {
     pub fn new(
         c: PriceChange,
-        sku: &medina_application::ports::pricing::PricedSku,
+        sku: Option<&medina_application::ports::pricing::PricedSku>,
         branch: Option<&Branch>,
         names: &Names,
     ) -> Self {
+        let sku_count = c
+            .lines
+            .iter()
+            .map(|l| l.sku_id)
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
         Self {
             id: c.id.as_uuid(),
             number: c.number,
             status: c.status.into(),
             branch: branch.map(Into::into),
-            sku_id: c.sku_id.as_uuid(),
-            stock_code: sku.stock_code.to_string(),
-            sku_label: sku.display_label.clone(),
-            product_label: sku.product_label.clone(),
+            sku_id: c.sku_id.map(|s| s.as_uuid()),
+            stock_code: sku.map(|s| s.stock_code.to_string()),
+            sku_label: sku.map(|s| s.display_label.clone()),
+            product_label: sku.map(|s| s.product_label.clone()),
             effective_from: c.effective_from.to_string(),
             reason: c.reason,
             line_count: c.lines.len(),
+            sku_count,
             created_by_name: names.user(c.created_by),
             created_at: c.created_at,
             submitted_at: c.submitted_at,
@@ -704,4 +734,176 @@ impl From<PriceListPage> for PriceListPageDto {
             },
         }
     }
+}
+
+// ----------------------------------------------------------------- import
+
+/// Which list an import file is for.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PriceImportListDto {
+    /// `ORG` or the branch's code.
+    pub code: String,
+    /// The branch; null for the organization list.
+    pub branch: Option<PriceSiteDto>,
+}
+
+/// A column of the file and the field it was matched to.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PriceImportColumnDto {
+    pub file_column: String,
+    /// `product_code`, `branch_code`, `price_level`, `new_price` or `effective_date`; null
+    /// when the column is ignored (information, costs).
+    pub field: Option<String>,
+    /// The first data row's value.
+    pub sample: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceImportRowResultDto {
+    /// Becomes a line of the request.
+    Ok,
+    /// Blank or already the price: left out.
+    NoChange,
+    /// Fix the file: left out.
+    Error,
+}
+
+/// One data row of the file as checked.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PriceImportRowDto {
+    /// The row's number in the file (the header is row 1).
+    pub row: usize,
+    pub product_code: String,
+    pub price_level: String,
+    pub sku_id: Option<Uuid>,
+    pub product_label: Option<String>,
+    pub level: Option<PriceLevelDto>,
+    pub unit_code: Option<String>,
+    /// As typed.
+    pub new_price_text: String,
+    /// Rounded by the pricing setting: what the request would set.
+    pub new_price: Option<String>,
+    pub current_price: Option<String>,
+    pub current_source: Option<PriceSourceDto>,
+    /// The new price against the cost; null without `pricing.manage`/`pricing.approve`.
+    pub figures: Option<PriceFiguresDto>,
+    pub result: PriceImportRowResultDto,
+    /// Why it is an error, or what to know about it.
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PriceImportCountsDto {
+    pub ok: usize,
+    pub no_change: usize,
+    pub errors: usize,
+    /// Ok rows whose approval needs the below-minimum override; null without cost access.
+    pub below_minimum: Option<usize>,
+    pub margin_flagged: Option<usize>,
+}
+
+/// An import file as read and checked; nothing is stored.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PriceImportCheckDto {
+    pub file_name: String,
+    /// `xlsx` (any workbook) or `csv`.
+    pub format: String,
+    pub sheet: Option<String>,
+    pub columns: Vec<PriceImportColumnDto>,
+    /// Null when no row names a list this organization has.
+    pub list: Option<PriceImportListDto>,
+    pub effective_from: String,
+    pub settings: Option<PricingValuesDto>,
+    pub rows: Vec<PriceImportRowDto>,
+    pub counts: PriceImportCountsDto,
+}
+
+impl From<medina_application::price_import::ImportCheck> for PriceImportCheckDto {
+    fn from(c: medina_application::price_import::ImportCheck) -> Self {
+        use medina_application::price_import::{ImportList, RowResult};
+        Self {
+            file_name: c.file_name,
+            format: c.format.extension().to_string(),
+            sheet: c.sheet,
+            columns: c
+                .columns
+                .into_iter()
+                .map(|m| PriceImportColumnDto {
+                    file_column: m.file_column,
+                    field: m.field.map(String::from),
+                    sample: m.sample,
+                })
+                .collect(),
+            list: c.list.map(|l| match l {
+                ImportList::Organization => PriceImportListDto {
+                    code: medina_application::price_import::ORGANIZATION_CODE.into(),
+                    branch: None,
+                },
+                ImportList::Branch(b) => PriceImportListDto {
+                    code: b.code.clone(),
+                    branch: Some((&b).into()),
+                },
+            }),
+            effective_from: c.effective_from.to_string(),
+            settings: c.settings.map(Into::into),
+            rows: c
+                .rows
+                .into_iter()
+                .map(|r| PriceImportRowDto {
+                    row: r.row,
+                    product_code: r.product_code,
+                    price_level: r.price_level,
+                    sku_id: r.sku.as_ref().map(|s| s.id.as_uuid()),
+                    product_label: r.sku.map(|s| s.product_label),
+                    level: r.level.map(Into::into),
+                    unit_code: r.unit_code,
+                    new_price_text: r.new_price_text,
+                    new_price: r.new_price.map(money),
+                    current_price: r.current.as_ref().map(|p| money(p.price)),
+                    current_source: r.current.as_ref().map(|p| source(p.branch_id)),
+                    figures: r.check.map(Into::into),
+                    result: match r.result {
+                        RowResult::Ok => PriceImportRowResultDto::Ok,
+                        RowResult::NoChange => PriceImportRowResultDto::NoChange,
+                        RowResult::Error => PriceImportRowResultDto::Error,
+                    },
+                    notes: r.notes,
+                })
+                .collect(),
+            counts: PriceImportCountsDto {
+                ok: c.counts.ok,
+                no_change: c.counts.no_change,
+                errors: c.counts.errors,
+                below_minimum: c.counts.below_minimum,
+                margin_flagged: c.counts.margin_flagged,
+            },
+        }
+    }
+}
+
+/// One price of an imported request.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ImportedLineRequest {
+    pub sku_id: Uuid,
+    pub level: PriceLevelDto,
+    #[schema(example = "box")]
+    pub unit_code: String,
+    /// KES excluding VAT, at most 2 places; rounded by the approved setting.
+    #[schema(example = "299.00")]
+    pub price: String,
+}
+
+/// A multi-product price change on one list: the Ok rows of a checked import.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ImportedPriceChangeRequest {
+    /// A branch's own list; leave out for the organization list.
+    #[serde(default)]
+    pub branch_id: Option<Uuid>,
+    #[schema(example = "2027-01-01")]
+    pub effective_from: String,
+    /// Why, 1-1000 characters.
+    pub reason: String,
+    /// 1-5,000 prices, one per SKU, level and unit.
+    pub lines: Vec<ImportedLineRequest>,
 }

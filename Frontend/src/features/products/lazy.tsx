@@ -81,3 +81,6 @@ export const PriceListsPage = lazy(() =>
 export const PricingSettingsPage = lazy(() =>
   import("./PricingSettingsPage").then((m) => ({ default: m.PricingSettingsPage })),
 );
+export const PriceImportPage = lazy(() =>
+  import("./PriceImportPage").then((m) => ({ default: m.PriceImportPage })),
+);

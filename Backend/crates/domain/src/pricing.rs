@@ -36,8 +36,10 @@ catalogue_enum!(
     }
 );
 
-/// Most prices one change request sets.
+/// Most prices a change request made on one product's page sets.
 pub const MAX_LINES: usize = 20;
+/// Most prices an imported, multi-product change request sets (BD-45).
+pub const MAX_IMPORT_LINES: usize = 5_000;
 /// Furthest ahead a price change may take effect.
 pub const MAX_DAYS_AHEAD: i64 = 366;
 

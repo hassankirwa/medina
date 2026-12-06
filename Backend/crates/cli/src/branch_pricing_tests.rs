@@ -7,10 +7,12 @@ use medina_application::catalogue::search;
 use medina_application::context::{Actor, IdempotencyKey, Page};
 use medina_application::identity::Principal;
 use medina_application::ports::costing::CostStore;
+use medina_application::ports::pricing::PriceChangeFilter;
 use medina_application::ports::pricing::PriceStore;
 use medina_application::ports::store::{IdentityStore, Organization, OrganizationStore};
 use medina_application::pricing::{
-    self, PriceChangeInput, PriceChangeView, PriceLineInput, PriceListQuery,
+    self, ListChangeInput, ListLineInput, PriceChangeInput, PriceChangePatch, PriceChangeView,
+    PriceLineInput, PriceListQuery,
 };
 use medina_domain::pricing::{CostBasis, PriceLevel, Seller};
 use medina_domain::settings::ProposalAction;
@@ -388,4 +390,139 @@ async fn the_main_warehouse_sells_from_the_organization_list_only(pool: PgPool) 
             ..
         })
     ));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn one_request_prices_many_products_and_is_approved_in_one_step(pool: PgPool) {
+    let w = world(pool).await;
+    let minimum = w.minimum().await;
+    let above = (minimum * Decimal::from(2)).round_dp(0);
+    let found = search::search_products(&w.store, &w.finance, Some("Paratestamol"), None)
+        .await
+        .expect("search");
+    let other = found.items[0].skus[0].id;
+    let org = w.finance.organization_id();
+    let other_unit = w
+        .store
+        .sale_units(org, other)
+        .await
+        .expect("units")
+        .last()
+        .expect("a sale unit")
+        .unit_code
+        .clone();
+
+    let input = ListChangeInput {
+        branch: Some(w.branch_a),
+        effective_from: pricing_today(&w.store, &w.finance).await,
+        reason: Some("Imported Branch A prices".into()),
+        lines: vec![
+            ListLineInput {
+                sku: w.sku,
+                level: PriceLevel::Wholesale,
+                unit_code: w.unit.clone(),
+                price: above.to_string(),
+            },
+            ListLineInput {
+                sku: other,
+                level: PriceLevel::Wholesale,
+                unit_code: other_unit.clone(),
+                price: "4321".into(),
+            },
+        ],
+    };
+    // A SKU, level and unit twice is refused, naming the line.
+    let mut twice = input.clone();
+    twice.lines.push(twice.lines[0].clone());
+    let refused =
+        pricing::create_list_change(&w.store, &w.finance, None, key("twice"), &twice).await;
+    assert!(
+        matches!(&refused, Err(AppError::Validation(e)) if e[0].field == "lines[2]"),
+        "{refused:?}"
+    );
+
+    let draft = pricing::create_list_change(&w.store, &w.finance, None, key("list"), &input)
+        .await
+        .expect("draft");
+    assert_eq!(draft.change.sku_id, None);
+    assert_eq!(draft.sku, None);
+    assert_eq!(draft.product_count, 2);
+    assert_eq!(
+        draft.lines.iter().map(|l| l.sku.id).collect::<Vec<_>>(),
+        vec![w.sku, other]
+    );
+    // Its prices change by importing again, not line by line.
+    let edit = pricing::update_change(
+        &w.store,
+        &w.finance,
+        None,
+        draft.change.id,
+        draft.change.version,
+        &PriceChangePatch {
+            lines: Some(vec![PriceLineInput {
+                level: PriceLevel::Wholesale,
+                unit_code: w.unit.clone(),
+                price: "999".into(),
+            }]),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(
+        matches!(&edit, Err(AppError::Validation(e)) if e[0].field == "lines"),
+        "{edit:?}"
+    );
+    // Listed under either product.
+    let (page, ..) = pricing::list_changes(
+        &w.store,
+        &w.finance,
+        &PriceChangeFilter {
+            sku: Some(other),
+            ..Default::default()
+        },
+        None,
+        None,
+    )
+    .await
+    .expect("list");
+    assert_eq!(page.items[0].id, draft.change.id);
+
+    let submitted = w
+        .step(
+            "list.submit",
+            &w.finance,
+            &draft,
+            ProposalAction::Submit,
+            false,
+        )
+        .await
+        .expect("submit");
+    let approved = w
+        .step(
+            "list.approve",
+            &w.director,
+            &submitted,
+            ProposalAction::Approve,
+            draft.needs_override == Some(true),
+        )
+        .await
+        .expect("approved in one step");
+    assert_eq!(approved.lines[0].line.average_cost, Some(w.average));
+
+    // Branch A sells both at the new prices; Branch B still at the organization's.
+    for (sku, price) in [(w.sku, above), (other, Decimal::from(4321))] {
+        let at_a = pricing::sku_prices(&w.store, &w.finance, sku, Some(w.branch_a))
+            .await
+            .expect("A");
+        assert!(
+            at_a.in_force
+                .iter()
+                .any(|p| p.price.price == price && p.price.branch_id == Some(w.branch_a)),
+            "{sku:?}"
+        );
+        let at_b = pricing::sku_prices(&w.store, &w.finance, sku, Some(w.branch_b))
+            .await
+            .expect("B");
+        assert!(at_b.in_force.iter().all(|p| p.price.branch_id.is_none()));
+    }
 }

@@ -189,6 +189,20 @@ impl<'a> Call<'a> {
     }
 
     pub async fn send(self, app: &Router) -> (StatusCode, Value) {
+        let response = send(app.clone(), self.request()).await;
+        let status = response.status();
+        (status, json(response).await)
+    }
+
+    /// The response as bytes with its headers: for file downloads.
+    pub async fn send_raw(self, app: &Router) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        let response = send(app.clone(), self.request()).await;
+        let (parts, body) = response.into_parts();
+        let bytes = body.collect().await.expect("body").to_bytes().to_vec();
+        (parts.status, parts.headers, bytes)
+    }
+
+    fn request(self) -> Request<Body> {
         let mut builder = Request::builder().method(self.method).uri(&self.path);
         if let Some(token) = self.token {
             builder = builder.header("authorization", format!("Bearer {token}"));
@@ -196,7 +210,7 @@ impl<'a> Call<'a> {
         for (name, value) in &self.headers {
             builder = builder.header(name.as_str(), value.as_str());
         }
-        let request = match (self.body, self.raw) {
+        match (self.body, self.raw) {
             (Some(body), _) => builder
                 .header("content-type", "application/json")
                 .body(Body::from(body.to_string())),
@@ -205,10 +219,7 @@ impl<'a> Call<'a> {
                 .body(Body::from(bytes)),
             (None, None) => builder.body(Body::empty()),
         }
-        .expect("request");
-        let response = send(app.clone(), request).await;
-        let status = response.status();
-        (status, json(response).await)
+        .expect("request")
     }
 }
 

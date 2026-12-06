@@ -21,9 +21,10 @@ use uuid::Uuid;
 
 use crate::bootstrap::AppState;
 use crate::dto::prices::{
-    BranchPricesDto, PriceChangeDto, PriceChangePage, PriceChangePatch, PriceChangeRequest,
-    PriceChangeStepRequest, PriceChangeSummaryDto, PriceLevelDto, PriceLineRequest,
-    PriceListPageDto, SitePricesDto, SkuPriceDto, SkuPricePage, SkuPricesDto,
+    BranchPricesDto, ImportedPriceChangeRequest, PriceChangeDto, PriceChangePage, PriceChangePatch,
+    PriceChangeRequest, PriceChangeStepRequest, PriceChangeSummaryDto, PriceImportCheckDto,
+    PriceLevelDto, PriceLineRequest, PriceListPageDto, SitePricesDto, SkuPriceDto, SkuPricePage,
+    SkuPricesDto,
 };
 use crate::dto::pricing::{ProposalStatusDto, ProposalStepPath};
 use crate::errors::{ApiError, ErrorBody, RequestContext};
@@ -586,4 +587,118 @@ pub async fn price_import_template(
     let file = price_import::template(&p, q.format.map_or(FileFormat::Xlsx, Into::into))
         .map_err(|e| ctx.err(e))?;
     Ok(download(file))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ImportCheckQuery {
+    /// The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.
+    #[param(example = "mombasa-prices.xlsx")]
+    pub file_name: String,
+    /// `YYYY-MM-DD`; default today. Prices in force on it are what "no change" compares.
+    pub effective_from: Option<String>,
+    /// The file's column for each field; leave out to match by name.
+    pub product_code: Option<String>,
+    pub branch_code: Option<String>,
+    pub price_level: Option<String>,
+    pub new_price: Option<String>,
+    pub effective_date: Option<String>,
+}
+
+/// Reads a price list file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000
+/// rows) and checks every row: product code, list, level and unit, the number, no change,
+/// the branch minimum and the margin flag. Nothing is stored; send the Ok rows to
+/// `POST /api/v1/price-changes/import`. Requires `pricing.manage`.
+#[utoipa::path(post, path = "/api/v1/price-lists/import/check", operation_id = "check_price_import", tag = "pricing", security(("bearer" = [])),
+    params(ImportCheckQuery),
+    request_body(content = Vec<u8>, content_type = "application/octet-stream"),
+    responses(
+        (status = 200, body = PriceImportCheckDto),
+        (status = 403, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "PRICING_SETTINGS_NOT_APPROVED"),
+        (status = 413, body = ErrorBody, description = "Over 10 MiB"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED: `file_name`, `file` (unreadable, empty, too many rows), `effective_from`, or `columns.<field>` when no column matches"),
+    ))]
+pub async fn check_price_import(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<ImportCheckQuery>,
+    body: Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>,
+) -> Result<Json<PriceImportCheckDto>, ApiError> {
+    let body = body.map_err(|_| {
+        ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "PAYLOAD_TOO_LARGE",
+            "the file is over 10 MiB, or could not be read",
+            &ctx,
+        )
+    })?;
+    let checked = price_import::check_import(
+        &state.directory,
+        &p,
+        &q.file_name,
+        &body,
+        q.effective_from.as_deref(),
+        &price_import::ColumnChoice {
+            product_code: q.product_code,
+            branch_code: q.branch_code,
+            price_level: q.price_level,
+            new_price: q.new_price,
+            effective_date: q.effective_date,
+        },
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(checked.into()))
+}
+
+/// Drafts one price change that sets many products' prices on one list: the Ok rows of a
+/// checked import (BD-45). Every line is checked again as on a product's page. It is a
+/// draft: nothing changes until it is submitted and approved. Requires `pricing.manage`,
+/// an approved pricing setting and an `Idempotency-Key`.
+#[utoipa::path(post, path = "/api/v1/price-changes/import", operation_id = "create_imported_price_change", tag = "pricing", security(("bearer" = [])),
+    params(("Idempotency-Key" = String, Header)),
+    request_body = ImportedPriceChangeRequest,
+    responses(
+        (status = 201, body = PriceChangeDto),
+        (status = 403, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED naming each field (`branch_id`, `effective_from`, `reason`, `lines`, `lines[i].sku_id`, `lines[i].unit_code`, `lines[i].price`, `lines[i]`)"),
+    ))]
+pub async fn create_imported(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiJson(req): ApiJson<ImportedPriceChangeRequest>,
+) -> Result<(StatusCode, Json<PriceChangeDto>), ApiError> {
+    let key = idempotency_key(&headers, &ctx, "pricing.price_change.import", "", &req)?;
+    let view = pricing::create_list_change(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        key,
+        &pricing::ListChangeInput {
+            branch: req.branch_id.map(BranchId::from_uuid),
+            effective_from: req.effective_from.clone(),
+            reason: Some(req.reason.clone()),
+            lines: req
+                .lines
+                .iter()
+                .map(|l| pricing::ListLineInput {
+                    sku: SkuId::from_uuid(l.sku_id),
+                    level: l.level.into(),
+                    unit_code: l.unit_code.clone(),
+                    price: l.price.clone(),
+                })
+                .collect(),
+        },
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(change_dto(&state, &ctx, &p, view).await?),
+    ))
 }

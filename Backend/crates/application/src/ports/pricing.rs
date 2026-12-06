@@ -201,6 +201,14 @@ pub trait PriceStore: Send + Sync {
         sku: SkuId,
     ) -> impl Future<Output = AppResult<Option<PricedSku>>> + Send;
 
+    /// The organization's SKUs with these stock codes, any status; codes it lacks are left
+    /// out.
+    fn skus_by_stock_code(
+        &self,
+        organization: OrganizationId,
+        codes: &[StockCode],
+    ) -> impl Future<Output = AppResult<Vec<PricedSku>>> + Send;
+
     /// The SKU's approved units with `can_sell`, smallest first.
     fn sale_units(
         &self,

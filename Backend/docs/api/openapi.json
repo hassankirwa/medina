@@ -3434,6 +3434,80 @@
         ]
       }
     },
+    "/api/v1/price-changes/import": {
+      "post": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Drafts one price change that sets many products' prices on one list: the Ok rows of a\nchecked import (BD-45). Every line is checked again as on a product's page. It is a\ndraft: nothing changes until it is submitted and approved. Requires `pricing.manage`,\nan approved pricing setting and an `Idempotency-Key`.",
+        "operationId": "create_imported_price_change",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportedPriceChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceChangeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED naming each field (`branch_id`, `effective_from`, `reason`, `lines`, `lines[i].sku_id`, `lines[i].unit_code`, `lines[i].price`, `lines[i]`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/price-changes/{price_change_id}": {
       "get": {
         "tags": [
@@ -3867,6 +3941,147 @@
           },
           "422": {
             "description": "The main warehouse has no list of its own",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/price-lists/import/check": {
+      "post": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Reads a price list file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000\nrows) and checks every row: product code, list, level and unit, the number, no change,\nthe branch minimum and the margin flag. Nothing is stored; send the Ok rows to\n`POST /api/v1/price-changes/import`. Requires `pricing.manage`.",
+        "operationId": "check_price_import",
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "mombasa-prices.xlsx"
+          },
+          {
+            "name": "effective_from",
+            "in": "query",
+            "description": "`YYYY-MM-DD`; default today. Prices in force on it are what \"no change\" compares.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "product_code",
+            "in": "query",
+            "description": "The file's column for each field; leave out to match by name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branch_code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "price_level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "new_price",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "effective_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceImportCheckDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PRICING_SETTINGS_NOT_APPROVED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 10 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `file_name`, `file` (unreadable, empty, too many rows), `effective_from`, or `columns.<field>` when no column matches",
             "content": {
               "application/json": {
                 "schema": {
@@ -10040,6 +10255,68 @@
           "failed"
         ]
       },
+      "ImportedLineRequest": {
+        "type": "object",
+        "description": "One price of an imported request.",
+        "required": [
+          "sku_id",
+          "level",
+          "unit_code",
+          "price"
+        ],
+        "properties": {
+          "level": {
+            "$ref": "#/components/schemas/PriceLevelDto"
+          },
+          "price": {
+            "type": "string",
+            "description": "KES excluding VAT, at most 2 places; rounded by the approved setting.",
+            "example": "299.00"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit_code": {
+            "type": "string",
+            "example": "box"
+          }
+        }
+      },
+      "ImportedPriceChangeRequest": {
+        "type": "object",
+        "description": "A multi-product price change on one list: the Ok rows of a checked import.",
+        "required": [
+          "effective_from",
+          "reason",
+          "lines"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A branch's own list; leave out for the organization list."
+          },
+          "effective_from": {
+            "type": "string",
+            "example": "2027-01-01"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportedLineRequest"
+            },
+            "description": "1-5,000 prices, one per SKU, level and unit."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, 1-1000 characters."
+          }
+        }
+      },
       "IngredientDto": {
         "allOf": [
           {
@@ -11785,6 +12062,267 @@
         "enum": [
           "xlsx",
           "csv"
+        ]
+      },
+      "PriceImportCheckDto": {
+        "type": "object",
+        "description": "An import file as read and checked; nothing is stored.",
+        "required": [
+          "file_name",
+          "format",
+          "columns",
+          "effective_from",
+          "rows",
+          "counts"
+        ],
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceImportColumnDto"
+            }
+          },
+          "counts": {
+            "$ref": "#/components/schemas/PriceImportCountsDto"
+          },
+          "effective_from": {
+            "type": "string"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "description": "`xlsx` (any workbook) or `csv`."
+          },
+          "list": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceImportListDto",
+                "description": "Null when no row names a list this organization has."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceImportRowDto"
+            }
+          },
+          "settings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PricingValuesDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sheet": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PriceImportColumnDto": {
+        "type": "object",
+        "description": "A column of the file and the field it was matched to.",
+        "required": [
+          "file_column",
+          "sample"
+        ],
+        "properties": {
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`product_code`, `branch_code`, `price_level`, `new_price` or `effective_date`; null\nwhen the column is ignored (information, costs)."
+          },
+          "file_column": {
+            "type": "string"
+          },
+          "sample": {
+            "type": "string",
+            "description": "The first data row's value."
+          }
+        }
+      },
+      "PriceImportCountsDto": {
+        "type": "object",
+        "required": [
+          "ok",
+          "no_change",
+          "errors"
+        ],
+        "properties": {
+          "below_minimum": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Ok rows whose approval needs the below-minimum override; null without cost access.",
+            "minimum": 0
+          },
+          "errors": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "margin_flagged": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "no_change": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "ok": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "PriceImportListDto": {
+        "type": "object",
+        "description": "Which list an import file is for.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "branch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceSiteDto",
+                "description": "The branch; null for the organization list."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
+            "type": "string",
+            "description": "`ORG` or the branch's code."
+          }
+        }
+      },
+      "PriceImportRowDto": {
+        "type": "object",
+        "description": "One data row of the file as checked.",
+        "required": [
+          "row",
+          "product_code",
+          "price_level",
+          "new_price_text",
+          "result",
+          "notes"
+        ],
+        "properties": {
+          "current_price": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceSourceDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "figures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceFiguresDto",
+                "description": "The new price against the cost; null without `pricing.manage`/`pricing.approve`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "level": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceLevelDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "new_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Rounded by the pricing setting: what the request would set."
+          },
+          "new_price_text": {
+            "type": "string",
+            "description": "As typed."
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Why it is an error, or what to know about it."
+          },
+          "price_level": {
+            "type": "string"
+          },
+          "product_code": {
+            "type": "string"
+          },
+          "product_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/PriceImportRowResultDto"
+          },
+          "row": {
+            "type": "integer",
+            "description": "The row's number in the file (the header is row 1).",
+            "minimum": 0
+          },
+          "sku_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "unit_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PriceImportRowResultDto": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "no_change",
+          "error"
         ]
       },
       "PriceLevelDto": {

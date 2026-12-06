@@ -717,6 +717,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/price-changes/import": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Drafts one price change that sets many products' prices on one list: the Ok rows of a
+     *     checked import (BD-45). Every line is checked again as on a product's page. It is a
+     *     draft: nothing changes until it is submitted and approved. Requires `pricing.manage`,
+     *     an approved pricing setting and an `Idempotency-Key`.
+     */
+    post: operations["create_imported_price_change"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/price-changes/{price_change_id}": {
     parameters: {
       query?: never;
@@ -805,6 +827,28 @@ export interface paths {
     get: operations["export_price_list"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/price-lists/import/check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reads a price list file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000
+     *     rows) and checks every row: product code, list, level and unit, the number, no change,
+     *     the branch minimum and the margin flag. Nothing is stored; send the Ok rows to
+     *     `POST /api/v1/price-changes/import`. Requires `pricing.manage`.
+     */
+    post: operations["check_price_import"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2657,6 +2701,33 @@ export interface components {
      * @enum {string}
      */
     ImportStepStatusDto: "queued" | "done" | "failed";
+    /** @description One price of an imported request. */
+    ImportedLineRequest: {
+      level: components["schemas"]["PriceLevelDto"];
+      /**
+       * @description KES excluding VAT, at most 2 places; rounded by the approved setting.
+       * @example 299.00
+       */
+      price: string;
+      /** Format: uuid */
+      sku_id: string;
+      /** @example box */
+      unit_code: string;
+    };
+    /** @description A multi-product price change on one list: the Ok rows of a checked import. */
+    ImportedPriceChangeRequest: {
+      /**
+       * Format: uuid
+       * @description A branch's own list; leave out for the organization list.
+       */
+      branch_id?: string | null;
+      /** @example 2027-01-01 */
+      effective_from: string;
+      /** @description 1-5,000 prices, one per SKU, level and unit. */
+      lines: components["schemas"]["ImportedLineRequest"][];
+      /** @description Why, 1-1000 characters. */
+      reason: string;
+    };
     IngredientDto: components["schemas"]["ReviewStateDto"] & {
       /** Format: uuid */
       id: string;
@@ -3324,6 +3395,68 @@ export interface components {
      * @enum {string}
      */
     PriceFileFormatDto: "xlsx" | "csv";
+    /** @description An import file as read and checked; nothing is stored. */
+    PriceImportCheckDto: {
+      columns: components["schemas"]["PriceImportColumnDto"][];
+      counts: components["schemas"]["PriceImportCountsDto"];
+      effective_from: string;
+      file_name: string;
+      /** @description `xlsx` (any workbook) or `csv`. */
+      format: string;
+      list?: components["schemas"]["PriceImportListDto"] | null;
+      rows: components["schemas"]["PriceImportRowDto"][];
+      settings?: components["schemas"]["PricingValuesDto"] | null;
+      sheet?: string | null;
+    };
+    /** @description A column of the file and the field it was matched to. */
+    PriceImportColumnDto: {
+      /**
+       * @description `product_code`, `branch_code`, `price_level`, `new_price` or `effective_date`; null
+       *     when the column is ignored (information, costs).
+       */
+      field?: string | null;
+      file_column: string;
+      /** @description The first data row's value. */
+      sample: string;
+    };
+    PriceImportCountsDto: {
+      /** @description Ok rows whose approval needs the below-minimum override; null without cost access. */
+      below_minimum?: number | null;
+      errors: number;
+      margin_flagged?: number | null;
+      no_change: number;
+      ok: number;
+    };
+    /** @description Which list an import file is for. */
+    PriceImportListDto: {
+      branch?: components["schemas"]["PriceSiteDto"] | null;
+      /** @description `ORG` or the branch's code. */
+      code: string;
+    };
+    /** @description One data row of the file as checked. */
+    PriceImportRowDto: {
+      current_price?: string | null;
+      current_source?: components["schemas"]["PriceSourceDto"] | null;
+      figures?: components["schemas"]["PriceFiguresDto"] | null;
+      level?: components["schemas"]["PriceLevelDto"] | null;
+      /** @description Rounded by the pricing setting: what the request would set. */
+      new_price?: string | null;
+      /** @description As typed. */
+      new_price_text: string;
+      /** @description Why it is an error, or what to know about it. */
+      notes: string[];
+      price_level: string;
+      product_code: string;
+      product_label?: string | null;
+      result: components["schemas"]["PriceImportRowResultDto"];
+      /** @description The row's number in the file (the header is row 1). */
+      row: number;
+      /** Format: uuid */
+      sku_id?: string | null;
+      unit_code?: string | null;
+    };
+    /** @enum {string} */
+    PriceImportRowResultDto: "ok" | "no_change" | "error";
     /** @enum {string} */
     PriceLevelDto: "wholesale" | "retail";
     /** @description One new price. */
@@ -7350,6 +7483,57 @@ export interface operations {
       };
     };
   };
+  create_imported_price_change: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ImportedPriceChangeRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PriceChangeDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each field (`branch_id`, `effective_from`, `reason`, `lines`, `lines[i].sku_id`, `lines[i].unit_code`, `lines[i].price`, `lines[i]`) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   get_price_change: {
     parameters: {
       query?: never;
@@ -7613,6 +7797,78 @@ export interface operations {
         };
       };
       /** @description The main warehouse has no list of its own */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  check_price_import: {
+    parameters: {
+      query: {
+        /**
+         * @description The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.
+         * @example mombasa-prices.xlsx
+         */
+        file_name: string;
+        /** @description `YYYY-MM-DD`; default today. Prices in force on it are what "no change" compares. */
+        effective_from?: string;
+        /** @description The file's column for each field; leave out to match by name. */
+        product_code?: string;
+        branch_code?: string;
+        price_level?: string;
+        new_price?: string;
+        effective_date?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PriceImportCheckDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description PRICING_SETTINGS_NOT_APPROVED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 10 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `file_name`, `file` (unreadable, empty, too many rows), `effective_from`, or `columns.<field>` when no column matches */
       422: {
         headers: {
           [name: string]: unknown;

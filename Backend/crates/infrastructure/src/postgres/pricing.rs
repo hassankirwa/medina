@@ -524,6 +524,46 @@ impl PriceStore for PgDirectory {
         }))
     }
 
+    async fn skus_by_stock_code(
+        &self,
+        organization: OrganizationId,
+        codes: &[StockCode],
+    ) -> AppResult<Vec<PricedSku>> {
+        let codes: Vec<i64> = codes
+            .iter()
+            .map(|c| i64::try_from(c.sequence()).map_err(AppError::internal))
+            .collect::<AppResult<_>>()?;
+        sqlx::query(
+            "SELECT k.id, k.status::text AS status, k.stock_code, k.display_label, k.base_unit,
+                    k.product_id, p.display_label AS product_label
+             FROM skus k JOIN products p ON p.id = k.product_id
+             WHERE k.organization_id = $1 AND k.stock_code = ANY($2)
+             ORDER BY k.stock_code",
+        )
+        .bind(organization.as_uuid())
+        .bind(&codes)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(|row| {
+            let status: String = row.try_get("status").map_err(db)?;
+            let code: i64 = row.try_get("stock_code").map_err(db)?;
+            Ok(PricedSku {
+                id: SkuId::from_uuid(row.try_get("id").map_err(db)?),
+                status: stored(&status)?,
+                stock_code: u64::try_from(code)
+                    .map_err(AppError::internal)
+                    .and_then(|n| StockCode::from_sequence(n).map_err(AppError::internal))?,
+                display_label: row.try_get("display_label").map_err(db)?,
+                base_unit: row.try_get("base_unit").map_err(db)?,
+                product_id: ProductId::from_uuid(row.try_get("product_id").map_err(db)?),
+                product_label: row.try_get("product_label").map_err(db)?,
+            })
+        })
+        .collect()
+    }
+
     async fn sale_units(
         &self,
         organization: OrganizationId,

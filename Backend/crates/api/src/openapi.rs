@@ -54,6 +54,7 @@ impl Modify for BearerAuth {
         prices::sku_prices, prices::price_history, prices::list, prices::create, prices::get,
         prices::update, prices::step, prices::branch_prices, prices::price_list,
         prices::export_price_list, prices::price_import_template,
+        prices::check_price_import, prices::create_imported,
         suppliers::list, suppliers::create, suppliers::get, suppliers::update,
         suppliers::list_items, suppliers::create_item, suppliers::update_item,
         purchase_orders::list, purchase_orders::create, purchase_orders::get,

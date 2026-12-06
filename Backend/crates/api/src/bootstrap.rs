@@ -81,7 +81,14 @@ fn api_v1() -> Router<AppState> {
         .route("/price-lists", get(prices::price_list))
         .route("/price-lists/export", get(prices::export_price_list))
         .route("/price-lists/template", get(prices::price_import_template))
+        .route(
+            "/price-lists/import/check",
+            post(prices::check_price_import).layer(DefaultBodyLimit::max(
+                medina_application::price_import::MAX_IMPORT_BYTES,
+            )),
+        )
         .route("/price-changes", get(prices::list).post(prices::create))
+        .route("/price-changes/import", post(prices::create_imported))
         .route(
             "/price-changes/{price_change_id}",
             get(prices::get).patch(prices::update),

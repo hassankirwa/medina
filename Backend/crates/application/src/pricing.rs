@@ -21,7 +21,7 @@ use medina_domain::identity::Permission;
 use medina_domain::pricing::{self, MAX_LINES, PriceCheck, PriceLevel};
 use medina_domain::settings::{PricingSettings, ProposalAction, comment, optional_comment};
 use medina_domain::shared::amount::Decimal;
-use medina_domain::shared::ids::{BranchId, PriceChangeId, SkuId, SkuPriceId};
+use medina_domain::shared::ids::{BranchId, OrganizationId, PriceChangeId, SkuId, SkuPriceId};
 use time::Date;
 
 use crate::context::IdempotencyKey;
@@ -435,6 +435,43 @@ fn price_lines(
     out
 }
 
+/// The lines that set a price already in force on `effective_from` for their level and
+/// unit: approving them would change nothing and only repeat the history.
+fn unchanged<'a>(
+    in_force: &[SkuPrice],
+    lines: impl IntoIterator<Item = (usize, PriceLevel, &'a str, Decimal)>,
+) -> Vec<(usize, Decimal)> {
+    lines
+        .into_iter()
+        .filter(|(_, level, unit, price)| {
+            in_force
+                .iter()
+                .any(|p| p.level == *level && p.unit_code == *unit && p.price == *price)
+        })
+        .map(|(i, _, _, price)| (i, price))
+        .collect()
+}
+
+/// A field error per line that changes nothing (see [`unchanged`]).
+async fn refuse_unchanged<'a, S: PriceStore>(
+    store: &S,
+    org: OrganizationId,
+    sku: SkuId,
+    effective_from: Date,
+    lines: impl IntoIterator<Item = (usize, PriceLevel, &'a str, Decimal)>,
+    errors: &mut Vec<FieldError>,
+) -> AppResult<()> {
+    let (in_force, _) = store.prices(org, sku, effective_from).await?;
+    for (i, price) in unchanged(&in_force, lines) {
+        push(
+            errors,
+            format!("lines[{i}].price"),
+            format!("{price} is already the price from {effective_from}; leave this line out"),
+        );
+    }
+    Ok(())
+}
+
 /// An approved SKU only: a draft or inactive SKU takes no prices.
 fn require_priceable(sku: &PricedSku) -> AppResult<()> {
     if sku.status == CatalogueStatus::Approved {
@@ -472,6 +509,18 @@ where
         .map_err(|e| push(&mut errors, e.field, e.message))
         .ok();
     let lines = price_lines(&input.lines, &units, &settings, &mut errors);
+    if let Some(day) = effective_from {
+        let keyed = lines.iter().enumerate();
+        refuse_unchanged(
+            store,
+            org,
+            sku.id,
+            day,
+            keyed.map(|(i, l)| (i, l.level, l.unit_code.as_str(), l.price)),
+            &mut errors,
+        )
+        .await?;
+    }
     let (Some(effective_from), Some(reason), true) = (effective_from, reason, errors.is_empty())
     else {
         return Err(AppError::Validation(errors));
@@ -527,6 +576,21 @@ where
         }
         None => None,
     };
+    if errors.is_empty() && (effective_from.is_some() || lines.is_some()) {
+        let day = effective_from.unwrap_or(before.effective_from);
+        match &lines {
+            Some(new) => {
+                let keyed = new.iter().enumerate();
+                let keyed = keyed.map(|(i, l)| (i, l.level, l.unit_code.as_str(), l.price));
+                refuse_unchanged(store, org, before.sku_id, day, keyed, &mut errors).await?;
+            }
+            None => {
+                let keyed = before.lines.iter().enumerate();
+                let keyed = keyed.map(|(i, l)| (i, l.level, l.unit_code.as_str(), l.price));
+                refuse_unchanged(store, org, before.sku_id, day, keyed, &mut errors).await?;
+            }
+        }
+    }
     if !errors.is_empty() {
         return Err(AppError::Validation(errors));
     }
@@ -572,7 +636,7 @@ where
         Permission::PricingManage
     })?;
     let org = principal.organization_id();
-    store
+    let current = store
         .get_change(org, id)
         .await?
         .ok_or(AppError::NotFound("price change"))?;
@@ -590,6 +654,30 @@ where
     if action == ProposalAction::Approve {
         // Checked again under lock by the store; this gives the clear error first.
         effective_pricing(store, org).await?;
+    }
+    if matches!(action, ProposalAction::Submit | ProposalAction::Approve) {
+        // Another change may have been approved since this one was drafted.
+        let (in_force, _) = store
+            .prices(org, current.sku_id, current.effective_from)
+            .await?;
+        let keyed = current.lines.iter().enumerate();
+        let same = unchanged(
+            &in_force,
+            keyed.map(|(i, l)| (i, l.level, l.unit_code.as_str(), l.price)),
+        );
+        if !same.is_empty() {
+            return Err(AppError::InvalidState(format!(
+                "price change {} sets {} of its prices to what is already in force from {}; {}",
+                current.number,
+                same.len(),
+                current.effective_from,
+                if action == ProposalAction::Approve {
+                    "reject it"
+                } else {
+                    "edit or withdraw it"
+                },
+            )));
+        }
     }
     let change = store
         .step_change(
@@ -663,5 +751,39 @@ mod tests {
         let mut errors = Vec::new();
         price_lines(&[], &units, &settings(), &mut errors);
         assert_eq!(errors[0].field, "lines");
+    }
+
+    fn in_force(level: PriceLevel, unit: &str, price: i64) -> SkuPrice {
+        SkuPrice {
+            id: SkuPriceId::new(),
+            level,
+            unit_code: unit.into(),
+            base_quantity: 10,
+            price: Decimal::from(price),
+            effective_from: Date::from_calendar_date(2026, time::Month::December, 1).expect("date"),
+            price_change_id: PriceChangeId::new(),
+            price_change_number: 1,
+            approved_by: medina_domain::shared::ids::UserId::new(),
+            approved_at: time::OffsetDateTime::UNIX_EPOCH,
+        }
+    }
+
+    #[test]
+    fn only_a_line_repeating_the_price_in_force_is_unchanged() {
+        let now = [
+            in_force(PriceLevel::Wholesale, "strip", 135),
+            in_force(PriceLevel::Retail, "strip", 165),
+        ];
+        let lines = [
+            (0, PriceLevel::Wholesale, "strip", Decimal::from(135)), // same
+            (1, PriceLevel::Retail, "strip", Decimal::from(170)),    // a real change
+            (2, PriceLevel::Retail, "box", Decimal::from(165)),      // other unit
+            (3, PriceLevel::Wholesale, "box", Decimal::from(135)),   // no price yet
+        ];
+        assert_eq!(unchanged(&now, lines), vec![(0, Decimal::from(135))]);
+        assert!(
+            unchanged(&[], lines).is_empty(),
+            "nothing in force: all new"
+        );
     }
 }

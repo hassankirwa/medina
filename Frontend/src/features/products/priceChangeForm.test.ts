@@ -67,6 +67,18 @@ describe("price change form", () => {
     ).toEqual({ lines: "Enter at least one new price." });
   });
 
+  it("refuses a price that is already in force from today, not from a later date", () => {
+    const form = {
+      prices: { "wholesale:box": "320", "retail:strip": "42" },
+      reason: "Cost up",
+      effective_from: "2026-12-06",
+    };
+    expect(validate(form, rows, "2026-12-06")).toEqual({
+      "wholesale:box": "Same as the price now. Leave it blank.",
+    });
+    expect(validate({ ...form, effective_from: "2027-01-01" }, rows, "2026-12-06")).toEqual({});
+  });
+
   it("sends only typed prices and maps the API's line errors back to rows", () => {
     const form = {
       prices: { "retail:strip": " 42 ", "wholesale:box": "336" },

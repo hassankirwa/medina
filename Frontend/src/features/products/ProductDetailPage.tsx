@@ -195,9 +195,12 @@ function Detail({ product: p, tab }: { product: Product; tab?: DetailTab }) {
           aria-label="Product information"
           className="flex min-w-0 flex-[1_1_20rem] flex-col gap-5"
         >
-          <Panel title="Pricing" action={<ChangePrice product={p} skus={approved} compact />}>
-            <PricingPanelBody productId={p.id} skus={approved} />
-          </Panel>
+          {/* The Pricing tab shows all of this in full, so the summary steps aside there. */}
+          {tab !== "pricing" && (
+            <Panel title="Pricing" action={<ChangePrice product={p} skus={approved} compact />}>
+              <PricingPanelBody productId={p.id} skus={approved} />
+            </Panel>
+          )}
           <Panel title="Customer price agreements">
             <PhasePlaceholder
               title="Arrives with the customers module"

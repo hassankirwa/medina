@@ -393,6 +393,48 @@ pub async fn price_list<S>(
 where
     S: PriceStore + SettingsStore + OrganizationStore,
 {
+    let limit = page_limit(q.limit)?;
+    let offset = q.offset.unwrap_or(0) as usize;
+    let mut all = price_list_rows(store, principal, q).await?;
+    let total = all.rows.len();
+    let page: Vec<PriceListRow> = all
+        .rows
+        .drain(..)
+        .skip(offset)
+        .take(limit as usize)
+        .collect();
+    let end = offset + page.len();
+    Ok(PriceListPage {
+        level: all.level,
+        day: all.day,
+        sites: all.sites,
+        settings: all.settings,
+        rows: page,
+        total,
+        next_offset: (end < total).then(|| u32::try_from(end).unwrap_or(u32::MAX)),
+        counts: all.counts,
+    })
+}
+
+/// Every row of the price lists screen that matches `q`, unpaged (`offset` and `limit` are
+/// ignored): the screen pages them, an export writes them all.
+pub(crate) struct PriceListRows {
+    pub level: PriceLevel,
+    pub day: Date,
+    pub sites: Vec<Branch>,
+    pub settings: Option<(SettingProposal, PricingSettings)>,
+    pub rows: Vec<PriceListRow>,
+    pub counts: PriceListCounts,
+}
+
+pub(crate) async fn price_list_rows<S>(
+    store: &S,
+    principal: &Principal,
+    q: &PriceListQuery,
+) -> AppResult<PriceListRows>
+where
+    S: PriceStore + SettingsStore + OrganizationStore,
+{
     require_prices(store, principal, q.branch).await?;
     let cost_access = can_read_cost(principal);
     if !cost_access && (q.below_minimum || q.margin_flagged) {
@@ -400,8 +442,6 @@ where
             "filtering by cost needs pricing.manage or pricing.approve".into(),
         ));
     }
-    let limit = page_limit(q.limit)?;
-    let offset = q.offset.unwrap_or(0) as usize;
     let org = principal.organization_id();
     let level = q.level.unwrap_or(PriceLevel::Wholesale);
     let readable = sites(store, principal).await?;
@@ -492,17 +532,12 @@ where
             && (!q.below_minimum || r.check.is_some_and(|c| c.needs_override()))
             && (!q.margin_flagged || r.check.is_some_and(|c| c.margin_flagged == Some(true)))
     });
-    let total = rows.len();
-    let page: Vec<PriceListRow> = rows.into_iter().skip(offset).take(limit as usize).collect();
-    let end = offset + page.len();
-    Ok(PriceListPage {
+    Ok(PriceListRows {
         level,
         day,
         sites: readable,
         settings,
-        rows: page,
-        total,
-        next_offset: (end < total).then(|| u32::try_from(end).unwrap_or(u32::MAX)),
+        rows,
         counts,
     })
 }

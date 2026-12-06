@@ -3793,6 +3793,147 @@
         ]
       }
     },
+    "/api/v1/price-lists/export": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "One price list as a file to edit and import back (BD-45): `product_code`, `branch_code`,\n`price_level` and today's price per row, with `new_price` and `effective_date` left\nblank; cost columns for `pricing.manage` or `pricing.approve` only. Requires\n`pricing.manage`, `pricing.approve`, or `pricing.quote` at the branch.",
+        "operationId": "export_price_list",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "A branch: what it sells at, its own prices else the organization's. Leave out for\nthe organization list (cost readers only).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "description": "One level; default both.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PriceLevelDto"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Default `xlsx`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PriceFileFormatDto"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file (.xlsx or .csv)",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Branch not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The main warehouse has no list of its own",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/price-lists/template": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "A blank import file: the columns an import reads and one example row. Requires\n`pricing.manage`, `pricing.approve` or `pricing.quote`.",
+        "operationId": "price_import_template",
+        "parameters": [
+          {
+            "name": "format",
+            "in": "query",
+            "description": "Default `xlsx`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PriceFileFormatDto"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file (.xlsx or .csv)",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/product-categories": {
       "get": {
         "tags": [
@@ -11569,6 +11710,14 @@
             "example": "248.000000"
           }
         }
+      },
+      "PriceFileFormatDto": {
+        "type": "string",
+        "description": "The file format of a price list export.",
+        "enum": [
+          "xlsx",
+          "csv"
+        ]
       },
       "PriceLevelDto": {
         "type": "string",

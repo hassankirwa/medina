@@ -53,6 +53,7 @@ impl Modify for BearerAuth {
         pricing::update_proposal, pricing::step, pricing::sku_cost, pricing::sku_cost_history,
         prices::sku_prices, prices::price_history, prices::list, prices::create, prices::get,
         prices::update, prices::step, prices::branch_prices, prices::price_list,
+        prices::export_price_list, prices::price_import_template,
         suppliers::list, suppliers::create, suppliers::get, suppliers::update,
         suppliers::list_items, suppliers::create_item, suppliers::update_item,
         purchase_orders::list, purchase_orders::create, purchase_orders::get,
@@ -67,6 +68,7 @@ impl Modify for BearerAuth {
         crate::dto::products::ExpiryWindowDto, crate::dto::products::ProductStockStatusDto,
         crate::dto::products::ScheduleDto, crate::dto::pricing::ProposalStepPath,
         crate::dto::prices::PriceLevelDto, crate::dto::pricing::ProposalStatusDto,
+        crate::routes::prices::PriceFileFormatDto,
     )),
     modifiers(&BearerAuth),
     tags(

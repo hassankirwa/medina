@@ -789,6 +789,48 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/price-lists/export": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One price list as a file to edit and import back (BD-45): `product_code`, `branch_code`,
+     *     `price_level` and today's price per row, with `new_price` and `effective_date` left
+     *     blank; cost columns for `pricing.manage` or `pricing.approve` only. Requires
+     *     `pricing.manage`, `pricing.approve`, or `pricing.quote` at the branch.
+     */
+    get: operations["export_price_list"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/price-lists/template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A blank import file: the columns an import reads and one example row. Requires
+     *     `pricing.manage`, `pricing.approve` or `pricing.quote`.
+     */
+    get: operations["price_import_template"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/product-categories": {
     parameters: {
       query?: never;
@@ -3255,6 +3297,11 @@ export interface components {
        */
       unit_cost?: string | null;
     };
+    /**
+     * @description The file format of a price list export.
+     * @enum {string}
+     */
+    PriceFileFormatDto: "xlsx" | "csv";
     /** @enum {string} */
     PriceLevelDto: "wholesale" | "retail";
     /** @description One new price. */
@@ -7489,6 +7536,93 @@ export interface operations {
         };
       };
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  export_price_list: {
+    parameters: {
+      query?: {
+        /**
+         * @description A branch: what it sells at, its own prices else the organization's. Leave out for
+         *     the organization list (cost readers only).
+         */
+        branch_id?: string;
+        /** @description One level; default both. */
+        level?: components["schemas"]["PriceLevelDto"];
+        /** @description Default `xlsx`. */
+        format?: components["schemas"]["PriceFileFormatDto"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file (.xlsx or .csv) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Branch not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description The main warehouse has no list of its own */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  price_import_template: {
+    parameters: {
+      query?: {
+        /** @description Default `xlsx`. */
+        format?: components["schemas"]["PriceFileFormatDto"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file (.xlsx or .csv) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": number[];
+        };
+      };
+      403: {
         headers: {
           [name: string]: unknown;
         };

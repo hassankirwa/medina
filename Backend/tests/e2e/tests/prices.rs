@@ -1158,3 +1158,88 @@ async fn a_branch_has_its_own_price_and_the_main_warehouse_has_none(pool: PgPool
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+/// A file download: status, the header value and the body as text (CSV) or bytes.
+async fn download(s: &Shop, user: &TestUser, path: &str) -> (StatusCode, String, Vec<u8>) {
+    let (status, headers, bytes) = Call::get(path).token(&user.token).send_raw(&s.w.app).await;
+    let disposition = headers
+        .get("content-disposition")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    (status, disposition, bytes)
+}
+
+fn csv_rows(bytes: &[u8]) -> Vec<Vec<String>> {
+    String::from_utf8(bytes.to_vec())
+        .expect("utf-8")
+        .lines()
+        .map(|l| l.split(',').map(String::from).collect())
+        .collect()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_price_list_exports_for_editing_with_cost_for_finance_only(pool: PgPool) {
+    let s = Shop::new(pool.clone()).await;
+    let today = s.latest_today().await;
+    s.approve_settings().await;
+    s.set_cost("2.48").await;
+    s.approved(
+        &today,
+        json!([{"level": "wholesale", "unit_code": "box", "price": "320"}]),
+    )
+    .await;
+
+    // Finance: the organization list, as CSV, with the read-only cost columns.
+    let (status, disposition, bytes) = download(
+        &s,
+        &s.finance,
+        "/api/v1/price-lists/export?format=csv&level=wholesale",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(disposition.contains("prices-org-"), "{disposition}");
+    let rows = csv_rows(&bytes);
+    assert_eq!(
+        rows[0][..5],
+        [
+            "product_code",
+            "branch_code",
+            "price_level",
+            "new_price",
+            "effective_date"
+        ]
+    );
+    assert!(rows[0].contains(&"minimum_price".to_string()));
+    let box_row = &rows[1];
+    assert_eq!(box_row[1..4], ["ORG", "WHOLESALE_BOX", ""]);
+    let at = |name: &str| rows[0].iter().position(|c| c == name).expect(name);
+    assert_eq!(box_row[at("current_price")], "320.00");
+    // The organization list is checked against the branch minimum (BD-44).
+    assert_eq!(box_row[at("cost")], "248.00");
+    assert_eq!(box_row[at("minimum_price")], "278.26");
+
+    // The agent quotes at BR-A: BR-A's prices (the organization's here), no cost.
+    let path = format!(
+        "/api/v1/price-lists/export?format=csv&branch_id={}",
+        s.w.br_a.id
+    );
+    let (status, disposition, bytes) = download(&s, &s.agent, &path).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(disposition.contains("prices-br-a-"), "{disposition}");
+    let rows = csv_rows(&bytes);
+    assert!(!rows[0].contains(&"cost".to_string()));
+    assert_eq!(rows[1][1], "BR-A");
+    // Never the organization list for a quoter, nor a list for the main warehouse.
+    let (status, ..) = download(&s, &s.agent, "/api/v1/price-lists/export").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let path = format!("/api/v1/price-lists/export?branch_id={}", s.w.main.id);
+    let (status, ..) = download(&s, &s.finance, &path).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // The blank template, as Excel.
+    let (status, disposition, bytes) = download(&s, &s.agent, "/api/v1/price-lists/template").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(disposition.contains("price-import-template.xlsx"));
+    assert_eq!(&bytes[..2], b"PK", "an xlsx file is a zip");
+}

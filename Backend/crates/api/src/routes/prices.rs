@@ -2,11 +2,13 @@
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::IntoResponse;
 use medina_application::identity::Principal;
 use medina_application::names;
 use medina_application::ports::pricing::PriceChangeFilter;
 use medina_application::ports::store::OrganizationStore;
+use medina_application::price_import::{self, ExportFile, ExportList, FileFormat};
 use medina_application::pricing::{
     self, PriceChangeInput, PriceChangePatch as Patch, PriceChangeView, PriceLineInput,
     PriceListQuery as ListQuery,
@@ -485,4 +487,106 @@ pub async fn price_list(
     .await
     .map_err(|e| ctx.err(e))?;
     Ok(Json(page.into()))
+}
+
+/// The file format of a price list export.
+#[derive(Debug, Clone, Copy, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PriceFileFormatDto {
+    Xlsx,
+    Csv,
+}
+
+impl From<PriceFileFormatDto> for FileFormat {
+    fn from(f: PriceFileFormatDto) -> Self {
+        match f {
+            PriceFileFormatDto::Xlsx => Self::Xlsx,
+            PriceFileFormatDto::Csv => Self::Csv,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PriceExportQuery {
+    /// A branch: what it sells at, its own prices else the organization's. Leave out for
+    /// the organization list (cost readers only).
+    pub branch_id: Option<Uuid>,
+    /// One level; default both.
+    pub level: Option<PriceLevelDto>,
+    /// Default `xlsx`.
+    pub format: Option<PriceFileFormatDto>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PriceTemplateQuery {
+    /// Default `xlsx`.
+    pub format: Option<PriceFileFormatDto>,
+}
+
+fn download(file: ExportFile) -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, file.format.content_type().to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{}\"", file.file_name),
+            ),
+        ],
+        file.bytes,
+    )
+}
+
+/// One price list as a file to edit and import back (BD-45): `product_code`, `branch_code`,
+/// `price_level` and today's price per row, with `new_price` and `effective_date` left
+/// blank; cost columns for `pricing.manage` or `pricing.approve` only. Requires
+/// `pricing.manage`, `pricing.approve`, or `pricing.quote` at the branch.
+#[utoipa::path(get, path = "/api/v1/price-lists/export", operation_id = "export_price_list", tag = "pricing", security(("bearer" = [])),
+    params(PriceExportQuery),
+    responses(
+        (status = 200, description = "The file (.xlsx or .csv)", content_type = "application/octet-stream", body = Vec<u8>),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody, description = "Branch not found"),
+        (status = 422, body = ErrorBody, description = "The main warehouse has no list of its own"),
+    ))]
+pub async fn export_price_list(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<PriceExportQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let list = q.branch_id.map_or(ExportList::Organization, |b| {
+        ExportList::Branch(BranchId::from_uuid(b))
+    });
+    let levels: Vec<medina_domain::pricing::PriceLevel> =
+        q.level.map(Into::into).into_iter().collect();
+    let file = price_import::export(
+        &state.directory,
+        &p,
+        list,
+        &levels,
+        q.format.map_or(FileFormat::Xlsx, Into::into),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(download(file))
+}
+
+/// A blank import file: the columns an import reads and one example row. Requires
+/// `pricing.manage`, `pricing.approve` or `pricing.quote`.
+#[utoipa::path(get, path = "/api/v1/price-lists/template", operation_id = "price_import_template", tag = "pricing", security(("bearer" = [])),
+    params(PriceTemplateQuery),
+    responses(
+        (status = 200, description = "The file (.xlsx or .csv)", content_type = "application/octet-stream", body = Vec<u8>),
+        (status = 403, body = ErrorBody),
+    ))]
+pub async fn price_import_template(
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<PriceTemplateQuery>,
+) -> Result<impl IntoResponse, ApiError> {
+    let file = price_import::template(&p, q.format.map_or(FileFormat::Xlsx, Into::into))
+        .map_err(|e| ctx.err(e))?;
+    Ok(download(file))
 }

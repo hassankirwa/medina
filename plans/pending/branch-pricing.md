@@ -128,7 +128,19 @@ back creates a draft request with only the valid changed rows; nothing goes live
 - Test seams: application test that reads its own export back
 - Blocked by: Phase 1
 
-#### Step 2.2: Import: upload, match columns, check rows, create draft (Size: M)
+#### Step 2.2a: Multi-product price change requests (Size: M)
+- Acceptance criteria: a request's lines each carry their SKU; one request may change many
+  products on one list and date (up to 5,000 lines). Approval checks and publishes every line
+  in one step under the same maker-checker and override rules. One-product requests from the
+  product page work as before.
+- Verification command: `./scripts/check.sh`
+- Files likely touched: new migration (lines gain `sku_id`, backfilled; unique per SKU, level
+  and unit; `price_changes.sku_id` null for a multi-product request), `crates/application/src/pricing.rs`,
+  `ports/pricing.rs`, `infrastructure/src/postgres/pricing.rs`, `api/src/dto/prices.rs`
+- Test seams: `crates/cli/src/branch_pricing_tests.rs` (database), e2e `tests/e2e/tests/prices.rs`
+- Blocked by: Phase 1
+
+#### Step 2.2b: Import: upload, match columns, check rows, create draft (Size: M)
 - Acceptance criteria: up to 5,000 rows. Columns are matched to `product_code`, `branch_code`,
   `price_level`, `new_price`, `effective_date`. Each row is checked: unknown code, bad number
   (`3,40`), no change, below minimum, flagged. A downloadable error report. Valid rows become
@@ -137,11 +149,12 @@ back creates a draft request with only the valid changed rows; nothing goes live
 - Files likely touched: `crates/application/src/price_import.rs`,
   `crates/api/src/routes/prices.rs`, `crates/api/src/dto/prices.rs`
 - Test seams: application tests on fixture files (one per error kind)
-- Blocked by: 2.1
+- Blocked by: 2.1, 2.2a
 
 #### Step 2.3: Web: import and export screen (B2) (Size: M)
 - Acceptance criteria: four steps (export or template, upload and match, check rows, create
-  request); "leave out errors and no-change rows"; a link to the created draft.
+  request); "leave out errors and no-change rows"; a link to the created draft. The request
+  page shows a multi-product request's lines grouped by product.
 - Verification command: `npm run check` and mock-mode e2e
 - Files likely touched: `PriceImportPage.tsx` (new), `lazy.tsx`, routes, `src/mocks/pricing.ts`
 - Test seams: component tests; mock-mode e2e
@@ -219,6 +232,8 @@ Checkpoint: PR 3 (backend 3.1–3.3) and PR 4 (web 3.4), or one PR if review siz
 | Direct supplier receipts at a branch | Enter the branch average at landed cost, without the 2% | Assumption: the 2% is charged only on supply from MAIN |
 | Org-list minimum with per-branch costs | The highest branch minimum across branches inheriting the price | Follows from Q2 and rule 4 |
 | Excel library (Q3) | Add `calamine` (read) and `rust_xlsxwriter` (write), latest versions at install time | User, 2026-12-06 |
+| Import creates (Q5) | One multi-product draft request per import, a line per product, level and unit, approved in one step | User, 2026-12-06; matches B2 ("Create price change request · N lines"); one approval per sheet instead of one per product |
+| Import scope (Q6) | One price list per file: every row's `branch_code` must match the first row's, other rows are errors | User, 2026-12-06; a request still belongs to exactly one list |
 | Starting branch (Q4) | `branch-pricing` stacked on `pricing-followups` (PR #13); rebase onto main after #13 merges | User, 2026-12-06 |
 
 ## Not yet specified
@@ -243,5 +258,5 @@ Checkpoint: PR 3 (backend 3.1–3.3) and PR 4 (web 3.4), or one PR if review siz
 | --- | --- |
 | 0 Ground work | done (BD-44, BD-45, ADR 0014, designs copied in) |
 | 1 Branch prices | done: backend (6e22e56) and web app; gates `./scripts/check.sh`, `npm run check`, mock e2e green. Added during build: `sites` and `product_id` on `GET /price-lists` (finance may not see every branch through the branch listing; rows link to the product) |
-| 2 Import/export | not started |
+| 2 Import/export | in progress on `price-import` (from main after #13 and #14 merged) |
 | 3 Transfers | not started |

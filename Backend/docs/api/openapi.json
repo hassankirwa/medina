@@ -11296,7 +11296,10 @@
           "issue",
           "bucket_move",
           "adjustment",
-          "reversal"
+          "reversal",
+          "transfer_dispatch",
+          "transit_release",
+          "transfer_receipt"
         ]
       },
       "PostingPage": {

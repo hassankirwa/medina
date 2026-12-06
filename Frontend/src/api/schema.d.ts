@@ -3120,7 +3120,15 @@ export interface components {
      * @description What a posting did.
      * @enum {string}
      */
-    PostingKindDto: "receipt" | "issue" | "bucket_move" | "adjustment" | "reversal";
+    PostingKindDto:
+      | "receipt"
+      | "issue"
+      | "bucket_move"
+      | "adjustment"
+      | "reversal"
+      | "transfer_dispatch"
+      | "transit_release"
+      | "transfer_receipt";
     PostingPage: {
       /** @description Newest first. */
       items: components["schemas"]["PostingSummaryDto"][];

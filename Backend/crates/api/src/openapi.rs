@@ -6,8 +6,8 @@ use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
 use crate::routes::{
-    audit, branches, catalogue, goods_receipts, health, imports, me, products, purchase_orders,
-    search, stock, suppliers, users,
+    audit, branches, catalogue, goods_receipts, health, imports, me, prices, pricing, products,
+    purchase_orders, search, stock, suppliers, users,
 };
 
 struct BearerAuth;
@@ -49,6 +49,10 @@ impl Modify for BearerAuth {
         products::overview, products::get_profile, products::update_profile,
         products::sku_stock, products::set_rule, products::remove_rule, products::movements,
         products::batches,
+        pricing::get_settings, pricing::history, pricing::propose, pricing::get_proposal,
+        pricing::update_proposal, pricing::step, pricing::sku_cost, pricing::sku_cost_history,
+        prices::sku_prices, prices::price_history, prices::list, prices::create, prices::get,
+        prices::update, prices::step,
         suppliers::list, suppliers::create, suppliers::get, suppliers::update,
         suppliers::list_items, suppliers::create_item, suppliers::update_item,
         purchase_orders::list, purchase_orders::create, purchase_orders::get,
@@ -61,7 +65,8 @@ impl Modify for BearerAuth {
         ErrorBody, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
         imports::MappingStep, crate::dto::purchase_orders::OrderStepPath,
         crate::dto::products::ExpiryWindowDto, crate::dto::products::ProductStockStatusDto,
-        crate::dto::products::ScheduleDto,
+        crate::dto::products::ScheduleDto, crate::dto::pricing::ProposalStepPath,
+        crate::dto::prices::PriceLevelDto, crate::dto::pricing::ProposalStatusDto,
     )),
     modifiers(&BearerAuth),
     tags(
@@ -74,7 +79,8 @@ impl Modify for BearerAuth {
         (name = "imports", description = "Import files: staging, dosage-form mappings, parsing, drafting and batch review"),
         (name = "procurement", description = "Suppliers and what each sells; purchase orders approved by a second person; goods receipts into quarantine, released or held by a verifier"),
         (name = "stock", description = "Stock ledger: balances, postings and reconciliation per site; reasoned adjustments and reversals"),
-        (name = "products", description = "Products module (phase 1): categories and product profiles, the catalogue with stock and its overview, reorder rules per SKU and branch, batches with expiry, a SKU's stock by branch and movements. Prices arrive with pricing (phase 2)"),
+        (name = "products", description = "Products module (phase 1): categories and product profiles, the catalogue with stock and its overview, reorder rules per SKU and branch, batches with expiry, a SKU's stock by branch and movements. With pricing access, list items carry the wholesale price of each SKU's default unit and, for cost readers, its margin; the overview and batches carry value at weighted-average cost"),
+        (name = "pricing", description = "Pricing (phase 2): the governed pricing setting, proposed by finance and approved by a second person (ADR 0007, BD-04, BD-42), each SKU's moving weighted-average landed cost with its history (BD-07), and selling prices per SKU, level and sale unit, effective-dated, changed only by a price change request approved by a second person (BD-42)"),
     )
 )]
 pub struct ApiDoc;

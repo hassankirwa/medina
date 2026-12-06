@@ -11,12 +11,13 @@ use medina_application::ports::products::{
     BatchFilter, BatchKey, BatchStock, BranchStock, BucketQuantities, CategoryRef, ExpiryWindow,
     Movement, MovementLine, ProductCategory, ProductFilter, ProductPage, ProductProfile,
     ProductRow, ProductStockStatus, ProductStore, ProductsOverview, ProfileValues, ReadScope,
-    ReorderRule, SkuSummary, StockOverview,
+    ReorderRule, SkuSummary, StockOverview, StockValue, UnitPrice,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::catalogue::lifecycle::CatalogueStatus;
 use medina_domain::catalogue::naming::StockCode;
 use medina_domain::inventory::{ReorderLevels, StockStatus};
+use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{
     BatchId, BranchId, LocationId, OrganizationId, PostingId, ProductCategoryId, ProductId, SkuId,
     UserId,
@@ -44,6 +45,13 @@ where
 {
     text.parse()
         .map_err(|e: T::Err| AppError::internal(format!("stored value '{text}' is invalid: {e}")))
+}
+
+fn opt_decimal(row: &PgRow, column: &str) -> AppResult<Option<Decimal>> {
+    let text: Option<String> = row.try_get(column).map_err(db)?;
+    text.as_deref()
+        .map(|t| Decimal::from_str_exact(t).map_err(AppError::internal))
+        .transpose()
 }
 
 fn stock_code(code: i64) -> AppResult<StockCode> {
@@ -240,7 +248,7 @@ product_stock AS (
     GROUP BY p.id
 ),
 batch_days AS (
-    SELECT s.batch_id, k.product_id, s.bucket,
+    SELECT s.batch_id, k.product_id, s.bucket, s.sku_id, s.quantity,
            b.expires_on - (now() AT TIME ZONE br.timezone)::date AS days_left
     FROM stock_balances s
     JOIN batches b ON b.id = s.batch_id
@@ -313,12 +321,28 @@ ORDER BY f.display_label, f.id
 LIMIT $11
 "#;
 
-/// The approved SKUs of the page's products with their stock. $4 product ids.
+/// The approved SKUs of the page's products with their stock, weighted-average cost and the
+/// wholesale price in force on $5 in the smallest priced sale unit (none when $5 is null).
+/// $4 product ids.
 const PAGE_SKUS: &str = r#"
 SELECT k.product_id, k.id, k.stock_code, k.display_label, k.base_unit, k.presentation,
-       ss.usable, ss.on_hand, ss.below
+       ss.usable, ss.on_hand, ss.below, c.average_cost::text AS average_cost,
+       w.unit_code AS w_unit, w.base_quantity AS w_base, w.price::text AS w_price,
+       w.effective_from AS w_from
 FROM skus k
 JOIN sku_stock ss ON ss.sku_id = k.id
+LEFT JOIN sku_costs c ON c.organization_id = k.organization_id AND c.sku_id = k.id
+LEFT JOIN LATERAL (
+    SELECT p.unit_code, p.base_quantity, p.price, p.effective_from
+    FROM sku_prices p
+    JOIN price_lists l ON l.id = p.price_list_id AND l.kind = 'organization'
+    JOIN sku_uoms u ON u.organization_id = p.organization_id AND u.sku_id = p.sku_id
+                   AND u.unit_code = p.unit_code AND u.status = 'approved' AND u.can_sell
+    WHERE p.organization_id = $1 AND p.sku_id = k.id AND p.level = 'wholesale'
+      AND $5::date IS NOT NULL AND p.effective_from <= $5::date
+    ORDER BY p.base_quantity, p.unit_code, p.effective_from DESC, p.approved_at DESC, p.id DESC
+    LIMIT 1
+) w ON true
 WHERE k.organization_id = $1 AND k.product_id = ANY($4) AND k.status = 'approved'
 ORDER BY k.stock_code
 "#;
@@ -349,7 +373,21 @@ SELECT
     (SELECT count(DISTINCT batch_id) FROM batch_days WHERE days_left BETWEEN 31 AND 90)
         AS expiring_in_31_to_90_days,
     (SELECT count(DISTINCT batch_id) FROM batch_days WHERE bucket = 'quarantine')
-        AS quarantine_batches
+        AS quarantine_batches,
+    (SELECT COALESCE(sum(x.on_hand * c.average_cost), 0) FROM sku_branch x
+       JOIN sku_costs c ON c.organization_id = $1 AND c.sku_id = x.sku_id)::text AS stock_value,
+    (SELECT count(DISTINCT x.sku_id) FROM sku_branch x
+       LEFT JOIN sku_costs c ON c.organization_id = $1 AND c.sku_id = x.sku_id
+      WHERE c.average_cost IS NULL) AS skus_without_cost,
+    (SELECT COALESCE(sum(bd.quantity * c.average_cost), 0) FROM batch_days bd
+       JOIN sku_costs c ON c.organization_id = $1 AND c.sku_id = bd.sku_id
+      WHERE bd.days_left <= 0)::text AS expired_value,
+    (SELECT COALESCE(sum(bd.quantity * c.average_cost), 0) FROM batch_days bd
+       JOIN sku_costs c ON c.organization_id = $1 AND c.sku_id = bd.sku_id
+      WHERE bd.days_left BETWEEN 1 AND 30)::text AS expiring_within_30_days_value,
+    (SELECT COALESCE(sum(bd.quantity * c.average_cost), 0) FROM batch_days bd
+       JOIN sku_costs c ON c.organization_id = $1 AND c.sku_id = bd.sku_id
+      WHERE bd.days_left BETWEEN 31 AND 90)::text AS expiring_in_31_to_90_days_value
 "#;
 
 fn quantities(row: &PgRow) -> AppResult<BucketQuantities> {
@@ -839,6 +877,7 @@ impl ProductStore for PgDirectory {
             .bind(&stock)
             .bind(&batches)
             .bind(&ids)
+            .bind(scope.price_day)
             .fetch_all(&self.pool)
             .await
             .map_err(db)?
@@ -864,6 +903,20 @@ impl ProductStore for PgDirectory {
                     } else {
                         StockStatus::InStock
                     }),
+                    average_cost: if scope.cost {
+                        opt_decimal(&row, "average_cost")?
+                    } else {
+                        None
+                    },
+                    wholesale: match opt_decimal(&row, "w_price")? {
+                        Some(price) if scope.price_day.is_some() => Some(UnitPrice {
+                            unit_code: row.try_get("w_unit").map_err(db)?,
+                            base_quantity: row.try_get("w_base").map_err(db)?,
+                            price,
+                            effective_from: row.try_get("w_from").map_err(db)?,
+                        }),
+                        _ => None,
+                    },
                 });
             }
             for item in &mut items {
@@ -918,6 +971,30 @@ impl ProductStore for PgDirectory {
                     expiring_within_30_days: batch_count("expiring_within_30_days")?,
                     expiring_in_31_to_90_days: batch_count("expiring_in_31_to_90_days")?,
                     quarantine_batches: batch_count("quarantine_batches")?,
+                    value: if scope.cost {
+                        let money = |name: &str| -> AppResult<Decimal> {
+                            opt_decimal(&row, name)?
+                                .ok_or_else(|| AppError::internal(format!("no {name}")))
+                        };
+                        let batch_money = |name: &str| -> AppResult<Option<Decimal>> {
+                            if scope.batches.is_empty() {
+                                Ok(None)
+                            } else {
+                                money(name).map(Some)
+                            }
+                        };
+                        Some(StockValue {
+                            stock_value: money("stock_value")?,
+                            skus_without_cost: get("skus_without_cost")?,
+                            expired: batch_money("expired_value")?,
+                            expiring_within_30_days: batch_money("expiring_within_30_days_value")?,
+                            expiring_in_31_to_90_days: batch_money(
+                                "expiring_in_31_to_90_days_value",
+                            )?,
+                        })
+                    } else {
+                        None
+                    },
                 })
             },
         })
@@ -930,6 +1007,7 @@ impl ProductStore for PgDirectory {
         filter: &BatchFilter,
         after: Option<BatchKey>,
         limit: u32,
+        with_cost: bool,
     ) -> AppResult<Vec<BatchStock>> {
         let window = filter.expiry.map(|w| match w {
             ExpiryWindow::Expired => "expired",
@@ -954,6 +1032,7 @@ impl ProductStore for PgDirectory {
                     k.product_id, p.display_label AS product_label,
                     br.code AS branch_code, br.name AS branch_name,
                     l.code AS location_code, l.name AS location_name,
+                    c.average_cost::text AS average_cost,
                     (SELECT min(ip.posted_at) FROM inventory_entries e
                        JOIN inventory_postings ip ON ip.id = e.posting_id
                       WHERE e.organization_id = $1 AND e.sku_id = h.sku_id
@@ -965,6 +1044,7 @@ impl ProductStore for PgDirectory {
              JOIN products p ON p.id = k.product_id
              JOIN branches br ON br.id = h.branch_id
              JOIN locations l ON l.id = h.location_id
+             LEFT JOIN sku_costs c ON c.organization_id = $1 AND c.sku_id = h.sku_id
              WHERE ($4::uuid IS NULL OR k.product_id = $4)
                AND ($5::text IS NULL
                     OR ($5 = 'expired' AND h.days_left <= 0)
@@ -1017,6 +1097,11 @@ impl ProductStore for PgDirectory {
                     location_name: row.try_get("location_name").map_err(db)?,
                     quantities: quantities(row)?,
                     first_received_at: row.try_get("first_received_at").map_err(db)?,
+                    average_cost: if with_cost {
+                        opt_decimal(row, "average_cost")?
+                    } else {
+                        None
+                    },
                 })
             })
             .collect()

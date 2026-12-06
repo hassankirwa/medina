@@ -7,6 +7,8 @@
 //!   `inventory.rules.manage` there.
 //! - Stock reads cover the caller's branches with `inventory.stock.read` (or the one branch
 //!   asked for); lot numbers and expiry dates need `inventory.batch.read` too.
+//! - Phase 2: wholesale prices with pricing read, cost, margin and value at cost with
+//!   `pricing.manage` or `pricing.approve` (BD-43), null otherwise.
 
 use medina_domain::catalogue::lifecycle::CatalogueStatus;
 use medina_domain::catalogue::profile::{
@@ -22,12 +24,14 @@ use crate::context::IdempotencyKey;
 use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
 use crate::organization::get_branch;
+use crate::ports::pricing::PriceStore;
 use crate::ports::products::{
     BatchFilter, BatchKey, BatchStock, BranchStock, Movement, ProductCategory, ProductFilter,
     ProductPage, ProductProfile, ProductStore, ProductsOverview, ProfileValues, ReadScope,
     ReorderRule,
 };
 use crate::ports::store::OrganizationStore;
+use crate::pricing::{can_read_cost, can_read_prices};
 
 /// Page sizes for the lists here: 1-200, default 50.
 fn page_limit(limit: Option<u32>) -> AppResult<u32> {
@@ -88,7 +92,30 @@ async fn read_scope<S: OrganizationStore>(
         .copied()
         .filter(|b| principal.require_at(Permission::BatchRead, *b).is_ok())
         .collect();
-    Ok(ReadScope { stock, batches })
+    Ok(ReadScope {
+        stock,
+        batches,
+        ..ReadScope::default()
+    })
+}
+
+/// The read scope with cost and prices as the caller may see them (BD-43): prices as in force
+/// today at the branch asked for, or at the main warehouse.
+async fn priced_scope<S: OrganizationStore + PriceStore>(
+    store: &S,
+    principal: &Principal,
+    only: Option<BranchId>,
+) -> AppResult<ReadScope> {
+    let mut scope = read_scope(store, principal, only).await?;
+    scope.cost = can_read_cost(principal);
+    let prices = match only {
+        Some(b) => scope.cost || principal.require_at(Permission::PriceQuote, b).is_ok(),
+        None => can_read_prices(principal),
+    };
+    if prices {
+        scope.price_day = Some(store.local_date(principal.organization_id(), only).await?);
+    }
+    Ok(scope)
 }
 
 // ---------------------------------------------------------------------------------------
@@ -352,7 +379,7 @@ pub struct ProductQuery {
 /// Products by name with profile and stock. Needs `catalogue.read`; stock is shown over the
 /// caller's stock branches (none: stock is null). Filtering by stock status needs stock
 /// access, by expiry batch access.
-pub async fn list_products<S: ProductStore + OrganizationStore>(
+pub async fn list_products<S: ProductStore + OrganizationStore + PriceStore>(
     store: &S,
     principal: &Principal,
     query: &ProductQuery,
@@ -360,7 +387,7 @@ pub async fn list_products<S: ProductStore + OrganizationStore>(
     principal.require(Permission::CatalogueRead)?;
     let limit = page_limit(query.limit)?;
     let text = list_text(query.text.as_deref())?.map(str::to_owned);
-    let scope = read_scope(store, principal, query.branch).await?;
+    let scope = priced_scope(store, principal, query.branch).await?;
     if query.stock_status.is_some() && scope.stock.is_empty() {
         return Err(AppError::Forbidden(
             "filtering by stock status needs inventory.stock.read at a branch".into(),
@@ -409,13 +436,13 @@ pub async fn list_products<S: ProductStore + OrganizationStore>(
 
 /// Summary figures for the catalogue. Needs `catalogue.read`; stock figures need
 /// `inventory.stock.read` somewhere (null otherwise).
-pub async fn overview<S: ProductStore + OrganizationStore>(
+pub async fn overview<S: ProductStore + OrganizationStore + PriceStore>(
     store: &S,
     principal: &Principal,
     only: Option<BranchId>,
 ) -> AppResult<(ProductsOverview, Vec<BranchId>)> {
     principal.require(Permission::CatalogueRead)?;
-    let scope = read_scope(store, principal, only).await?;
+    let scope = priced_scope(store, principal, only).await?;
     let figures = store.overview(principal.organization_id(), &scope).await?;
     Ok((figures, scope.stock))
 }
@@ -451,6 +478,7 @@ pub async fn list_batches<S: ProductStore + OrganizationStore>(
             filter,
             after,
             limit + 1,
+            can_read_cost(principal),
         )
         .await?;
     let next = if items.len() > limit as usize {

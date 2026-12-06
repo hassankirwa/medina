@@ -21,7 +21,8 @@ use medina_application::ports::inventory::{
 use medina_application::{AppError, AppResult};
 use medina_domain::inventory::{ExpiryPrecision, PostingKind, StockBucket, check_lines};
 use medina_domain::shared::ids::{
-    BatchId, BranchId, LocationId, OrganizationId, PostingId, SkuId, SkuUomId, UserId,
+    BatchId, BranchId, GoodsReceiptId, LocationId, OrganizationId, PostingId, SkuId, SkuUomId,
+    UserId,
 };
 use serde_json::json;
 use sqlx::postgres::PgRow;
@@ -876,6 +877,17 @@ impl InventoryStore for PgDirectory {
             })
             .collect();
         write_entries(&mut tx, org, original.site, id, entries).await?;
+        // A reversed goods receipt takes its value back out of the SKUs' averages (BD-07).
+        if original.source.kind == super::receiving::RECEIPT_SOURCE {
+            super::costing::reverse_receipt_cost(
+                &mut tx,
+                meta,
+                actor,
+                GoodsReceiptId::from_uuid(original.source.id),
+                id,
+            )
+            .await?;
+        }
         let posted = load_posting(&mut tx, org, id)
             .await?
             .ok_or_else(|| AppError::internal("a posting vanished"))?;

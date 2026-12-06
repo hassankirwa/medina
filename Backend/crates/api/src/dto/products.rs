@@ -1,7 +1,8 @@
 //! Products module shapes (phase 1): categories, profiles, reorder rules, the catalogue with
 //! stock, its overview, batches with expiry and a SKU's movements. Quantities are whole base
-//! units of the SKU (JSON integers, exact); dates are `YYYY-MM-DD`. No prices or values:
-//! those arrive with pricing (phase 2).
+//! units of the SKU (JSON integers, exact); dates are `YYYY-MM-DD`. Phase 2 adds wholesale
+//! prices (pricing readers) and cost, margin and value at weighted-average cost (cost readers,
+//! BD-43); money is a string.
 
 use medina_application::ports::products::{
     BatchKey, BatchStock, BranchStock, BucketQuantities, CategoryRef, Movement, ProductCategory,
@@ -10,6 +11,7 @@ use medina_application::ports::products::{
 use medina_application::products::ProfileInput;
 use medina_domain::catalogue::profile::Schedule;
 use medina_domain::inventory::{ExpiryPrecision, StockStatus};
+use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{BatchId, BranchId, LocationId, ProductCategoryId};
 use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime};
@@ -18,6 +20,51 @@ use uuid::Uuid;
 
 use super::catalogue::{dosage_form_schema, product_kind_schema};
 use super::inventory::{PostingKindDto, StockBucketDto};
+
+fn money(d: Decimal) -> String {
+    format!("{:.2}", medina_domain::costing::round_money(d))
+}
+
+/// The wholesale price of a SKU's default unit (its smallest priced sale unit), with its
+/// margin on weighted-average cost for cost readers (BD-43).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WholesalePriceDto {
+    pub sku_id: Uuid,
+    #[schema(example = "box")]
+    pub unit_code: String,
+    pub base_quantity: i64,
+    /// KES excluding VAT, in force today.
+    #[schema(example = "320.00")]
+    pub price: String,
+    pub effective_from: String,
+    /// Average cost of one unit, 2 places; null without `pricing.manage`/`pricing.approve`
+    /// or before a costed receipt.
+    #[schema(example = "248.00")]
+    pub unit_cost: Option<String>,
+    /// Gross margin `(price − cost) ÷ price`, percent; null as `unit_cost`.
+    #[schema(example = "22.50")]
+    pub margin_percent: Option<String>,
+}
+
+fn wholesale(s: &SkuSummary) -> Option<WholesalePriceDto> {
+    let w = s.wholesale.as_ref()?;
+    let check = medina_domain::pricing::check(
+        w.price,
+        s.average_cost,
+        w.base_quantity,
+        medina_domain::pricing::PriceLevel::Wholesale,
+        None,
+    );
+    Some(WholesalePriceDto {
+        sku_id: s.id.as_uuid(),
+        unit_code: w.unit_code.clone(),
+        base_quantity: w.base_quantity,
+        price: money(w.price),
+        effective_from: date(w.effective_from),
+        unit_cost: check.unit_cost.map(money),
+        margin_percent: check.margin_percent.map(|m| format!("{m:.2}")),
+    })
+}
 
 fn date(d: Date) -> String {
     d.to_string()
@@ -365,11 +412,18 @@ pub struct ProductSkuDto {
     pub usable: Option<i64>,
     pub on_hand: Option<i64>,
     pub stock_status: Option<StockStatusDto>,
+    /// Weighted-average cost per base unit, 6 places; null without `pricing.manage` or
+    /// `pricing.approve`, or before a costed receipt.
+    pub average_cost: Option<String>,
+    /// Null without pricing access (`pricing.quote`, `.manage` or `.approve`) or price.
+    pub wholesale: Option<WholesalePriceDto>,
 }
 
 impl From<SkuSummary> for ProductSkuDto {
     fn from(s: SkuSummary) -> Self {
         Self {
+            wholesale: wholesale(&s),
+            average_cost: s.average_cost.map(|a| format!("{a:.6}")),
             id: s.id.as_uuid(),
             stock_code: s.stock_code.to_string(),
             display_label: s.display_label,
@@ -410,11 +464,15 @@ pub struct ProductListItemDto {
     pub stock_status: Option<ProductStockStatusDto>,
     /// Earliest expiry of sellable stock, at branches where the caller reads batches.
     pub nearest_expiry: Option<String>,
+    /// The first SKU's (by stock code) wholesale price with one; null without pricing access
+    /// or price. Prices are the wholesale list, excluding customer agreements.
+    pub wholesale: Option<WholesalePriceDto>,
 }
 
 impl From<ProductRow> for ProductListItemDto {
     fn from(p: ProductRow) -> Self {
         Self {
+            wholesale: p.skus.iter().find_map(wholesale),
             id: p.id.as_uuid(),
             kind: p.kind.as_str().to_owned(),
             status: p.status.as_str().to_owned(),
@@ -464,9 +522,25 @@ pub struct StockOverviewDto {
     pub expiring_in_31_to_90_days: Option<i64>,
     /// Batches with stock in quarantine.
     pub quarantine_batches: Option<i64>,
+    /// Value at weighted-average cost; null without `pricing.manage` or `pricing.approve`.
+    pub value: Option<StockValueDto>,
 }
 
-/// Figures for the catalogue's summary cards. No stock value: that arrives with pricing.
+/// Stock at weighted-average cost (BD-07) over `stock_branch_ids`, KES excluding VAT.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StockValueDto {
+    /// On hand in every bucket × average cost; SKUs without a cost are left out.
+    #[schema(example = "18400000.00")]
+    pub stock_value: String,
+    /// SKUs holding stock with no cost yet (received before costing, or never received).
+    pub skus_without_cost: i64,
+    /// Value of the batches in each expiry card; null without batch read anywhere.
+    pub expired_value: Option<String>,
+    pub expiring_within_30_days_value: Option<String>,
+    pub expiring_in_31_to_90_days_value: Option<String>,
+}
+
+/// Figures for the catalogue's summary cards.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ProductsOverviewDto {
     pub active_products: i64,
@@ -495,6 +569,13 @@ impl ProductsOverviewDto {
                 expiring_within_30_days: s.expiring_within_30_days,
                 expiring_in_31_to_90_days: s.expiring_in_31_to_90_days,
                 quarantine_batches: s.quarantine_batches,
+                value: s.value.map(|v| StockValueDto {
+                    stock_value: money(v.stock_value),
+                    skus_without_cost: v.skus_without_cost,
+                    expired_value: v.expired.map(money),
+                    expiring_within_30_days_value: v.expiring_within_30_days.map(money),
+                    expiring_in_31_to_90_days_value: v.expiring_in_31_to_90_days.map(money),
+                }),
             }),
             stock_branch_ids: branches.iter().map(BranchId::as_uuid).collect(),
         }
@@ -551,6 +632,11 @@ pub struct BatchStockDto {
     /// First receipt of the batch at this location, if it came in by receipt.
     #[serde(with = "time::serde::rfc3339::option")]
     pub first_received_at: Option<OffsetDateTime>,
+    /// The SKU's weighted-average cost per base unit, 6 places; null without
+    /// `pricing.manage` or `pricing.approve`, or before a costed receipt.
+    pub average_cost: Option<String>,
+    /// On hand here (every bucket) × average cost, KES; null as `average_cost`.
+    pub value_at_cost: Option<String>,
 }
 
 impl From<BatchStock> for BatchStockDto {
@@ -577,6 +663,11 @@ impl From<BatchStock> for BatchStockDto {
             location_name: b.location_name,
             quantities: b.quantities.into(),
             first_received_at: b.first_received_at,
+            average_cost: b.average_cost.map(|a| format!("{a:.6}")),
+            value_at_cost: b
+                .average_cost
+                .and_then(|a| a.checked_mul(Decimal::from(b.quantities.on_hand())))
+                .map(money),
         }
     }
 }

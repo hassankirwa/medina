@@ -1,0 +1,930 @@
+//! Selling prices over HTTP (products module phase 2; BD-04, BD-42, BD-43): price change
+//! requests approved by a second person, the minimum-markup override, rounding, effective
+//! dates at each branch's local date, and who sees cost and margin.
+//!
+//! The product, prices and costs are made up.
+
+use axum::http::StatusCode;
+use medina_application::context::{Actor, CommandMeta};
+use medina_application::identity::authenticate;
+use medina_application::inventory::post_stock;
+use medina_application::ports::inventory::{BatchRef, NewPosting, PostingLine, PostingSource};
+use medina_domain::catalogue::packaging::UnitCode;
+use medina_domain::inventory::{Expiry, LotNumber, PostingKind, StockBucket};
+use medina_domain::shared::ids::{LocationId, SkuId};
+use medina_e2e::*;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+const CHANGES: &str = "/api/v1/price-changes";
+const PROPOSALS: &str = "/api/v1/settings/pricing/proposals";
+const LIST: &str = "/api/v1/products?q=synthprice";
+
+fn code(v: &Value) -> &str {
+    v["code"].as_str().unwrap_or_default()
+}
+
+fn id(v: &Value) -> &str {
+    v["id"].as_str().expect("id")
+}
+
+fn fields(body: &Value) -> Vec<String> {
+    body["details"]["fields"]
+        .as_array()
+        .map(|f| {
+            f.iter()
+                .map(|f| f["field"].as_str().unwrap_or_default().to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+struct Shop {
+    w: World,
+    /// Counted in tablets, sold by the box of 100 and the strip of 10.
+    sku: Uuid,
+    /// finance_officer: drafts and reads costs.
+    finance: TestUser,
+    /// A second finance_officer.
+    finance2: TestUser,
+    /// director: approves; reads stock and batches everywhere.
+    director: TestUser,
+    /// telesales_agent at BR-A: quotes prices, no cost.
+    agent: TestUser,
+    /// receiving_clerk at MAIN: no prices at all.
+    clerk: TestUser,
+    /// finance_officer of another organization.
+    outsider: TestUser,
+}
+
+impl Shop {
+    async fn new(pool: PgPool) -> Self {
+        let w = World::new(pool).await;
+        let cat = Catalogue::new(&w).await;
+        let mf = cat
+            .approved("manufacturers", json!({"name": "Synthprice Maker Ltd"}))
+            .await;
+        let product = cat
+            .approved(
+                "products",
+                json!({"kind": "other", "manufacturer_id": mf["id"], "name": "Synthprice"}),
+            )
+            .await;
+        let sku = cat
+            .approved(
+                "skus",
+                json!({"product_id": product["id"], "base_unit": "tablet", "presentation": "box"}),
+            )
+            .await;
+        for (unit, n) in [("box", 100), ("strip", 10)] {
+            cat.approved(
+                "uoms",
+                json!({"sku_id": sku["id"], "unit_code": unit, "numerator": n,
+                       "can_sell": true, "can_purchase": unit == "box"}),
+            )
+            .await;
+        }
+        let a = [w.br_a.id];
+        Self {
+            sku: id(&sku).parse().expect("uuid"),
+            finance: w
+                .named_user_in(
+                    &w.org,
+                    "fin@example.test",
+                    "Fiona Finance",
+                    &["finance_officer"],
+                    &[w.main.id],
+                )
+                .await,
+            finance2: w.user("fin2@example.test", &["finance_officer"], &[]).await,
+            director: w
+                .user(
+                    "dir@example.test",
+                    &["director"],
+                    &[w.main.id, w.br_a.id, w.br_b.id],
+                )
+                .await,
+            agent: w.user("agent@example.test", &["telesales_agent"], &a).await,
+            clerk: w
+                .user("clerk@example.test", &["receiving_clerk"], &[w.main.id])
+                .await,
+            outsider: w
+                .user_in(&w.other_org, "fin@other.test", &["finance_officer"], &[])
+                .await,
+            w,
+        }
+    }
+
+    async fn post(&self, user: &TestUser, path: &str, body: Value) -> (StatusCode, Value) {
+        self.post_key(user, path, &Uuid::new_v4().to_string(), body)
+            .await
+    }
+
+    async fn post_key(
+        &self,
+        user: &TestUser,
+        path: &str,
+        key: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        Call::post(path)
+            .token(&user.token)
+            .idempotency(key)
+            .json(body)
+            .send(&self.w.app)
+            .await
+    }
+
+    async fn get(&self, user: &TestUser, path: &str) -> (StatusCode, Value) {
+        Call::get(path).token(&user.token).send(&self.w.app).await
+    }
+
+    async fn ok(&self, user: &TestUser, path: &str) -> Value {
+        let (status, body) = self.get(user, path).await;
+        assert_eq!(status, StatusCode::OK, "{path}: {body}");
+        body
+    }
+
+    /// The BD-04 values, proposed by finance and approved by the director.
+    async fn approve_settings(&self) {
+        let (status, p) = self
+            .post(
+                &self.finance,
+                PROPOSALS,
+                json!({"value": {"markup_basis": "markup", "min_markup_main_to_branch": "2",
+                                 "min_markup_branch_selling": "10", "margin_flag_below": "15",
+                                 "rounding": "half_up_whole_shilling"},
+                       "comment": "BD-04"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{p}");
+        for (who, step) in [(&self.finance, "submit"), (&self.director, "approve")] {
+            let (status, body) = self
+                .post(who, &format!("{PROPOSALS}/{}/{step}", id(&p)), json!({}))
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+        }
+    }
+
+    /// 2.48 per tablet, as if received (the receipt path is covered in `pricing.rs`).
+    async fn set_cost(&self, average: &str) {
+        sqlx::query(
+            "INSERT INTO sku_costs (organization_id, sku_id, average_cost, version)
+             VALUES ($1, $2, $3::numeric, 1)",
+        )
+        .bind(self.w.org.id.as_uuid())
+        .bind(self.sku)
+        .bind(average)
+        .execute(&self.w.pool)
+        .await
+        .expect("cost");
+    }
+
+    async fn today(&self, zone: &str) -> String {
+        sqlx::query_scalar("SELECT ((now() AT TIME ZONE $1)::date)::text")
+            .bind(zone)
+            .fetch_one(&self.w.pool)
+            .await
+            .expect("date")
+    }
+
+    /// The latest local date over the organization's branches.
+    async fn latest_today(&self) -> String {
+        sqlx::query_scalar(
+            "SELECT max((now() AT TIME ZONE timezone)::date)::text FROM branches
+             WHERE organization_id = $1 AND active",
+        )
+        .bind(self.w.org.id.as_uuid())
+        .fetch_one(&self.w.pool)
+        .await
+        .expect("date")
+    }
+
+    async fn draft(&self, user: &TestUser, effective: &str, lines: Value) -> Value {
+        let (status, change) = self
+            .post(
+                user,
+                CHANGES,
+                json!({"sku_id": self.sku, "effective_from": effective,
+                       "reason": "Supplier cost increase", "lines": lines}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{change}");
+        change
+    }
+
+    async fn step(
+        &self,
+        user: &TestUser,
+        change: &Value,
+        step: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        self.post(user, &format!("{CHANGES}/{}/{step}", id(change)), body)
+            .await
+    }
+
+    /// Drafted by finance, submitted and approved by the director.
+    async fn approved(&self, effective: &str, lines: Value) -> Value {
+        let c = self.draft(&self.finance, effective, lines).await;
+        let (status, c) = self
+            .step(&self.finance, &c, "submit", json!({"expected_version": 1}))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{c}");
+        let (status, c) = self
+            .step(
+                &self.director,
+                &c,
+                "approve",
+                json!({"expected_version": 2, "override_below_minimum": true,
+                       "comment": "Agreed"}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{c}");
+        c
+    }
+
+    fn prices(&self) -> String {
+        format!("/api/v1/skus/{}/prices", self.sku)
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_price_change_needs_approved_settings_and_a_second_person(pool: PgPool) {
+    let s = Shop::new(pool.clone()).await;
+    let today = s.latest_today().await;
+    let lines = json!([{"level": "wholesale", "unit_code": "box", "price": "335.50"},
+                       {"level": "retail", "unit_code": "strip", "price": "42"}]);
+
+    // Nothing is priced until the pricing settings are approved.
+    let (status, body) = s
+        .post(
+            &s.finance,
+            CHANGES,
+            json!({"sku_id": s.sku, "effective_from": today, "reason": "x", "lines": lines}),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "PRICING_SETTINGS_NOT_APPROVED"),
+        "{body}"
+    );
+    s.approve_settings().await;
+    s.set_cost("2.48").await;
+
+    // Only finance drafts; every wrong field is named.
+    let (status, _) = s
+        .post(
+            &s.director,
+            CHANGES,
+            json!({"sku_id": s.sku, "effective_from": today, "reason": "x", "lines": lines}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, body) = s
+        .post(
+            &s.finance,
+            CHANGES,
+            json!({"sku_id": s.sku, "effective_from": "2020-01-01", "reason": " ",
+                   "lines": [{"level": "wholesale", "unit_code": "tablet", "price": "1"},
+                             {"level": "retail", "unit_code": "box", "price": "0.4"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        fields(&body),
+        [
+            "effective_from",
+            "reason",
+            "lines[0].unit_code",
+            "lines[1].price"
+        ]
+    );
+
+    // A draft: the price is rounded half up to whole shillings by the setting; the same key
+    // and body replay it, another body is a conflict.
+    let body = json!({"sku_id": s.sku, "effective_from": today,
+                      "reason": "Supplier cost increase", "lines": lines});
+    let (status, draft) = s.post_key(&s.finance, CHANGES, "pc-1", body.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{draft}");
+    assert_eq!(
+        (&draft["number"], &draft["status"]),
+        (&json!(1), &json!("draft"))
+    );
+    let wholesale = &draft["lines"][0];
+    assert_eq!(
+        (
+            &wholesale["requested_price"],
+            &wholesale["price"],
+            &wholesale["current_price"]
+        ),
+        (&json!("335.50"), &json!("336.00"), &Value::Null)
+    );
+    // Against the latest cost: a box costs 248.00, so 336.00 is a 26.19% margin.
+    assert_eq!(wholesale["new"]["unit_cost"], "248.000000");
+    assert_eq!(wholesale["new"]["margin_percent"], "26.19");
+    assert_eq!(wholesale["new"]["minimum_price"], "272.80");
+    assert_eq!(draft["needs_override"], false);
+    assert_eq!(draft["created_by_name"], "Fiona Finance");
+    let (status, again) = s.post_key(&s.finance, CHANGES, "pc-1", body).await;
+    assert_eq!((status, &again["id"]), (StatusCode::CREATED, &draft["id"]));
+    let (status, clash) = s
+        .post_key(
+            &s.finance,
+            CHANGES,
+            "pc-1",
+            json!({"sku_id": s.sku, "effective_from": today, "reason": "other",
+                   "lines": lines}),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&clash)),
+        (StatusCode::CONFLICT, "IDEMPOTENCY_CONFLICT")
+    );
+
+    // The second finance officer edits it; a stale version is refused.
+    let path = format!("{CHANGES}/{}", id(&draft));
+    let (status, edited) = Call::patch(&path)
+        .token(&s.finance2.token)
+        .json(json!({"expected_version": 1, "reason": "Supplier cost increase on GRN"}))
+        .send(&s.w.app)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{edited}");
+    let (status, stale) = Call::patch(&path)
+        .token(&s.finance.token)
+        .json(json!({"expected_version": 1, "reason": "late"}))
+        .send(&s.w.app)
+        .await;
+    assert_eq!(
+        (status, code(&stale)),
+        (StatusCode::CONFLICT, "VERSION_CONFLICT")
+    );
+
+    // A draft is not decided; the drafter submits; submitting again on a stale version fails.
+    let (status, early) = s
+        .step(
+            &s.director,
+            &draft,
+            "approve",
+            json!({"expected_version": 2}),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&early)),
+        (StatusCode::CONFLICT, "INVALID_STATE")
+    );
+    let (status, stale) = s
+        .step(&s.finance, &draft, "submit", json!({"expected_version": 1}))
+        .await;
+    assert_eq!(
+        (status, code(&stale)),
+        (StatusCode::CONFLICT, "VERSION_CONFLICT")
+    );
+    let (status, submitted) = s
+        .step(&s.finance, &draft, "submit", json!({"expected_version": 2}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{submitted}");
+    let (status, frozen) = Call::patch(&path)
+        .token(&s.finance.token)
+        .json(json!({"expected_version": 3, "reason": "too late"}))
+        .send(&s.w.app)
+        .await;
+    assert_eq!(
+        (status, code(&frozen)),
+        (StatusCode::CONFLICT, "INVALID_STATE")
+    );
+
+    // Four eyes: neither the drafter-submitter nor the editor decides it, even holding
+    // pricing.approve; a rejection needs a comment.
+    for maker in [&s.finance, &s.finance2] {
+        let (status, body) = s
+            .step(maker, &draft, "approve", json!({"expected_version": 3}))
+            .await;
+        assert_eq!(
+            (status, code(&body)),
+            (StatusCode::FORBIDDEN, "SELF_APPROVAL"),
+            "{body}"
+        );
+    }
+    let (status, _) = s
+        .step(
+            &s.director,
+            &draft,
+            "reject",
+            json!({"expected_version": 3}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, approved) = s
+        .step(
+            &s.director,
+            &draft,
+            "approve",
+            json!({"expected_version": 3}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{approved}");
+    assert_eq!(approved["status"], "approved");
+    assert_eq!(approved["below_minimum_overridden"], false);
+    assert_eq!(approved["average_cost_at_decision"], "2.480000");
+    assert_eq!(approved["lines"][0]["approved_minimum_price"], "272.80");
+    assert_eq!(approved["lines"][0]["approved_below_minimum"], false);
+    // The prices are in force (effective today) and now "current".
+    let prices = s.ok(&s.finance, &s.prices()).await;
+    let in_force: Vec<_> = prices["in_force"]
+        .as_array()
+        .expect("prices")
+        .iter()
+        .map(|p| {
+            (
+                p["level"].clone(),
+                p["unit_code"].clone(),
+                p["price"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        in_force,
+        [
+            (json!("wholesale"), json!("box"), json!("336.00")),
+            (json!("retail"), json!("strip"), json!("42.00"))
+        ]
+    );
+    assert_eq!(prices["in_force"][0]["approved_by_name"], "Test User");
+
+    // A second change compares with the price in force: +5.00%... and is rejected and a
+    // third withdrawn; the list filters by status and SKU.
+    let second = s
+        .draft(
+            &s.finance,
+            &today,
+            json!([{"level": "wholesale", "unit_code": "box", "price": "352.80"}]),
+        )
+        .await;
+    assert_eq!(second["lines"][0]["current_price"], "336.00");
+    assert_eq!(second["lines"][0]["price"], "353.00");
+    assert_eq!(second["lines"][0]["change_percent"], "5.06");
+    assert_eq!(second["lines"][0]["now"]["margin_percent"], "26.19");
+    s.step(
+        &s.finance,
+        &second,
+        "submit",
+        json!({"expected_version": 1}),
+    )
+    .await;
+    let (status, rejected) = s
+        .step(
+            &s.finance2,
+            &second,
+            "reject",
+            json!({"expected_version": 2, "comment": "Wait for month end"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{rejected}");
+    let third = s
+        .draft(
+            &s.finance2,
+            &today,
+            json!([{"level": "retail", "unit_code": "box", "price": "400"}]),
+        )
+        .await;
+    let (status, withdrawn) = s
+        .step(
+            &s.finance2,
+            &third,
+            "withdraw",
+            json!({"expected_version": 1}),
+        )
+        .await;
+    assert_eq!(
+        (status, &withdrawn["status"]),
+        (StatusCode::OK, &json!("withdrawn"))
+    );
+    let list = s.ok(&s.director, CHANGES).await;
+    let statuses: Vec<_> = list["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|c| c["status"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(statuses, ["withdrawn", "rejected", "approved"]);
+    let only = s
+        .ok(
+            &s.director,
+            &format!("{CHANGES}?status=approved&sku_id={}", s.sku),
+        )
+        .await;
+    assert_eq!(only["items"].as_array().map(Vec::len), Some(1));
+    assert_eq!(only["items"][0]["line_count"], 2);
+    let page = s.ok(&s.director, &format!("{CHANGES}?limit=2")).await;
+    let next = s
+        .ok(
+            &s.director,
+            &format!(
+                "{CHANGES}?limit=2&before={}",
+                page["next_before"].as_str().expect("next")
+            ),
+        )
+        .await;
+    assert_eq!(next["items"][0]["id"], approved["id"]);
+
+    // History lists each price with its change; nothing on the list ever changes.
+    let history = s
+        .ok(
+            &s.agent,
+            &format!("/api/v1/skus/{}/prices/history?level=wholesale", s.sku),
+        )
+        .await;
+    assert_eq!(history["items"].as_array().map(Vec::len), Some(1));
+    assert_eq!(history["items"][0]["price_change_number"], 1);
+    let actions: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_events WHERE object_type = 'price_change' AND object_id = $1
+          ORDER BY occurred_at, action",
+    )
+    .bind(Uuid::parse_str(id(&draft)).expect("uuid"))
+    .fetch_all(&pool)
+    .await
+    .expect("audit");
+    assert_eq!(
+        actions,
+        [
+            "pricing.price_change.created",
+            "pricing.price_change.updated",
+            "pricing.price_change.submitted",
+            "pricing.price_change.approved"
+        ]
+    );
+    for sql in [
+        "UPDATE sku_prices SET price = 1",
+        "DELETE FROM sku_prices",
+        "UPDATE price_changes SET reason = 'x' WHERE status = 'approved'",
+        "UPDATE price_change_lines SET price = 1",
+    ] {
+        assert!(sqlx::query(sql).execute(&pool).await.is_err(), "{sql}");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_price_under_the_minimum_markup_needs_an_explained_override(pool: PgPool) {
+    let s = Shop::new(pool).await;
+    s.approve_settings().await;
+    let today = s.latest_today().await;
+
+    // No cost yet: nothing to check against, so approving needs the override too.
+    let blind = s
+        .draft(
+            &s.finance,
+            &today,
+            json!([{"level": "retail", "unit_code": "strip", "price": "40"}]),
+        )
+        .await;
+    assert_eq!(blind["needs_override"], true);
+    assert_eq!(blind["lines"][0]["new"]["below_minimum"], Value::Null);
+    s.step(&s.finance, &blind, "submit", json!({"expected_version": 1}))
+        .await;
+    let (status, body) = s
+        .step(
+            &s.director,
+            &blind,
+            "approve",
+            json!({"expected_version": 2}),
+        )
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "BELOW_MINIMUM_MARKUP"),
+        "{body}"
+    );
+
+    // With a cost of 248.00 a box, 260.00 is under 272.80 and its 4.62% margin is flagged.
+    s.set_cost("2.48").await;
+    let low = s
+        .draft(
+            &s.finance,
+            &today,
+            json!([{"level": "wholesale", "unit_code": "box", "price": "260"}]),
+        )
+        .await;
+    let new = &low["lines"][0]["new"];
+    assert_eq!(
+        (
+            &new["below_minimum"],
+            &new["margin_flagged"],
+            &new["margin_percent"]
+        ),
+        (&json!(true), &json!(true), &json!("4.62"))
+    );
+    s.step(&s.finance, &low, "submit", json!({"expected_version": 1}))
+        .await;
+    let (status, body) = s
+        .step(&s.director, &low, "approve", json!({"expected_version": 2}))
+        .await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "BELOW_MINIMUM_MARKUP"),
+        "{body}"
+    );
+    let (status, body) = s
+        .step(
+            &s.director,
+            &low,
+            "approve",
+            json!({"expected_version": 2, "override_below_minimum": true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(fields(&body), ["comment"]);
+    let (status, approved) = s
+        .step(
+            &s.director,
+            &low,
+            "approve",
+            json!({"expected_version": 2, "override_below_minimum": true,
+                   "comment": "Matching a competitor's tender price for one quarter"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{approved}");
+    assert_eq!(approved["below_minimum_overridden"], true);
+    assert_eq!(approved["lines"][0]["approved_below_minimum"], true);
+    assert_eq!(
+        approved["decision_comment"],
+        "Matching a competitor's tender price for one quarter"
+    );
+    // The price in force carries its flags for those who read cost.
+    let prices = s.ok(&s.finance, &s.prices()).await;
+    assert_eq!(prices["in_force"][0]["figures"]["below_minimum"], true);
+    assert_eq!(prices["in_force"][0]["figures"]["margin_flagged"], true);
+    assert_eq!(prices["settings"]["min_markup_branch_selling"], "10");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn prices_take_effect_at_midnight_in_each_branch_timezone(pool: PgPool) {
+    let s = Shop::new(pool.clone()).await;
+    // MAIN keeps the earliest clock on earth, BR-A the latest: their dates always differ.
+    for (branch, zone) in [
+        (s.w.main.id, "Pacific/Kiritimati"),
+        (s.w.br_a.id, "Pacific/Pago_Pago"),
+    ] {
+        sqlx::query("UPDATE branches SET timezone = $2 WHERE id = $1")
+            .bind(branch.as_uuid())
+            .bind(zone)
+            .execute(&pool)
+            .await
+            .expect("zone");
+    }
+    s.approve_settings().await;
+    s.set_cost("2.48").await;
+    let main_today = s.today("Pacific/Kiritimati").await;
+    let br_a_today = s.today("Pacific/Pago_Pago").await;
+    assert!(br_a_today < main_today);
+
+    // "Today" for an effective date is the latest branch date: BR-A's today would already
+    // be in the past at MAIN.
+    let (status, body) = s
+        .post(
+            &s.finance,
+            CHANGES,
+            json!({"sku_id": s.sku, "effective_from": br_a_today, "reason": "x",
+                   "lines": [{"level": "wholesale", "unit_code": "box", "price": "320"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(fields(&body), ["effective_from"]);
+    s.approved(
+        &main_today,
+        json!([{"level": "wholesale", "unit_code": "box", "price": "320"}]),
+    )
+    .await;
+
+    // Past midnight at MAIN it is in force there; BR-A has not reached that date yet, so it
+    // is scheduled there. No job moves it: each read takes the branch's own date.
+    let main = s
+        .ok(
+            &s.finance,
+            &format!("{}?branch_id={}", s.prices(), s.w.main.id),
+        )
+        .await;
+    assert_eq!(main["as_of"], json!(main_today));
+    assert_eq!(main["in_force"][0]["price"], "320.00");
+    assert_eq!(main["scheduled"], json!([]));
+    let br_a = s
+        .ok(
+            &s.agent,
+            &format!("{}?branch_id={}", s.prices(), s.w.br_a.id),
+        )
+        .await;
+    assert_eq!(br_a["as_of"], json!(br_a_today));
+    assert_eq!(br_a["in_force"], json!([]));
+    assert_eq!(br_a["scheduled"][0]["price"], "320.00");
+    assert_eq!(br_a["scheduled"][0]["effective_from"], json!(main_today));
+    // The agent quotes at BR-A only: MAIN is outside their scope, so it is not found.
+    let (status, _) = s
+        .get(
+            &s.agent,
+            &format!("{}?branch_id={}", s.prices(), s.w.main.id),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // A warehouse operator at MAIN sees the branch but holds no pricing permission.
+    let operator =
+        s.w.user("op@example.test", &["warehouse_operator"], &[s.w.main.id])
+            .await;
+    let (status, _) = s
+        .get(
+            &operator,
+            &format!("{}?branch_id={}", s.prices(), s.w.main.id),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+/// Stock in MAIN.STORE, as a goods receipt posts it.
+async fn stock(s: &Shop, lot: &str, expiry: &str, boxes: i64) {
+    let store = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO locations (id, organization_id, branch_id, code, name, location_type)
+         VALUES ($1, $2, $3, $4, $4, 'store')",
+    )
+    .bind(store)
+    .bind(s.w.org.id.as_uuid())
+    .bind(s.w.main.id.as_uuid())
+    .bind(format!("MAIN.{lot}"))
+    .execute(&s.w.pool)
+    .await
+    .expect("location");
+    let clerk = authenticate(
+        &verifier(),
+        &s.w.directory,
+        &s.clerk.token,
+        Some(s.w.org.id),
+    )
+    .await
+    .expect("clerk");
+    let posting = NewPosting {
+        site: s.w.main.id,
+        kind: PostingKind::Receipt,
+        source: PostingSource {
+            kind: "goods_receipt".into(),
+            id: Uuid::now_v7(),
+        },
+        reason: None,
+        lines: vec![PostingLine {
+            location_id: LocationId::from_uuid(store),
+            sku_id: SkuId::from_uuid(s.sku),
+            batch: BatchRef::Lot {
+                lot_number: LotNumber::parse(lot).expect("lot"),
+                expiry: Expiry::parse(expiry).expect("expiry"),
+                manufactured_on: None,
+            },
+            bucket: StockBucket::Available,
+            quantity: boxes,
+            unit: UnitCode::parse("unit", "box").expect("unit"),
+        }],
+    };
+    let meta = CommandMeta {
+        organization_id: s.w.org.id,
+        actor: Actor::User {
+            user_id: clerk.user_id,
+            session_id: None,
+        },
+        request_id: None,
+        idempotency: None,
+    };
+    post_stock(&s.w.directory, &clerk, &meta, &posting)
+        .await
+        .expect("stock");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn cost_and_margin_are_shown_to_finance_and_approvers_only(pool: PgPool) {
+    let s = Shop::new(pool).await;
+    s.approve_settings().await;
+    s.set_cost("2.48").await;
+    stock(&s, "SYN-P-1", "2030-06", 3).await;
+    let today = s.latest_today().await;
+    s.approved(
+        &today,
+        json!([{"level": "wholesale", "unit_code": "box", "price": "320"},
+               {"level": "retail", "unit_code": "strip", "price": "40"}]),
+    )
+    .await;
+
+    // Prices: finance sees the figures, the telesales agent the prices only, the clerk
+    // nothing.
+    let finance = s.ok(&s.finance, &s.prices()).await;
+    assert_eq!(finance["cost"]["average_cost"], "2.480000");
+    assert_eq!(finance["in_force"][0]["figures"]["margin_percent"], "22.50");
+    assert_eq!(finance["units"][0]["unit_cost"], "24.800000");
+    let agent = s.ok(&s.agent, &s.prices()).await;
+    assert_eq!(agent["in_force"][0]["price"], "320.00");
+    assert_eq!(
+        (
+            &agent["cost"],
+            &agent["settings"],
+            &agent["in_force"][0]["figures"],
+            &agent["units"][0]["unit_cost"]
+        ),
+        (&Value::Null, &Value::Null, &Value::Null, &Value::Null)
+    );
+    assert_eq!(s.get(&s.clerk, &s.prices()).await.0, StatusCode::FORBIDDEN);
+    for path in [
+        CHANGES.to_owned(),
+        format!("/api/v1/skus/{}/prices/history", s.sku),
+    ] {
+        assert_eq!(
+            s.get(&s.clerk, &path).await.0,
+            StatusCode::FORBIDDEN,
+            "{path}"
+        );
+    }
+    assert_eq!(s.get(&s.agent, CHANGES).await.0, StatusCode::FORBIDDEN);
+
+    // The products list: the wholesale price of the default unit (the box), and its margin
+    // for cost readers only.
+    let item = s.ok(&s.director, LIST).await["items"][0].clone();
+    assert_eq!(
+        (&item["wholesale"]["unit_code"], &item["wholesale"]["price"]),
+        (&json!("box"), &json!("320.00"))
+    );
+    assert_eq!(
+        (
+            &item["wholesale"]["unit_cost"],
+            &item["wholesale"]["margin_percent"]
+        ),
+        (&json!("248.00"), &json!("22.50"))
+    );
+    assert_eq!(item["skus"][0]["average_cost"], "2.480000");
+    let item = s.ok(&s.agent, LIST).await["items"][0].clone();
+    assert_eq!(item["wholesale"]["price"], "320.00");
+    assert_eq!(
+        (
+            &item["wholesale"]["unit_cost"],
+            &item["wholesale"]["margin_percent"],
+            &item["skus"][0]["average_cost"]
+        ),
+        (&Value::Null, &Value::Null, &Value::Null)
+    );
+    let item = s.ok(&s.clerk, LIST).await["items"][0].clone();
+    assert_eq!(item["wholesale"], Value::Null);
+
+    // Stock value at cost: 300 tablets × 2.48 = 744.00, for cost readers only.
+    let overview = s.ok(&s.director, "/api/v1/products/overview").await;
+    assert_eq!(overview["stock"]["value"]["stock_value"], "744.00");
+    assert_eq!(overview["stock"]["value"]["skus_without_cost"], 0);
+    assert_eq!(overview["stock"]["value"]["expired_value"], "0.00");
+    let clerk = s.ok(&s.clerk, "/api/v1/products/overview").await;
+    assert_eq!(clerk["stock"]["value"], Value::Null);
+    let batches = s.ok(&s.director, "/api/v1/stock/batches").await;
+    assert_eq!(batches["items"][0]["value_at_cost"], "744.00");
+    assert_eq!(batches["items"][0]["average_cost"], "2.480000");
+    let head =
+        s.w.user("head@example.test", &["branch_manager"], &[s.w.main.id])
+            .await;
+    let batches = s.ok(&head, "/api/v1/stock/batches").await;
+    assert_eq!(batches["items"][0]["value_at_cost"], Value::Null);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn prices_stay_inside_the_organization(pool: PgPool) {
+    let s = Shop::new(pool).await;
+    s.approve_settings().await;
+    let today = s.latest_today().await;
+    let change = s
+        .draft(
+            &s.finance,
+            &today,
+            json!([{"level": "wholesale", "unit_code": "box", "price": "320"}]),
+        )
+        .await;
+    for path in [
+        s.prices(),
+        format!("/api/v1/skus/{}/prices/history", s.sku),
+        format!("{CHANGES}/{}", id(&change)),
+    ] {
+        assert_eq!(
+            s.get(&s.outsider, &path).await.0,
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+    }
+    let (status, _) = s
+        .step(
+            &s.outsider,
+            &change,
+            "submit",
+            json!({"expected_version": 1}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body) = s
+        .post(
+            &s.outsider,
+            CHANGES,
+            json!({"sku_id": s.sku, "effective_from": today, "reason": "x",
+                   "lines": [{"level": "wholesale", "unit_code": "box", "price": "1"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(s.ok(&s.outsider, CHANGES).await["items"], json!([]));
+}

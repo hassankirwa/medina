@@ -4,6 +4,7 @@
 use medina_domain::catalogue::CatalogueError;
 use medina_domain::identity::AccessDenied;
 use medina_domain::organization::StructureError;
+use medina_domain::settings::SettingsError;
 use medina_domain::shared::amount::AmountError;
 use serde::{Deserialize, Serialize};
 
@@ -112,6 +113,26 @@ impl From<CatalogueError> for AppError {
             | CatalogueError::Invalid { field, .. } => AppError::field(field, error.to_string()),
             CatalogueError::Amount(amount) => amount.into(),
         }
+    }
+}
+
+impl From<SettingsError> for AppError {
+    fn from(error: SettingsError) -> Self {
+        AppError::field(error.field, error.message)
+    }
+}
+
+impl From<Vec<SettingsError>> for AppError {
+    fn from(errors: Vec<SettingsError>) -> Self {
+        AppError::Validation(
+            errors
+                .into_iter()
+                .map(|e| FieldError {
+                    field: e.field,
+                    message: e.message,
+                })
+                .collect(),
+        )
     }
 }
 

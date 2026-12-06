@@ -599,3 +599,140 @@ Read with `inventory.stock.read` at the branch; set and removed with `inventory.
 - **SKU status at a branch**: `out_of_stock` with no sellable stock; `below_reorder` at or below the rule; otherwise `in_stock`.
 - **Product stock status** over the branches read (approved SKUs only): `no_sku` without an approved SKU; `out_of_stock` when their sellable stock sums to zero; `below_reorder` when any SKU is at or below its rule at a branch; otherwise `in_stock`.
 - **Days left** of a batch: its `expires_on` minus the branch's local date; 0 or less is expired. Windows: expired, 1-30 days, 31-90 days.
+
+## Pricing phase 2: receipt costs and weighted-average cost (BD-07, 2026-12-06)
+Migrations `20261206000001_receipt_landed_costs.sql` and `20261206000002_sku_costs.sql`. Written by `postgres/receiving.rs` (draft prices and landed costs) and `postgres/costing.rs` (costing a posting, and taking a reversed receipt back out, called from `postgres/inventory.rs`). Audit event `pricing.sku_cost.changed` (object: the SKU; kind, receipt, posting, stock before, quantity, value, unit cost, average before and after), one per SKU per receipt or reversal, in the posting's transaction. Money is `numeric` and travels as text, never as a float.
+
+### goods_receipt_lines.unit_price (added)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| unit_price | numeric(14,2), nullable | The supplier's invoice price per order unit, KES excluding VAT and net of discounts, whole cents. When absent the order line's agreed `unit_price` (taken as VAT-exclusive) is used; a line receiving ordered goods with neither is refused at posting (`COST_UNKNOWN`). Free goods alone need no price |
+
+### goods_receipt_charges
+Extra landed costs of a draft receipt, replaced as a set while it is a draft (trigger `goods_receipt_charges_fixed`); never changed once posted.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| goods_receipt_id, charge_no | uuid, smallint | Primary key; 1-20 per receipt |
+| organization_id | uuid | The receipt's organization (composite foreign key) |
+| kind | `landed_cost_kind` | `freight`, `duty`, `idf`, `rdl`, `clearing` or `other`. Storage is never a landed cost (IAS 2) |
+| amount | numeric(14,2) | KES excluding recoverable VAT, above zero, whole cents |
+| description | text, nullable | 1-200 characters |
+
+### goods_receipt_line_costs (append-only)
+Each line's landed cost, written once by the posting transaction while the receipt is still a draft (trigger `goods_receipt_line_costs_once`), never updated or deleted.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| goods_receipt_id, line_no | uuid, smallint | Primary key; the receipt line |
+| organization_id, sku_id | uuid | |
+| base_quantity | bigint | Ordered plus bonus in base units: the line's ledger entry |
+| unit_price | numeric(14,2), nullable | The price used, per order unit |
+| price_source | text | `receipt` (entered on the receipt), `order` (the order line's price) or `none` (free goods alone) |
+| goods_value | numeric(18,2) | Ordered quantity × unit price. Bonus is free: it lowers the unit cost (a discount in kind) |
+| charges | numeric(18,2) | The line's share of the receipt's landed costs, spread by goods value in whole cents; the cents left over go to the largest remainders (the earlier line on a tie), so the shares add up to the charges exactly. A receipt whose goods have no value takes no charges |
+| landed_value | numeric(18,2) | `goods_value + charges` (`goods_receipt_line_costs_landed`) |
+| unit_cost | numeric(20,6) | `landed_value / base_quantity`, 6 places, half away from zero |
+
+### sku_costs
+One row per received SKU of an organization: its one cost pool (BD-07). Changed only by `postgres/costing.rs`, inside a receipt posting or its reversal, under `SELECT … FOR UPDATE` on the row (created by `INSERT … ON CONFLICT DO NOTHING` first), rows taken in SKU order, so receipts of one SKU at any site take turns. Never deleted.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| organization_id, sku_id | uuid | Primary key |
+| average_cost | numeric(20,6), nullable | Moving weighted-average landed cost per base unit. Null only inside the first receipt's transaction |
+| last_receipt_cost, last_goods_receipt_id, last_received_on | | The latest posted receipt still standing (not reversed): its landed cost per base unit, a reference for price reviews, never the valuation. All three null or all set (`sku_costs_last_receipt`) |
+| version, updated_at | | Each move adds 1 |
+
+**Receipt**: with `Q` base units held by the organization just before (every bucket, every site, read after the lock) and average `W`, a receipt of `q` units worth `V` (its lines' landed value for the SKU) makes `(Q × W + V) / (Q + q)`, rounded to 6 places once. With `Q ≤ 0`, or no average yet (stock that came in without a cost, by adjustment), the average becomes `V / q`.
+
+**Reversal** of a receipt's posting (`POST /stock/postings/{id}/reverse`): `(Q × W − V) / (Q − q)` with `Q` held just before the reversal, the receipt's own `q` and `V` taken back out. When nothing would remain (`Q − q ≤ 0`), or the result would be negative (stock issued since carried part of the receipt's value out at the average), the units leave at the current average and the average stays. If the reversed receipt was the last receipt, the last receipt cost falls back to the latest receipt still standing, or none. A receipt posted before costing existed moves nothing.
+
+### sku_cost_changes (append-only)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id | uuid | Time-ordered; the history reads newest first by id |
+| organization_id, sku_id | uuid | |
+| kind | `cost_change_kind` | `receipt` or `receipt_reversal` |
+| goods_receipt_id, posting_id | uuid | The receipt, and the posting that moved the average (the receipt's or the reversal's). Once per receipt, SKU and kind (`sku_cost_changes_once`) |
+| on_hand_before | bigint | The organization's base units just before |
+| quantity | bigint | Base units in, or out (negative) |
+| value | numeric(24,6) | Landed value in, or out (negative) |
+| unit_cost | numeric(20,6) | `|value| / |quantity|` |
+| average_before, average_after | numeric(20,6) | |
+| changed_by, changed_at | | Who posted the receipt or the reversal |
+
+Reading costs needs `pricing.manage` or `pricing.approve`; a SKU of another organization is not found.
+
+## Governed settings (ADR 0007), first key `pricing` (BD-04, BD-42, 2026-12-06)
+Migration `20261206000003_governed_settings.sql`: permission `pricing.approve` (organization; `finance_officer`, `director`, and `super_admin` through the BD-40 trigger), `setting_proposal_numbers` and `setting_proposals`. Written by `postgres/settings.rs`; audit events `settings.proposal.created`, `.updated` (before and after), `.submitted`, `.approved` (with the value and the version it replaces), `.rejected` and `.withdrawn` (object `setting_proposal`; the comment as the reason); idempotency scopes `settings.proposal.create` and `settings.proposal.{submit,approve,reject,withdraw}`. **No migration approves a value**: until a person approves one the setting has none, and `settings::effective_pricing` refuses (`PRICING_SETTINGS_NOT_APPROVED`).
+
+### setting_proposals
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| key | text | `pricing` only, for now |
+| number | integer | Per organization and key from 1 (`setting_proposal_numbers`, no gaps) |
+| status | `setting_proposal_status` | `draft → submitted → approved` or `rejected`; `withdrawn` from draft or submitted. One draft or submitted proposal per organization and key (`setting_proposals_one_pending`) |
+| value | jsonb | The whole value, canonical. For `pricing`: `markup_basis` (`markup` or `margin`), `min_markup_main_to_branch` and `min_markup_branch_selling` (percent, 0-1000, at most 2 places), `margin_flag_below` (percent, 0 to below 100) and `rounding` (`half_up_whole_shilling` or `half_up_cent`); every number a decimal string |
+| comment | text | Why, 1-1000 characters, required |
+| created_by/at, updated_by/at | | The drafter and the last editor |
+| submitted_by/at | | |
+| decided_by/at, decision_comment | | Who approved, rejected or withdrew it; a rejection needs a comment (`setting_proposals_rejection_comment`) |
+| effective_from | timestamptz | Set when approved: in force from then until a later approval. The version in force is the approved proposal with the latest `effective_from` |
+| replaces_id | uuid | The version in force when this one was approved |
+| version | integer | `expected_version` for draft edits |
+
+Four eyes: the application refuses a decision (approve or reject) by anyone with a `created`, `updated` or `submitted` audit event on the proposal, or who is its drafter, last editor or submitter (`SELF_APPROVAL`); the database refuses an approver or rejecter who is the drafter or the submitter (`setting_proposals_four_eyes`). A decided or withdrawn proposal never changes, a submitted one is frozen, and none is deleted (trigger `setting_proposals_guard`).
+
+## Selling prices and price change requests (BD-04, BD-42, BD-43, 2026-12-06)
+Migration `20261206000004_prices.sql`: `price_lists`, enums `price_level` (`wholesale`, `retail`) and `price_change_status`, `price_change_numbers`, `price_changes`, `price_change_lines`, `sku_prices`. Written by `postgres/pricing.rs`; audit events `pricing.price_change.created`, `.updated` (before and after), `.submitted`, `.approved` (with the setting version, the cost per base unit, each line's minimum and whether it was under it, and the override), `.rejected` and `.withdrawn` (object `price_change`; the reason or decision comment as the reason); idempotency scopes `pricing.price_change.create` and `pricing.price_change.{submit,approve,reject,withdraw}`. Money is VAT-exclusive KES; no VAT rate is stored (BD-05 open).
+
+### price_lists
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| kind | text | `organization` only in phase 2; one per organization (`price_lists_one_organization_list`), made on the first price change. Branch and customer lists are new kinds later |
+| name | text | |
+
+### price_changes
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| number | integer | Per organization from 1 (`price_change_numbers`, no gaps); shown as PCR-00001 |
+| price_list_id, sku_id | uuid | One SKU per change |
+| status | `price_change_status` | `draft -> submitted -> approved` or `rejected`; `withdrawn` from draft or submitted |
+| effective_from | date | Today or later at every branch (the latest local date of the organization's active branches), at most 366 days ahead; checked again at approval (`EFFECTIVE_DATE_PASSED`) |
+| reason | text | Why, 1-1000 characters, required |
+| created_by/at, updated_by/at, submitted_by/at | | The drafter, last editor and submitter |
+| decided_by/at, decision_comment | | Approver, rejecter or withdrawer; a rejection and an override need a comment |
+| settings_proposal_id | uuid | The approved pricing setting version the approval checked against |
+| average_cost_at_decision | numeric(20,6) | Weighted-average cost per base unit at approval (null: none yet) |
+| below_minimum_overridden | boolean | The approver approved a price under cost x (1 + minimum markup), or without a cost |
+| version | integer | `expected_version` for edits and steps |
+
+Guards: a decided change never changes; number, list, SKU and drafter never change; date and reason change only while a draft; four eyes held by `price_changes_four_eyes` (and by the application over every editor, `SELF_APPROVAL`); never deleted.
+
+### price_change_lines
+| Column | Type | Meaning |
+| --- | --- | --- |
+| price_change_id, line_no | | 1-20 lines; one per `level` and `unit_code` |
+| level | `price_level` | |
+| unit_code, sku_uom_id, base_quantity | | The approved sale unit version (`can_sell`) priced and its base units; approval refuses if it changed (`UNIT_CHANGED`) |
+| requested_price | numeric(14,2) | As typed |
+| price | numeric(14,2) | Rounded by the approved setting's rounding: what takes effect |
+| minimum_price, below_minimum | | Set at approval: cost of the unit x (1 + minimum markup) up to the cent, and whether the price was under it (null: no cost) |
+
+Written only while the change is a draft; while it is submitted, only the approval columns are set.
+
+### sku_prices (append-only)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, price_list_id, sku_id | uuid | |
+| level, unit_code, base_quantity | | |
+| price | numeric(14,2) | VAT-exclusive KES |
+| effective_from | date | In force at a branch from this local date until a later row for the same level and unit; the later approval wins on the same date. Reads compute the branch's date (`now() AT TIME ZONE branches.timezone`, the main warehouse's without a branch), so no job runs at midnight |
+| price_change_id, line_no | | The approved change and line that set it |
+| approved_by, approved_at | | |
+
+Reads: prices need `pricing.manage`, `pricing.approve` or `pricing.quote` (at the branch asked for). Cost, markup, margin, minimum, flags and value at cost need `pricing.manage` or `pricing.approve` (BD-43); elsewhere those fields are null. The products list shows the wholesale price of each SKU's default unit (its smallest priced sale unit); the overview gives stock value at weighted-average cost (every bucket) over the stock-read branches, and the value of expired, 1-30 and 31-90 day batches over batch-read branches; batch rows give `value_at_cost`.

@@ -11,8 +11,8 @@ use medina_application::ports::catalogue::ApprovedUnit;
 use medina_application::ports::inventory::{BatchRef, NewPosting, PostingLine, PostingSource};
 use medina_application::ports::procurement::PurchaseOrder;
 use medina_application::ports::receiving::{
-    GoodsReceipt, GoodsReceiptStore, NewGoodsReceipt, NewQualityDecision, NewReceiptLine,
-    QualityDecision, ReceiptChanges, ReceiptFilter, ReceiptLine,
+    GoodsReceipt, GoodsReceiptStore, LandedCharge, NewGoodsReceipt, NewQualityDecision,
+    NewReceiptLine, QualityDecision, ReceiptChanges, ReceiptFilter, ReceiptLine, ReceiptLineCost,
 };
 use medina_application::receiving::stored_expiry;
 use medina_application::{AppError, AppResult};
@@ -22,6 +22,7 @@ use medina_domain::procurement::quality::{OverDecision, QualityOutcome, decide};
 use medina_domain::procurement::receipt::{
     OverReceipt, ReceiptStatus, can_receive, receive, status_after_receipt,
 };
+use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{
     BatchId, BranchId, GoodsReceiptId, LocationId, OrganizationId, PostingId, PurchaseOrderId,
     QualityDecisionId, SkuId, UserId,
@@ -33,6 +34,7 @@ use time::Date;
 use uuid::Uuid;
 
 use super::PgDirectory;
+use super::costing::{cost_receipt, line_prices};
 use super::inventory::{commit_ledger, post_in};
 use super::purchase_orders::load_order;
 use super::support::{
@@ -73,6 +75,34 @@ fn actor(meta: &CommandMeta) -> AppResult<UserId> {
         .ok_or_else(|| AppError::Forbidden("goods are received by a signed-in person".into()))
 }
 
+fn decimal_column(row: &PgRow, column: &str) -> AppResult<Option<Decimal>> {
+    let text: Option<String> = row.try_get(column).map_err(db)?;
+    text.map(|t| Decimal::from_str_exact(&t).map_err(AppError::internal))
+        .transpose()
+}
+
+fn line_cost(row: &PgRow) -> AppResult<Option<ReceiptLineCost>> {
+    let Some(base_quantity) = row
+        .try_get::<Option<i64>, _>("cost_base_quantity")
+        .map_err(db)?
+    else {
+        return Ok(None);
+    };
+    let required = |column: &str| {
+        decimal_column(row, column)?
+            .ok_or_else(|| AppError::internal(format!("a line cost lacks {column}")))
+    };
+    Ok(Some(ReceiptLineCost {
+        base_quantity,
+        unit_price: decimal_column(row, "cost_unit_price")?,
+        price_source: row.try_get("price_source").map_err(db)?,
+        goods_value: required("goods_value")?,
+        charges: required("charges")?,
+        landed_value: required("landed_value")?,
+        unit_cost: required("unit_cost")?,
+    }))
+}
+
 fn line_row(row: &PgRow) -> AppResult<ReceiptLine> {
     let precision: String = row.try_get("expiry_precision").map_err(db)?;
     let batch: Option<Uuid> = row.try_get("batch_id").map_err(db)?;
@@ -87,7 +117,9 @@ fn line_row(row: &PgRow) -> AppResult<ReceiptLine> {
         expires_on: row.try_get("expires_on").map_err(db)?,
         expiry_precision: precision.parse().map_err(AppError::internal)?,
         manufactured_on: row.try_get("manufactured_on").map_err(db)?,
+        unit_price: decimal_column(row, "unit_price")?,
         batch_id: batch.map(BatchId::from_uuid),
+        cost: line_cost(row)?,
         received_base_quantity: row.try_get("received_base_quantity").map_err(db)?,
         released_base_quantity: row.try_get("released_base_quantity").map_err(db)?,
         held_base_quantity: row.try_get("held_base_quantity").map_err(db)?,
@@ -157,7 +189,11 @@ fn over_decision(line_no: i16, e: OverDecision) -> AppError {
     }
 }
 
-fn receipt_row(row: &PgRow, lines: Vec<ReceiptLine>) -> AppResult<GoodsReceipt> {
+fn receipt_row(
+    row: &PgRow,
+    lines: Vec<ReceiptLine>,
+    landed_costs: Vec<LandedCharge>,
+) -> AppResult<GoodsReceipt> {
     let status: String = row.try_get("status").map_err(db)?;
     let posting: Option<Uuid> = row.try_get("posting_id").map_err(db)?;
     let posted_by: Option<Uuid> = row.try_get("posted_by").map_err(db)?;
@@ -174,6 +210,7 @@ fn receipt_row(row: &PgRow, lines: Vec<ReceiptLine>) -> AppResult<GoodsReceipt> 
         notes: row.try_get("notes").map_err(db)?,
         status: status.parse().map_err(AppError::internal)?,
         lines,
+        landed_costs,
         posting_id: posting.map(PostingId::from_uuid),
         posted_by: posted_by.map(UserId::from_uuid),
         posted_at: row.try_get("posted_at").map_err(db)?,
@@ -193,11 +230,17 @@ async fn load_lines(
         "SELECT r.goods_receipt_id, r.line_no, r.order_line_no, o.sku_id, o.unit_code,
                 r.quantity, r.bonus_quantity, r.lot_number, r.expires_on,
                 r.expiry_precision::text AS expiry_precision, r.manufactured_on, r.batch_id,
+                r.unit_price::text AS unit_price, c.base_quantity AS cost_base_quantity,
+                c.unit_price::text AS cost_unit_price, c.price_source,
+                c.goods_value::text AS goods_value, c.charges::text AS charges,
+                c.landed_value::text AS landed_value, c.unit_cost::text AS unit_cost,
                 {LINE_QUALITY}
          FROM goods_receipt_lines r
          JOIN goods_receipts g ON g.id = r.goods_receipt_id
          JOIN purchase_order_lines o
            ON o.purchase_order_id = r.purchase_order_id AND o.line_no = r.order_line_no
+         LEFT JOIN goods_receipt_line_costs c
+           ON c.goods_receipt_id = r.goods_receipt_id AND c.line_no = r.line_no
          WHERE r.goods_receipt_id = ANY($1) ORDER BY r.goods_receipt_id, r.line_no"
     )))
     .bind(receipts)
@@ -210,6 +253,63 @@ async fn load_lines(
         lines.entry(receipt).or_default().push(line_row(row)?);
     }
     Ok(lines)
+}
+
+async fn load_charges(
+    conn: &mut PgConnection,
+    receipts: &[Uuid],
+) -> AppResult<BTreeMap<Uuid, Vec<LandedCharge>>> {
+    let rows = sqlx::query(
+        "SELECT goods_receipt_id, kind::text AS kind, amount::text AS amount, description
+         FROM goods_receipt_charges
+         WHERE goods_receipt_id = ANY($1) ORDER BY goods_receipt_id, charge_no",
+    )
+    .bind(receipts)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut charges: BTreeMap<Uuid, Vec<LandedCharge>> = BTreeMap::new();
+    for row in &rows {
+        let receipt: Uuid = row.try_get("goods_receipt_id").map_err(db)?;
+        let kind: String = row.try_get("kind").map_err(db)?;
+        let amount: String = row.try_get("amount").map_err(db)?;
+        charges.entry(receipt).or_default().push(LandedCharge {
+            kind: kind.parse().map_err(AppError::internal)?,
+            amount: Decimal::from_str_exact(&amount).map_err(AppError::internal)?,
+            description: row.try_get("description").map_err(db)?,
+        });
+    }
+    Ok(charges)
+}
+
+async fn write_charges(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    receipt: Uuid,
+    charges: &[LandedCharge],
+) -> AppResult<()> {
+    sqlx::query("DELETE FROM goods_receipt_charges WHERE goods_receipt_id = $1")
+        .bind(receipt)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    for (i, c) in charges.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO goods_receipt_charges
+                (goods_receipt_id, charge_no, organization_id, kind, amount, description)
+             VALUES ($1, $2, $3, $4::landed_cost_kind, $5::numeric, $6)",
+        )
+        .bind(receipt)
+        .bind(i16::try_from(i + 1).map_err(AppError::internal)?)
+        .bind(org.as_uuid())
+        .bind(c.kind.as_str())
+        .bind(c.amount.to_string())
+        .bind(c.description.as_deref())
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    }
+    Ok(())
 }
 
 async fn load_receipt(
@@ -232,7 +332,13 @@ async fn load_receipt(
         return Ok(None);
     };
     let mut lines = load_lines(conn, &[id.as_uuid()]).await?;
-    receipt_row(&row, lines.remove(&id.as_uuid()).unwrap_or_default()).map(Some)
+    let mut charges = load_charges(conn, &[id.as_uuid()]).await?;
+    receipt_row(
+        &row,
+        lines.remove(&id.as_uuid()).unwrap_or_default(),
+        charges.remove(&id.as_uuid()).unwrap_or_default(),
+    )
+    .map(Some)
 }
 
 fn not_receivable(order: &PurchaseOrder) -> AppError {
@@ -335,8 +441,9 @@ async fn write_lines(
             "INSERT INTO goods_receipt_lines
                 (goods_receipt_id, line_no, organization_id, purchase_order_id, order_line_no,
                  quantity, bonus_quantity, lot_number, expires_on, expiry_precision,
-                 manufactured_on)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::expiry_precision, $11)",
+                 manufactured_on, unit_price)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::expiry_precision, $11,
+                 $12::numeric)",
         )
         .bind(receipt)
         .bind(i16::try_from(i + 1).map_err(AppError::internal)?)
@@ -349,6 +456,7 @@ async fn write_lines(
         .bind(l.expiry.expires_on)
         .bind(l.expiry.precision.as_str())
         .bind(l.manufactured_on)
+        .bind(l.unit_price.map(|p| p.to_string()))
         .execute(&mut *conn)
         .await
         .map_err(db)?;
@@ -373,7 +481,7 @@ fn receipt_audit(r: &GoodsReceipt) -> serde_json::Value {
         "number": r.number, "purchase_order_id": r.purchase_order_id,
         "location_id": r.location_id, "supplier_document": r.supplier_document,
         "received_on": r.received_on.to_string(), "notes": r.notes, "status": r.status,
-        "lines": r.lines, "version": r.version,
+        "lines": r.lines, "landed_costs": r.landed_costs, "version": r.version,
     })
 }
 
@@ -430,6 +538,7 @@ impl GoodsReceiptStore for PgDirectory {
         .await
         .map_err(duplicate_document)?;
         write_lines(&mut tx, org, id.as_uuid(), order.id, &new.lines).await?;
+        write_charges(&mut tx, org, id.as_uuid(), &new.landed_costs).await?;
         let receipt = load_receipt(&mut tx, org, id, false)
             .await?
             .ok_or_else(|| AppError::internal("goods receipt vanished"))?;
@@ -481,6 +590,9 @@ impl GoodsReceiptStore for PgDirectory {
         if let Some(lines) = &changes.lines {
             check_lines(&order, lines)?;
             write_lines(&mut tx, org, id.as_uuid(), order.id, lines).await?;
+        }
+        if let Some(charges) = &changes.landed_costs {
+            write_charges(&mut tx, org, id.as_uuid(), charges).await?;
         }
         sqlx::query(
             "UPDATE goods_receipts SET
@@ -551,6 +663,7 @@ impl GoodsReceiptStore for PgDirectory {
         }
         check_location(&mut tx, org, order.branch_id, receipt.location_id).await?;
         check_date(&mut tx, order.branch_id, receipt.received_on).await?;
+        let prices = line_prices(&receipt, &order)?;
 
         let mut lines = Vec::with_capacity(receipt.lines.len());
         let mut received: BTreeMap<i16, (i64, i64)> = BTreeMap::new();
@@ -657,6 +770,8 @@ impl GoodsReceiptStore for PgDirectory {
             .await
             .map_err(db)?;
         }
+        // Costed while still a draft: line costs are written once, by the posting.
+        cost_receipt(&mut tx, meta, user, &receipt, &prices, &posted).await?;
         sqlx::query(
             "UPDATE goods_receipts SET status = 'posted', posting_id = $3, posted_by = $4,
                  posted_at = now(), version = version + 1, updated_at = now()
@@ -757,10 +872,17 @@ impl GoodsReceiptStore for PgDirectory {
             .map(|r| r.try_get("id").map_err(db))
             .collect::<AppResult<Vec<Uuid>>>()?;
         let mut lines = load_lines(&mut conn, &ids).await?;
+        let mut charges = load_charges(&mut conn, &ids).await?;
         let items = shown
             .iter()
             .zip(&ids)
-            .map(|(row, id)| receipt_row(row, lines.remove(id).unwrap_or_default()))
+            .map(|(row, id)| {
+                receipt_row(
+                    row,
+                    lines.remove(id).unwrap_or_default(),
+                    charges.remove(id).unwrap_or_default(),
+                )
+            })
             .collect::<AppResult<Vec<_>>>()?;
         let next_cursor = (rows.len() > page.limit as usize)
             .then(|| items.last().map(|r: &GoodsReceipt| r.id.as_uuid()))

@@ -91,6 +91,7 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `organization.branch.manage` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `planning.replenishment.run` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |  | ✓ |
 | `planning.suggestion.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `pricing.approve` | organization |  | ✓ |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
 | `pricing.manage` | organization |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
 | `procurement.po.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `procurement.po.draft` | organization |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
@@ -127,6 +128,16 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 None.
 
 <!-- END GENERATED -->
+
+## Pricing visibility (BD-43, provisional)
+
+| What | Who |
+| --- | --- |
+| Selling prices (`/skus/{id}/prices`, price history, wholesale price on the products list) | `pricing.manage`, `pricing.approve`, or `pricing.quote` at the branch read |
+| Cost, markup, margin, minimum price, flags, stock and batch value at cost | `pricing.manage` or `pricing.approve` only (finance, director, super admin). Not `catalogue.approve`, not `pricing.quote`; null for everyone else |
+| Price change requests: read | `pricing.manage` or `pricing.approve` |
+| Price change requests: draft, edit, submit, withdraw | `pricing.manage` |
+| Price change requests: approve, reject | `pricing.approve`, never the drafter, an editor or the submitter (`SELF_APPROVAL`) |
 
 ## Safeguards
 

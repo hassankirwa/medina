@@ -8,9 +8,11 @@
 
 use crate::error::{AppError, AppResult};
 use crate::identity::Principal;
+use crate::ports::costing::CostChange;
 use crate::ports::names::{NameRequest, NameStore, Names};
 use crate::ports::procurement::{PurchaseOrder, SupplierItem};
 use crate::ports::receiving::{GoodsReceipt, QualityDecision};
+use crate::ports::settings::SettingProposal;
 
 pub async fn for_orders<S: NameStore>(
     store: &S,
@@ -65,6 +67,44 @@ pub async fn for_supplier_items<S: NameStore>(
 ) -> AppResult<Names> {
     let mut request = NameRequest::default();
     request.skus.extend(items.iter().map(|i| i.sku_id));
+    fetch(store, principal, &request).await
+}
+
+/// The people on governed-setting proposals: who drafted, edited, submitted and decided.
+pub async fn for_proposals<S: NameStore>(
+    store: &S,
+    principal: &Principal,
+    proposals: &[&SettingProposal],
+) -> AppResult<Names> {
+    let mut request = NameRequest::default();
+    for p in proposals {
+        request.users.extend([p.created_by, p.updated_by]);
+        request
+            .users
+            .extend([p.submitted_by, p.decided_by].into_iter().flatten());
+    }
+    fetch(store, principal, &request).await
+}
+
+/// Who posted each cost change (the receipt's poster or the reversal's).
+pub async fn for_cost_changes<S: NameStore>(
+    store: &S,
+    principal: &Principal,
+    changes: &[CostChange],
+) -> AppResult<Names> {
+    let mut request = NameRequest::default();
+    request.users.extend(changes.iter().map(|c| c.changed_by));
+    fetch(store, principal, &request).await
+}
+
+/// The people named by IDs the caller already read through a checked use case.
+pub async fn for_users<S: NameStore>(
+    store: &S,
+    principal: &Principal,
+    users: impl IntoIterator<Item = medina_domain::shared::ids::UserId>,
+) -> AppResult<Names> {
+    let mut request = NameRequest::default();
+    request.users.extend(users);
     fetch(store, principal, &request).await
 }
 
@@ -175,7 +215,9 @@ mod tests {
             expires_on: OffsetDateTime::UNIX_EPOCH.date(),
             expiry_precision: ExpiryPrecision::Day,
             manufactured_on: None,
+            unit_price: None,
             batch_id: None,
+            cost: None,
             received_base_quantity: 0,
             released_base_quantity: 0,
             held_base_quantity: 0,
@@ -247,6 +289,7 @@ mod tests {
             notes: None,
             status: ReceiptStatus::Posted,
             lines: vec![receipt_line(sku)],
+            landed_costs: vec![],
             posting_id: Some(PostingId::new()),
             posted_by: Some(people[2]),
             posted_at: Some(now),

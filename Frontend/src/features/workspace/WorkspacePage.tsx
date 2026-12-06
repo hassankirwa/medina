@@ -35,7 +35,7 @@ export function WorkspacePage() {
   }, []);
 
   return (
-    <AppShell crumbs={[{ label: "Medina Workspace", to: "/workspace" }]}>
+    <AppShell variant="home" crumbs={[{ label: "Medina Workspace", to: "/workspace" }]}>
       <div className="text-center">
         <h1 className="text-3xl font-extrabold tracking-tight sm:text-5xl">Your workspace</h1>
         <p className="mt-2 text-lg sm:text-xl">

@@ -2,9 +2,9 @@
 //! goods receipts, suppliers and the quarantine queue. Planning and purchase
 //! requests are shown as coming later (they wait on increment 8).
 
-import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useEffect, useRef, type ReactNode } from "react";
+import { ModuleNav, ModuleTab } from "../../layout/ModuleNav";
 import { AppShell, type Crumb } from "../../layout/AppShell";
 import { NoAccess } from "../products/ProductsShell";
 import { useProcurementAccess } from "./access";
@@ -41,32 +41,31 @@ export function ProcurementShell({
     { label: "Procurement", to: "/procurement" },
   ];
   return (
-    <AppShell crumbs={crumbs ? [...all, ...crumbs] : all}>
-      {access.read && (
-        <nav aria-label="Procurement" className="mb-6 flex justify-center">
-          <ul className="glass inline-flex max-w-full min-w-0 gap-1 overflow-x-auto rounded-full p-1">
-            <SoonPill>Planning</SoonPill>
-            <SoonPill>Requests</SoonPill>
-            {TABS.map((t) => (
-              <li key={t.id}>
-                <Link
-                  ref={tab === t.id ? current : undefined}
-                  to={t.to}
-                  aria-current={tab === t.id ? "page" : undefined}
-                  className={clsx(
-                    "inline-flex min-h-11 shrink-0 items-center rounded-full px-4 font-semibold whitespace-nowrap transition sm:px-5",
-                    tab === t.id
-                      ? "bg-gradient-to-b from-brand-500 to-brand-700 text-white shadow-sm"
-                      : "text-ink-muted hover:bg-brand-50 hover:text-brand-700",
-                  )}
-                >
-                  {t.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </nav>
-      )}
+    <AppShell
+      crumbs={crumbs ? [...all, ...crumbs] : all}
+      subnav={
+        access.read ? (
+          <ModuleNav>
+            <nav aria-label="Procurement" className="min-w-0 shrink-0">
+              <ul className="flex items-stretch">
+                <SoonPill>Planning</SoonPill>
+                <SoonPill>Requests</SoonPill>
+                {TABS.map((t) => (
+                  <ModuleTab
+                    key={t.id}
+                    ref={tab === t.id ? current : undefined}
+                    to={t.to}
+                    active={tab === t.id}
+                  >
+                    {t.label}
+                  </ModuleTab>
+                ))}
+              </ul>
+            </nav>
+          </ModuleNav>
+        ) : undefined
+      }
+    >
       {access.read ? children : <NoAccess what="Procurement" />}
     </AppShell>
   );
@@ -75,11 +74,11 @@ export function ProcurementShell({
 /** A screen that is planned but not built: visible, labelled, not clickable. */
 function SoonPill({ children }: { children: ReactNode }) {
   return (
-    <li>
+    <li className="flex shrink-0">
       <span
         aria-disabled="true"
         title="Coming later"
-        className="inline-flex min-h-11 shrink-0 cursor-not-allowed items-center gap-1.5 rounded-full px-4 font-semibold whitespace-nowrap text-ink-subtle/70"
+        className="inline-flex min-h-11 shrink-0 cursor-not-allowed items-center gap-1.5 border-b-2 border-transparent px-3 font-semibold whitespace-nowrap text-ink-subtle/70"
       >
         {children}
         <span className="rounded-full bg-line/60 px-1.5 py-0.5 text-[0.65rem] font-bold tracking-wide uppercase">

@@ -15,7 +15,9 @@ import type { Me, Schemas } from "../api/client";
 import {
   changePercent,
   checkPrice,
+  cmp,
   needsOverride,
+  parseDec,
   percentError,
   priceError,
   roundPrice,
@@ -470,6 +472,25 @@ function costDto(s: State, skuId: string): Schemas["SkuCostDto"] {
     updated_at: c ? "2026-11-20T08:00:00Z" : null,
     version: c?.version ?? 0,
   };
+}
+
+/** Like the API: a line repeating the price already in force from `day` is refused. */
+function refuseUnchanged(
+  s: State,
+  skuId: string,
+  day: string,
+  lines: Array<{ level: Level; unit_code: string; price: string }>,
+  errors: FieldErr[],
+) {
+  lines.forEach((l, i) => {
+    const now = inForce(s, skuId, l.level, l.unit_code, day);
+    const [a, b] = [parseDec(l.price), parseDec(now?.price)];
+    if (a && b && cmp(a, b) === 0)
+      errors.push({
+        field: `lines[${i}].price`,
+        message: `${l.price} is already the price from ${day}; leave this line out`,
+      });
+  });
 }
 
 function inForce(s: State, skuId: string, level: Level, unit: string, day: string) {
@@ -997,6 +1018,7 @@ export const pricingHandlers = [
       const date = dateError(input.effective_from, errors);
       const reason = reasonError("reason", input.reason, errors);
       const lines = linesFrom(info.sku.id, input.lines, e.value.rounding, errors);
+      if (!errors.length && date) refuseUnchanged(s, info.sku.id, date, lines, errors);
       if (errors.length || !date || !reason)
         return body(422, "VALIDATION_FAILED", "request validation failed", errors);
       const c = change(s, info.sku.id, date, reason, [], me.user_id, new Date().toISOString());
@@ -1038,6 +1060,8 @@ export const pricingHandlers = [
     const reason = input.reason != null ? reasonError("reason", input.reason, errors) : null;
     const lines =
       input.lines != null ? linesFrom(c.sku_id, input.lines, e.value.rounding, errors) : null;
+    if (!errors.length && (date || lines))
+      refuseUnchanged(s, c.sku_id, date ?? c.effective_from, lines ?? c.lines, errors);
     if (errors.length) return err(422, "VALIDATION_FAILED", "request validation failed", errors);
     if (date) c.effective_from = date;
     if (reason) c.reason = reason;

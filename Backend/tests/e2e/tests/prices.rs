@@ -613,6 +613,61 @@ async fn a_sku_deactivated_after_drafting_takes_no_price(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_price_change_that_changes_nothing_is_refused(pool: PgPool) {
+    let s = Shop::new(pool).await;
+    s.approve_settings().await;
+    s.set_cost("2.48").await;
+    let today = s.latest_today().await;
+    s.approved(
+        &today,
+        json!([{"level": "wholesale", "unit_code": "box", "price": "320"}]),
+    )
+    .await;
+
+    // The same price again, alone or next to a real change: that line is refused.
+    let (status, body) = s
+        .post(
+            &s.finance,
+            CHANGES,
+            json!({"sku_id": s.sku, "effective_from": today, "reason": "Again",
+                   "lines": [{"level": "retail", "unit_code": "strip", "price": "40"},
+                             {"level": "wholesale", "unit_code": "box", "price": "320"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(fields(&body), vec!["lines[1].price".to_owned()], "{body}");
+
+    // Two requests for the same new price: once one is approved, the other changes nothing.
+    let lines = json!([{"level": "wholesale", "unit_code": "box", "price": "330"}]);
+    let first = s.draft(&s.finance, &today, lines.clone()).await;
+    let second = s.draft(&s.finance, &today, lines).await;
+    for c in [&first, &second] {
+        let (status, body) = s
+            .step(&s.finance, c, "submit", json!({"expected_version": 1}))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let approve = json!({"expected_version": 2, "override_below_minimum": true,
+                         "comment": "Agreed"});
+    let (status, body) = s
+        .step(&s.director, &first, "approve", approve.clone())
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = s.step(&s.director, &second, "approve", approve).await;
+    assert_eq!(
+        (status, code(&body)),
+        (StatusCode::CONFLICT, "INVALID_STATE"),
+        "{body}"
+    );
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM sku_prices WHERE sku_id = $1")
+        .bind(s.sku)
+        .fetch_one(&s.w.pool)
+        .await
+        .expect("count");
+    assert_eq!(rows, 2, "320 then 330; the repeat added nothing");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn a_price_under_the_minimum_markup_needs_an_explained_override(pool: PgPool) {
     let s = Shop::new(pool).await;
     s.approve_settings().await;

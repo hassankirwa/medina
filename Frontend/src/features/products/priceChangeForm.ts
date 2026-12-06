@@ -14,6 +14,8 @@ import { LEVELS } from "./pricingLabels";
 import {
   changePercent,
   checkPrice,
+  cmp,
+  parseDec,
   marginPercent,
   priceError,
   roundPrice,
@@ -80,6 +82,11 @@ export function validate(form: PriceChangeForm, rows: PriceRow[], today: string)
     any = true;
     const e = priceError(typed);
     if (e) errors[r.key] = e;
+    // From today the price in force is known here; later dates are checked by the API.
+    else if (r.current && form.effective_from === today) {
+      const [a, b] = [parseDec(typed), parseDec(r.current)];
+      if (a && b && cmp(a, b) === 0) errors[r.key] = "Same as the price now. Leave it blank.";
+    }
   }
   if (!any) errors.lines = "Enter at least one new price.";
   if (!form.reason.trim()) errors.reason = "Say why the price changes.";

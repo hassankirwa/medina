@@ -293,7 +293,13 @@ export interface CheckItem {
 /** The summary's checklist. Warnings never block saving; the reviewer sees them too. */
 export function checklist(
   form: ProductForm,
-  ctx: { categoryName?: string | null; barcodes: number | null; rulesSet: number },
+  ctx: {
+    categoryName?: string | null;
+    barcodes: number | null;
+    rulesSet: number;
+    /** The wholesale price in force, as shown ("KES 320.00 / box"), when there is one. */
+    wholesale?: string | null;
+  },
 ): CheckItem[] {
   const f = form.fields;
   const items: CheckItem[] = [];
@@ -353,7 +359,11 @@ export function checklist(
       tone: "ok",
       text: `Stock rules at ${ctx.rulesSet} branch${ctx.rulesSet === 1 ? "" : "es"}`,
     });
-  items.push({ tone: "info", text: "Prices arrive with pricing (phase 2)" });
+  items.push(
+    ctx.wholesale
+      ? { tone: "ok", text: `Wholesale ${ctx.wholesale}` }
+      : { tone: "info", text: "Prices are set by price change requests" },
+  );
   return items;
 }
 

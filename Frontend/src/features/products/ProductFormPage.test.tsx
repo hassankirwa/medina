@@ -82,7 +82,15 @@ describe("new product page", () => {
     });
     expect(within(rules).getByLabelText("Nairobi HQ reorder at")).toHaveValue("300");
     expect(within(rules).getByLabelText("Nairobi HQ max")).toHaveValue("2000");
-    expect(screen.getByText("Arrives with pricing (phase 2)")).toBeVisible();
+    // Prices aren't set here: the prices in force show, with the way to change them.
+    const pricing = screen.getByRole("region", { name: /Pricing/ });
+    expect(await within(pricing).findByText("Wholesale (per pack)")).toBeVisible();
+    expect(within(pricing).getByText("KES 760.00")).toBeVisible();
+    expect(within(pricing).getByRole("link", { name: "Propose a price change" })).toHaveAttribute(
+      "href",
+      `/products/p/${SEEDED_PRODUCT}/price-change/new`,
+    );
+    expect(screen.getByText("Wholesale KES 760.00 / pack")).toBeVisible();
     expect(screen.getByRole("button", { name: "Save changes" })).toBeEnabled();
     expect(screen.queryByRole("button", { name: "Submit for review" })).toBeNull();
   });

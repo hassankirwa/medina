@@ -1,7 +1,9 @@
 //! Batches & expiry (products module design 3): short-dated, expired and
 //! quarantined batches across the user's branches, soonest expiry first, with a
 //! 12-month expiry chart by quantity and the expiry rules the system enforces.
-//! The tab, branch and product filters live in the URL.
+//! Cost readers (BD-43) also see each batch's value at weighted-average cost and
+//! the value of each expiry card. The tab, branch and product filters live in
+//! the URL.
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -26,9 +28,11 @@ import {
   type BatchView,
 } from "./batches";
 import { batchAccess, useBatchesUntil, useBatchPages, useProductsOverview } from "./batchesApi";
+import { useCatalogueAccess } from "./access";
 import { formatQty } from "./labels";
+import { formatKes } from "./priceMath";
 import { Loading, NoAccess, ProductsShell } from "./ProductsShell";
-import { AdjustLink, ArrivesWith } from "./stockParts";
+import { AdjustLink } from "./stockParts";
 
 export interface BatchesSearch {
   view?: BatchView;
@@ -129,41 +133,44 @@ function Batches({ view, branch, product }: Required<Pick<BatchesSearch, "view">
 
         <aside className="flex w-full flex-col gap-5 lg:w-96 lg:shrink-0">
           <ExpiryChart branch={branch} product={product} />
+          <ValueAtCost branch={branch} />
           <Rules />
-          <ArrivesWith title="Value at cost" what="pricing (phase 2)">
-            <p className="mt-2 text-sm">
-              Batch values, write-off totals and the expiry report by value need cost prices.
-            </p>
-          </ArrivesWith>
         </aside>
       </div>
     </div>
   );
 }
 
+type StockOverview = NonNullable<ReturnType<typeof useProductsOverview>["data"]>["stock"];
+
 const KPI: Array<{
   view: BatchView;
   label: string;
   tone: string;
-  pick: (s: NonNullable<ReturnType<typeof useProductsOverview>["data"]>["stock"]) => number;
+  pick: (s: StockOverview) => number;
+  /** Value at cost of the card's batches; cost readers only. */
+  value?: (s: StockOverview) => string | null | undefined;
 }> = [
   {
     view: "expired",
     label: "Expired: blocked from sale",
     tone: "text-danger",
     pick: (s) => s?.expired_batches ?? 0,
+    value: (s) => s?.value?.expired_value,
   },
   {
     view: "30",
     label: "Expires in 1–30 days",
     tone: "text-warning",
     pick: (s) => s?.expiring_within_30_days ?? 0,
+    value: (s) => s?.value?.expiring_within_30_days_value,
   },
   {
     view: "90",
     label: "Expires in 31–90 days",
     tone: "text-ink-muted",
     pick: (s) => s?.expiring_in_31_to_90_days ?? 0,
+    value: (s) => s?.value?.expiring_in_31_to_90_days_value,
   },
   {
     view: "quarantine",
@@ -189,6 +196,7 @@ function Kpis({
     <section aria-label="Batch counts" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       {KPI.map((k) => {
         const n = k.pick(stock);
+        const value = k.value?.(stock);
         const active = view === k.view;
         return (
           <button
@@ -211,6 +219,7 @@ function Kpis({
                 : n === 1
                   ? "batch"
                   : "batches"}
+              {value != null && ` · ${formatKes(value)} at cost`}
             </span>
           </button>
         );
@@ -248,6 +257,7 @@ function BatchTable({
   branch?: string;
   product?: string;
 }) {
+  const access = useCatalogueAccess();
   const filter = { ...viewQuery(view), branch_id: branch, product_id: product };
   const pages = useBatchPages(filter);
 
@@ -275,7 +285,7 @@ function BatchTable({
           pages.isFetching && !pages.isFetchingNextPage && "opacity-70",
         )}
       >
-        <table className="w-full min-w-[56rem] text-sm">
+        <table className={clsx("w-full text-sm", access.cost ? "min-w-[64rem]" : "min-w-[56rem]")}>
           <caption className="sr-only">Batches: {VIEW_LABEL[view]}</caption>
           <thead className="bg-brand-50/60 text-left text-xs tracking-wide text-ink-subtle uppercase">
             <tr>
@@ -287,12 +297,18 @@ function BatchTable({
               </th>
               <th className="px-3 py-2.5">Expiry</th>
               <th className="px-3 py-2.5">Days left</th>
+              {access.cost && <th className="px-3 py-2.5 text-right">Value (cost)</th>}
               <th className="px-3 py-2.5">Next step</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
             {rows.map((r) => (
-              <Row key={`${r.batch_id}:${r.location_id}`} row={r} view={view} />
+              <Row
+                key={`${r.batch_id}:${r.location_id}`}
+                row={r}
+                view={view}
+                showCost={access.cost}
+              />
             ))}
           </tbody>
         </table>
@@ -316,7 +332,7 @@ function BatchTable({
   );
 }
 
-function Row({ row: r, view }: { row: BatchRow; view: BatchView }) {
+function Row({ row: r, view, showCost }: { row: BatchRow; view: BatchView; showCost: boolean }) {
   const days = daysLeft(r);
   const step = nextStep(r);
   const q = r.quantities;
@@ -361,6 +377,17 @@ function Row({ row: r, view }: { row: BatchRow; view: BatchView }) {
           {days.label}
         </span>
       </td>
+      {showCost && (
+        <td className="px-3 py-3 text-right whitespace-nowrap">
+          {r.value_at_cost != null ? (
+            <span className="font-semibold text-ink">{formatKes(r.value_at_cost)}</span>
+          ) : (
+            <span className="text-ink-subtle" title="No cost yet for this SKU">
+              No cost
+            </span>
+          )}
+        </td>
+      )}
       <td className="px-3 py-3">
         {step.kind === "remove" ? (
           <AdjustLink productId={r.product_id} branch={r.branch_id} sku={r.sku_id} className="link">
@@ -452,6 +479,70 @@ function ExpiryChart({ branch, product }: { branch?: string; product?: string })
         </>
       )}
     </section>
+  );
+}
+
+/** Stock and short-dated stock at weighted-average cost (BD-07), for cost readers. */
+function ValueAtCost({ branch }: { branch?: string }) {
+  const access = useCatalogueAccess();
+  const overview = useProductsOverview(branch);
+  const v = overview.data?.stock?.value;
+  return (
+    <section aria-labelledby="value-heading" className="glass px-5 py-5">
+      <h2 id="value-heading" className="text-lg font-bold text-ink">
+        Value at cost
+      </h2>
+      {!access.cost ? (
+        <p className="mt-1 text-sm">Values at cost show to finance and price approvers only.</p>
+      ) : overview.isPending ? (
+        <Loading />
+      ) : overview.error ? (
+        <ErrorNotice error={overview.error} className="mt-3" />
+      ) : !v ? (
+        <p className="mt-1 text-sm">No stock to value here.</p>
+      ) : (
+        <>
+          <dl className="mt-3 space-y-2 text-sm">
+            <ValueRow label="All stock on hand" value={v.stock_value} strong />
+            <ValueRow label="Expired" value={v.expired_value} tone="text-danger" />
+            <ValueRow label="Expires in 1–30 days" value={v.expiring_within_30_days_value} />
+            <ValueRow label="Expires in 31–90 days" value={v.expiring_in_31_to_90_days_value} />
+          </dl>
+          <p className="mt-3 text-xs text-ink-subtle">
+            On hand in every bucket × weighted-average landed cost, excl. VAT.
+            {v.skus_without_cost > 0 &&
+              ` ${formatQty(v.skus_without_cost)} ${v.skus_without_cost === 1 ? "SKU holds" : "SKUs hold"} stock with no cost yet and ${v.skus_without_cost === 1 ? "is" : "are"} left out.`}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+function ValueRow({
+  label,
+  value,
+  tone,
+  strong,
+}: {
+  label: string;
+  value: string | null | undefined;
+  tone?: string;
+  strong?: boolean;
+}) {
+  return (
+    <div className="flex justify-between gap-3">
+      <dt className="text-ink-subtle">{label}</dt>
+      <dd
+        className={clsx(
+          "text-right font-semibold text-ink",
+          strong && "text-base font-extrabold",
+          tone,
+        )}
+      >
+        {value != null ? formatKes(value) : "—"}
+      </dd>
+    </div>
   );
 }
 

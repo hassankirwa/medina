@@ -268,7 +268,7 @@ describe("summary", () => {
       "ok: Schedule: Prescription (Rx)",
       "warn: PPB registration no. missing",
       "info: Barcodes are added once the SKU is approved",
-      "info: Prices arrive with pricing (phase 2)",
+      "info: Prices are set by price change requests",
     ]);
   });
 

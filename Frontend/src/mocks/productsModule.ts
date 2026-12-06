@@ -4,10 +4,21 @@
 //! held as batches per branch and location, and every figure is derived from
 //! them the way the API derives it (usable = available and not expired; worst
 //! status wins). Expiry dates are relative to today so the windows stay real.
+//! Pricing reads: weighted-average cost per SKU, prices per level and unit with
+//! effective dates, and the pricing settings in force; cost, margin and value at
+//! cost only for `pricing.manage`/`pricing.approve` (BD-43).
 
 import { delay, http, HttpResponse } from "msw";
 import type { Me, Schemas } from "../api/client";
 import type { CatalogueRecord } from "../features/products/api";
+import {
+  marginPercent,
+  markupPercent,
+  roundDecimal,
+  sumDecimals,
+  timesQuantity,
+  toMicro,
+} from "../features/products/priceMath";
 import { catalogueRecords } from "./catalogue";
 import { branches as BRANCHES, personas } from "./personas";
 
@@ -81,7 +92,25 @@ interface Store {
   rules: Map<string, Schemas["ReorderRuleDto"]>;
   movements: Array<Schemas["MovementDto"] & { sku_id: string }>;
   keys: Map<string, { status: number; body: unknown }>;
+  costs: Map<string, CostRec>;
+  prices: PriceRec[];
+  settings: Schemas["PricingProposalDto"] | null;
 }
+
+/** A SKU's weighted-average cost (per base unit, 6 places) and its latest receipt. */
+interface CostRec {
+  average: string;
+  last: string;
+  grn: number;
+  grnId: string;
+  receivedOn: string;
+  version: number;
+}
+
+type PriceRec = Omit<Schemas["SkuPriceDto"], "figures"> & { sku_id: string };
+
+const FINANCE = "00000000-0000-4000-8000-0000000000ab";
+const DIRECTOR = "00000000-0000-4000-8000-0000000000a2";
 
 const LOC: Record<string, { id: string; code: string; name: string }> = {
   [BRANCHES.main.id]: {
@@ -452,7 +481,95 @@ function seed(): Store {
   }
   movements.sort((a, b) => b.posted_at.localeCompare(a.posted_at));
 
-  return { categories, profiles, lots, rules, movements, keys: new Map() };
+  // Costs: salbutamol was received before costing, so it has stock but no cost.
+  const costs = new Map<string, CostRec>();
+  let grn = 200;
+  const cost = (sku: Sku | undefined, average: string, last: string, receivedOn: string) => {
+    if (!sku) return;
+    costs.set(sku.id, { average, last, grn: ++grn, grnId: id(), receivedOn, version: 3 });
+  };
+  cost(amoxSku, "6.100000", "6.050000", "2026-11-12");
+  cost(paracetamol.s, "2.480000", "2.500000", "2026-11-21");
+  cost(metro.s, "3.300000", "3.300000", "2026-10-30");
+
+  // Prices: a superseded wholesale price, the ones in force, and one scheduled.
+  const prices: PriceRec[] = [];
+  let pcr = 0;
+  const price = (
+    sku: Sku | undefined,
+    level: "wholesale" | "retail",
+    unit: string,
+    baseQuantity: number,
+    amount: string,
+    from: string,
+  ) => {
+    if (!sku) return;
+    prices.push({
+      id: id(),
+      sku_id: sku.id,
+      level,
+      unit_code: unit,
+      base_quantity: baseQuantity,
+      price: amount,
+      effective_from: from,
+      price_change_id: id(),
+      price_change_number: ++pcr,
+      approved_by: DIRECTOR,
+      approved_by_name: "Grace Wanjiku",
+      approved_at: `${from}T07:00:00Z`,
+    });
+  };
+  price(paracetamol.s, "wholesale", "box", 100, "300.00", "2026-06-01");
+  price(paracetamol.s, "wholesale", "box", 100, "320.00", "2026-10-01");
+  price(paracetamol.s, "retail", "box", 100, "380.00", "2026-10-01");
+  price(paracetamol.s, "retail", "strip", 10, "40.00", "2026-10-01");
+  price(paracetamol.s, "wholesale", "box", 100, "330.00", addDays(t, 14));
+  price(amoxSku, "wholesale", "pack", 100, "760.00", "2026-10-01");
+  price(amoxSku, "retail", "pack", 100, "850.00", "2026-10-01");
+  price(metro.s, "wholesale", "box", 100, "360.00", "2026-09-15");
+  price(salbu.s, "wholesale", "inhaler", 1, "640.00", "2026-09-15");
+
+  const settings: Schemas["PricingProposalDto"] = {
+    id: id(),
+    number: 1,
+    status: "approved",
+    value: {
+      markup_basis: "markup",
+      min_markup_main_to_branch: "2",
+      min_markup_branch_selling: "10",
+      margin_flag_below: "15",
+      rounding: "half_up_whole_shilling",
+    },
+    comment: "Working defaults from BD-04 (synthetic).",
+    version: 2,
+    created_by: FINANCE,
+    created_by_name: "Joyce Otieno",
+    created_at: T0,
+    updated_by: FINANCE,
+    updated_by_name: "Joyce Otieno",
+    updated_at: T0,
+    submitted_by: FINANCE,
+    submitted_by_name: "Joyce Otieno",
+    submitted_at: T0,
+    decided_by: DIRECTOR,
+    decided_by_name: "Grace Wanjiku",
+    decided_at: T0,
+    decision_comment: null,
+    effective_from: "2026-11-20",
+    replaces_id: null,
+  };
+
+  return {
+    categories,
+    profiles,
+    lots,
+    rules,
+    movements,
+    keys: new Map(),
+    costs,
+    prices,
+    settings,
+  };
 }
 
 // ------------------------------------------------------------------ helpers
@@ -542,6 +659,7 @@ function listItem(
   p: Product,
   stockBranches: string[] | null,
   batchBranches: string[],
+  me: Me,
 ): Schemas["ProductListItemDto"] {
   const f = formulationOf(p);
   const m = p.manufacturer_id ? catalogueRecords().get(p.manufacturer_id) : null;
@@ -593,7 +711,10 @@ function listItem(
       usable: st ? st.q.usable : null,
       on_hand: st ? st.q.on_hand : null,
       stock_status: st ? st.status : null,
+      average_cost: readsCost(me) ? (db.costs.get(s.id)?.average ?? null) : null,
+      wholesale: wholesaleOf(s.id, me),
     })),
+    wholesale: skus.map((k) => wholesaleOf(k.id, me)).find(Boolean) ?? null,
     usable: stockBranches ? usable : null,
     on_hand: stockBranches ? onHand : null,
     stock_status: stockStatus,
@@ -629,6 +750,165 @@ function errBody(
   fields: Array<{ field: string; message: string }> = [],
 ) {
   return { code, message, request_id: "mock-idem", details: { fields } };
+}
+
+// ---------------------------------------------------------------- pricing
+
+/** Cost, margin and value at cost: `pricing.manage` or `pricing.approve` (BD-43). */
+function readsCost(me: Me): boolean {
+  const org = me.organization_permissions;
+  return org.includes("pricing.manage") || org.includes("pricing.approve");
+}
+
+/** Selling prices: cost readers, or `pricing.quote` anywhere. */
+function readsPrices(me: Me): boolean {
+  return readsCost(me) || orgPerms(me).has("pricing.quote");
+}
+
+/** The sale units of a SKU: its base unit and every approved unit it is sold in. */
+function saleUnits(sku: Sku, average: string | null): Schemas["SaleUnitDto"][] {
+  const uoms = records().filter(
+    (r): r is Extract<Rec, { entity: "sku_uom" }> =>
+      r.entity === "sku_uom" && r.sku_id === sku.id && r.status === "approved" && r.can_sell,
+  );
+  const units = [
+    { unit_code: sku.base_unit, unit_name: sku.base_unit, base_quantity: 1 },
+    ...uoms
+      .filter((u) => u.unit_code !== sku.base_unit && u.numerator % u.denominator === 0)
+      .map((u) => ({
+        unit_code: u.unit_code,
+        unit_name: u.unit_code,
+        base_quantity: u.numerator / u.denominator,
+      })),
+  ];
+  return units
+    .sort((a, b) => a.base_quantity - b.base_quantity)
+    .map((u) => ({ ...u, unit_cost: average ? timesQuantity(average, u.base_quantity) : null }));
+}
+
+/** Prices in force on `day` (latest start per level and unit) and those starting later. */
+function pricesOn(skuId: string, day: string) {
+  const mine = db.prices.filter((p) => p.sku_id === skuId);
+  const now = new Map<string, PriceRec>();
+  for (const p of mine) {
+    if (p.effective_from > day) continue;
+    const k = `${p.level}:${p.unit_code}`;
+    const cur = now.get(k);
+    if (!cur || cur.effective_from < p.effective_from) now.set(k, p);
+  }
+  const later = mine
+    .filter((p) => p.effective_from > day)
+    .sort((a, b) => a.effective_from.localeCompare(b.effective_from));
+  return { now: [...now.values()], later };
+}
+
+/** cost × (1 + markup %), rounded up to the cent. */
+function minimumPrice(unitCost: string, minMarkup: string): string | null {
+  const c = toMicro(unitCost);
+  const m = toMicro(minMarkup);
+  if (c == null || m == null) return null;
+  const raw = (c * (100_000_000n + m)) / 100_000_000n; // millionths
+  const cents = (raw + 9_999n) / 10_000n;
+  const whole = cents / 100n;
+  return `${whole}.${String(cents % 100n).padStart(2, "0")}`;
+}
+
+function figures(p: PriceRec, average: string | null): Schemas["PriceFiguresDto"] {
+  const unitCost = average ? timesQuantity(average, p.base_quantity) : null;
+  const s = db.settings?.value ?? null;
+  const margin = unitCost ? marginPercent(p.price, unitCost) : null;
+  const minimum = unitCost && s ? minimumPrice(unitCost, s.min_markup_branch_selling) : null;
+  return {
+    unit_cost: unitCost,
+    markup_percent: unitCost ? markupPercent(p.price, unitCost) : null,
+    margin_percent: margin,
+    minimum_price: minimum,
+    below_minimum: minimum ? (toMicro(p.price) ?? 0n) < (toMicro(minimum) ?? 0n) : null,
+    margin_flagged:
+      margin && s ? (toMicro(margin) ?? 0n) < (toMicro(s.margin_flag_below) ?? 0n) : null,
+  };
+}
+
+function priceDto(p: PriceRec, average: string | null | undefined): Schemas["SkuPriceDto"] {
+  const dto: Schemas["SkuPriceDto"] & { sku_id?: string } = {
+    ...p,
+    figures: average === undefined ? null : figures(p, average),
+  };
+  delete dto.sku_id;
+  return dto;
+}
+
+function costDto(skuId: string): Schemas["SkuCostDto"] {
+  const c = db.costs.get(skuId);
+  const onHand = quantities(db.lots.filter((l) => l.sku_id === skuId)).on_hand;
+  return {
+    sku_id: skuId,
+    average_cost: c?.average ?? null,
+    average_cost_display: c ? roundDecimal(c.average, 2) : null,
+    last_receipt_cost: c?.last ?? null,
+    last_goods_receipt_id: c?.grnId ?? null,
+    last_goods_receipt_number: c?.grn ?? null,
+    last_received_on: c?.receivedOn ?? null,
+    on_hand: onHand,
+    stock_value: c ? roundDecimal(timesQuantity(c.average, onHand), 2) : null,
+    updated_at: c ? T0 : null,
+    version: c?.version ?? 0,
+  };
+}
+
+/** The wholesale price of the smallest priced sale unit, with its margin for cost readers. */
+function wholesaleOf(skuId: string, me: Me): Schemas["WholesalePriceDto"] | null {
+  if (!readsPrices(me)) return null;
+  const w = pricesOn(skuId, today())
+    .now.filter((p) => p.level === "wholesale")
+    .sort((a, b) => a.base_quantity - b.base_quantity)[0];
+  if (!w) return null;
+  const avg = readsCost(me) ? (db.costs.get(skuId)?.average ?? null) : null;
+  const unitCost = avg ? roundDecimal(timesQuantity(avg, w.base_quantity), 2) : null;
+  return {
+    sku_id: skuId,
+    unit_code: w.unit_code,
+    base_quantity: w.base_quantity,
+    price: w.price,
+    effective_from: w.effective_from,
+    unit_cost: unitCost,
+    margin_percent: avg ? marginPercent(w.price, timesQuantity(avg, w.base_quantity)) : null,
+  };
+}
+
+function lotValue(l: Lot): string | null {
+  const c = db.costs.get(l.sku_id);
+  if (!c) return null;
+  const q = l.available + l.quarantine + l.damaged + l.expired;
+  return roundDecimal(timesQuantity(c.average, q), 2);
+}
+
+function stockValue(stockBranches: string[], batchBranches: string[]) {
+  const held = db.lots.filter((l) => stockBranches.includes(l.branch_id));
+  const valued = (pred: (l: Lot) => boolean) =>
+    roundDecimal(
+      sumDecimals(
+        held
+          .filter((l) => batchBranches.includes(l.branch_id) && pred(l))
+          .map((l) => lotValue(l) ?? "0"),
+      ),
+      2,
+    );
+  const withoutCost = new Set(
+    held.filter((l) => !db.costs.has(l.sku_id) && quantities([l]).on_hand > 0).map((l) => l.sku_id),
+  );
+  const batches = batchBranches.length > 0;
+  return {
+    stock_value: roundDecimal(sumDecimals(held.map((l) => lotValue(l) ?? "0")), 2) ?? "0.00",
+    skus_without_cost: withoutCost.size,
+    expired_value: batches ? valued((l) => daysLeft(l.expires_on) <= 0) : null,
+    expiring_within_30_days_value: batches
+      ? valued((l) => daysLeft(l.expires_on) >= 1 && daysLeft(l.expires_on) <= 30)
+      : null,
+    expiring_in_31_to_90_days_value: batches
+      ? valued((l) => daysLeft(l.expires_on) >= 31 && daysLeft(l.expires_on) <= 90)
+      : null,
+  } satisfies Schemas["StockValueDto"];
 }
 
 // ----------------------------------------------------------------- handlers
@@ -681,7 +961,7 @@ export const productsModuleHandlers = [
     if (!s) return err(404, "NOT_FOUND", "no such branch");
     const products = records().filter((r): r is Product => r.entity === "product");
     const approved = products.filter((p) => p.status === "approved");
-    const items = approved.map((p) => listItem(p, s.stock, s.batch));
+    const items = approved.map((p) => listItem(p, s.stock, s.batch, me));
     const batchesWithStock = db.lots.filter((l) => s.stock.includes(l.branch_id));
     const distinct = (pred: (l: Lot) => boolean) =>
       new Set(batchesWithStock.filter(pred).map((l) => l.batch_id)).size;
@@ -710,6 +990,7 @@ export const productsModuleHandlers = [
                 return d >= 31 && d <= 90;
               }),
               quarantine_batches: distinct((l) => l.quarantine > 0),
+              value: readsCost(me) ? stockValue(s.stock, s.batch) : null,
             },
     } satisfies Schemas["ProductsOverviewDto"]);
   }),
@@ -738,7 +1019,7 @@ export const productsModuleHandlers = [
     let items = records()
       .filter((r): r is Product => r.entity === "product" && r.status === status)
       .filter(() => steward || status === "approved")
-      .map((p) => listItem(p, s.stock.length ? s.stock : null, s.batch));
+      .map((p) => listItem(p, s.stock.length ? s.stock : null, s.batch, me));
     if (q)
       items = items.filter((i) =>
         norm(
@@ -1010,6 +1291,7 @@ export const productsModuleHandlers = [
     const after = sp.get("after");
     const start = after ? rows.findIndex((l) => `${l.batch_id}:${l.location_id}` === after) + 1 : 0;
     const page = rows.slice(start, start + limit);
+    const cost = readsCost(me);
     const items = page.map((l) => {
       const k = catalogueRecords().get(l.sku_id) as Sku;
       const p = catalogueRecords().get(k.product_id);
@@ -1037,6 +1319,8 @@ export const productsModuleHandlers = [
         location_name: l.location_name,
         quantities: quantities([l]),
         first_received_at: l.received_at,
+        average_cost: cost ? (db.costs.get(k.id)?.average ?? null) : null,
+        value_at_cost: cost ? lotValue(l) : null,
       };
     });
     // The API's cursor is opaque; this mock uses batch:location.
@@ -1046,5 +1330,95 @@ export const productsModuleHandlers = [
       next_cursor:
         start + limit < rows.length && last ? `${last.batch_id}:${last.location_id}` : null,
     } satisfies Schemas["BatchStockPage"]);
+  }),
+
+  http.get("*/api/v1/settings/pricing", ({ request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    if (!readsCost(me))
+      return err(403, "FORBIDDEN", "missing permission pricing.manage or pricing.approve");
+    return HttpResponse.json({
+      effective: db.settings,
+      pending: [],
+    } satisfies Schemas["PricingSettingsDto"]);
+  }),
+
+  http.get("*/api/v1/skus/:skuId/cost", ({ params, request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    if (!readsCost(me))
+      return err(403, "FORBIDDEN", "missing permission pricing.manage or pricing.approve");
+    const sku = catalogueRecords().get(String(params.skuId));
+    if (!sku || sku.entity !== "sku") return err(404, "NOT_FOUND", "no such SKU");
+    return HttpResponse.json(costDto(sku.id) satisfies Schemas["SkuCostDto"]);
+  }),
+
+  http.get("*/api/v1/skus/:skuId/prices", async ({ params, request }) => {
+    await delay(50);
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    if (!readsPrices(me))
+      return err(
+        403,
+        "FORBIDDEN",
+        "missing permission pricing.quote, pricing.manage or pricing.approve",
+      );
+    const sku = catalogueRecords().get(String(params.skuId));
+    if (!sku || sku.entity !== "sku" || sku.status !== "approved")
+      return err(404, "NOT_FOUND", "no such SKU");
+    const branch = new URL(request.url).searchParams.get("branch_id");
+    const cost = readsCost(me);
+    const average = cost ? (db.costs.get(sku.id)?.average ?? null) : undefined;
+    const product = catalogueRecords().get(sku.product_id);
+    const { now, later } = pricesOn(sku.id, today());
+    return HttpResponse.json({
+      sku_id: sku.id,
+      stock_code: sku.stock_code,
+      sku_label: sku.display_label,
+      product_id: sku.product_id,
+      product_label: product && product.entity === "product" ? product.display_label : "",
+      as_of: today(),
+      branch_id: branch,
+      units: saleUnits(sku, average ?? null),
+      cost: cost ? costDto(sku.id) : null,
+      settings: cost ? (db.settings?.value ?? null) : null,
+      settings_version_id: cost ? (db.settings?.id ?? null) : null,
+      in_force: now.map((p) => priceDto(p, average)),
+      scheduled: later.map((p) => priceDto(p, average)),
+    } satisfies Schemas["SkuPricesDto"]);
+  }),
+
+  http.get("*/api/v1/skus/:skuId/prices/history", ({ params, request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    if (!readsPrices(me))
+      return err(
+        403,
+        "FORBIDDEN",
+        "missing permission pricing.quote, pricing.manage or pricing.approve",
+      );
+    const sp = new URL(request.url).searchParams;
+    const level = sp.get("level");
+    const unit = sp.get("unit_code");
+    const all = db.prices
+      .filter(
+        (p) =>
+          p.sku_id === params.skuId &&
+          (!level || p.level === level) &&
+          (!unit || p.unit_code === unit),
+      )
+      .sort(
+        (a, b) =>
+          b.effective_from.localeCompare(a.effective_from) ||
+          b.price_change_number - a.price_change_number,
+      );
+    const before = sp.get("before");
+    const start = before ? all.findIndex((p) => p.id === before) + 1 : 0;
+    const limit = Math.min(200, Math.max(1, Number(sp.get("limit") ?? 50)));
+    const page = all.slice(start, start + limit);
+    return HttpResponse.json({
+      items: page.map((p) => priceDto(p, undefined)),
+      next_before: start + limit < all.length ? (page[page.length - 1]?.id ?? null) : null,
+    } satisfies Schemas["SkuPricePage"]);
   }),
 ];

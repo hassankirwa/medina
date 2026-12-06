@@ -28,6 +28,9 @@ import {
   type RecentItem,
 } from "./batches";
 import { batchAccess, branchesWith, useSkuBatches, useSkuStock } from "./batchesApi";
+import { useCatalogueAccess } from "./access";
+import { formatKes } from "./priceMath";
+import { headlineWholesale, useSkuPrices } from "./pricingReads";
 import { formatQty, humanize } from "./labels";
 import { Loading, ProductsShell } from "./ProductsShell";
 import { AdjustLink } from "./stockParts";
@@ -276,7 +279,7 @@ function ResultCard({
             <BranchStock sku={sku} />
             <dl className="divide-y divide-line text-sm">
               <Fact label="Wholesale price">
-                <span className="text-ink-subtle">Arrives with pricing (phase 2)</span>
+                <Wholesale skuId={sku.id} />
               </Fact>
               <Fact label="Pick first">
                 <PickFirst skuId={sku.id} />
@@ -289,6 +292,23 @@ function ResultCard({
         )}
       </article>
       <Actions productId={p.id} />
+    </>
+  );
+}
+
+/** The wholesale price in force, excl. VAT; needs price access (quote, manage or approve). */
+function Wholesale({ skuId }: { skuId: string }) {
+  const access = useCatalogueAccess();
+  const prices = useSkuPrices(skuId, access.prices);
+  if (!access.prices) return <span className="text-ink-subtle">Not shown for your role</span>;
+  if (prices.isPending) return <>…</>;
+  if (prices.error) return <span className="text-danger">Couldn&apos;t load</span>;
+  const w = headlineWholesale(prices.data);
+  if (!w) return <span className="text-ink-subtle">No price yet</span>;
+  return (
+    <>
+      {formatKes(w.price)}{" "}
+      <span className="text-xs font-normal text-ink-subtle">/ {w.unit_code}, excl. VAT</span>
     </>
   );
 }

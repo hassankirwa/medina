@@ -47,6 +47,7 @@ import type { SupplierView } from "./features/procurement/SuppliersPage";
 import { isBatchView } from "./features/products/batches";
 import type { BatchesSearch } from "./features/products/BatchesPage";
 import type { LookupSearch } from "./features/products/LookupPage";
+import { isChangeTab, type PriceListsSearch } from "./features/products/pricingLabels";
 
 type RedirectSearch = { redirect?: string };
 const redirectSearch = (s: Record<string, unknown>): RedirectSearch => ({
@@ -319,7 +320,6 @@ const placeholderRoute = (path: string, section: "prices" | "stocktake" | "categ
       );
     },
   });
-const priceLists = placeholderRoute("/products/price-lists", "prices");
 const stockTake = placeholderRoute("/products/stock-take", "stocktake");
 const categoriesAndUnits = placeholderRoute("/products/categories", "categories");
 
@@ -589,6 +589,64 @@ const lookupRoute = createRoute({
   },
 });
 
+// Pricing (phase 2): price lists, price change requests (design 5) and the
+// governed pricing setting. Status tab and search live in the URL.
+const priceLists = createRoute({
+  getParentRoute: () => app,
+  path: "/products/price-lists",
+  validateSearch: (s: Record<string, unknown>): PriceListsSearch => ({
+    status: isChangeTab(s.status) && s.status !== "submitted" ? s.status : undefined,
+    q: str(s.q),
+  }),
+  component: function PriceListsRoute() {
+    return (
+      <Loading>
+        <ProductsLazy.PriceListsPage {...priceLists.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const pricingSettings = createRoute({
+  getParentRoute: () => app,
+  path: "/products/price-lists/settings",
+  component: function PricingSettingsRoute() {
+    return (
+      <Loading>
+        <ProductsLazy.PricingSettingsPage />
+      </Loading>
+    );
+  },
+});
+
+const newPriceChange = createRoute({
+  getParentRoute: () => app,
+  path: "/products/p/$productId/price-change/new",
+  validateSearch: (s: Record<string, unknown>): { sku?: string } => ({ sku: str(s.sku) }),
+  component: function NewPriceChangeRoute() {
+    const { productId } = newPriceChange.useParams();
+    const { sku } = newPriceChange.useSearch();
+    return (
+      <Loading>
+        <ProductsLazy.NewPriceChangePage key={productId} productId={productId} sku={sku} />
+      </Loading>
+    );
+  },
+});
+
+const priceChange = createRoute({
+  getParentRoute: () => app,
+  path: "/products/price-changes/$priceChangeId",
+  component: function PriceChangeRoute() {
+    const { priceChangeId } = priceChange.useParams();
+    return (
+      <Loading>
+        <ProductsLazy.PriceChangeDetailPage key={priceChangeId} id={priceChangeId} />
+      </Loading>
+    );
+  },
+});
+
 const routeTree = root.addChildren([
   index,
   signIn,
@@ -626,6 +684,9 @@ const routeTree = root.addChildren([
     supplier,
     quarantine,
     priceLists,
+    pricingSettings,
+    newPriceChange,
+    priceChange,
     stockTake,
     categoriesAndUnits,
     newProduct,

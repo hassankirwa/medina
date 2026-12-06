@@ -85,7 +85,7 @@ describe("products catalogue", () => {
 
   it("shows the module's sections, with placeholders for later modules", async () => {
     signInAs("director", "/products/price-lists");
-    expect(await screen.findByText("Arrives with pricing (phase 2)")).toBeVisible();
+    expect(await screen.findByRole("heading", { level: 1, name: "Price lists" })).toBeVisible();
     const nav = screen.getByRole("navigation", { name: "Products sections" });
     expect(within(nav).getByRole("link", { name: "Price lists" })).toHaveAttribute(
       "aria-current",
@@ -132,7 +132,8 @@ describe("product detail", () => {
     expect(within(facts).getByText("OTC · no prescription")).toBeVisible();
     expect(within(facts).getByText("SYN-PPB-0002")).toBeVisible();
 
-    expect(screen.getByRole("button", { name: /Change price/ })).toBeDisabled();
+    // Price changes are drafted by finance (pricing.manage); the director only approves them.
+    expect(screen.queryByRole("link", { name: /Change price/ })).toBeNull();
     // The director can't post adjustments or edit the catalogue.
     expect(screen.queryByRole("link", { name: /Adjust stock/ })).toBeNull();
     expect(screen.queryByRole("link", { name: /Edit product/ })).toBeNull();

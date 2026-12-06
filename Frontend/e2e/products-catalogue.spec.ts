@@ -45,7 +45,8 @@ test("a product shows stock by branch, batches in pick order and its movements",
   await expect(page.getByRole("table", { name: "Batches in pick order" })).toContainText(
     "1st · FEFO",
   );
-  await expect(page.getByRole("button", { name: /Change price/ })).toBeDisabled();
+  // Finance drafts price changes; the director only approves them.
+  await expect(page.getByRole("link", { name: /Change price/ })).toHaveCount(0);
   await expectNoHorizontalScroll(page);
 
   await page

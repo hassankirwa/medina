@@ -832,15 +832,22 @@ export const pricingHandlers = [
         "FORBIDDEN",
         `${decision ? "pricing.approve" : "pricing.manage"} is required`,
       );
-    const input = (await request.json()) as { expected_version?: number; comment?: string | null };
+    const input = (await request.json()) as Record<string, unknown> & { comment?: string | null };
+    // Like the API (deny_unknown_fields): the body is `{ comment }` only, with no version.
+    const unknown = Object.keys(input).filter((k) => k !== "comment");
+    if (unknown.length)
+      return err(
+        422,
+        "VALIDATION_FAILED",
+        "request validation failed",
+        unknown.map((field) => ({ field, message: "unknown field" })),
+      );
     return idempotent(request.headers.get("Idempotency-Key"), () => {
       const s = state();
       const p = s.proposals.find((x) => x.id === params.id);
       if (!p) return body(404, "NOT_FOUND", "no such proposal");
       const next = NEXT[step]![p.status];
       if (!next) return body(409, "INVALID_STATE", `a ${p.status} proposal can't be ${step}ed`);
-      if (input.expected_version !== p.version)
-        return body(409, "VERSION_CONFLICT", "the proposal changed");
       if (decision && isMaker(p, me.user_id))
         return body(403, "SELF_APPROVAL", "you drafted, edited or submitted this proposal");
       const comment = (input.comment ?? "").trim();

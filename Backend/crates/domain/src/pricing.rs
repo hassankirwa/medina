@@ -1,10 +1,20 @@
-//! Selling prices (products module phase 2, BD-04, BD-42).
+//! Selling prices (products module phase 2, BD-04, BD-42, BD-44).
 //!
 //! A SKU has a price per level (wholesale, retail) and per unit it is sold in, VAT-exclusive
-//! KES with two decimal places, each in force from an effective date. Prices are checked
-//! against the weighted-average landed cost (BD-07) and the approved pricing setting: a price
-//! under cost × (1 + the minimum markup) needs the approver's explicit override, and a gross
-//! margin under the setting's flag is shown, never refused.
+//! KES with two decimal places, each in force from an effective date. A price is on the
+//! organization list or on one branch's own list; a branch without its own price sells at
+//! the organization price.
+//!
+//! Prices are checked against two costs (BD-20, BD-23, BD-44):
+//! - the **seller's cost** of the unit, for markup, margin and the margin flag: the
+//!   weighted-average landed cost (BD-07) for the organization list, the branch cost for a
+//!   branch price;
+//! - the **branch cost**, which the minimum is applied to: what a branch pays the main
+//!   warehouse, cost × (1 + transfer markup). An organization price must meet it too,
+//!   because every branch without its own price inherits it.
+//!
+//! A price under branch cost × (1 + the branch-selling markup) needs the approver's explicit
+//! override, and a gross margin under the setting's flag is shown, never refused.
 //!
 //! Percentages are computed on exact decimals and rounded half away from zero to two places
 //! only for showing; every comparison uses the exact value.
@@ -18,23 +28,13 @@ use crate::settings::{MarkupBasis, PriceRounding, PricingSettings, SettingsError
 use crate::shared::amount::PositiveAmount;
 
 catalogue_enum!(
-    /// A price level of the organization's price list. Both are selling prices, checked
-    /// against the branch-selling minimum markup (BD-04). A main → branch transfer level
-    /// arrives with transfers.
+    /// A price level of a price list. Both are selling prices, checked against the branch
+    /// minimum (BD-04, BD-44).
     PriceLevel, "level" {
         Wholesale => "wholesale",
         Retail => "retail",
     }
 );
-
-impl PriceLevel {
-    /// The least markup on cost for this level, percent (BD-04).
-    pub fn minimum_markup(self, settings: &PricingSettings) -> Decimal {
-        match self {
-            Self::Wholesale | Self::Retail => settings.min_markup_branch_selling,
-        }
-    }
-}
 
 /// Most prices one change request sets.
 pub const MAX_LINES: usize = 20;
@@ -65,29 +65,105 @@ pub fn percent(fraction: Decimal) -> Decimal {
     p
 }
 
+/// `cost` raised by `percent` on the basis: a markup on cost (cost × (1 + m)), or under the
+/// margin basis a margin on price (cost ÷ (1 − m)). Exact; `None` when nothing can meet it
+/// (a margin of 100% or more).
+fn raise(cost: Decimal, percent: Decimal, basis: MarkupBasis) -> Option<Decimal> {
+    let m = percent.checked_div(HUNDRED)?;
+    match basis {
+        MarkupBasis::Markup => cost.checked_mul(Decimal::ONE + m),
+        MarkupBasis::Margin if m < Decimal::ONE => cost.checked_div(Decimal::ONE - m),
+        MarkupBasis::Margin => None,
+    }
+}
+
 /// The least price that meets `minimum` percent on `unit_cost`, up to the cent: a markup
 /// on cost (cost × (1 + m)), or under the margin basis a margin on price (cost ÷ (1 − m)).
 /// `None` when no price can meet it (a margin of 100% or more).
 pub fn minimum_price(unit_cost: Decimal, minimum: Decimal, basis: MarkupBasis) -> Option<Decimal> {
-    let m = minimum.checked_div(HUNDRED)?;
-    match basis {
-        MarkupBasis::Markup => unit_cost.checked_mul(Decimal::ONE + m),
-        MarkupBasis::Margin if m < Decimal::ONE => unit_cost.checked_div(Decimal::ONE - m),
-        MarkupBasis::Margin => None,
-    }
-    .map(ceil_cents)
+    raise(unit_cost, minimum, basis).map(ceil_cents)
 }
 
-/// A price set against the cost of the unit it is sold in.
+/// The cost of one sale unit: average cost per base unit × base units in it, 6 places.
+/// `None` without a cost; a zero average (only free goods ever received) is no cost, so the
+/// price then needs the below-minimum override like a SKU with no cost yet.
+pub fn unit_cost(average_cost: Option<Decimal>, base_quantity: i64) -> Option<Decimal> {
+    average_cost
+        .filter(|a| *a > Decimal::ZERO)
+        .and_then(|a| a.checked_mul(Decimal::from(base_quantity)))
+        .map(round_cost)
+}
+
+/// What a branch pays the main warehouse for a unit costing `unit_cost` (BD-20): the
+/// transfer price, cost raised by the transfer markup on the setting's basis, 6 places.
+/// KES 248.00 at 2% markup: 252.96.
+pub fn transfer_cost(unit_cost: Decimal, settings: &PricingSettings) -> Option<Decimal> {
+    raise(
+        unit_cost,
+        settings.min_markup_main_to_branch,
+        settings.markup_basis,
+    )
+    .map(round_cost)
+}
+
+/// Who sells at a price, which decides the costs it is checked against (BD-44).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Seller {
+    /// The organization list: sold at the main warehouse, so its markup and margin are on
+    /// the organization cost, and inherited by every branch without its own price, so it
+    /// must meet the branch minimum.
+    Organization,
+    /// A branch: markup, margin and minimum are all on the branch cost.
+    Branch,
+}
+
+/// The costs one sale unit's price is checked against.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CostBasis {
+    /// The seller's cost of the unit (markup, margin, margin flag); `None` without a cost.
+    pub cost: Option<Decimal>,
+    /// The branch cost the minimum is applied to; `None` without a cost or settings.
+    pub branch_cost: Option<Decimal>,
+}
+
+impl CostBasis {
+    /// From the cost of the unit to the organization. Until a branch keeps its own cost
+    /// (transfers, ADR 0014), its cost is the transfer price of today's average.
+    pub fn new(
+        seller: Seller,
+        unit_cost: Option<Decimal>,
+        settings: Option<&PricingSettings>,
+    ) -> Self {
+        let branch_cost = unit_cost
+            .zip(settings)
+            .and_then(|(c, s)| transfer_cost(c, s));
+        match seller {
+            Seller::Organization => Self {
+                cost: unit_cost,
+                branch_cost,
+            },
+            Seller::Branch => Self {
+                cost: branch_cost,
+                branch_cost,
+            },
+        }
+    }
+}
+
+/// A price set against the costs of the unit it is sold in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PriceCheck {
-    /// Weighted-average cost × base units in the unit, 6 places; `None` without a cost.
+    /// The seller's cost of the unit, 6 places; `None` without a cost.
     pub unit_cost: Option<Decimal>,
+    /// The branch cost the minimum is applied to, 6 places; `None` without a cost or
+    /// settings.
+    pub branch_cost: Option<Decimal>,
     /// `(price − cost) ÷ cost`, percent, 2 places.
     pub markup_percent: Option<Decimal>,
     /// Gross margin `(price − cost) ÷ price`, percent, 2 places.
     pub margin_percent: Option<Decimal>,
-    /// cost × (1 + minimum markup), up to the cent; `None` without a cost or settings.
+    /// Branch cost × (1 + the branch-selling markup), up to the cent; `None` without a cost
+    /// or settings.
     pub minimum_price: Option<Decimal>,
     /// `None` when it cannot be checked: no cost, or no approved settings.
     pub below_minimum: Option<bool>,
@@ -103,28 +179,15 @@ impl PriceCheck {
     }
 }
 
-/// Checks `price` of `base_quantity` base units at `level` against the weighted-average cost
-/// per base unit and the pricing setting in force.
-pub fn check(
-    price: Decimal,
-    average_cost: Option<Decimal>,
-    base_quantity: i64,
-    level: PriceLevel,
-    settings: Option<&PricingSettings>,
-) -> PriceCheck {
-    // A zero average (only free goods ever received) is no cost: the price then needs the
-    // below-minimum override like a SKU with no cost yet.
-    let unit_cost = average_cost
-        .filter(|a| *a > Decimal::ZERO)
-        .and_then(|a| a.checked_mul(Decimal::from(base_quantity)))
-        .map(round_cost);
-    let markup = unit_cost.and_then(|c| crate::costing::markup(price, c));
-    let margin = unit_cost.and_then(|c| crate::costing::margin(price, c));
-    let minimum = match (unit_cost, settings) {
-        (Some(c), Some(s)) => minimum_price(c, level.minimum_markup(s), s.markup_basis),
-        _ => None,
-    };
-    let below_minimum = match (unit_cost, settings) {
+/// Checks `price` against `costs` and the pricing setting in force.
+pub fn check(price: Decimal, costs: CostBasis, settings: Option<&PricingSettings>) -> PriceCheck {
+    let markup = costs.cost.and_then(|c| crate::costing::markup(price, c));
+    let margin = costs.cost.and_then(|c| crate::costing::margin(price, c));
+    let minimum = costs
+        .branch_cost
+        .zip(settings)
+        .and_then(|(c, s)| minimum_price(c, s.min_markup_branch_selling, s.markup_basis));
+    let below_minimum = match (costs.branch_cost, settings) {
         (Some(_), Some(_)) => Some(minimum.is_none_or(|m| price < m)),
         _ => None,
     };
@@ -133,7 +196,8 @@ pub fn check(
         _ => None,
     };
     PriceCheck {
-        unit_cost,
+        unit_cost: costs.cost,
+        branch_cost: costs.branch_cost,
         markup_percent: markup.map(percent),
         margin_percent: margin.map(percent),
         minimum_price: minimum,
@@ -215,38 +279,81 @@ mod tests {
         }
     }
 
+    fn org(average: &str, base: i64, s: Option<&PricingSettings>) -> CostBasis {
+        CostBasis::new(Seller::Organization, unit_cost(Some(d(average)), base), s)
+    }
+
+    fn branch(average: &str, base: i64, s: Option<&PricingSettings>) -> CostBasis {
+        CostBasis::new(Seller::Branch, unit_cost(Some(d(average)), base), s)
+    }
+
     #[test]
     fn a_zero_average_cost_is_treated_as_no_cost() {
         // Only free goods ever received: any price must need the below-minimum override.
         let s = settings(MarkupBasis::Markup);
-        let c = check(
-            d("1.00"),
-            Some(d("0")),
-            100,
-            PriceLevel::Wholesale,
-            Some(&s),
-        );
-        assert_eq!(c.unit_cost, None);
+        let c = check(d("1.00"), org("0", 100, Some(&s)), Some(&s));
+        assert_eq!((c.unit_cost, c.branch_cost), (None, None));
         assert!(c.needs_override());
     }
 
     #[test]
-    fn a_price_is_checked_against_the_cost_of_its_unit() {
-        // 2.48 per tablet, a box of 100: cost 248.00, minimum 272.80 (10% markup).
+    fn the_branch_pays_the_transfer_price_and_sells_at_least_ten_percent_on_it() {
+        // BD-23: KES 100 → 102.00 → 112.20 with markup.
         let s = settings(MarkupBasis::Markup);
-        let c = check(
-            d("320.00"),
-            Some(d("2.48")),
-            100,
-            PriceLevel::Wholesale,
-            Some(&s),
+        assert_eq!(
+            transfer_cost(d("100"), &s).unwrap().to_string(),
+            "102.000000"
         );
-        assert_eq!(c.unit_cost, Some(d("248.000000")));
+        let c = check(d("112.20"), branch("1", 100, Some(&s)), Some(&s));
         assert_eq!(
             c.minimum_price.map(|m| m.to_string()),
-            Some("272.80".into())
+            Some("112.20".into())
         );
         assert_eq!(c.below_minimum, Some(false));
+
+        // Panadol, a box of 100 at 2.48: transfer 252.96, minimum 278.256 → 278.26.
+        let c = check(d("290.00"), branch("2.48", 100, Some(&s)), Some(&s));
+        assert_eq!(
+            c.unit_cost.map(|m| m.to_string()),
+            Some("252.960000".into())
+        );
+        assert_eq!(c.branch_cost, c.unit_cost);
+        assert_eq!(
+            c.minimum_price.map(|m| m.to_string()),
+            Some("278.26".into())
+        );
+        assert_eq!(c.below_minimum, Some(false));
+        // 12.77% margin on the branch cost: flagged, never refused.
+        assert_eq!(
+            c.margin_percent.map(|m| m.to_string()),
+            Some("12.77".into())
+        );
+        assert_eq!(c.margin_flagged, Some(true));
+        assert_eq!(
+            check(d("278.25"), branch("2.48", 100, Some(&s)), Some(&s)).below_minimum,
+            Some(true)
+        );
+        // A strip of 10: cost 25.296, minimum 27.8256 → 27.83; 27.50 needs the override.
+        let c = check(d("27.50"), branch("2.48", 10, Some(&s)), Some(&s));
+        assert_eq!(c.minimum_price.map(|m| m.to_string()), Some("27.83".into()));
+        assert!(c.needs_override());
+    }
+
+    #[test]
+    fn an_organization_price_earns_on_cost_and_meets_the_branch_minimum() {
+        // Its margin is the company's (on 248.00), but every branch without its own price
+        // inherits it, so its minimum is the branch's 278.26, not 248.00 × 1.10 = 272.80.
+        let s = settings(MarkupBasis::Markup);
+        let c = check(d("320.00"), org("2.48", 100, Some(&s)), Some(&s));
+        assert_eq!(c.unit_cost, Some(d("248.000000")));
+        assert_eq!(
+            c.branch_cost.map(|m| m.to_string()),
+            Some("252.960000".into())
+        );
+        assert_eq!(
+            c.minimum_price.map(|m| m.to_string()),
+            Some("278.26".into())
+        );
         assert_eq!(
             c.markup_percent.map(|m| m.to_string()),
             Some("29.03".into())
@@ -255,49 +362,44 @@ mod tests {
             c.margin_percent.map(|m| m.to_string()),
             Some("22.50".into())
         );
-        assert_eq!(c.margin_flagged, Some(false));
-        assert!(!c.needs_override());
-
-        // One cent under the minimum is under it; the margin of 9.09% is flagged.
-        let c = check(
-            d("272.79"),
-            Some(d("2.48")),
-            100,
-            PriceLevel::Retail,
-            Some(&s),
-        );
-        assert_eq!(c.below_minimum, Some(true));
-        assert_eq!(c.margin_flagged, Some(true));
-        assert!(c.needs_override());
         assert_eq!(
-            check(
-                d("272.80"),
-                Some(d("2.48")),
-                100,
-                PriceLevel::Retail,
-                Some(&s)
-            )
-            .below_minimum,
-            Some(false)
+            (c.below_minimum, c.margin_flagged),
+            (Some(false), Some(false))
         );
+        assert!(!c.needs_override());
+        assert!(check(d("275.00"), org("2.48", 100, Some(&s)), Some(&s)).needs_override());
 
         // Without a cost nothing can be checked, and approving needs the override.
-        let c = check(d("320.00"), None, 100, PriceLevel::Wholesale, Some(&s));
+        let none = CostBasis::new(Seller::Organization, None, Some(&s));
+        let c = check(d("320.00"), none, Some(&s));
         assert_eq!(
             (c.unit_cost, c.below_minimum, c.margin_flagged),
             (None, None, None)
         );
         assert!(c.needs_override());
-        // Without settings the figures show but nothing is checked.
-        let c = check(
-            d("320.00"),
-            Some(d("2.48")),
-            100,
-            PriceLevel::Wholesale,
-            None,
+        // Without settings the company figures show but nothing is checked.
+        let c = check(d("320.00"), org("2.48", 100, None), None);
+        assert_eq!(
+            (c.branch_cost, c.minimum_price, c.below_minimum),
+            (None, None, None)
         );
-        assert_eq!((c.minimum_price, c.below_minimum), (None, None));
         assert!(c.margin_percent.is_some());
+    }
+
+    #[test]
+    fn under_the_margin_basis_both_steps_are_margins() {
+        // 100 ÷ 0.98 = 102.040816…; ÷ 0.90 = 113.378684… → 113.38.
+        let s = settings(MarkupBasis::Margin);
+        let c = check(d("113.38"), branch("1", 100, Some(&s)), Some(&s));
+        assert_eq!(
+            c.branch_cost.map(|m| m.to_string()),
+            Some("102.040816".into())
+        );
+        assert_eq!(
+            c.minimum_price.map(|m| m.to_string()),
+            Some("113.38".into())
+        );
+        assert_eq!(c.below_minimum, Some(false));
     }
 
     #[test]

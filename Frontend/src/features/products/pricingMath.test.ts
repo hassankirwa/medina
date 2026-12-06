@@ -7,6 +7,7 @@ import {
   marginPercent,
   markupPercent,
   minimumPrice,
+  transferCost,
   needsOverride,
   percentError,
   priceError,
@@ -71,14 +72,18 @@ describe("pricing math (exact decimals, never floats)", () => {
 
   it("checks a price against the cost of its unit", () => {
     expect(unitCost("2.480000", 100)).toBe("248.000000");
+    // An organization price earns on the company's cost but meets the branch minimum:
+    // 248.00 + 2% transfer = 252.96, + 10% = 278.256 → 278.26 (BD-44).
     const ok = checkPrice("320.00", "2.480000", 100, SETTINGS);
     expect(ok).toMatchObject({
       unit_cost: "248.000000",
+      branch_cost: "252.960000",
       margin_percent: "22.50",
-      minimum_price: "272.80",
+      minimum_price: "278.26",
       below_minimum: false,
       margin_flagged: false,
     });
+    expect(checkPrice("275.00", "2.480000", 100, SETTINGS).below_minimum).toBe(true);
     expect(needsOverride(ok)).toBe(false);
     const low = checkPrice("260.00", "2.480000", 100, SETTINGS);
     expect(low.below_minimum).toBe(true);
@@ -87,6 +92,23 @@ describe("pricing math (exact decimals, never floats)", () => {
     const noCost = checkPrice("260.00", null, 100, SETTINGS);
     expect(noCost.below_minimum).toBeNull();
     expect(needsOverride(noCost)).toBe(true);
+  });
+
+  it("checks a branch price on the branch cost (the transfer price)", () => {
+    expect(transferCost("100", SETTINGS)).toBe("102.000000");
+    // Mombasa's 290.00 on its 252.96 cost: 12.77% margin, flagged, above the minimum.
+    expect(checkPrice("290.00", "2.480000", 100, SETTINGS, "branch")).toMatchObject({
+      unit_cost: "252.960000",
+      branch_cost: "252.960000",
+      margin_percent: "12.77",
+      minimum_price: "278.26",
+      below_minimum: false,
+      margin_flagged: true,
+    });
+    // A strip of 10: cost 25.296, minimum 27.83; 27.50 needs the override.
+    const strip = checkPrice("27.50", "2.480000", 10, SETTINGS, "branch");
+    expect(strip.minimum_price).toBe("27.83");
+    expect(needsOverride(strip)).toBe(true);
   });
 
   it("checks percentage settings", () => {

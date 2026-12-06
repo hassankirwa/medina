@@ -78,6 +78,7 @@ describe("exact decimals", () => {
 
 const price = (over: Partial<SkuPrice>): SkuPrice => ({
   id: over.id ?? "p",
+  source: "organization",
   level: "wholesale",
   unit_code: "box",
   base_quantity: 100,
@@ -98,6 +99,7 @@ const prices = (in_force: SkuPrice[]): SkuPrices => ({
   product_id: "p",
   product_label: "Product",
   as_of: "2026-12-06",
+  seller: "organization",
   units: [
     { unit_code: "tablet", unit_name: "tablet", base_quantity: 1 },
     { unit_code: "strip", unit_name: "strip", base_quantity: 10 },

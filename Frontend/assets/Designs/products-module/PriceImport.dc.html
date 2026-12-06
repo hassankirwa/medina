@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Import and export price lists</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0D1B4C;background:#E8F0FC}
+a{color:#0A4FD1;text-decoration:none}a:hover{color:#073A9E}
+.card{background:#fff;border:1px solid #D6E2F5;border-radius:16px;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 20px;border-radius:10px;font:600 15px Inter,sans-serif;cursor:pointer;box-sizing:border-box;border:1px solid #0A4FD1;background:#fff;color:#0A4FD1}
+.chip{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+h2{margin:0;font-size:18px;font-weight:700}
+th{font-size:12px;font-weight:600;color:#4A5A7A;text-align:left;padding:10px 12px;background:#F3F7FE;white-space:nowrap}
+td{font-size:14px;padding:11px 12px;border-bottom:1px solid #EAF0FA;white-space:nowrap}
+.r{text-align:right}
+.sub{font-size:12px;color:#4A5A7A;font-weight:500}
+.f{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:600}
+.f select{height:42px;border:1px solid #C9D7EE;border-radius:10px;padding:0 12px;font:500 14px Inter,sans-serif;color:#0D1B4C;background:#fff}
+.mono{font-family:ui-monospace,monospace;font-size:13px}
+</style>
+</helmet>
+<div style="min-height:100vh;box-sizing:border-box;padding:16px 24px 24px;display:flex;flex-direction:column;gap:16px;max-width:1600px;margin:0 auto">
+  <header style="background:rgba(255,255,255,.85);border:1px solid #D6E2F5;border-radius:18px;padding:10px 22px;display:flex;align-items:center;gap:22px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:10px">
+      <svg width="40" height="28" viewBox="0 0 40 28" aria-hidden="true"><path d="M2 26 L12 4 L20 18 L28 4 L38 26" fill="none" stroke="#1A4FB8" stroke-width="5" stroke-linejoin="round"></path><path d="M26 4 Q38 4 34 14" fill="none" stroke="#D7262B" stroke-width="4"></path></svg>
+      <div style="display:flex;flex-direction:column;line-height:1.05"><span style="font-weight:800;font-size:20px;color:#1A4FB8;letter-spacing:.5px">MEDINA</span><span style="font-size:9px;font-weight:700;color:#1A4FB8;letter-spacing:.4px">REMEDIES LIMITED</span></div>
+    </div>
+    <div style="width:1px;height:36px;background:#D6E2F5"></div>
+    <nav aria-label="Breadcrumb" style="font-size:18px;font-weight:600"><a href="Main.dc.html" style="color:#0D1B4C">Workspace / Products</a> / <a href="PriceLists.dc.html" style="color:#0D1B4C">Price lists</a> / Import &amp; export</nav>
+    <div style="flex:1"></div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <div style="width:40px;height:40px;border-radius:50%;background:#0A4FD1;color:#fff;display:grid;place-items:center;font-weight:700">HK</div>
+      <div style="line-height:1.2"><div style="font-weight:700">Hassan Kirwa</div><div style="font-size:13px;color:#4A5A7A">Inventory Manager · drafter</div></div>
+    </div>
+  </header>
+
+  <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+    <a href="PriceLists.dc.html" class="btn" style="height:40px;border-color:#C9D7EE;color:#0D1B4C">← Price lists</a>
+    <h1 style="margin:0;font-size:28px;font-weight:800">Import &amp; export price lists</h1>
+    <span class="chip" style="background:#E3EDFD;color:#1A4FB8;font-size:13px">Excel (.xlsx) or CSV</span>
+  </div>
+
+  <nav aria-label="Steps" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px">
+    <sc-for list="{{steps}}" as="s" hint-placeholder-count="4">
+      <button onClick="{{s.pick}}" style="{{s.style}}"><span style="{{s.dot}}">{{s.mark}}</span><span style="text-align:left"><b style="display:block;font-size:14px">{{s.label}}</b><span style="font-size:12px;font-weight:500">{{s.sub}}</span></span></button>
+    </sc-for>
+  </nav>
+
+  <sc-if value="{{is1}}" hint-placeholder-val="{{ false }}">
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+      <section class="card" style="flex:1 1 520px;min-width:0">
+        <h2>Export a price list</h2>
+        <p class="sub" style="margin:0;font-size:14px">Start from what is live today, edit the new_price column in Excel, then import it back.</p>
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px">
+          <label class="f">Branch<select><option>Mombasa branch (BR-A)</option><option>Organization list</option><option>All branches</option></select></label>
+          <label class="f">Price levels<select><option>All levels (wholesale, retail box, retail strip)</option><option>Wholesale per box</option></select></label>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <label style="display:flex;align-items:center;gap:8px;border:2px solid #0A4FD1;background:#E3EDFD;color:#0A4FD1;border-radius:10px;padding:10px 14px;font-weight:700;font-size:14px"><input type="radio" name="fmt" checked> Excel (.xlsx)</label>
+          <label style="display:flex;align-items:center;gap:8px;border:1px solid #C9D7EE;border-radius:10px;padding:10px 14px;font-weight:600;font-size:14px"><input type="radio" name="fmt"> CSV (UTF-8)</label>
+        </div>
+        <label style="display:flex;gap:10px;align-items:flex-start;font-size:14px;font-weight:600"><input type="checkbox" checked style="width:18px;height:18px;margin:2px 0 0"> <span>Include branch cost, minimum, markup and margin<span class="sub" style="display:block">Finance and approvers only. These columns are read-only and ignored on import. Sales staff exports contain selling prices only.</span></span></label>
+        <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn" style="background:#0A4FD1;color:#fff">⇩ Export Mombasa prices</button></div>
+      </section>
+      <section class="card" style="flex:1 1 520px;min-width:0">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h2>Import template</h2><button class="btn" style="height:40px">⇩ Download blank template</button></div>
+        <div style="overflow-x:auto;border:1px solid #D6E2F5;border-radius:12px">
+          <table style="border-collapse:collapse;width:100%">
+            <thead><tr><th>Column</th><th>Required</th><th>What goes in it</th></tr></thead>
+            <tbody>
+              <tr><td class="mono">product_code</td><td>Yes</td><td style="white-space:normal">MED-00124. Matched to the catalogue.</td></tr>
+              <tr><td class="mono">branch_code</td><td>Yes</td><td style="white-space:normal">ORG for the organization list, or a branch code (BR-A).</td></tr>
+              <tr><td class="mono">price_level</td><td>Yes</td><td style="white-space:normal">WHOLESALE_BOX, RETAIL_BOX or RETAIL_STRIP</td></tr>
+              <tr><td class="mono">new_price</td><td>Yes</td><td style="white-space:normal">KES, VAT-exclusive, two decimals. 299.00 not 299,00.</td></tr>
+              <tr><td class="mono">effective_date</td><td>No</td><td style="white-space:normal">Defaults to the date chosen on the request.</td></tr>
+              <tr><td class="mono">product_name, cost…</td><td>No</td><td style="white-space:normal">Read-only. Ignored on import.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="sub" style="margin:0">Costs are never imported. Branch cost is always main cost + the transfer markup from pricing settings.</p>
+      </section>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{is2}}" hint-placeholder-val="{{ false }}">
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start">
+      <section class="card" style="flex:1 1 480px;min-width:0">
+        <h2>Upload file</h2>
+        <div style="border:2px dashed #0A4FD1;background:#F7FAFF;border-radius:14px;padding:32px 20px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="#0A4FD1" stroke-width="1.8" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"></path></svg>
+          <b>Drop an Excel or CSV file here</b><span class="sub">or</span><button class="btn" style="height:40px">Choose file</button><span class="sub">.xlsx, .xls or .csv · up to 5,000 rows</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;border:1px solid #D6E2F5;border-radius:12px;padding:12px 14px">
+          <span style="width:40px;height:40px;border-radius:10px;background:#E6F4EA;color:#1E6B34;display:grid;place-items:center;font-weight:800;font-size:12px">XLSX</span>
+          <div style="flex:1"><b style="font-size:14px">mombasa-prices-dec-2026.xlsx</b><div class="sub">Sheet “Prices” · 7 data rows · uploaded just now</div></div>
+          <span class="chip" style="background:#E6F4EA;color:#1E6B34">Read OK</span>
+        </div>
+        <label class="f">Request scope<select><option>Mombasa branch (BR-A) · from branch_code</option></select></label>
+      </section>
+      <section class="card" style="flex:1 1 520px;min-width:0">
+        <h2>Match columns</h2>
+        <div style="overflow-x:auto;border:1px solid #D6E2F5;border-radius:12px">
+          <table style="border-collapse:collapse;width:100%">
+            <thead><tr><th>Column in your file</th><th>System field</th><th>Sample</th><th></th></tr></thead>
+            <tbody>
+              <tr><td>Code</td><td class="mono">product_code</td><td>MED-00124</td><td><span class="chip" style="background:#E6F4EA;color:#1E6B34">✓</span></td></tr>
+              <tr><td>Branch</td><td class="mono">branch_code</td><td>BR-A</td><td><span class="chip" style="background:#E6F4EA;color:#1E6B34">✓</span></td></tr>
+              <tr><td>Level</td><td class="mono">price_level</td><td>WHOLESALE_BOX</td><td><span class="chip" style="background:#E6F4EA;color:#1E6B34">✓</span></td></tr>
+              <tr><td>New price KES</td><td class="mono">new_price</td><td>299.00</td><td><span class="chip" style="background:#E6F4EA;color:#1E6B34">✓</span></td></tr>
+              <tr><td>Product</td><td style="color:#4A5A7A">Ignored · read-only</td><td>Panadol 500 mg</td><td><span class="chip" style="background:#F3F4F6;color:#374151">skip</span></td></tr>
+              <tr><td>Branch cost</td><td style="color:#4A5A7A">Ignored · calculated</td><td>252.96</td><td><span class="chip" style="background:#F3F4F6;color:#374151">skip</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <button onClick="{{go3}}" class="btn" style="background:#0A4FD1;color:#fff;align-self:flex-end">Check rows →</button>
+      </section>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{is3}}" hint-placeholder-val="{{ true }}">
+    <section class="card">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+        <h2>Check rows · mombasa-prices-dec-2026.xlsx</h2>
+        <span style="flex:1"></span>
+        <span class="chip" style="background:#fff;border:1px solid #D6E2F5;color:#0D1B4C;font-size:13px;padding:5px 12px">{{s1}}</span>
+        <span class="chip" style="background:#fff;border:1px solid #D6E2F5;color:#0D1B4C;font-size:13px;padding:5px 12px">{{s2}}</span>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <sc-for list="{{counts}}" as="c" hint-placeholder-count="5">
+          <div style="{{c.style}}"><div style="font-size:22px;font-weight:800">{{c.n}}</div><div style="font-size:13px;font-weight:600">{{c.label}}</div></div>
+        </sc-for>
+      </div>
+      <div style="overflow-x:auto;border:1px solid #D6E2F5;border-radius:12px">
+        <table style="border-collapse:collapse;width:100%;min-width:1160px">
+          <thead><tr><th>Row</th><th>Product</th><th>Level</th><th class="r">Current</th><th class="r">New</th><th class="r">Branch cost</th><th class="r">Minimum</th><th class="r">New margin</th><th>Result</th></tr></thead>
+          <tbody>
+            <sc-for list="{{rows}}" as="r" hint-placeholder-count="7">
+              <tr style="{{r.rowStyle}}">
+                <td class="mono">{{r.row}}</td>
+                <td><b>{{r.name}}</b><div class="sub mono">{{r.code}}</div></td>
+                <td class="mono">{{r.level}}</td>
+                <td class="r">{{r.cur}}<div class="sub">{{r.src}}</div></td>
+                <td class="r" style="font-weight:700">{{r.nw}}</td>
+                <td class="r">{{r.cost}}</td>
+                <td class="r">{{r.min}}</td>
+                <td class="r">{{r.margin}}</td>
+                <td><span class="chip" style="{{r.resStyle}}">{{r.res}}</span><div class="sub" style="margin-top:3px">{{r.note}}</div></td>
+              </tr>
+            </sc-for>
+          </tbody>
+        </table>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <label style="display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600"><input type="checkbox" checked="{{skipErrors}}" onChange="{{toggleSkip}}" style="width:18px;height:18px;margin:0"> Leave out {{errN}} rows with errors and {{sameN}} with no change</label>
+        <a href="#" style="font-size:14px;font-weight:600">⇩ Download error report (.csv)</a>
+        <span style="flex:1"></span>
+        <button onClick="{{go2}}" class="btn">Upload a fixed file</button>
+        <button onClick="{{create}}" disabled="{{createDisabled}}" class="btn" style="{{createStyle}}">Create price change request · {{lineN}} lines</button>
+      </div>
+      <p class="sub" style="margin:0;font-size:13px">Importing never changes a live price. Rows become lines on a draft request that a second person must approve; lines below the minimum need an override and a written reason at approval.</p>
+    </section>
+  </sc-if>
+
+  <sc-if value="{{is4}}" hint-placeholder-val="{{ false }}">
+    <section class="card" style="align-items:center;text-align:center;padding:48px 24px">
+      <div style="width:64px;height:64px;border-radius:50%;background:#E6F4EA;color:#1E6B34;display:grid;place-items:center;font-size:30px;font-weight:800">✓</div>
+      <h2 style="font-size:22px">Draft PCR-00065 created with {{lineN}} lines</h2>
+      <p style="margin:0;color:#4A5A7A;font-size:15px;max-width:620px">Mombasa branch (BR-A) · from mombasa-prices-dec-2026.xlsx. No price has changed yet. Check the draft, submit it, and someone other than you approves it.</p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center"><a href="PriceChange.dc.html" class="btn" style="background:#0A4FD1;color:#fff">Open PCR-00065</a><a href="PriceLists.dc.html" class="btn">Back to price lists</a></div>
+    </section>
+  </sc-if>
+  <div style="text-align:right;font-size:13px;color:#4A5A7A">Sample data · Screen design · KES, VAT-exclusive</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startStep":{"editor":"enum","options":["1","2","3","4"],"default":"3","section":"Preview"},"$preview":{"width":1440,"height":1160}}'>
+class Component extends DCLogic {
+  constructor(p) { super(p); this.state = { step: parseInt(p.startStep || '3', 10), skipErrors: true }; }
+  renderVals() {
+    // Values read from approved pricing settings
+    const S = { transferPct: 2, minMarkupPct: 10, marginFlagPct: 15 };
+    const fmt = (n) => n.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const transfer = (c) => Math.round(c * (100 + S.transferPct) - 1e-9) / 100;
+    const minPrice = (c) => Math.ceil(c * (100 + S.minMarkupPct) - 1e-6) / 100;
+    const st = this.state;
+    const file = [
+      { row: 2, code: 'MED-00124', name: 'Panadol 500 mg', level: 'WHOLESALE_BOX', main: 248, cur: 290, src: 'branch price', raw: '299.00' },
+      { row: 3, code: 'MED-00208', name: 'Piriton 4 mg', level: 'WHOLESALE_BOX', main: 205, cur: 260, src: 'organization list', raw: '240.00' },
+      { row: 4, code: 'MED-00352', name: 'Flagyl 400 mg', level: 'WHOLESALE_BOX', main: 330, cur: 410, src: 'organization list', raw: '365.00' },
+      { row: 5, code: 'MED-00311', name: 'Amoxil 500 mg', level: 'WHOLESALE_BOX', main: 610, cur: 760, src: 'organization list', raw: '760.00' },
+      { row: 6, code: 'MED-00999', name: '—', level: 'WHOLESALE_BOX', main: null, cur: null, src: '', raw: '150.00' },
+      { row: 7, code: 'MED-00140', name: 'Brufen 400 mg', level: 'WHOLESALE_BOX', main: 290, cur: 365, src: 'organization list', raw: '3,40' },
+      { row: 8, code: 'MED-00505', name: 'ORS Sachets', level: 'RETAIL_BOX', main: 140, cur: 220, src: 'organization list', raw: '210.00' }
+    ];
+    const red = 'background:#FDE2E2;color:#A3161B', amb = 'background:#FEF3C7;color:#92400E', grn = 'background:#E6F4EA;color:#1E6B34', gry = 'background:#F3F4F6;color:#374151', blu = 'background:#E3EDFD;color:#1A4FB8';
+    const tally = { ok: 0, flag: 0, over: 0, same: 0, err: 0 };
+    const rows = file.map((f) => {
+      const base = { row: f.row, code: f.code, name: f.name, level: f.level, nw: f.raw, cur: f.cur !== null ? fmt(f.cur) : '—', src: f.src, cost: '—', min: '—', margin: '—', rowStyle: '', note: '' };
+      if (f.main === null) { tally.err++; return Object.assign(base, { res: 'Error', resStyle: red, note: 'Product code not in catalogue', rowStyle: 'background:#FFF5F5' }); }
+      if (!/^\d+(\.\d{1,2})?$/.test(f.raw)) { tally.err++; return Object.assign(base, { res: 'Error', resStyle: red, note: 'Price is not a number (use 340.00)', rowStyle: 'background:#FFF5F5' }); }
+      const p = parseFloat(f.raw), cost = transfer(f.main), min = minPrice(cost), mg = (p - cost) / p * 100;
+      Object.assign(base, { nw: fmt(p), cost: fmt(cost), min: fmt(min), margin: mg.toFixed(2) + '%' });
+      if (p === f.cur) { tally.same++; return Object.assign(base, { res: 'No change', resStyle: gry, note: 'Same as current price · skipped' }); }
+      if (p < min) { tally.over++; return Object.assign(base, { res: 'Below ' + S.minMarkupPct + '% minimum', resStyle: red, note: 'Allowed · needs override at approval', rowStyle: 'background:#FFF5F5' }); }
+      if (mg < S.marginFlagPct) { tally.flag++; return Object.assign(base, { res: 'Margin under ' + S.marginFlagPct + '%', resStyle: amb, note: 'Allowed · flagged for approver' }); }
+      tally.ok++; return Object.assign(base, { res: 'Ready', resStyle: grn });
+    });
+    const lineN = tally.ok + tally.flag + tally.over;
+    const box = (bg, fg) => 'min-width:150px;flex:1;border-radius:12px;padding:10px 14px;background:' + bg + ';color:' + fg;
+    const labels = [['Export or template', 'Start from live prices'], ['Upload & match', 'Excel or CSV'], ['Check rows', 'Rules applied to each row'], ['Create request', 'Second person approves']];
+    return {
+      steps: labels.map(([label, sub], i) => {
+        const n = i + 1, on = st.step === n, done = st.step > n;
+        return { label, sub, mark: done ? '✓' : String(n), pick: () => this.setState({ step: n }),
+          style: 'cursor:pointer;display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;font-family:Inter,sans-serif;' + (on ? 'border:2px solid #0A4FD1;background:#E3EDFD;color:#0A4FD1' : 'border:1px solid #D6E2F5;background:#fff;color:#0D1B4C'),
+          dot: 'flex-shrink:0;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:700;font-size:14px;' + (on || done ? 'background:#0A4FD1;color:#fff' : 'background:#F3F7FE;color:#4A5A7A') };
+      }),
+      is1: st.step === 1, is2: st.step === 2, is3: st.step === 3, is4: st.step === 4,
+      go2: () => this.setState({ step: 2 }), go3: () => this.setState({ step: 3 }),
+      s1: S.transferPct + '% transfer markup · from pricing settings', s2: S.minMarkupPct + '% minimum branch markup · from pricing settings',
+      counts: [
+        { n: tally.ok, label: 'Ready', style: box('#E6F4EA', '#1E6B34') },
+        { n: tally.flag, label: 'Margin flagged', style: box('#FEF3C7', '#92400E') },
+        { n: tally.over, label: 'Below minimum', style: box('#FDE2E2', '#A3161B') },
+        { n: tally.same, label: 'No change', style: box('#F3F4F6', '#374151') },
+        { n: tally.err, label: 'Errors', style: box('#FFF5F5', '#A3161B') + ';border:1.5px solid #F5B5B7' }
+      ],
+      rows, errN: tally.err, sameN: tally.same, lineN,
+      skipErrors: st.skipErrors, toggleSkip: () => this.setState({ skipErrors: !st.skipErrors }),
+      createDisabled: !st.skipErrors,
+      createStyle: st.skipErrors ? 'background:#0A4FD1;color:#fff' : 'background:#C9D7EE;color:#4A5A7A;border-color:#C9D7EE;cursor:not-allowed',
+      create: () => { if (st.skipErrors) this.setState({ step: 4 }); }
+    };
+  }
+}
+</script>
+</body>
+</html>

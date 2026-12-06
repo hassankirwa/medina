@@ -214,12 +214,25 @@ describe("product detail", () => {
         name: "Pricing",
       }),
     );
-    const table = await screen.findByRole("table", { name: /Prices of SKU-000101/ });
+    const table = await screen.findByRole("table", { name: /Prices of SKU-000101, as of/ });
     expect(within(table).getByText("Scheduled")).toBeVisible();
     expect(within(table).getByText("KES 330.00")).toBeVisible();
     expect(within(table).getByRole("columnheader", { name: "Margin" })).toBeVisible();
-    // Minimum is cost plus the 10% branch selling markup: 248.00 × 1.10.
-    expect(within(table).getAllByText("KES 272.80").length).toBeGreaterThan(0);
+    // Minimum is the branch cost (248.00 × 1.02 = 252.96) plus the 10% branch selling
+    // markup: 278.26 (BD-44).
+    expect(within(table).getAllByText("KES 278.26").length).toBeGreaterThan(0);
+    // Every site: Mombasa sells a box at its own 290.00, Kisumu at the organization's 320.00.
+    const sites = await screen.findByRole("table", { name: /Prices of SKU-000101 by branch/ });
+    const row = (name: RegExp) =>
+      within(sites)
+        .getAllByRole("row")
+        .filter((r) => name.test(r.textContent ?? ""));
+    expect(row(/Mombasa branch.*Wholesale per box/)[0]).toHaveTextContent(
+      /KES 290\.00\s*Branch price\s*KES 252\.96\s*transfer price\s*KES 278\.26/,
+    );
+    expect(row(/Kisumu branch.*Wholesale per box/)[0]).toHaveTextContent(
+      /KES 320\.00\s*Organization list/,
+    );
     const history = await screen.findByRole("list", { name: "Price history of SKU-000101" });
     expect(within(history).getByText("KES 300.00")).toBeVisible();
     expect(within(history).getAllByText(/approved by Grace Wanjiku/).length).toBeGreaterThan(1);

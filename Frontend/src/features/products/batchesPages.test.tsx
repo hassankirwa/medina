@@ -96,8 +96,10 @@ describe("mobile lookup", () => {
     const stock = await within(card).findByRole("list", { name: "Stock by branch" });
     expect(stock).toHaveTextContent(/Mombasa branch · low\s*150\s*available/);
     expect(await within(card).findByText(/SYN-PA-2406 · exp/)).toBeVisible();
-    // A head of branch quotes prices: the wholesale price shows, excl. VAT.
-    expect(await within(card).findByText("KES 320.00")).toBeVisible();
+    // A head of branch quotes prices at the working branch: Mombasa's own wholesale price
+    // (BD-44), not the organization's 320.00, excl. VAT.
+    expect(await within(card).findByText("KES 290.00")).toBeVisible();
+    expect(within(card).getByText("Mombasa branch price")).toBeVisible();
     expect(within(card).getByText("/ box, excl. VAT")).toBeVisible();
 
     const actions = screen.getByRole("region", { name: "Actions" });

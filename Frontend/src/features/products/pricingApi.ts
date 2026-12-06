@@ -24,6 +24,12 @@ export type PricingProposal = Schemas["PricingProposalDto"];
 export type PricingSettings = Schemas["PricingSettingsDto"];
 export type PricingProposalPage = Schemas["PricingProposalPage"];
 export type ProposalStep = "submit" | "approve" | "reject" | "withdraw";
+export type PriceSite = Schemas["PriceSiteDto"];
+export type PriceSource = Schemas["PriceSourceDto"];
+export type BranchPrices = Schemas["BranchPricesDto"];
+export type SitePrices = Schemas["SitePricesDto"];
+export type PriceListPage = Schemas["PriceListPageDto"];
+export type PriceListRow = Schemas["PriceListRowDto"];
 
 export const pricingKey = ["pricing"] as const;
 
@@ -44,9 +50,44 @@ export function useSkuPrices(skuId: string | null | undefined, branchId?: string
   });
 }
 
+/** A SKU's prices at every site, main warehouse first (BD-44). */
+export function useBranchPrices(skuId: string | null | undefined, enabled = true) {
+  return useQuery<BranchPrices, ApiError>({
+    queryKey: [...pricingKey, "sku", skuId, "branch-prices"],
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/skus/{sku_id}/branch-prices", {
+          params: { path: { sku_id: skuId ?? "" } },
+        }),
+      ),
+    enabled: enabled && !!skuId,
+    staleTime: 30_000,
+  });
+}
+
+export interface PriceListFilter {
+  branch_id?: string;
+  level?: PriceLevel;
+  branch_only?: boolean;
+  below_minimum?: boolean;
+  margin_flagged?: boolean;
+  offset?: number;
+  limit?: number;
+}
+
+/** The price lists screen: what each site sells each priced SKU and unit at. */
+export function usePriceList(filter: PriceListFilter, enabled = true) {
+  return useQuery<PriceListPage, ApiError>({
+    queryKey: [...pricingKey, "price-list", filter],
+    queryFn: () => call(api.GET("/api/v1/price-lists", { params: { query: filter } })),
+    placeholderData: keepPreviousData,
+    enabled,
+  });
+}
+
 export function useSkuPriceHistory(
   skuId: string | null | undefined,
-  filter: { level?: PriceLevel; unit_code?: string; limit?: number },
+  filter: { branch_id?: string; level?: PriceLevel; unit_code?: string; limit?: number },
 ) {
   return useQuery<SkuPricePage, ApiError>({
     queryKey: [...pricingKey, "sku", skuId, "history", filter],
@@ -64,6 +105,7 @@ export function useSkuPriceHistory(
 export interface PriceChangeFilter {
   status?: ProposalStatus;
   sku_id?: string;
+  branch_id?: string;
   limit?: number;
 }
 
@@ -95,6 +137,7 @@ function useSaveChange() {
     qc.setQueryData([...pricingKey, "change", change.id], change);
     void qc.invalidateQueries({ queryKey: [...pricingKey, "changes"] });
     void qc.invalidateQueries({ queryKey: [...pricingKey, "sku", change.sku_id] });
+    void qc.invalidateQueries({ queryKey: [...pricingKey, "price-list"] });
   };
 }
 

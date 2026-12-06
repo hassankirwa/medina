@@ -52,7 +52,7 @@ impl Modify for BearerAuth {
         pricing::get_settings, pricing::history, pricing::propose, pricing::get_proposal,
         pricing::update_proposal, pricing::step, pricing::sku_cost, pricing::sku_cost_history,
         prices::sku_prices, prices::price_history, prices::list, prices::create, prices::get,
-        prices::update, prices::step,
+        prices::update, prices::step, prices::branch_prices, prices::price_list,
         suppliers::list, suppliers::create, suppliers::get, suppliers::update,
         suppliers::list_items, suppliers::create_item, suppliers::update_item,
         purchase_orders::list, purchase_orders::create, purchase_orders::get,

@@ -77,6 +77,8 @@ fn api_v1() -> Router<AppState> {
         )
         .route("/skus/{sku_id}/prices", get(prices::sku_prices))
         .route("/skus/{sku_id}/prices/history", get(prices::price_history))
+        .route("/skus/{sku_id}/branch-prices", get(prices::branch_prices))
+        .route("/price-lists", get(prices::price_list))
         .route("/price-changes", get(prices::list).post(prices::create))
         .route(
             "/price-changes/{price_change_id}",

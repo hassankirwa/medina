@@ -6,6 +6,9 @@
 //! request or proposal (SELF_APPROVAL), a rejection needs a comment, and a
 //! price under cost × (1 + minimum) is approved only with the override and a
 //! comment. Arithmetic is exact (the screens' pricingMath), never floats.
+//! Branch lists (BD-44): a branch sells at its own price where it has one, else at
+//! the organization price; the main warehouse has no list of its own; every price
+//! is checked against the branch minimum (branch cost = cost + transfer markup).
 //! Served through productsModule.ts's handler list. This is the one pricing
 //! store: productsModule reads costs and prices from here (list, overview,
 //! batches) and tells it the quantity on hand.
@@ -23,9 +26,22 @@ import {
   roundPrice,
   unitCost,
   type PriceFigures,
+  type Seller,
 } from "../features/products/pricingMath";
 import { catalogueRecords } from "./catalogue";
-import { personas } from "./personas";
+import { branches, personas } from "./personas";
+
+const SITES = [branches.main, branches.mombasa, branches.kisumu];
+const siteOf = (id: string | null | undefined) => SITES.find((b) => b.id === id) ?? null;
+/** A branch sells on its branch cost; the main warehouse and the organization list on cost. */
+const sellerAt = (id: string | null | undefined): Seller =>
+  siteOf(id)?.kind === "branch" ? "branch" : "organization";
+const siteDto = (b: (typeof SITES)[number]): Schemas["PriceSiteDto"] => ({
+  branch_id: b.id,
+  code: b.code,
+  name: b.name,
+  is_main_warehouse: b.kind === "main_warehouse",
+});
 
 type Values = Schemas["PricingValuesDto"];
 type Status = Schemas["ProposalStatusDto"];
@@ -70,6 +86,8 @@ interface Change {
   id: string;
   number: number;
   sku_id: string;
+  /** A branch's own list; null for the organization list. */
+  branch_id: string | null;
   effective_from: string;
   reason: string;
   lines: Line[];
@@ -92,6 +110,7 @@ interface Change {
 interface Price {
   id: string;
   sku_id: string;
+  branch_id: string | null;
   level: Level;
   unit_code: string;
   base_quantity: number;
@@ -156,10 +175,10 @@ export function averageCost(skuId: string): string | null {
   return state().costs.get(skuId)?.average_cost ?? null;
 }
 
-/** Prices in force on `day` (latest start per level and unit) and those starting later. */
+/** Organization prices in force on `day` (latest start per level and unit) and those starting later. */
 export function pricesOn(skuId: string, day: string): { now: Price[]; later: Price[] } {
   const s = state();
-  const mine = s.prices.filter((p) => p.sku_id === skuId);
+  const mine = s.prices.filter((p) => p.sku_id === skuId && p.branch_id === null);
   const keys = new Set(mine.map((p) => `${p.level}:${p.unit_code}`));
   const now = [...keys]
     .map((k) => {
@@ -240,10 +259,14 @@ function seed(): State {
     effective: string,
     reason: string,
     lines: Array<[Level, string, string]>,
+    branch: string | null = null,
+    override = false,
   ) => {
     if (!sku) return;
     const at = `${effective < t ? effective : "2026-11-20"}T07:00:00Z`;
-    const c = change(s, sku.id, effective, reason, lines, FINANCE, at);
+    const c = change(s, sku.id, effective, reason, lines, FINANCE, at, branch);
+    c.below_minimum_overridden = override;
+    if (override) c.decision_comment = "Matching a Mombasa competitor on strips (synthetic)";
     c.status = "approved";
     c.version = 3;
     c.submitted_by = FINANCE;
@@ -302,6 +325,24 @@ function seed(): State {
     ["wholesale", "inhaler", "640.00"],
   ]);
   approved(para, addDays(t, 14), "Freight surcharge (synthetic)", [["wholesale", "box", "330.00"]]);
+  // PCR-00009 and 00010: Mombasa's own prices for paracetamol (BD-44). 290.00 a box is a
+  // 12.77% margin on its 252.96 branch cost (flagged); 27.50 a strip is under its 27.83
+  // minimum, approved with the override.
+  approved(
+    para,
+    "2026-11-01",
+    "Match Mombasa competitor pricing (synthetic)",
+    [["wholesale", "box", "290.00"]],
+    branches.mombasa.id,
+  );
+  approved(
+    para,
+    "2026-11-01",
+    "Strip price for Mombasa walk-ins (synthetic)",
+    [["retail", "strip", "27.50"]],
+    branches.mombasa.id,
+    true,
+  );
   return s;
 }
 
@@ -313,11 +354,13 @@ function change(
   lines: Array<[Level, string, string]>,
   by: string,
   at: string,
+  branch: string | null = null,
 ): Change {
   const c: Change = {
     id: nextId(),
     number: s.changes.length + 1,
     sku_id: skuId,
+    branch_id: branch,
     effective_from: effective,
     reason,
     lines: lines.map(([level, unit_code, price]) => ({
@@ -351,6 +394,7 @@ function publish(s: State, c: Change, by: string, at: string) {
     s.prices.push({
       id: nextId(),
       sku_id: c.sku_id,
+      branch_id: c.branch_id,
       level: l.level,
       unit_code: l.unit_code,
       base_quantity: units.find((u) => u.unit_code === l.unit_code)?.base_quantity ?? 1,
@@ -481,9 +525,10 @@ function refuseUnchanged(
   day: string,
   lines: Array<{ level: Level; unit_code: string; price: string }>,
   errors: FieldErr[],
+  branch: string | null = null,
 ) {
   lines.forEach((l, i) => {
-    const now = inForce(s, skuId, l.level, l.unit_code, day);
+    const now = inForce(s, skuId, l.level, l.unit_code, day, branch);
     const [a, b] = [parseDec(l.price), parseDec(now?.price)];
     if (a && b && cmp(a, b) === 0)
       errors.push({
@@ -493,27 +538,64 @@ function refuseUnchanged(
   });
 }
 
-function inForce(s: State, skuId: string, level: Level, unit: string, day: string) {
-  return s.prices
-    .filter(
-      (p) =>
-        p.sku_id === skuId && p.level === level && p.unit_code === unit && p.effective_from <= day,
-    )
-    .sort(
-      (a, b) =>
-        b.effective_from.localeCompare(a.effective_from) ||
-        b.approved_at.localeCompare(a.approved_at),
-    )[0];
+/** At a branch, its own price where it has one, else the organization's; else the organization's. */
+function inForce(
+  s: State,
+  skuId: string,
+  level: Level,
+  unit: string,
+  day: string,
+  branch: string | null = null,
+) {
+  const latest = (list: string | null) =>
+    s.prices
+      .filter(
+        (p) =>
+          p.sku_id === skuId &&
+          p.branch_id === list &&
+          p.level === level &&
+          p.unit_code === unit &&
+          p.effective_from <= day,
+      )
+      .sort(
+        (a, b) =>
+          b.effective_from.localeCompare(a.effective_from) ||
+          b.approved_at.localeCompare(a.approved_at),
+      )[0];
+  return (branch && sellerAt(branch) === "branch" ? latest(branch) : undefined) ?? latest(null);
+}
+
+/** What a site sells the SKU at today, per level and unit (BD-44 resolution). */
+function pricesAt(s: State, skuId: string, day: string, branch: string | null): Price[] {
+  const out: Price[] = [];
+  for (const level of ["wholesale", "retail"] as Level[])
+    for (const u of saleUnits(skuId)) {
+      const p = inForce(s, skuId, level, u.unit_code, day, branch);
+      if (p) out.push(p);
+    }
+  return out;
+}
+
+/** Active sites, main warehouse first: every site for cost readers, else where pricing.quote is held. */
+function sitesFor(me: Me) {
+  return SITES.filter((b) => costReader(me) || can(me, "pricing.quote", b.id));
 }
 
 function figures(f: PriceFigures): Schemas["PriceFiguresDto"] {
   return { ...f };
 }
 
-function priceDto(s: State, p: Price, withFigures: boolean): Schemas["SkuPriceDto"] {
+function priceDto(
+  s: State,
+  p: Price,
+  withFigures: boolean,
+  seller: Seller = "organization",
+): Schemas["SkuPriceDto"] {
   const avg = s.costs.get(p.sku_id)?.average_cost ?? null;
   return {
     id: p.id,
+    source: p.branch_id ? "branch" : "organization",
+    branch_id: p.branch_id,
     level: p.level,
     unit_code: p.unit_code,
     base_quantity: p.base_quantity,
@@ -525,7 +607,7 @@ function priceDto(s: State, p: Price, withFigures: boolean): Schemas["SkuPriceDt
     approved_by_name: nameOf(p.approved_by) ?? "",
     approved_at: p.approved_at,
     figures: withFigures
-      ? figures(checkPrice(p.price, avg, p.base_quantity, effective(s)?.value))
+      ? figures(checkPrice(p.price, avg, p.base_quantity, effective(s)?.value, seller))
       : null,
   };
 }
@@ -546,9 +628,11 @@ function changeDto(s: State, c: Change): Schemas["PriceChangeDto"] {
   const settings = effective(s);
   const avg = s.costs.get(c.sku_id)?.average_cost ?? null;
   const units = saleUnits(c.sku_id);
+  const seller = sellerAt(c.branch_id);
+  const site = siteOf(c.branch_id);
   const lines = c.lines.map((l, i): Schemas["PriceChangeLineDto"] => {
     const base = units.find((u) => u.unit_code === l.unit_code)?.base_quantity ?? 1;
-    const current = inForce(s, c.sku_id, l.level, l.unit_code, t);
+    const current = inForce(s, c.sku_id, l.level, l.unit_code, t, c.branch_id);
     return {
       line_no: i + 1,
       level: l.level,
@@ -558,9 +642,11 @@ function changeDto(s: State, c: Change): Schemas["PriceChangeDto"] {
       price: l.price,
       current_price: current?.price ?? null,
       current_effective_from: current?.effective_from ?? null,
+      current_source: current ? (current.branch_id ? "branch" : "organization") : null,
+      current_price_change_number: current?.price_change_number ?? null,
       change_percent: current ? changePercent(l.price, current.price) : null,
-      now: current ? figures(checkPrice(current.price, avg, base, settings?.value)) : null,
-      new: figures(checkPrice(l.price, avg, base, settings?.value)),
+      now: current ? figures(checkPrice(current.price, avg, base, settings?.value, seller)) : null,
+      new: figures(checkPrice(l.price, avg, base, settings?.value, seller)),
       approved_minimum_price: l.approved_minimum_price ?? null,
       approved_below_minimum: l.approved_below_minimum ?? null,
     };
@@ -570,6 +656,8 @@ function changeDto(s: State, c: Change): Schemas["PriceChangeDto"] {
     number: c.number,
     status: c.status,
     version: c.version,
+    branch: site ? siteDto(site) : null,
+    seller,
     sku_id: c.sku_id,
     sku_label: info?.sku.display_label ?? "",
     stock_code: info?.sku.stock_code ?? "",
@@ -608,6 +696,7 @@ function summaryDto(s: State, c: Change): Schemas["PriceChangeSummaryDto"] {
     number: d.number,
     status: d.status,
     version: d.version,
+    branch: d.branch,
     sku_id: d.sku_id,
     sku_label: d.sku_label,
     stock_code: d.stock_code,
@@ -919,17 +1008,17 @@ export const pricingHandlers = [
       );
     const info = skuInfo(String(params.skuId));
     if (!info) return err(404, "NOT_FOUND", "no such SKU");
+    const site = branch ? siteOf(branch) : null;
+    if (branch && !site) return err(404, "NOT_FOUND", "no such branch");
     const s = state();
     const t = today();
     const e = effective(s);
     const avg = s.costs.get(info.sku.id)?.average_cost ?? null;
     const units = saleUnits(info.sku.id);
-    const current: Price[] = [];
-    for (const level of ["wholesale", "retail"] as Level[])
-      for (const u of units) {
-        const p = inForce(s, info.sku.id, level, u.unit_code, t);
-        if (p) current.push(p);
-      }
+    const seller = sellerAt(branch);
+    const current = pricesAt(s, info.sku.id, t, branch);
+    const lists = (p: Price) =>
+      p.branch_id === null || (seller === "branch" && p.branch_id === branch);
     return HttpResponse.json({
       sku_id: info.sku.id,
       sku_label: info.sku.display_label,
@@ -938,6 +1027,8 @@ export const pricingHandlers = [
       product_label: info.product_label,
       as_of: t,
       branch_id: branch,
+      branch: site ? siteDto(site) : null,
+      seller,
       units: units.map((u) => ({
         unit_code: u.unit_code,
         unit_name: u.unit_code,
@@ -947,12 +1038,118 @@ export const pricingHandlers = [
       cost: finance ? costDto(s, info.sku.id) : null,
       settings: finance ? (e?.value ?? null) : null,
       settings_version_id: finance ? (e?.id ?? null) : null,
-      in_force: current.map((p) => priceDto(s, p, finance)),
+      in_force: current.map((p) => priceDto(s, p, finance, seller)),
       scheduled: s.prices
-        .filter((p) => p.sku_id === info.sku.id && p.effective_from > t)
+        .filter((p) => p.sku_id === info.sku.id && p.effective_from > t && lists(p))
         .sort((a, b) => a.effective_from.localeCompare(b.effective_from))
-        .map((p) => priceDto(s, p, finance)),
+        .map((p) => priceDto(s, p, finance, seller)),
     } satisfies Schemas["SkuPricesDto"]);
+  }),
+
+  http.get("*/api/v1/skus/:skuId/branch-prices", ({ params, request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    const finance = costReader(me);
+    if (!finance && !can(me, "pricing.quote"))
+      return err(403, "FORBIDDEN", "pricing.manage, pricing.approve or pricing.quote is required");
+    const info = skuInfo(String(params.skuId));
+    if (!info) return err(404, "NOT_FOUND", "no such SKU");
+    const s = state();
+    const t = today();
+    return HttpResponse.json({
+      sku_id: info.sku.id,
+      sku_label: info.sku.display_label,
+      stock_code: info.sku.stock_code,
+      product_label: info.product_label,
+      cost: finance ? costDto(s, info.sku.id) : null,
+      sites: sitesFor(me).map((b) => ({
+        branch: siteDto(b),
+        seller: sellerAt(b.id),
+        as_of: t,
+        prices: pricesAt(s, info.sku.id, t, b.id).map((p) =>
+          priceDto(s, p, finance, sellerAt(b.id)),
+        ),
+      })),
+    } satisfies Schemas["BranchPricesDto"]);
+  }),
+
+  http.get("*/api/v1/price-lists", ({ request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    const finance = costReader(me);
+    const url = new URL(request.url);
+    const q = url.searchParams;
+    const branch = q.get("branch_id");
+    if (!finance && !can(me, "pricing.quote", branch))
+      return err(403, "FORBIDDEN", "pricing.manage, pricing.approve or pricing.quote is required");
+    const flag = (k: string) => q.get(k) === "true";
+    if (!finance && (flag("below_minimum") || flag("margin_flagged")))
+      return err(403, "FORBIDDEN", "filtering by cost needs pricing.manage or pricing.approve");
+    const level = (q.get("level") ?? "wholesale") as Level;
+    const readable = sitesFor(me);
+    const shown = branch ? readable.filter((b) => b.id === branch) : readable;
+    if (branch && !shown.length) return err(404, "NOT_FOUND", "no such branch");
+    const s = state();
+    const t = today();
+    const e = finance ? effective(s) : undefined;
+    const skus = [...new Set(s.prices.map((p) => p.sku_id))]
+      .map((id) => skuInfo(id))
+      .filter((i): i is NonNullable<typeof i> => !!i)
+      .sort((a, b) => a.sku.stock_code.localeCompare(b.sku.stock_code));
+    const rows: Schemas["PriceListRowDto"][] = [];
+    for (const info of skus)
+      for (const u of saleUnits(info.sku.id)) {
+        const org = inForce(s, info.sku.id, level, u.unit_code, t);
+        for (const b of shown) {
+          const p = inForce(s, info.sku.id, level, u.unit_code, t, b.id);
+          if (!p) continue;
+          const avg = s.costs.get(info.sku.id)?.average_cost ?? null;
+          rows.push({
+            sku_id: info.sku.id,
+            product_id: info.sku.product_id,
+            stock_code: info.sku.stock_code,
+            sku_label: info.sku.display_label,
+            product_label: info.product_label,
+            unit_code: p.unit_code,
+            base_quantity: p.base_quantity,
+            branch: siteDto(b),
+            source: p.branch_id ? "branch" : "organization",
+            price: p.price,
+            organization_price: org?.price ?? null,
+            effective_from: p.effective_from,
+            price_change_number: p.price_change_number,
+            figures: finance
+              ? figures(checkPrice(p.price, avg, p.base_quantity, e?.value, sellerAt(b.id)))
+              : null,
+          });
+        }
+      }
+    const below = (r: Schemas["PriceListRowDto"]) => !!r.figures && needsOverride(r.figures);
+    const flagged = (r: Schemas["PriceListRowDto"]) => r.figures?.margin_flagged === true;
+    const counts = {
+      branch_prices: rows.filter((r) => r.source === "branch").length,
+      below_minimum: finance ? rows.filter(below).length : null,
+      margin_flagged: finance ? rows.filter(flagged).length : null,
+    };
+    const kept = rows.filter(
+      (r) =>
+        (!flag("branch_only") || r.source === "branch") &&
+        (!flag("below_minimum") || below(r)) &&
+        (!flag("margin_flagged") || flagged(r)),
+    );
+    const offset = Number(q.get("offset") ?? 0);
+    const limit = Math.min(200, Math.max(1, Number(q.get("limit") ?? 50)));
+    const items = kept.slice(offset, offset + limit);
+    return HttpResponse.json({
+      level,
+      as_of: t,
+      sites: readable.map(siteDto),
+      settings: e?.value ?? null,
+      items,
+      total: kept.length,
+      next_offset: offset + items.length < kept.length ? offset + items.length : null,
+      counts,
+    } satisfies Schemas["PriceListPageDto"]);
   }),
 
   http.get("*/api/v1/skus/:skuId/prices/history", ({ params, request }) => {
@@ -963,11 +1160,13 @@ export const pricingHandlers = [
     const url = new URL(request.url);
     const level = url.searchParams.get("level");
     const unit = url.searchParams.get("unit_code");
+    const list = url.searchParams.get("branch_id");
     const s = state();
     const items = s.prices
       .filter(
         (p) =>
           p.sku_id === params.skuId &&
+          p.branch_id === (list || null) &&
           (!level || p.level === level) &&
           (!unit || p.unit_code === unit),
       )
@@ -984,9 +1183,15 @@ export const pricingHandlers = [
     const url = new URL(request.url);
     const status = url.searchParams.get("status");
     const sku = url.searchParams.get("sku_id");
+    const branch = url.searchParams.get("branch_id");
     const s = state();
     const items = s.changes
-      .filter((c) => (!status || c.status === status) && (!sku || c.sku_id === sku))
+      .filter(
+        (c) =>
+          (!status || c.status === status) &&
+          (!sku || c.sku_id === sku) &&
+          (!branch || c.branch_id === branch),
+      )
       .sort((a, b) => b.number - a.number)
       .map((c) => summaryDto(s, c));
     return HttpResponse.json({
@@ -1001,6 +1206,7 @@ export const pricingHandlers = [
     if (!can(me, "pricing.manage")) return err(403, "FORBIDDEN", "pricing.manage is required");
     const input = (await request.json()) as {
       sku_id?: string;
+      branch_id?: string | null;
       effective_from?: string;
       reason?: string;
       lines?: Input[];
@@ -1015,13 +1221,31 @@ export const pricingHandlers = [
       if (!e)
         return body(409, "PRICING_SETTINGS_NOT_APPROVED", "no pricing setting is approved yet");
       const errors: FieldErr[] = [];
+      const branch = input.branch_id ?? null;
+      const site = branch ? siteOf(branch) : null;
+      if (branch && !site) return body(404, "NOT_FOUND", "no such branch");
+      if (site?.kind === "main_warehouse")
+        errors.push({
+          field: "branch_id",
+          message:
+            "the main warehouse sells from the organization list: leave branch_id out to change it",
+        });
       const date = dateError(input.effective_from, errors);
       const reason = reasonError("reason", input.reason, errors);
       const lines = linesFrom(info.sku.id, input.lines, e.value.rounding, errors);
-      if (!errors.length && date) refuseUnchanged(s, info.sku.id, date, lines, errors);
+      if (!errors.length && date) refuseUnchanged(s, info.sku.id, date, lines, errors, branch);
       if (errors.length || !date || !reason)
         return body(422, "VALIDATION_FAILED", "request validation failed", errors);
-      const c = change(s, info.sku.id, date, reason, [], me.user_id, new Date().toISOString());
+      const c = change(
+        s,
+        info.sku.id,
+        date,
+        reason,
+        [],
+        me.user_id,
+        new Date().toISOString(),
+        branch,
+      );
       c.lines = lines;
       return { status: 201, body: changeDto(s, c) };
     });
@@ -1061,7 +1285,7 @@ export const pricingHandlers = [
     const lines =
       input.lines != null ? linesFrom(c.sku_id, input.lines, e.value.rounding, errors) : null;
     if (!errors.length && (date || lines))
-      refuseUnchanged(s, c.sku_id, date ?? c.effective_from, lines ?? c.lines, errors);
+      refuseUnchanged(s, c.sku_id, date ?? c.effective_from, lines ?? c.lines, errors, c.branch_id);
     if (errors.length) return err(422, "VALIDATION_FAILED", "request validation failed", errors);
     if (date) c.effective_from = date;
     if (reason) c.reason = reason;

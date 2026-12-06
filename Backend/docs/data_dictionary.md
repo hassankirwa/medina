@@ -692,8 +692,11 @@ Migration `20261206000004_prices.sql`: `price_lists`, enums `price_level` (`whol
 | Column | Type | Meaning |
 | --- | --- | --- |
 | id, organization_id | uuid | |
-| kind | text | `organization` only in phase 2; one per organization (`price_lists_one_organization_list`), made on the first price change. Branch and customer lists are new kinds later |
+| kind | text | `organization` (one per organization, `price_lists_one_organization_list`) or `branch` (one per branch, `price_lists_one_branch_list`; BD-44, migration `20261207000001_branch_price_lists.sql`). Made on the first price change for it. Customer lists are a new kind later |
+| branch_id | uuid | Set exactly for `branch` (`price_lists_branch`); a site of kind `branch`, never the main warehouse, and never changed (`guard_price_list`) |
 | name | text | |
+
+A branch sells at its own list's price for a level and unit where it has one, else at the organization price; the main warehouse sells from the organization list. A branch price is checked on the branch cost (organization average × (1 + transfer markup), until transfers keep a branch's own cost, ADR 0014); an organization price earns on the company's cost but must meet the same branch minimum (BD-44). `sku_prices_in_force_idx` now leads with `price_list_id`.
 
 ### price_changes
 | Column | Type | Meaning |

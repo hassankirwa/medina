@@ -7,6 +7,7 @@ import type {
   PriceChange,
   PriceLevel,
   PriceLineRequest,
+  PriceSource,
   PricingValues,
   SkuPrices,
 } from "./pricingApi";
@@ -20,6 +21,7 @@ import {
   priceError,
   roundPrice,
   type PriceFigures,
+  type Seller,
 } from "./pricingMath";
 
 export interface PriceRow {
@@ -30,6 +32,8 @@ export interface PriceRow {
   base_quantity: number;
   /** In force today; null when the level and unit have no price yet. */
   current: string | null;
+  /** Where today's price comes from: the branch's own list or the organization's. */
+  source?: PriceSource | null;
 }
 
 export const rowKey = (level: string, unit: string) => `${level}:${unit}`;
@@ -48,6 +52,7 @@ export function priceRows(prices: SkuPrices): PriceRow[] {
         unit_name: u.unit_name,
         base_quantity: u.base_quantity,
         current: current?.price ?? null,
+        source: current?.source ?? null,
       });
     }
   return rows;
@@ -141,13 +146,16 @@ export function previewRow(
   typed: string,
   settings: PricingValues | null | undefined,
   averageCost: string | null | undefined,
+  seller: Seller = "organization",
 ): RowPreview {
   const t = typed.trim();
   const ok = t !== "" && priceError(t) == null;
   const rounded = ok ? (settings ? roundPrice(t, settings.rounding) : t) : null;
-  const figures = rounded ? checkPrice(rounded, averageCost, row.base_quantity, settings) : null;
+  const figures = rounded
+    ? checkPrice(rounded, averageCost, row.base_quantity, settings, seller)
+    : null;
   const nowFigures = row.current
-    ? checkPrice(row.current, averageCost, row.base_quantity, settings)
+    ? checkPrice(row.current, averageCost, row.base_quantity, settings, seller)
     : null;
   return {
     rounded,

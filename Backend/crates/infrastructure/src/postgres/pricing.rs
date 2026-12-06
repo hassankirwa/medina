@@ -4,12 +4,13 @@
 
 use medina_application::context::CommandMeta;
 use medina_application::ports::pricing::{
-    NewPriceChange, NewPriceLine, PriceChange, PriceChangeEdit, PriceChangeFilter, PriceChangeLine,
-    PriceChangePage, PriceChangeStep, PriceStore, PricedSku, SaleUnit, SkuPrice, SkuPricePage,
+    ListedPrice, NewPriceChange, NewPriceLine, PriceChange, PriceChangeEdit, PriceChangeFilter,
+    PriceChangeLine, PriceChangePage, PriceChangeStep, PriceStore, PricedSku, SaleUnit, SkuPrice,
+    SkuPricePage,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::catalogue::naming::StockCode;
-use medina_domain::pricing::{self, PriceLevel};
+use medina_domain::pricing::{self, CostBasis, PriceLevel, Seller};
 use medina_domain::settings::{ProposalAction, ProposalStatus, SettingKey};
 use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{
@@ -33,17 +34,23 @@ const HOME_ZONE: &str = "COALESCE(
     (SELECT timezone FROM branches WHERE organization_id = $1 AND kind = 'main_warehouse'),
     'Africa/Nairobi')";
 
-const CHANGE_COLUMNS: &str = "id, number, price_list_id, sku_id, status::text AS status, \
+const CHANGE_COLUMNS: &str = "id, number, price_list_id, \
+    (SELECT branch_id FROM price_lists l WHERE l.id = price_changes.price_list_id) AS branch_id, \
+    sku_id, status::text AS status, \
     effective_from, reason, created_by, created_at, updated_by, updated_at, submitted_by, \
     submitted_at, decided_by, decided_at, decision_comment, settings_proposal_id, \
     average_cost_at_decision::text AS average_cost_at_decision, below_minimum_overridden, version";
 
-const PRICE_SELECT: &str = "SELECT p.id, p.level::text AS level, p.unit_code, p.base_quantity,
-        p.price::text AS price, p.effective_from, p.price_change_id, c.number AS change_number,
-        p.approved_by, p.approved_at
+const PRICE_SELECT: &str = "SELECT p.id, l.branch_id, p.level::text AS level, p.unit_code,
+        p.base_quantity, p.price::text AS price, p.effective_from, p.price_change_id,
+        c.number AS change_number, p.approved_by, p.approved_at
     FROM sku_prices p
-    JOIN price_lists l ON l.id = p.price_list_id AND l.kind = 'organization'
+    JOIN price_lists l ON l.id = p.price_list_id
     JOIN price_changes c ON c.id = p.price_change_id";
+
+/// The lists a branch reads: its own, then the organization's. Without a branch (`$4`
+/// null), the organization's only.
+const LISTS_AT: &str = "(l.kind = 'organization' OR l.branch_id = $4)";
 
 fn actor(meta: &CommandMeta) -> AppResult<UserId> {
     meta.actor
@@ -70,8 +77,10 @@ where
 fn price_row(row: &PgRow) -> AppResult<SkuPrice> {
     let level: String = row.try_get("level").map_err(db)?;
     let price: String = row.try_get("price").map_err(db)?;
+    let branch: Option<Uuid> = row.try_get("branch_id").map_err(db)?;
     Ok(SkuPrice {
         id: SkuPriceId::from_uuid(row.try_get("id").map_err(db)?),
+        branch_id: branch.map(BranchId::from_uuid),
         level: stored(&level)?,
         unit_code: row.try_get("unit_code").map_err(db)?,
         base_quantity: row.try_get("base_quantity").map_err(db)?,
@@ -140,10 +149,12 @@ async fn load(
     };
     let status: String = row.try_get("status").map_err(db)?;
     let settings: Option<Uuid> = row.try_get("settings_proposal_id").map_err(db)?;
+    let branch: Option<Uuid> = row.try_get("branch_id").map_err(db)?;
     Ok(Some(PriceChange {
         id,
         number: row.try_get("number").map_err(db)?,
         price_list_id: PriceListId::from_uuid(row.try_get("price_list_id").map_err(db)?),
+        branch_id: branch.map(BranchId::from_uuid),
         sku_id: SkuId::from_uuid(row.try_get("sku_id").map_err(db)?),
         status: stored(&status)?,
         effective_from: row.try_get("effective_from").map_err(db)?,
@@ -340,10 +351,24 @@ async fn approve(
     .map_err(db)?
     .flatten();
     let average = average.as_deref().map(decimal).transpose()?;
+    // A branch's own price earns on the branch cost; an organization price on the company's
+    // cost, and both must meet the branch minimum (BD-44).
+    let seller = if change.branch_id.is_some() {
+        Seller::Branch
+    } else {
+        Seller::Organization
+    };
     let checks: Vec<_> = change
         .lines
         .iter()
-        .map(|l| pricing::check(l.price, average, l.base_quantity, l.level, Some(&settings)))
+        .map(|l| {
+            let costs = CostBasis::new(
+                seller,
+                pricing::unit_cost(average, l.base_quantity),
+                Some(&settings),
+            );
+            pricing::check(l.price, costs, Some(&settings))
+        })
         .collect();
     let under: Vec<String> = change
         .lines
@@ -421,7 +446,9 @@ async fn approve(
     }
     Ok(json!({
         "settings_proposal_id": version.id,
+        "branch_id": change.branch_id,
         "average_cost": average.map(|a| a.to_string()),
+        "branch_costs": checks.iter().map(|c| c.branch_cost.map(|b| b.to_string())).collect::<Vec<_>>(),
         "below_minimum_overridden": !under.is_empty(),
         "under_minimum": under,
         "effective_from": change.effective_from.to_string(),
@@ -521,20 +548,24 @@ impl PriceStore for PgDirectory {
         organization: OrganizationId,
         sku: SkuId,
         day: Date,
+        branch: Option<BranchId>,
     ) -> AppResult<(Vec<SkuPrice>, Vec<SkuPrice>)> {
+        // The branch's own price wins over the organization's, whatever their dates.
         let now = sqlx::query(AssertSqlSafe(format!(
             "SELECT * FROM (
-                 SELECT DISTINCT ON (p.level, p.unit_code) x.* FROM ({PRICE_SELECT}
+                 SELECT DISTINCT ON (x.level, x.unit_code) x.* FROM ({PRICE_SELECT}
                      WHERE p.organization_id = $1 AND p.sku_id = $2 AND p.effective_from <= $3
-                 ) x JOIN sku_prices p ON p.id = x.id
-                 ORDER BY p.level, p.unit_code, p.effective_from DESC, p.approved_at DESC,
-                          p.id DESC
+                       AND {LISTS_AT}
+                 ) x
+                 ORDER BY x.level, x.unit_code, (x.branch_id IS NOT NULL) DESC,
+                          x.effective_from DESC, x.approved_at DESC, x.id DESC
              ) y ORDER BY array_position(ARRAY['wholesale', 'retail'], level), base_quantity,
                       unit_code"
         )))
         .bind(organization.as_uuid())
         .bind(sku.as_uuid())
         .bind(day)
+        .bind(branch.map(|b| b.as_uuid()))
         .fetch_all(&self.pool)
         .await
         .map_err(db)?
@@ -543,17 +574,20 @@ impl PriceStore for PgDirectory {
         .collect::<AppResult<Vec<_>>>()?;
         let later = sqlx::query(AssertSqlSafe(format!(
             "SELECT * FROM (
-                 SELECT DISTINCT ON (p.effective_from, p.level, p.unit_code) x.* FROM (
-                     {PRICE_SELECT}
+                 SELECT DISTINCT ON (x.branch_id, x.effective_from, x.level, x.unit_code) x.*
+                 FROM ({PRICE_SELECT}
                      WHERE p.organization_id = $1 AND p.sku_id = $2 AND p.effective_from > $3
-                 ) x JOIN sku_prices p ON p.id = x.id
-                 ORDER BY p.effective_from, p.level, p.unit_code, p.approved_at DESC, p.id DESC
+                       AND {LISTS_AT}
+                 ) x
+                 ORDER BY x.branch_id, x.effective_from, x.level, x.unit_code,
+                          x.approved_at DESC, x.id DESC
              ) y ORDER BY effective_from, array_position(ARRAY['wholesale', 'retail'], level),
-                      base_quantity, unit_code"
+                      base_quantity, unit_code, (branch_id IS NOT NULL) DESC"
         )))
         .bind(organization.as_uuid())
         .bind(sku.as_uuid())
         .bind(day)
+        .bind(branch.map(|b| b.as_uuid()))
         .fetch_all(&self.pool)
         .await
         .map_err(db)?
@@ -563,10 +597,67 @@ impl PriceStore for PgDirectory {
         Ok((now, later))
     }
 
+    async fn listed_prices(
+        &self,
+        organization: OrganizationId,
+        level: PriceLevel,
+        day: Date,
+    ) -> AppResult<Vec<ListedPrice>> {
+        sqlx::query(
+            "SELECT DISTINCT ON (k.stock_code, p.price_list_id, p.unit_code)
+                    p.sku_id, k.product_id, k.stock_code, k.display_label AS sku_label,
+                    d.display_label AS product_label, sc.average_cost::text AS average_cost,
+                    l.branch_id, p.unit_code, p.base_quantity, p.price::text AS price,
+                    p.effective_from, c.number AS change_number
+             FROM sku_prices p
+             JOIN price_lists l ON l.id = p.price_list_id
+             JOIN price_changes c ON c.id = p.price_change_id
+             JOIN skus k ON k.organization_id = p.organization_id AND k.id = p.sku_id
+             JOIN products d ON d.id = k.product_id
+             LEFT JOIN sku_costs sc ON sc.organization_id = p.organization_id
+                                   AND sc.sku_id = p.sku_id
+             WHERE p.organization_id = $1 AND p.level = $2::price_level
+               AND p.effective_from <= $3 AND k.status = 'approved'
+             ORDER BY k.stock_code, p.price_list_id, p.unit_code, p.effective_from DESC,
+                      p.approved_at DESC, p.id DESC",
+        )
+        .bind(organization.as_uuid())
+        .bind(level.as_str())
+        .bind(day)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(|row| {
+            let code: i64 = row.try_get("stock_code").map_err(db)?;
+            let price: String = row.try_get("price").map_err(db)?;
+            let branch: Option<Uuid> = row.try_get("branch_id").map_err(db)?;
+            Ok(ListedPrice {
+                sku_id: SkuId::from_uuid(row.try_get("sku_id").map_err(db)?),
+                product_id: ProductId::from_uuid(row.try_get("product_id").map_err(db)?),
+                stock_code: u64::try_from(code)
+                    .map_err(AppError::internal)
+                    .and_then(|n| StockCode::from_sequence(n).map_err(AppError::internal))?,
+                sku_label: row.try_get("sku_label").map_err(db)?,
+                product_label: row.try_get("product_label").map_err(db)?,
+                average_cost: opt_decimal(row, "average_cost")?,
+                branch_id: branch.map(BranchId::from_uuid),
+                unit_code: row.try_get("unit_code").map_err(db)?,
+                base_quantity: row.try_get("base_quantity").map_err(db)?,
+                price: decimal(&price)?,
+                effective_from: row.try_get("effective_from").map_err(db)?,
+                price_change_number: row.try_get("change_number").map_err(db)?,
+            })
+        })
+        .collect()
+    }
+
+    #[allow(clippy::too_many_arguments)]
     async fn price_history(
         &self,
         organization: OrganizationId,
         sku: SkuId,
+        branch: Option<BranchId>,
         level: Option<PriceLevel>,
         unit_code: Option<&str>,
         before: Option<SkuPriceId>,
@@ -580,6 +671,7 @@ impl PriceStore for PgDirectory {
                AND ($5::uuid IS NULL OR (p.effective_from, p.approved_at, p.id) <
                     (SELECT effective_from, approved_at, id FROM sku_prices
                      WHERE organization_id = $1 AND id = $5))
+               AND (($7::uuid IS NULL AND l.kind = 'organization') OR l.branch_id = $7)
              ORDER BY p.effective_from DESC, p.approved_at DESC, p.id DESC
              LIMIT $6"
         )))
@@ -589,6 +681,7 @@ impl PriceStore for PgDirectory {
         .bind(unit_code)
         .bind(before.map(|b| b.as_uuid()))
         .bind(i64::from(limit) + 1)
+        .bind(branch.map(|b| b.as_uuid()))
         .fetch_all(&self.pool)
         .await
         .map_err(db)?;
@@ -615,24 +708,53 @@ impl PriceStore for PgDirectory {
         if let Claim::Replay(c) = claim(&mut tx, meta, SCOPE).await? {
             return Ok(c);
         }
-        // The organization's own list, made on first use.
-        sqlx::query(
-            "INSERT INTO price_lists (id, organization_id, kind, name)
-             VALUES ($1, $2, 'organization', 'Organization price list')
-             ON CONFLICT (organization_id) WHERE kind = 'organization' DO NOTHING",
-        )
-        .bind(PriceListId::new().as_uuid())
-        .bind(org.as_uuid())
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        let list: Uuid = sqlx::query_scalar(
-            "SELECT id FROM price_lists WHERE organization_id = $1 AND kind = 'organization'",
-        )
-        .bind(org.as_uuid())
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
+        // The organization's list, or the branch's own, made on first use.
+        let list: Uuid = match new.branch {
+            None => {
+                sqlx::query(
+                    "INSERT INTO price_lists (id, organization_id, kind, name)
+                     VALUES ($1, $2, 'organization', 'Organization price list')
+                     ON CONFLICT (organization_id) WHERE kind = 'organization' DO NOTHING",
+                )
+                .bind(PriceListId::new().as_uuid())
+                .bind(org.as_uuid())
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                sqlx::query_scalar(
+                    "SELECT id FROM price_lists
+                     WHERE organization_id = $1 AND kind = 'organization'",
+                )
+                .bind(org.as_uuid())
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?
+            }
+            Some(branch) => {
+                sqlx::query(
+                    "INSERT INTO price_lists (id, organization_id, kind, branch_id, name)
+                     SELECT $1, $2, 'branch', b.id, b.code || ' price list'
+                     FROM branches b WHERE b.organization_id = $2 AND b.id = $3
+                     ON CONFLICT (organization_id, branch_id) WHERE kind = 'branch' DO NOTHING",
+                )
+                .bind(PriceListId::new().as_uuid())
+                .bind(org.as_uuid())
+                .bind(branch.as_uuid())
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+                sqlx::query_scalar(
+                    "SELECT id FROM price_lists
+                     WHERE organization_id = $1 AND kind = 'branch' AND branch_id = $2",
+                )
+                .bind(org.as_uuid())
+                .bind(branch.as_uuid())
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?
+                .ok_or(AppError::NotFound("branch"))?
+            }
+        };
         let number: i32 = sqlx::query_scalar(
             "INSERT INTO price_change_numbers (organization_id, last_number) VALUES ($1, 1)
              ON CONFLICT (organization_id)
@@ -673,7 +795,7 @@ impl PriceStore for PgDirectory {
                 object_id: Some(id.as_uuid()),
                 reason: Some(&c.reason),
                 changes: json!({
-                    "number": c.number, "sku_id": c.sku_id,
+                    "number": c.number, "sku_id": c.sku_id, "branch_id": c.branch_id,
                     "effective_from": c.effective_from.to_string(),
                     "lines": lines_audit(&c.lines),
                 }),
@@ -867,6 +989,9 @@ impl PriceStore for PgDirectory {
                AND ($3::uuid IS NULL OR sku_id = $3)
                AND ($4::uuid IS NULL OR number < (SELECT number FROM price_changes
                                                   WHERE organization_id = $1 AND id = $4))
+               AND ($6::uuid IS NULL OR price_list_id IN (
+                        SELECT id FROM price_lists
+                        WHERE organization_id = $1 AND branch_id = $6))
              ORDER BY number DESC LIMIT $5",
         )
         .bind(organization.as_uuid())
@@ -874,6 +999,7 @@ impl PriceStore for PgDirectory {
         .bind(filter.sku.map(|s| s.as_uuid()))
         .bind(before.map(|b| b.as_uuid()))
         .bind(i64::from(limit) + 1)
+        .bind(filter.branch.map(|b| b.as_uuid()))
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;

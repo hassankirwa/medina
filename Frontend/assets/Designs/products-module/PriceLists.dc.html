@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Price lists by branch</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0D1B4C;background:#E8F0FC}
+a{color:#0A4FD1;text-decoration:none}a:hover{color:#073A9E}
+.card{background:#fff;border:1px solid #D6E2F5;border-radius:16px}
+.btn{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 18px;border-radius:10px;font:600 14px Inter,sans-serif;cursor:pointer;box-sizing:border-box;border:1px solid #0A4FD1;background:#fff;color:#0A4FD1}
+.chip{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+th{font-size:12px;font-weight:600;color:#4A5A7A;text-align:left;padding:12px 14px;background:#F3F7FE;border-bottom:1px solid #D6E2F5;white-space:nowrap}
+td{font-size:14px;padding:11px 14px;border-bottom:1px solid #EAF0FA;white-space:nowrap}
+.r{text-align:right}
+</style>
+</helmet>
+<div style="min-height:100vh;box-sizing:border-box;padding:16px 24px 24px;display:flex;flex-direction:column;gap:16px;max-width:1600px;margin:0 auto;font-family:Inter,system-ui,sans-serif;color:#0D1B4C">
+  <header style="background:rgba(255,255,255,.85);border:1px solid #D6E2F5;border-radius:18px;padding:10px 22px;display:flex;align-items:center;gap:22px;flex-wrap:wrap">
+    <div style="display:flex;align-items:center;gap:10px">
+      <svg width="40" height="28" viewBox="0 0 40 28" aria-hidden="true"><path d="M2 26 L12 4 L20 18 L28 4 L38 26" fill="none" stroke="#1A4FB8" stroke-width="5" stroke-linejoin="round"></path><path d="M26 4 Q38 4 34 14" fill="none" stroke="#D7262B" stroke-width="4"></path></svg>
+      <div style="display:flex;flex-direction:column;line-height:1.05"><span style="font-weight:800;font-size:20px;color:#1A4FB8;letter-spacing:.5px">MEDINA</span><span style="font-size:9px;font-weight:700;color:#1A4FB8;letter-spacing:.4px">REMEDIES LIMITED</span></div>
+    </div>
+    <div style="width:1px;height:36px;background:#D6E2F5"></div>
+    <nav aria-label="Breadcrumb" style="font-size:18px;font-weight:600"><a href="Main.dc.html" style="color:#0D1B4C">Workspace / Products</a> / Price lists</nav>
+    <div style="flex:1"></div>
+    <button class="btn" style="border-color:#C9D7EE;color:#0D1B4C;border-radius:999px">Nairobi HQ ▾</button>
+    <div style="display:flex;align-items:center;gap:10px">
+      <div style="width:40px;height:40px;border-radius:50%;background:#0A4FD1;color:#fff;display:grid;place-items:center;font-weight:700">{{initials}}</div>
+      <div style="line-height:1.2"><div style="font-weight:700">{{userName}}</div><div style="font-size:13px;color:#4A5A7A">{{userRole}}</div></div>
+    </div>
+  </header>
+
+  <nav aria-label="Products sections" style="display:flex;gap:6px;flex-wrap:wrap">
+    <a href="Main.dc.html" style="padding:10px 16px;color:#0D1B4C;font-weight:600">Products</a>
+    <a href="Batches.dc.html" style="padding:10px 16px;color:#0D1B4C;font-weight:600">Batches &amp; expiry</a>
+    <a href="PriceLists.dc.html" style="padding:10px 18px;border-radius:10px;background:#0A4FD1;color:#fff;font-weight:600">Price lists</a>
+    <a href="Transfer.dc.html" style="padding:10px 16px;color:#0D1B4C;font-weight:600">Transfers</a>
+    <a href="StockAdjust.dc.html" style="padding:10px 16px;color:#0D1B4C;font-weight:600">Stock adjustments</a>
+    <a href="#" style="padding:10px 16px;color:#0D1B4C;font-weight:600">Stock take</a>
+  </nav>
+
+  <div style="display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap">
+    <div style="flex:1;min-width:300px">
+      <h1 style="margin:0;font-size:30px;font-weight:800">Price lists</h1>
+      <p style="margin:4px 0 0;color:#4A5A7A;font-size:15px">Each branch sells from the organization price list unless it has its own approved branch price. KES, VAT-exclusive.</p>
+    </div>
+    <span class="chip" style="{{viewChipStyle}};font-size:13px;padding:6px 12px">{{viewChip}}</span>
+    <a href="PriceImport.dc.html" class="btn">⇩ Export (.xlsx / .csv)</a>
+    <sc-if value="{{isFinance}}" hint-placeholder-val="{{ true }}"><a href="PriceImport.dc.html" class="btn" style="background:#0A4FD1;color:#fff">⇪ Import from Excel</a></sc-if>
+  </div>
+
+  <sc-if value="{{isFinance}}" hint-placeholder-val="{{ true }}">
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <span class="chip" style="background:#fff;border:1px solid #D6E2F5;color:#0D1B4C;font-size:13px;padding:6px 12px">{{s1}}</span>
+      <span class="chip" style="background:#fff;border:1px solid #D6E2F5;color:#0D1B4C;font-size:13px;padding:6px 12px">{{s2}}</span>
+      <span class="chip" style="background:#fff;border:1px solid #D6E2F5;color:#0D1B4C;font-size:13px;padding:6px 12px">{{s3}}</span>
+      <a href="#" style="font-size:13px;font-weight:600">Pricing settings →</a>
+    </div>
+  </sc-if>
+
+  <section class="card" style="padding:18px;display:flex;flex-direction:column;gap:14px">
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+      <div role="group" aria-label="Branch" style="display:flex;gap:4px;background:#F3F7FE;border-radius:12px;padding:4px">
+        <sc-for list="{{branches}}" as="b" hint-placeholder-count="3">
+          <button onClick="{{b.pick}}" style="{{b.style}}">{{b.label}}</button>
+        </sc-for>
+      </div>
+      <div role="group" aria-label="Price level" style="display:flex;gap:4px;background:#F3F7FE;border-radius:12px;padding:4px">
+        <sc-for list="{{levels}}" as="l" hint-placeholder-count="2">
+          <button onClick="{{l.pick}}" style="{{l.style}}">{{l.label}}</button>
+        </sc-for>
+      </div>
+      <div style="flex:1"></div>
+      <sc-for list="{{filters}}" as="f" hint-placeholder-count="3">
+        <button onClick="{{f.pick}}" style="{{f.style}}">{{f.box}} {{f.label}} <span style="opacity:.75">({{f.count}})</span></button>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{hasRows}}" hint-placeholder-val="{{ true }}">
+      <sc-if value="{{isFinance}}" hint-placeholder-val="{{ true }}">
+        <div style="overflow-x:auto;border:1px solid #D6E2F5;border-radius:12px">
+          <table style="border-collapse:collapse;width:100%;min-width:1180px">
+            <thead><tr><th>Product</th><th>Branch</th><th class="r">Organization price</th><th class="r">Branch price</th><th class="r">Branch cost</th><th class="r">Minimum (+{{minPct}}%)</th><th class="r">Markup</th><th class="r">Margin</th><th>Source</th><th>Action</th></tr></thead>
+            <tbody>
+              <sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+                <tr style="{{r.rowStyle}}">
+                  <td><b>{{r.name}}</b><div style="font-size:12px;color:#4A5A7A">{{r.code}}</div></td>
+                  <td>{{r.branch}}</td>
+                  <td class="r">{{r.org}}</td>
+                  <td class="r" style="font-weight:700">{{r.bp}}</td>
+                  <td class="r">{{r.cost}}<div style="font-size:11px;color:#4A5A7A">{{r.costNote}}</div></td>
+                  <td class="r">{{r.min}}</td>
+                  <td class="r">{{r.markup}}</td>
+                  <td class="r"><span class="chip" style="{{r.marginStyle}}">{{r.margin}}</span></td>
+                  <td><span class="chip" style="{{r.srcStyle}}">{{r.src}}</span><div style="font-size:11px;color:#A3161B;font-weight:600;margin-top:3px">{{r.flag}}</div></td>
+                  <td><a href="PriceChange.dc.html" style="font-weight:600;font-size:13px">{{r.action}}</a></td>
+                </tr>
+              </sc-for>
+            </tbody>
+          </table>
+        </div>
+      </sc-if>
+      <sc-if value="{{isSales}}" hint-placeholder-val="{{ false }}">
+        <div style="overflow-x:auto;border:1px solid #D6E2F5;border-radius:12px">
+          <table style="border-collapse:collapse;width:100%">
+            <thead><tr><th>Product</th><th>Branch</th><th class="r">Selling price · {{levelLabel}}</th><th>Source</th></tr></thead>
+            <tbody>
+              <sc-for list="{{rows}}" as="r" hint-placeholder-count="8">
+                <tr>
+                  <td><b>{{r.name}}</b><div style="font-size:12px;color:#4A5A7A">{{r.code}}</div></td>
+                  <td>{{r.branch}}</td>
+                  <td class="r" style="font-weight:700">{{r.price}}</td>
+                  <td><span class="chip" style="{{r.srcStyle}}">{{r.src}}</span></td>
+                </tr>
+              </sc-for>
+            </tbody>
+          </table>
+        </div>
+        <p style="margin:0;font-size:13px;color:#4A5A7A">Cost, markup and margin are visible to finance and approvers only.</p>
+      </sc-if>
+    </sc-if>
+
+    <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
+      <div style="border:1.5px dashed #C9D7EE;border-radius:14px;padding:48px 24px;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center">
+        <div style="width:64px;height:64px;border-radius:16px;background:#EEF3FC;display:grid;place-items:center">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#1A4FB8" stroke-width="1.8" aria-hidden="true"><path d="M3 12l9-9h8v8l-9 9z"></path><circle cx="16" cy="8" r="1.5"></circle></svg>
+        </div>
+        <h2 style="margin:0;font-size:20px">{{emptyTitle}}</h2>
+        <p style="margin:0;color:#4A5A7A;font-size:14px;max-width:520px">{{emptyBody}}</p>
+        <sc-if value="{{isFinance}}" hint-placeholder-val="{{ true }}">
+          <a href="PriceChange.dc.html" class="btn" style="background:#0A4FD1;color:#fff;margin-top:6px">＋ Set branch price</a>
+        </sc-if>
+      </div>
+    </sc-if>
+    <div style="font-size:13px;color:#4A5A7A">{{footNote}}</div>
+  </section>
+  <div style="text-align:right;font-size:13px;color:#4A5A7A">Sample data · Screen design · KES, VAT-exclusive</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"preset":{"editor":"enum","options":["finance","sales","empty"],"default":"finance","section":"View"},"$preview":{"width":1440,"height":1180}}'>
+class Component extends DCLogic {
+  constructor(p) {
+    super(p);
+    const pre = p.preset || 'finance';
+    this.state = { branch: pre === 'empty' ? 'mom' : 'all', level: pre === 'empty' ? 'retail' : 'whole', branchOnly: pre === 'empty', belowMin: false, flagged: false };
+  }
+  renderVals() {
+    // Values read from approved pricing settings
+    const S = { transferPct: 2, minMarkupPct: 10, marginFlagPct: 15 };
+    const view = (this.props.preset === 'sales') ? 'sales' : 'finance';
+    const fmt = (n) => n.toLocaleString('en-KE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const transfer = (c) => Math.round(c * (100 + S.transferPct) - 1e-9) / 100;
+    const minPrice = (c) => Math.ceil(c * (100 + S.minMarkupPct) - 1e-6) / 100;
+    const products = [
+      { name: 'Panadol 500 mg', code: 'MED-00124', cost: 248, org: { whole: 320, retail: 380 }, mom: { whole: 290 } },
+      { name: 'Piriton 4 mg', code: 'MED-00208', cost: 205, org: { whole: 260, retail: 310 }, mom: {} },
+      { name: 'Amoxil 500 mg', code: 'MED-00311', cost: 610, org: { whole: 760, retail: 900 }, mom: {} },
+      { name: 'Brufen 400 mg', code: 'MED-00140', cost: 290, org: { whole: 365, retail: 435 }, mom: {} },
+      { name: 'Flagyl 400 mg', code: 'MED-00352', cost: 330, org: { whole: 410, retail: 490 }, mom: {} },
+      { name: 'ORS Sachets', code: 'MED-00505', cost: 140, org: { whole: 185, retail: 220 }, mom: { whole: 155 } }
+    ];
+    const st = this.state, L = st.level;
+    const all = [];
+    products.forEach((p) => {
+      ['main', 'mom'].forEach((b) => {
+        const isMain = b === 'main';
+        const cost = isMain ? p.cost : transfer(p.cost);
+        const bp = isMain ? null : (p.mom[L] ?? null);
+        const price = bp ?? p.org[L];
+        const min = isMain ? null : minPrice(cost);
+        const markup = (price - cost) / cost * 100, margin = (price - cost) / price * 100;
+        const below = min !== null && price < min, flagged = margin < S.marginFlagPct;
+        all.push({ b, name: p.name, code: p.code, branch: isMain ? 'Nairobi warehouse (MAIN)' : 'Mombasa branch (BR-A)',
+          org: fmt(p.org[L]), bp: bp !== null ? fmt(bp) : '—', price: fmt(price), cost: fmt(cost),
+          costNote: isMain ? 'main cost' : 'transfer price', min: min !== null ? fmt(min) : '— main',
+          markup: markup.toFixed(2) + '%', margin: margin.toFixed(2) + '%', isBranch: bp !== null, below, flagged,
+          marginStyle: below ? 'background:#FDE2E2;color:#A3161B' : flagged ? 'background:#FEF3C7;color:#92400E' : 'background:#E6F4EA;color:#1E6B34',
+          rowStyle: below ? 'background:#FFF5F5' : '',
+          flag: below ? 'Below ' + S.minMarkupPct + '% minimum · approved with override' : '',
+          src: bp !== null ? 'Branch price' : 'Organization list',
+          srcStyle: bp !== null ? 'background:#0A4FD1;color:#fff' : 'background:#EEF3FC;color:#1A4FB8',
+          action: isMain ? 'Change list price' : 'Set branch price' });
+      });
+    });
+    const inBranch = all.filter((r) => st.branch === 'all' || r.b === st.branch);
+    let rows = inBranch;
+    if (st.branchOnly) rows = rows.filter((r) => r.isBranch);
+    if (view === 'finance' && st.belowMin) rows = rows.filter((r) => r.below);
+    if (view === 'finance' && st.flagged) rows = rows.filter((r) => r.flagged);
+    const btn = (on) => 'border:0;cursor:pointer;padding:9px 14px;border-radius:9px;font:600 14px Inter,sans-serif;' + (on ? 'background:#0A4FD1;color:#fff' : 'background:transparent;color:#0D1B4C');
+    const fbtn = (on) => 'cursor:pointer;height:40px;padding:0 14px;border-radius:999px;font:600 13px Inter,sans-serif;' + (on ? 'border:1.5px solid #0A4FD1;background:#E3EDFD;color:#0A4FD1' : 'border:1px solid #C9D7EE;background:#fff;color:#0D1B4C');
+    const filterDefs = [['branchOnly', 'Branch prices only', inBranch.filter((r) => r.isBranch).length]];
+    if (view === 'finance') filterDefs.push(['belowMin', 'Below minimum', inBranch.filter((r) => r.below).length], ['flagged', 'Margin flagged', inBranch.filter((r) => r.flagged).length]);
+    const levelLabel = L === 'whole' ? 'Wholesale per box' : 'Retail per box';
+    const momEmpty = st.branch === 'mom' && st.branchOnly && rows.length === 0 && inBranch.every((r) => !r.isBranch);
+    return {
+      initials: view === 'finance' ? 'HK' : 'AY', userName: view === 'finance' ? 'Hassan Kirwa' : 'Amina Yusuf',
+      userRole: view === 'finance' ? 'Inventory Manager · approver' : 'Sales Agent',
+      isFinance: view === 'finance', isSales: view === 'sales',
+      viewChip: view === 'finance' ? 'Finance & approver view' : 'Sales staff view · cost hidden',
+      viewChipStyle: view === 'finance' ? 'background:#E3EDFD;color:#1A4FB8' : 'background:#FEF3C7;color:#92400E',
+      s1: S.transferPct + '% transfer markup · from pricing settings',
+      s2: S.minMarkupPct + '% minimum branch markup · from pricing settings',
+      s3: 'Margin under ' + S.marginFlagPct + '% flagged · from pricing settings',
+      minPct: S.minMarkupPct, levelLabel,
+      branches: [['all', 'All branches'], ['main', 'Nairobi warehouse'], ['mom', 'Mombasa branch']].map(([id, label]) => ({ label, style: btn(st.branch === id), pick: () => this.setState({ branch: id }) })),
+      levels: [['whole', 'Wholesale per box'], ['retail', 'Retail per box']].map(([id, label]) => ({ label, style: btn(st.level === id), pick: () => this.setState({ level: id }) })),
+      filters: filterDefs.map(([k, label, count]) => ({ label, count, box: st[k] ? '☑' : '☐', style: fbtn(st[k]), pick: () => this.setState({ [k]: !st[k] }) })),
+      rows, hasRows: rows.length > 0, isEmpty: rows.length === 0,
+      emptyTitle: momEmpty ? 'Mombasa uses the organization price list for every product' : 'No products match these filters',
+      emptyBody: momEmpty ? 'No branch prices are set at ' + levelLabel.toLowerCase() + '. Mombasa sells every product at the organization price until a branch price is approved.' : 'Clear a filter or pick another branch.',
+      footNote: 'Showing ' + rows.length + ' of ' + inBranch.length + ' rows · ' + levelLabel + ' · branch cost = main weighted-average cost + ' + S.transferPct + '% transfer markup'
+    };
+  }
+}
+</script>
+</body>
+</html>

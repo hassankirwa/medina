@@ -3286,6 +3286,16 @@
             }
           },
           {
+            "name": "branch_id",
+            "in": "query",
+            "description": "Only changes to this branch's own prices.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "description": "1-200, default 50.",
@@ -3346,7 +3356,7 @@
         "tags": [
           "pricing"
         ],
-        "summary": "Drafts a price change for one SKU: one or more prices (level and sale unit), an effective\ndate and a reason. Prices are rounded by the approved pricing setting. Requires\n`pricing.manage` and an `Idempotency-Key`.",
+        "summary": "Drafts a price change for one SKU on the organization list or, with `branch_id`, on a\nbranch's own list: one or more prices (level and sale unit), an effective date and a\nreason. Prices are rounded by the approved pricing setting. Requires\n`pricing.manage` and an `Idempotency-Key`.",
         "operationId": "create_price_change",
         "parameters": [
           {
@@ -3407,7 +3417,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED naming each field (`effective_from`, `reason`, `lines[i].unit_code`, `lines[i].price`)",
+            "description": "VALIDATION_FAILED naming each field (`branch_id` for the main warehouse or an inactive branch, `effective_from`, `reason`, `lines[i].unit_code`, `lines[i].price`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3564,7 +3574,7 @@
         "tags": [
           "pricing"
         ],
-        "summary": "Submits, approves, rejects or withdraws a price change at `expected_version`, under a\nlock. Submit and withdraw need `pricing.manage`; approve and reject `pricing.approve`,\nnever by whoever drafted, edited or submitted it. Approving checks each price against the\napproved setting and the cost at that moment: one under cost × (1 + minimum markup), or\nwith no cost, needs `override_below_minimum` and a `comment`. A reject needs a `comment`.\nRequires an `Idempotency-Key`. Approved prices take effect on `effective_from`.",
+        "summary": "Submits, approves, rejects or withdraws a price change at `expected_version`, under a\nlock. Submit and withdraw need `pricing.manage`; approve and reject `pricing.approve`,\nnever by whoever drafted, edited or submitted it. Approving checks each price against the\napproved setting and the cost at that moment: one under the branch minimum (branch cost ×\n(1 + branch-selling markup); an organization price meets it too), or with no cost, needs\n`override_below_minimum` and a `comment`. A reject needs a `comment`.\nRequires an `Idempotency-Key`. Approved prices take effect on `effective_from`.",
         "operationId": "step_price_change",
         "parameters": [
           {
@@ -3644,6 +3654,129 @@
           },
           "422": {
             "description": "A reject or override without a comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/price-lists": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "The price lists screen: at each site, what each priced SKU and unit sells at at one level\ntoday, from the branch's own list or the organization's, with counts for the filters.\nRequires `pricing.manage`, `pricing.approve` or `pricing.quote`; figures and the cost\nfilters need `pricing.manage` or `pricing.approve`.",
+        "operationId": "list_price_list_rows",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "One site; default every site you read.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "description": "Default `wholesale`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PriceLevelDto"
+            }
+          },
+          {
+            "name": "branch_only",
+            "in": "query",
+            "description": "Only rows priced by the branch's own list.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "below_minimum",
+            "in": "query",
+            "description": "Rows under the branch minimum or with no cost to check. Cost readers only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "margin_flagged",
+            "in": "query",
+            "description": "Rows whose margin is under the flag. Cost readers only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "`next_offset` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceListPageDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Branch not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -4974,6 +5107,60 @@
         ]
       }
     },
+    "/api/v1/skus/{sku_id}/branch-prices": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "A SKU's selling prices at every active site, main warehouse first: each branch's own\nprice where it has one, else the organization's (BD-44). Requires `pricing.manage`,\n`pricing.approve` or `pricing.quote` (a quoter sees the sites they quote at). Figures\nneed `pricing.manage` or `pricing.approve`: the main warehouse's on the company's cost,\na branch's on its branch cost.",
+        "operationId": "get_sku_branch_prices",
+        "parameters": [
+          {
+            "name": "sku_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BranchPricesDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/skus/{sku_id}/cost": {
       "get": {
         "tags": [
@@ -5211,7 +5398,7 @@
         "tags": [
           "pricing"
         ],
-        "summary": "A SKU's selling prices in force today per level and sale unit, those approved to start\nlater, and its sale units. Requires `pricing.manage`, `pricing.approve` or\n`pricing.quote`. Cost, markup, margin, minimum and flags need `pricing.manage` or\n`pricing.approve` (BD-43) and are null otherwise.",
+        "summary": "A SKU's selling prices in force today per level and sale unit (at `branch_id`, its own\nprice where it has one, else the organization's; each price says which), those approved\nto start later, and its sale units. Requires `pricing.manage`, `pricing.approve` or\n`pricing.quote`. Cost, markup, margin, minimum and flags need `pricing.manage` or\n`pricing.approve` (BD-43) and are null otherwise.",
         "operationId": "get_sku_prices",
         "parameters": [
           {
@@ -5226,7 +5413,7 @@
           {
             "name": "branch_id",
             "in": "query",
-            "description": "Read the prices in force today at this branch (its timezone). Default: the main\nwarehouse. A quoter needs `pricing.quote` there.",
+            "description": "Read what this site sells at today (its timezone): a branch's own price where it has\none, else the organization's. Default: the organization list at the main warehouse.\nA quoter needs `pricing.quote` there.",
             "required": false,
             "schema": {
               "type": "string",
@@ -5283,6 +5470,16 @@
             "name": "sku_id",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "A branch's own list; default the organization list.",
+            "required": false,
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -7748,6 +7945,49 @@
           "main_warehouse",
           "branch"
         ]
+      },
+      "BranchPricesDto": {
+        "type": "object",
+        "description": "A SKU's selling prices at every site, main warehouse first.",
+        "required": [
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "product_label",
+          "sites"
+        ],
+        "properties": {
+          "cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SkuCostDto",
+                "description": "Weighted-average cost (BD-07); null without `pricing.manage` or `pricing.approve`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "product_label": {
+            "type": "string"
+          },
+          "sites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SitePricesDto"
+            }
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string"
+          }
+        }
       },
       "BranchStockDto": {
         "type": "object",
@@ -10740,6 +10980,7 @@
           "id",
           "number",
           "status",
+          "seller",
           "sku_id",
           "stock_code",
           "sku_label",
@@ -10762,7 +11003,7 @@
         "properties": {
           "as_of": {
             "type": "string",
-            "description": "Today at the main warehouse: what `current_price` means."
+            "description": "Today at the branch, or at the main warehouse: what `current_price` means."
           },
           "average_cost_at_decision": {
             "type": [
@@ -10774,6 +11015,17 @@
           "below_minimum_overridden": {
             "type": "boolean",
             "description": "The approver approved a price under the minimum markup (or without a cost)."
+          },
+          "branch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceSiteDto",
+                "description": "The branch whose own prices it sets; null for the organization list."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "cost": {
             "$ref": "#/components/schemas/SkuCostDto",
@@ -10851,6 +11103,10 @@
           },
           "reason": {
             "type": "string"
+          },
+          "seller": {
+            "$ref": "#/components/schemas/SellerDto",
+            "description": "Whose costs the figures are on."
           },
           "settings": {
             "oneOf": [
@@ -10970,7 +11226,25 @@
               "string",
               "null"
             ],
-            "description": "In force today (main warehouse); null when the level and unit have no price."
+            "description": "In force today where the change applies (the branch, or the main warehouse); null when\nthe level and unit have no price."
+          },
+          "current_price_change_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "current_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceSourceDto",
+                "description": "At a branch, whether the current price is its own or the organization's it inherits."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "level": {
             "$ref": "#/components/schemas/PriceLevelDto"
@@ -11079,6 +11353,14 @@
           "lines"
         ],
         "properties": {
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set this branch's own prices (a branch, never the main warehouse); leave out for the\norganization list, which every branch without its own price follows (BD-44)."
+          },
           "effective_from": {
             "type": "string",
             "description": "`YYYY-MM-DD`: today or later at every branch, at most 366 days ahead.",
@@ -11150,6 +11432,17 @@
           "below_minimum_overridden": {
             "type": "boolean"
           },
+          "branch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceSiteDto",
+                "description": "The branch whose own prices it sets; null for the organization list."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -11219,7 +11512,7 @@
       },
       "PriceFiguresDto": {
         "type": "object",
-        "description": "A price against the weighted-average cost of its unit (BD-04). Cost readers only.",
+        "description": "A price against the costs of its unit (BD-04, BD-44). Cost readers only.",
         "properties": {
           "below_minimum": {
             "type": [
@@ -11227,6 +11520,14 @@
               "null"
             ],
             "description": "Under `minimum_price`; null when it cannot be checked."
+          },
+          "branch_cost": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The branch cost the minimum is applied to: cost × (1 + transfer markup), 6 places;\nnull without a cost or approved settings.",
+            "example": "252.960000"
           },
           "margin_flagged": {
             "type": [
@@ -11256,15 +11557,15 @@
               "string",
               "null"
             ],
-            "description": "cost × (1 + the minimum markup) up to the cent; null without a cost or approved\nsettings.",
-            "example": "272.80"
+            "description": "Branch cost × (1 + the branch-selling markup) up to the cent; null without a cost or\napproved settings.",
+            "example": "278.26"
           },
           "unit_cost": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Cost of one of the unit: average cost per base unit × base units, 6 places; null\nbefore the SKU's first costed receipt.",
+            "description": "The seller's cost of one of the unit, 6 places: average cost per base unit × base\nunits for the organization list, the branch cost at a branch; null before the SKU's\nfirst costed receipt.",
             "example": "248.000000"
           }
         }
@@ -11301,11 +11602,215 @@
         },
         "additionalProperties": false
       },
+      "PriceListCountsDto": {
+        "type": "object",
+        "description": "Rows in scope before the filters `branch_only`, `below_minimum` and `margin_flagged`.",
+        "required": [
+          "branch_prices"
+        ],
+        "properties": {
+          "below_minimum": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Null without cost access.",
+            "minimum": 0
+          },
+          "branch_prices": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "margin_flagged": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      },
+      "PriceListPageDto": {
+        "type": "object",
+        "required": [
+          "level",
+          "as_of",
+          "sites",
+          "items",
+          "total",
+          "counts"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "description": "Today at the main warehouse: the prices in force on it."
+          },
+          "counts": {
+            "$ref": "#/components/schemas/PriceListCountsDto"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceListRowDto"
+            }
+          },
+          "level": {
+            "$ref": "#/components/schemas/PriceLevelDto"
+          },
+          "next_offset": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Pass as `offset` for the next page; null on the last.",
+            "minimum": 0
+          },
+          "settings": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PricingValuesDto",
+                "description": "The approved pricing setting the figures use; null without cost access or before one\nis approved."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceSiteDto"
+            },
+            "description": "Every site you read prices at, main warehouse first: the branch choices."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Rows after the filters, over every page.",
+            "minimum": 0
+          }
+        }
+      },
+      "PriceListRowDto": {
+        "type": "object",
+        "description": "One row of the price lists screen: what one site sells one SKU's unit at.",
+        "required": [
+          "sku_id",
+          "product_id",
+          "stock_code",
+          "sku_label",
+          "product_label",
+          "branch",
+          "unit_code",
+          "base_quantity",
+          "price",
+          "source",
+          "effective_from",
+          "price_change_number"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "branch": {
+            "$ref": "#/components/schemas/PriceSiteDto"
+          },
+          "effective_from": {
+            "type": "string"
+          },
+          "figures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceFiguresDto",
+                "description": "Null without `pricing.manage` or `pricing.approve`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "organization_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The organization list's price for the level and unit, when it has one."
+          },
+          "price": {
+            "type": "string",
+            "description": "What the site sells at: its own price, else the organization's."
+          },
+          "price_change_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_label": {
+            "type": "string"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PriceSourceDto"
+          },
+          "stock_code": {
+            "type": "string"
+          },
+          "unit_code": {
+            "type": "string"
+          }
+        }
+      },
       "PriceRoundingDto": {
         "type": "string",
         "enum": [
           "half_up_whole_shilling",
           "half_up_cent"
+        ]
+      },
+      "PriceSiteDto": {
+        "type": "object",
+        "description": "A site prices are read at.",
+        "required": [
+          "branch_id",
+          "code",
+          "name",
+          "is_main_warehouse"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "example": "BR-A"
+          },
+          "is_main_warehouse": {
+            "type": "boolean",
+            "description": "The main warehouse sells from the organization list only."
+          },
+          "name": {
+            "type": "string",
+            "example": "Mombasa branch"
+          }
+        }
+      },
+      "PriceSourceDto": {
+        "type": "string",
+        "description": "Which list a price comes from.",
+        "enum": [
+          "organization",
+          "branch"
         ]
       },
       "PricingProposalDto": {
@@ -14079,6 +14584,14 @@
           }
         }
       },
+      "SellerDto": {
+        "type": "string",
+        "description": "Whose costs a price is checked on (BD-44).",
+        "enum": [
+          "organization",
+          "branch"
+        ]
+      },
       "SetAccessRequest": {
         "type": "object",
         "required": [
@@ -14105,6 +14618,36 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "SitePricesDto": {
+        "type": "object",
+        "description": "What one site sells a SKU at today.",
+        "required": [
+          "branch",
+          "as_of",
+          "seller",
+          "prices"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "description": "Today at the site."
+          },
+          "branch": {
+            "$ref": "#/components/schemas/PriceSiteDto"
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SkuPriceDto"
+            },
+            "description": "Per level and unit: the branch's own price where it has one, else the organization's."
+          },
+          "seller": {
+            "$ref": "#/components/schemas/SellerDto",
+            "description": "Whose costs `figures` are on."
           }
         }
       },
@@ -14245,9 +14788,10 @@
       },
       "SkuPriceDto": {
         "type": "object",
-        "description": "A price of the organization's list.",
+        "description": "A price of the organization's list or of a branch's own list.",
         "required": [
           "id",
+          "source",
           "level",
           "unit_code",
           "base_quantity",
@@ -14275,6 +14819,14 @@
             "type": "integer",
             "format": "int64",
             "description": "Base units in one of `unit_code`."
+          },
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The branch whose own price it is; null on the organization list."
           },
           "effective_from": {
             "type": "string",
@@ -14310,6 +14862,9 @@
           "price_change_number": {
             "type": "integer",
             "format": "int32"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PriceSourceDto"
           },
           "unit_code": {
             "type": "string",
@@ -14349,6 +14904,7 @@
           "product_id",
           "product_label",
           "as_of",
+          "seller",
           "units",
           "in_force",
           "scheduled"
@@ -14357,6 +14913,16 @@
           "as_of": {
             "type": "string",
             "description": "The day read: today at `branch_id`, or at the main warehouse without one."
+          },
+          "branch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceSiteDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "branch_id": {
             "type": [
@@ -14396,6 +14962,10 @@
               "$ref": "#/components/schemas/SkuPriceDto"
             },
             "description": "Approved prices starting after `as_of`, soonest first."
+          },
+          "seller": {
+            "$ref": "#/components/schemas/SellerDto",
+            "description": "Whose costs `figures` are on: a branch's, or the company's."
           },
           "settings": {
             "oneOf": [

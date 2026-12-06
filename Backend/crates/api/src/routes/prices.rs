@@ -6,8 +6,10 @@ use axum::http::{HeaderMap, StatusCode};
 use medina_application::identity::Principal;
 use medina_application::names;
 use medina_application::ports::pricing::PriceChangeFilter;
+use medina_application::ports::store::OrganizationStore;
 use medina_application::pricing::{
     self, PriceChangeInput, PriceChangePatch as Patch, PriceChangeView, PriceLineInput,
+    PriceListQuery as ListQuery,
 };
 use medina_domain::settings::{ProposalAction, ProposalStatus};
 use medina_domain::shared::ids::{BranchId, PriceChangeId, SkuId, SkuPriceId};
@@ -17,9 +19,9 @@ use uuid::Uuid;
 
 use crate::bootstrap::AppState;
 use crate::dto::prices::{
-    PriceChangeDto, PriceChangePage, PriceChangePatch, PriceChangeRequest, PriceChangeStepRequest,
-    PriceChangeSummaryDto, PriceLevelDto, PriceLineRequest, SkuPriceDto, SkuPricePage,
-    SkuPricesDto,
+    BranchPricesDto, PriceChangeDto, PriceChangePage, PriceChangePatch, PriceChangeRequest,
+    PriceChangeStepRequest, PriceChangeSummaryDto, PriceLevelDto, PriceLineRequest,
+    PriceListPageDto, SitePricesDto, SkuPriceDto, SkuPricePage, SkuPricesDto,
 };
 use crate::dto::pricing::{ProposalStatusDto, ProposalStepPath};
 use crate::errors::{ApiError, ErrorBody, RequestContext};
@@ -55,13 +57,15 @@ async fn change_dto(
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct SkuPricesQuery {
-    /// Read the prices in force today at this branch (its timezone). Default: the main
-    /// warehouse. A quoter needs `pricing.quote` there.
+    /// Read what this site sells at today (its timezone): a branch's own price where it has
+    /// one, else the organization's. Default: the organization list at the main warehouse.
+    /// A quoter needs `pricing.quote` there.
     pub branch_id: Option<Uuid>,
 }
 
-/// A SKU's selling prices in force today per level and sale unit, those approved to start
-/// later, and its sale units. Requires `pricing.manage`, `pricing.approve` or
+/// A SKU's selling prices in force today per level and sale unit (at `branch_id`, its own
+/// price where it has one, else the organization's; each price says which), those approved
+/// to start later, and its sale units. Requires `pricing.manage`, `pricing.approve` or
 /// `pricing.quote`. Cost, markup, margin, minimum and flags need `pricing.manage` or
 /// `pricing.approve` (BD-43) and are null otherwise.
 #[utoipa::path(get, path = "/api/v1/skus/{sku_id}/prices", operation_id = "get_sku_prices", tag = "pricing", security(("bearer" = [])),
@@ -101,6 +105,8 @@ pub async fn sku_prices(
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct PriceHistoryQuery {
+    /// A branch's own list; default the organization list.
+    pub branch_id: Option<Uuid>,
     pub level: Option<PriceLevelDto>,
     pub unit_code: Option<String>,
     /// 1-200, default 50.
@@ -130,6 +136,7 @@ pub async fn price_history(
         &state.directory,
         &p,
         SkuId::from_uuid(sku_id),
+        q.branch_id.map(BranchId::from_uuid),
         q.level.map(Into::into),
         q.unit_code.as_deref(),
         q.before.map(SkuPriceId::from_uuid),
@@ -159,6 +166,8 @@ pub async fn price_history(
 pub struct PriceChangeQuery {
     pub status: Option<ProposalStatusDto>,
     pub sku_id: Option<Uuid>,
+    /// Only changes to this branch's own prices.
+    pub branch_id: Option<Uuid>,
     /// 1-200, default 50.
     pub limit: Option<u32>,
     /// `next_before` from the previous page.
@@ -189,6 +198,7 @@ pub async fn list(
     let filter = PriceChangeFilter {
         status,
         sku: q.sku_id.map(SkuId::from_uuid),
+        branch: q.branch_id.map(BranchId::from_uuid),
     };
     let (page, skus, today) = pricing::list_changes(
         &state.directory,
@@ -208,13 +218,19 @@ pub async fn list(
     let names = names::for_users(&state.directory, &p, users)
         .await
         .map_err(|e| ctx.err(e))?;
+    let branches = state
+        .directory
+        .list_branches(p.organization_id())
+        .await
+        .map_err(|e| ctx.err(e))?;
     let mut items = Vec::with_capacity(page.items.len());
     for c in page.items {
         let sku = skus
             .iter()
             .find(|s| s.id == c.sku_id)
             .ok_or_else(|| ctx.err(medina_application::AppError::internal("unnamed SKU")))?;
-        items.push(PriceChangeSummaryDto::new(c, sku, &names));
+        let branch = branches.iter().find(|b| Some(b.id) == c.branch_id);
+        items.push(PriceChangeSummaryDto::new(c, sku, branch, &names));
     }
     Ok(Json(PriceChangePage {
         items,
@@ -223,8 +239,9 @@ pub async fn list(
     }))
 }
 
-/// Drafts a price change for one SKU: one or more prices (level and sale unit), an effective
-/// date and a reason. Prices are rounded by the approved pricing setting. Requires
+/// Drafts a price change for one SKU on the organization list or, with `branch_id`, on a
+/// branch's own list: one or more prices (level and sale unit), an effective date and a
+/// reason. Prices are rounded by the approved pricing setting. Requires
 /// `pricing.manage` and an `Idempotency-Key`.
 #[utoipa::path(post, path = "/api/v1/price-changes", operation_id = "create_price_change", tag = "pricing", security(("bearer" = [])),
     params(("Idempotency-Key" = String, Header)),
@@ -234,7 +251,7 @@ pub async fn list(
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody),
         (status = 409, body = ErrorBody, description = "PRICING_SETTINGS_NOT_APPROVED, INVALID_STATE (SKU not approved) or IDEMPOTENCY_CONFLICT"),
-        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED naming each field (`effective_from`, `reason`, `lines[i].unit_code`, `lines[i].price`)"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED naming each field (`branch_id` for the main warehouse or an inactive branch, `effective_from`, `reason`, `lines[i].unit_code`, `lines[i].price`)"),
     ))]
 pub async fn create(
     State(state): State<AppState>,
@@ -251,6 +268,7 @@ pub async fn create(
         key,
         &PriceChangeInput {
             sku: SkuId::from_uuid(req.sku_id),
+            branch: req.branch_id.map(BranchId::from_uuid),
             effective_from: req.effective_from.clone(),
             reason: Some(req.reason.clone()),
             lines: lines(&req.lines),
@@ -325,8 +343,9 @@ pub async fn update(
 /// Submits, approves, rejects or withdraws a price change at `expected_version`, under a
 /// lock. Submit and withdraw need `pricing.manage`; approve and reject `pricing.approve`,
 /// never by whoever drafted, edited or submitted it. Approving checks each price against the
-/// approved setting and the cost at that moment: one under cost × (1 + minimum markup), or
-/// with no cost, needs `override_below_minimum` and a `comment`. A reject needs a `comment`.
+/// approved setting and the cost at that moment: one under the branch minimum (branch cost ×
+/// (1 + branch-selling markup); an organization price meets it too), or with no cost, needs
+/// `override_below_minimum` and a `comment`. A reject needs a `comment`.
 /// Requires an `Idempotency-Key`. Approved prices take effect on `effective_from`.
 #[utoipa::path(post, path = "/api/v1/price-changes/{price_change_id}/{step}", operation_id = "step_price_change", tag = "pricing", security(("bearer" = [])),
     params(
@@ -367,4 +386,103 @@ pub async fn step(
     .await
     .map_err(|e| ctx.err(e))?;
     Ok(Json(change_dto(&state, &ctx, &p, view).await?))
+}
+
+/// A SKU's selling prices at every active site, main warehouse first: each branch's own
+/// price where it has one, else the organization's (BD-44). Requires `pricing.manage`,
+/// `pricing.approve` or `pricing.quote` (a quoter sees the sites they quote at). Figures
+/// need `pricing.manage` or `pricing.approve`: the main warehouse's on the company's cost,
+/// a branch's on its branch cost.
+#[utoipa::path(get, path = "/api/v1/skus/{sku_id}/branch-prices", operation_id = "get_sku_branch_prices", tag = "pricing", security(("bearer" = [])),
+    params(("sku_id" = Uuid, Path)),
+    responses(
+        (status = 200, body = BranchPricesDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+    ))]
+pub async fn branch_prices(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(sku_id): ApiPath<Uuid>,
+) -> Result<Json<BranchPricesDto>, ApiError> {
+    let (sku, sites, cost) = pricing::branch_prices(&state.directory, &p, SkuId::from_uuid(sku_id))
+        .await
+        .map_err(|e| ctx.err(e))?;
+    let users = sites
+        .iter()
+        .flat_map(|s| s.prices.iter().map(|p| p.price.approved_by))
+        .collect::<Vec<_>>();
+    let names = names::for_users(&state.directory, &p, users)
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(BranchPricesDto {
+        sku_id: sku.id.as_uuid(),
+        stock_code: sku.stock_code.to_string(),
+        sku_label: sku.display_label,
+        product_label: sku.product_label,
+        cost: cost.map(Into::into),
+        sites: sites
+            .into_iter()
+            .map(|s| SitePricesDto::new(s, &names))
+            .collect(),
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct PriceListQuery {
+    /// One site; default every site you read.
+    pub branch_id: Option<Uuid>,
+    /// Default `wholesale`.
+    pub level: Option<PriceLevelDto>,
+    /// Only rows priced by the branch's own list.
+    #[serde(default)]
+    pub branch_only: bool,
+    /// Rows under the branch minimum or with no cost to check. Cost readers only.
+    #[serde(default)]
+    pub below_minimum: bool,
+    /// Rows whose margin is under the flag. Cost readers only.
+    #[serde(default)]
+    pub margin_flagged: bool,
+    /// `next_offset` from the previous page.
+    pub offset: Option<u32>,
+    /// 1-200, default 50.
+    pub limit: Option<u32>,
+}
+
+/// The price lists screen: at each site, what each priced SKU and unit sells at at one level
+/// today, from the branch's own list or the organization's, with counts for the filters.
+/// Requires `pricing.manage`, `pricing.approve` or `pricing.quote`; figures and the cost
+/// filters need `pricing.manage` or `pricing.approve`.
+#[utoipa::path(get, path = "/api/v1/price-lists", operation_id = "list_price_list_rows", tag = "pricing", security(("bearer" = [])),
+    params(PriceListQuery),
+    responses(
+        (status = 200, body = PriceListPageDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody, description = "Branch not found"),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn price_list(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<PriceListQuery>,
+) -> Result<Json<PriceListPageDto>, ApiError> {
+    let page = pricing::price_list(
+        &state.directory,
+        &p,
+        &ListQuery {
+            branch: q.branch_id.map(BranchId::from_uuid),
+            level: q.level.map(Into::into),
+            branch_only: q.branch_only,
+            below_minimum: q.below_minimum,
+            margin_flagged: q.margin_flagged,
+            offset: q.offset,
+            limit: q.limit,
+        },
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(page.into()))
 }

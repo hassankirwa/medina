@@ -51,13 +51,12 @@ pub struct WholesalePriceDto {
 
 fn wholesale(s: &SkuSummary) -> Option<WholesalePriceDto> {
     let w = s.wholesale.as_ref()?;
-    let check = medina_domain::pricing::check(
-        w.price,
-        s.average_cost,
-        w.base_quantity,
-        medina_domain::pricing::PriceLevel::Wholesale,
+    let costs = medina_domain::pricing::CostBasis::new(
+        medina_domain::pricing::Seller::Organization,
+        medina_domain::pricing::unit_cost(s.average_cost, w.base_quantity),
         None,
     );
+    let check = medina_domain::pricing::check(w.price, costs, None);
     Some(WholesalePriceDto {
         sku_id: s.id.as_uuid(),
         unit_code: w.unit_code.clone(),

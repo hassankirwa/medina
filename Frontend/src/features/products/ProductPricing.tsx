@@ -4,6 +4,8 @@
 //! (prices in force, scheduled and their history) and the receipt costs shown
 //! under Suppliers. Cost, markup and margin need `pricing.manage` or
 //! `pricing.approve` (BD-43); everyone with price access sees the prices.
+//! Branch pricing (BD-44): the transfer price (main cost + transfer markup) and what
+//! each site sells at, from its own branch price or the organization list.
 
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -27,6 +29,8 @@ import {
   type SkuPrice,
   type SkuPrices,
 } from "./pricingReads";
+import { useBranchPrices, type SitePrices } from "./pricingApi";
+import { transferCost } from "./pricingMath";
 import { MarginText } from "./pricingParts";
 import { Loading } from "./ProductsShell";
 import { formatDate } from "./stockLabels";
@@ -261,6 +265,19 @@ function CostRows({ prices }: { prices: SkuPrices }) {
         }
         sub={c?.average_cost ? per : undefined}
       />
+      {prices.settings && (
+        <Kv
+          k="Transfer price to branches"
+          v={
+            c?.average_cost ? (
+              formatKes(costFor(transferCost(c.average_cost, prices.settings), unit.baseQuantity))
+            ) : (
+              <span className="font-normal text-ink-subtle">No cost yet</span>
+            )
+          }
+          sub={`main cost + ${formatPercent(prices.settings.min_markup_main_to_branch)} · calculated`}
+        />
+      )}
     </>
   );
 }
@@ -393,10 +410,13 @@ function SkuPriceTables({ sku, titled }: { sku: Sku; titled: boolean }) {
       )}
       {access.cost && p.settings && (
         <p className="text-xs text-ink-subtle">
-          Minimum is cost plus {p.settings.min_markup_branch_selling}% markup; margins under{" "}
-          {p.settings.margin_flag_below}% are flagged. Prices exclude VAT.
+          Minimum is the branch cost (cost plus {p.settings.min_markup_main_to_branch}% transfer
+          markup) plus {p.settings.min_markup_branch_selling}% {p.settings.markup_basis}; margins
+          under {p.settings.margin_flag_below}% are flagged. Prices exclude VAT.
         </p>
       )}
+
+      <BranchPriceTable sku={sku} />
 
       <h4 className="mt-1 text-sm font-bold text-ink">Price history</h4>
       {history.isPending ? (
@@ -456,5 +476,109 @@ function LastReceipt({ sku, titled }: { sku: Sku; titled: boolean }) {
         <CostRows prices={prices.data} />
       </dl>
     </div>
+  );
+}
+
+// --------------------------------------------------------- prices by branch
+
+/** What each site sells the SKU at today: its own branch price, else the organization's. */
+function BranchPriceTable({ sku }: { sku: Sku }) {
+  const access = useCatalogueAccess();
+  const sites = useBranchPrices(sku.id);
+  const rows = (sites.data?.sites ?? []).flatMap((s: SitePrices) =>
+    sortPrices(s.prices).map((x) => ({ site: s, x })),
+  );
+  return (
+    <>
+      <h4 className="mt-1 text-sm font-bold text-ink">Prices by branch</h4>
+      {sites.isPending ? (
+        <p className="text-sm">…</p>
+      ) : sites.error ? (
+        <ErrorNotice error={sites.error} />
+      ) : rows.length === 0 ? (
+        <Muted>No site sells it yet: no approved price.</Muted>
+      ) : (
+        <div className={tableBox}>
+          <table
+            className={clsx(
+              "w-full border-collapse text-sm",
+              access.cost ? "min-w-[52rem]" : "min-w-[30rem]",
+            )}
+          >
+            <caption className="sr-only">Prices of {sku.stock_code} by branch</caption>
+            <thead className={thead}>
+              <tr>
+                <th className={th}>Branch</th>
+                <th className={th}>Price</th>
+                <th className={thR}>Sells at</th>
+                <th className={th}>Source</th>
+                {access.cost && (
+                  <>
+                    <th className={thR}>Cost</th>
+                    <th className={thR}>Minimum</th>
+                    <th className={thR}>Margin</th>
+                  </>
+                )}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ site, x }) => {
+                const f = x.figures;
+                const main = site.branch.is_main_warehouse;
+                return (
+                  <tr
+                    key={`${site.branch.branch_id}-${x.id}`}
+                    className="border-b border-line/70 last:border-0"
+                  >
+                    <td className={td}>
+                      {site.branch.name}{" "}
+                      <span className="text-xs text-ink-subtle">({site.branch.code})</span>
+                    </td>
+                    <td className={td}>
+                      {LEVEL_LABEL[x.level]} per {x.unit_code}
+                    </td>
+                    <td className={clsx(tdR, "font-bold text-ink")}>{formatKes(x.price)}</td>
+                    <td className={td}>
+                      <span
+                        className={clsx(
+                          "chip px-2 py-0 text-xs",
+                          x.source === "branch"
+                            ? "bg-brand-600 text-white"
+                            : "bg-brand-50 text-brand-700",
+                        )}
+                      >
+                        {x.source === "branch" ? "Branch price" : "Organization list"}
+                      </span>
+                    </td>
+                    {access.cost && (
+                      <>
+                        <td className={tdR}>
+                          {formatKes(main ? f?.unit_cost : f?.branch_cost)}
+                          <span className="block text-xs text-ink-subtle">
+                            {main ? "main cost" : "transfer price"}
+                          </span>
+                        </td>
+                        <td className={clsx(tdR, f?.below_minimum && "font-semibold text-danger")}>
+                          {f?.minimum_price ? formatKes(f.minimum_price) : "—"}
+                          {f?.below_minimum && (
+                            <span className="block text-xs">price under it</span>
+                          )}
+                        </td>
+                        <td className={tdR}>
+                          <MarginText
+                            margin={f?.margin_percent}
+                            flagged={f?.margin_flagged ?? false}
+                          />
+                        </td>
+                      </>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 }

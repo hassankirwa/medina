@@ -19,4 +19,5 @@ pub mod receiving;
 pub mod search;
 pub mod settings;
 pub mod store;
+pub mod tasks;
 pub mod transfers;

@@ -16,5 +16,6 @@ pub mod purchase_orders;
 pub mod search;
 pub mod stock;
 pub mod suppliers;
+pub mod tasks;
 pub mod transfers;
 pub mod users;

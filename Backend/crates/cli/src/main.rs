@@ -9,6 +9,8 @@ mod customers_seed;
 mod demo;
 mod prototype;
 mod seed;
+#[cfg(test)]
+mod tasks_tests;
 
 use std::path::PathBuf;
 

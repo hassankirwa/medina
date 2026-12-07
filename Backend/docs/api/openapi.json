@@ -5313,6 +5313,88 @@
         ]
       }
     },
+    "/api/v1/my-tasks": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "What waits for the caller's decision across modules (price changes and agreements, credit\nlimits, transfers, purchase orders, catalogue reviews, quality release), or what they\ndecided in the last 90 days. Lists only documents the caller may decide where they are\ndecided; their own are listed with `self_created: true`. Empty for a caller who decides\nnothing.",
+        "operationId": "list_my_tasks",
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "description": "`waiting` (default): what waits for the caller's decision, oldest first. `done`: what\nthey decided in the last 90 days, newest first.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TaskViewDto"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TaskTypeDto"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_cursor` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskPageDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/price-agreements": {
       "get": {
         "tags": [
@@ -21785,6 +21867,202 @@
         },
         "additionalProperties": false
       },
+      "StakePartDto": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Lines (prices, products) in the document.",
+            "required": [
+              "count",
+              "kind"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "lines"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Lines priced under their minimum (price changes and agreements with at most 50 lines).",
+            "required": [
+              "count",
+              "kind"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "below_minimum"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A credit limit from → to; `from` is null when there is none yet.",
+            "required": [
+              "to",
+              "kind"
+            ],
+            "properties": {
+              "from": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "100000.00"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "limit_change"
+                ]
+              },
+              "to": {
+                "type": "string",
+                "example": "130000.00"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A total in KES.",
+            "required": [
+              "amount",
+              "kind"
+            ],
+            "properties": {
+              "amount": {
+                "type": "string",
+                "example": "412600.00"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "total"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The supplier or customer.",
+            "required": [
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "party"
+                ]
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "From → to sites.",
+            "required": [
+              "from",
+              "to",
+              "kind"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "route"
+                ]
+              },
+              "to": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A quantity in a unit.",
+            "required": [
+              "quantity",
+              "unit",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "quantity"
+                ]
+              },
+              "quantity": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "unit": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A batch (lot) number.",
+            "required": [
+              "lot",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "batch"
+                ]
+              },
+              "lot": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A catalogue record's kind: product, SKU, formulation …",
+            "required": [
+              "record_type",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "record"
+                ]
+              },
+              "record_type": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "One part of what is at stake; the screen words it. Amounts are exact decimal strings."
+      },
       "StatusChangeRequest": {
         "type": "object",
         "required": [
@@ -22334,6 +22612,193 @@
           }
         },
         "additionalProperties": false
+      },
+      "TaskBranchDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "TaskDecisionDto": {
+        "type": "string",
+        "enum": [
+          "approved",
+          "rejected",
+          "released",
+          "held"
+        ]
+      },
+      "TaskDto": {
+        "type": "object",
+        "description": "One document waiting for the caller's decision, or one they decided.",
+        "required": [
+          "key",
+          "type",
+          "document_id",
+          "title",
+          "agreement_new",
+          "requested_at",
+          "stake",
+          "self_created"
+        ],
+        "properties": {
+          "agreement_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Price agreements: the agreement's id (the page to open)."
+          },
+          "agreement_new": {
+            "type": "boolean",
+            "description": "Price agreements: `true` when the request creates the agreement, `false` for an\namendment."
+          },
+          "branch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskBranchDto",
+                "description": "Where it is decided; null for organization-wide documents."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collection": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Catalogue records: the collection (`products`, `skus`, `uoms` …)."
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decision": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskDecisionDto",
+                "description": "Done view only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "What the link opens: the price change, credit limit request, transfer, purchase\norder, catalogue record or goods receipt."
+          },
+          "key": {
+            "type": "string",
+            "description": "Unique in the list; also the paging cursor.",
+            "example": "credit_limit:0193c9a0-0000-7000-8000-000000000000"
+          },
+          "line_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Quality release: the goods receipt line."
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The document number (PCR, AG, CLR, TR, PO, GRN, formatted by the client); null for\ncatalogue records."
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requested_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "self_created": {
+            "type": "boolean",
+            "description": "The caller drafted, edited or submitted it: someone else must decide it."
+          },
+          "stake": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StakePartDto"
+            }
+          },
+          "title": {
+            "type": "string",
+            "description": "What it is about: the list, the customer, the route, the supplier, the record's name,\nthe product in quarantine."
+          },
+          "type": {
+            "$ref": "#/components/schemas/TaskTypeDto"
+          }
+        }
+      },
+      "TaskPageDto": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "description": "All tasks matching the filter, every page.",
+            "minimum": 0
+          }
+        }
+      },
+      "TaskTypeDto": {
+        "type": "string",
+        "enum": [
+          "price_change",
+          "price_agreement",
+          "credit_limit",
+          "transfer",
+          "purchase_order",
+          "catalogue",
+          "quality_release"
+        ]
+      },
+      "TaskViewDto": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "done"
+        ]
       },
       "TransferDto": {
         "type": "object",
@@ -23356,6 +23821,10 @@
     {
       "name": "credit",
       "description": "Customer credit (sales module, phase 2; BD-48, BD-51): credit limits changed only by a request (customers.credit.manage) approved by a director, never the requester (customers.credit.approve); balances recorded by finance by hand or from a file, split by age, append-only, the latest in force; credit control. Every customer reader sees limit, used, available and overdue; age bands, balance history, requests and uploads need customers.credit.manage or customers.credit.approve"
+    },
+    {
+      "name": "tasks",
+      "description": "My Tasks (sales module, phase 4): every document waiting for the caller's decision across modules, scoped as each module's approve step checks it, the caller's own marked self_created; and what they decided in the last 90 days"
     },
     {
       "name": "pricing",

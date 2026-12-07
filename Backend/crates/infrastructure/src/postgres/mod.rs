@@ -21,6 +21,7 @@ mod receiving;
 mod search;
 mod settings;
 mod support;
+mod tasks;
 mod transfers;
 
 use sqlx::migrate::Migrator;

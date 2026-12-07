@@ -1193,6 +1193,29 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/my-tasks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What waits for the caller's decision across modules (price changes and agreements, credit
+     *     limits, transfers, purchase orders, catalogue reviews, quality release), or what they
+     *     decided in the last 90 days. Lists only documents the caller may decide where they are
+     *     decided; their own are listed with `self_created: true`. Empty for a caller who decides
+     *     nothing.
+     */
+    get: operations["list_my_tasks"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/price-agreements": {
     parameters: {
       query?: never;
@@ -6709,6 +6732,62 @@ export interface components {
        */
       unit_code: string;
     };
+    /** @description One part of what is at stake; the screen words it. Amounts are exact decimal strings. */
+    StakePartDto:
+      | {
+          /** Format: int64 */
+          count: number;
+          /** @enum {string} */
+          kind: "lines";
+        }
+      | {
+          /** Format: int64 */
+          count: number;
+          /** @enum {string} */
+          kind: "below_minimum";
+        }
+      | {
+          /** @example 100000.00 */
+          from?: string | null;
+          /** @enum {string} */
+          kind: "limit_change";
+          /** @example 130000.00 */
+          to: string;
+        }
+      | {
+          /** @example 412600.00 */
+          amount: string;
+          /** @enum {string} */
+          kind: "total";
+        }
+      | {
+          /** @enum {string} */
+          kind: "party";
+          name: string;
+        }
+      | {
+          from: string;
+          /** @enum {string} */
+          kind: "route";
+          to: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "quantity";
+          /** Format: int64 */
+          quantity: number;
+          unit: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "batch";
+          lot: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "record";
+          record_type: string;
+        };
     StatusChangeRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -6926,6 +7005,83 @@ export interface components {
       /** @description A made-up supplier (all prototype suppliers). Never changes after creation. */
       synthetic: boolean;
     };
+    TaskBranchDto: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+    };
+    /** @enum {string} */
+    TaskDecisionDto: "approved" | "rejected" | "released" | "held";
+    /** @description One document waiting for the caller's decision, or one they decided. */
+    TaskDto: {
+      /**
+       * Format: uuid
+       * @description Price agreements: the agreement's id (the page to open).
+       */
+      agreement_id?: string | null;
+      /**
+       * @description Price agreements: `true` when the request creates the agreement, `false` for an
+       *     amendment.
+       */
+      agreement_new: boolean;
+      branch?: components["schemas"]["TaskBranchDto"] | null;
+      /** @description Catalogue records: the collection (`products`, `skus`, `uoms` …). */
+      collection?: string | null;
+      /** Format: date-time */
+      decided_at?: string | null;
+      decision?: components["schemas"]["TaskDecisionDto"] | null;
+      /**
+       * Format: uuid
+       * @description What the link opens: the price change, credit limit request, transfer, purchase
+       *     order, catalogue record or goods receipt.
+       */
+      document_id: string;
+      /**
+       * @description Unique in the list; also the paging cursor.
+       * @example credit_limit:0193c9a0-0000-7000-8000-000000000000
+       */
+      key: string;
+      /**
+       * Format: int32
+       * @description Quality release: the goods receipt line.
+       */
+      line_no?: number | null;
+      /**
+       * Format: int64
+       * @description The document number (PCR, AG, CLR, TR, PO, GRN, formatted by the client); null for
+       *     catalogue records.
+       */
+      number?: number | null;
+      /** Format: date-time */
+      requested_at: string;
+      requested_by?: string | null;
+      /** @description The caller drafted, edited or submitted it: someone else must decide it. */
+      self_created: boolean;
+      stake: components["schemas"]["StakePartDto"][];
+      /**
+       * @description What it is about: the list, the customer, the route, the supplier, the record's name,
+       *     the product in quarantine.
+       */
+      title: string;
+      type: components["schemas"]["TaskTypeDto"];
+    };
+    TaskPageDto: {
+      items: components["schemas"]["TaskDto"][];
+      next_cursor?: string | null;
+      /** @description All tasks matching the filter, every page. */
+      total: number;
+    };
+    /** @enum {string} */
+    TaskTypeDto:
+      | "price_change"
+      | "price_agreement"
+      | "credit_limit"
+      | "transfer"
+      | "purchase_order"
+      | "catalogue"
+      | "quality_release";
+    /** @enum {string} */
+    TaskViewDto: "waiting" | "done";
     TransferDto: {
       /** @description For a dispatcher of an approved transfer: stock to pick from. */
       available_stock: components["schemas"]["TransferStockDto"][];
@@ -10664,6 +10820,45 @@ export interface operations {
       };
       /** @description INVALID_STATE: branch inactive */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_my_tasks: {
+    parameters: {
+      query?: {
+        /**
+         * @description `waiting` (default): what waits for the caller's decision, oldest first. `done`: what
+         *     they decided in the last 90 days, newest first.
+         */
+        view?: components["schemas"]["TaskViewDto"];
+        type?: components["schemas"]["TaskTypeDto"];
+        branch_id?: string;
+        /** @description `next_cursor` from the previous page. */
+        after?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaskPageDto"];
+        };
+      };
+      422: {
         headers: {
           [name: string]: unknown;
         };

@@ -8,7 +8,7 @@ use crate::errors::ErrorBody;
 use crate::routes::{
     audit, branches, catalogue, credit, customer_imports, customers, goods_receipts, health,
     imports, me, price_agreements, prices, pricing, products, purchase_orders, search, stock,
-    suppliers, transfers, users,
+    suppliers, tasks, transfers, users,
 };
 
 struct BearerAuth;
@@ -76,6 +76,7 @@ impl Modify for BearerAuth {
         credit::record_balance, credit::list_balances, credit::credit_control,
         credit::check_upload, credit::list_uploads, credit::get_upload, credit::apply_upload,
         credit::upload_template, credit::raise_import_limits,
+        tasks::list,
     ),
     components(schemas(
         ErrorBody, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
@@ -84,7 +85,8 @@ impl Modify for BearerAuth {
         crate::dto::products::ScheduleDto, crate::dto::pricing::ProposalStepPath,
         crate::dto::prices::PriceLevelDto, crate::dto::pricing::ProposalStatusDto,
         crate::routes::prices::PriceFileFormatDto,
-        crate::dto::customers::DuplicateCandidateDto,
+        crate::dto::customers::DuplicateCandidateDto, crate::dto::tasks::TaskViewDto,
+        crate::dto::tasks::TaskTypeDto,
     )),
     modifiers(&BearerAuth),
     tags(
@@ -101,6 +103,7 @@ impl Modify for BearerAuth {
         (name = "transfers", description = "Stock transfers from the main warehouse to a branch (ADR 0014): requested by the branch, approved by a second person at the main warehouse, dispatched from picked batches into transit at a transfer price (organization average cost plus the transfer markup), received with short and damaged quantities, short quantities settled as found or lost; each branch keeps its own moving-average cost"),
         (name = "customers", description = "Customers (sales module, slice 1): pharmacies, clinics, hospitals and the walk-in account, with contacts by purpose and delivery addresses on a branch's routes. Every member who reads customers at any branch reads them all; editing needs customers.manage at the home branch. A possible duplicate (same name, phone or KRA PIN) is refused until confirmed. Status on hold or blocked, with a reason"),
         (name = "credit", description = "Customer credit (sales module, phase 2; BD-48, BD-51): credit limits changed only by a request (customers.credit.manage) approved by a director, never the requester (customers.credit.approve); balances recorded by finance by hand or from a file, split by age, append-only, the latest in force; credit control. Every customer reader sees limit, used, available and overdue; age bands, balance history, requests and uploads need customers.credit.manage or customers.credit.approve"),
+        (name = "tasks", description = "My Tasks (sales module, phase 4): every document waiting for the caller's decision across modules, scoped as each module's approve step checks it, the caller's own marked self_created; and what they decided in the last 90 days"),
         (name = "pricing", description = "Pricing (phase 2): the governed pricing setting, proposed by finance and approved by a second person (ADR 0007, BD-04, BD-42), each SKU's moving weighted-average landed cost with its history (BD-07), and selling prices per SKU, level and sale unit, effective-dated, changed only by a price change request approved by a second person (BD-42)"),
     )
 )]

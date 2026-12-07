@@ -1,0 +1,240 @@
+//! My Tasks shapes (plan `sales-customers`, phase 4; design X1).
+
+use medina_application::ports::tasks::{StakePart, TaskDecision, TaskType};
+use medina_application::tasks::{Task, TaskView};
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskTypeDto {
+    /// A price change request for the organization list or a branch's own list (PCR number).
+    PriceChange,
+    /// A price change request for a customer price agreement (AG number): a new agreement
+    /// or an amendment.
+    PriceAgreement,
+    /// A credit limit change request (CLR number).
+    CreditLimit,
+    /// A stock transfer (TR number), decided at the supplying site.
+    Transfer,
+    /// A purchase order (PO number).
+    PurchaseOrder,
+    /// A catalogue record waiting for review; `collection` names its kind.
+    Catalogue,
+    /// Stock in quarantine from a goods receipt line (GRN number), released or held at the
+    /// receipt's site.
+    QualityRelease,
+}
+
+impl From<TaskType> for TaskTypeDto {
+    fn from(t: TaskType) -> Self {
+        match t {
+            TaskType::PriceChange => Self::PriceChange,
+            TaskType::PriceAgreement => Self::PriceAgreement,
+            TaskType::CreditLimit => Self::CreditLimit,
+            TaskType::Transfer => Self::Transfer,
+            TaskType::PurchaseOrder => Self::PurchaseOrder,
+            TaskType::Catalogue => Self::Catalogue,
+            TaskType::QualityRelease => Self::QualityRelease,
+        }
+    }
+}
+
+impl From<TaskTypeDto> for TaskType {
+    fn from(t: TaskTypeDto) -> Self {
+        match t {
+            TaskTypeDto::PriceChange => Self::PriceChange,
+            TaskTypeDto::PriceAgreement => Self::PriceAgreement,
+            TaskTypeDto::CreditLimit => Self::CreditLimit,
+            TaskTypeDto::Transfer => Self::Transfer,
+            TaskTypeDto::PurchaseOrder => Self::PurchaseOrder,
+            TaskTypeDto::Catalogue => Self::Catalogue,
+            TaskTypeDto::QualityRelease => Self::QualityRelease,
+        }
+    }
+}
+
+/// One part of what is at stake; the screen words it. Amounts are exact decimal strings.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum StakePartDto {
+    /// Lines (prices, products) in the document.
+    Lines { count: i64 },
+    /// Lines priced under their minimum (price changes and agreements with at most 50 lines).
+    BelowMinimum { count: i64 },
+    /// A credit limit from → to; `from` is null when there is none yet.
+    LimitChange {
+        #[schema(example = "100000.00")]
+        from: Option<String>,
+        #[schema(example = "130000.00")]
+        to: String,
+    },
+    /// A total in KES.
+    Total {
+        #[schema(example = "412600.00")]
+        amount: String,
+    },
+    /// The supplier or customer.
+    Party { name: String },
+    /// From → to sites.
+    Route { from: String, to: String },
+    /// A quantity in a unit.
+    Quantity { quantity: i64, unit: String },
+    /// A batch (lot) number.
+    Batch { lot: String },
+    /// A catalogue record's kind: product, SKU, formulation …
+    Record { record_type: String },
+}
+
+impl From<StakePart> for StakePartDto {
+    fn from(s: StakePart) -> Self {
+        match s {
+            StakePart::Lines { count } => Self::Lines { count },
+            StakePart::BelowMinimum { count } => Self::BelowMinimum { count },
+            StakePart::LimitChange { from, to } => Self::LimitChange { from, to },
+            StakePart::Total { amount } => Self::Total { amount },
+            StakePart::Party { name } => Self::Party { name },
+            StakePart::Route { from, to } => Self::Route { from, to },
+            StakePart::Quantity { quantity, unit } => Self::Quantity { quantity, unit },
+            StakePart::Batch { lot } => Self::Batch { lot },
+            StakePart::Record { record_type } => Self::Record { record_type },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskDecisionDto {
+    Approved,
+    Rejected,
+    Released,
+    Held,
+}
+
+impl From<TaskDecision> for TaskDecisionDto {
+    fn from(d: TaskDecision) -> Self {
+        match d {
+            TaskDecision::Approved => Self::Approved,
+            TaskDecision::Rejected => Self::Rejected,
+            TaskDecision::Released => Self::Released,
+            TaskDecision::Held => Self::Held,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct TaskBranchDto {
+    pub id: Uuid,
+    pub name: String,
+}
+
+/// One document waiting for the caller's decision, or one they decided.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct TaskDto {
+    /// Unique in the list; also the paging cursor.
+    #[schema(example = "credit_limit:0193c9a0-0000-7000-8000-000000000000")]
+    pub key: String,
+    #[serde(rename = "type")]
+    pub task_type: TaskTypeDto,
+    /// What the link opens: the price change, credit limit request, transfer, purchase
+    /// order, catalogue record or goods receipt.
+    pub document_id: Uuid,
+    /// The document number (PCR, AG, CLR, TR, PO, GRN, formatted by the client); null for
+    /// catalogue records.
+    pub number: Option<i64>,
+    /// What it is about: the list, the customer, the route, the supplier, the record's name,
+    /// the product in quarantine.
+    pub title: String,
+    /// Catalogue records: the collection (`products`, `skus`, `uoms` …).
+    pub collection: Option<String>,
+    /// Price agreements: the agreement's id (the page to open).
+    pub agreement_id: Option<Uuid>,
+    /// Price agreements: `true` when the request creates the agreement, `false` for an
+    /// amendment.
+    pub agreement_new: bool,
+    /// Quality release: the goods receipt line.
+    pub line_no: Option<i32>,
+    pub requested_by: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub requested_at: OffsetDateTime,
+    /// Where it is decided; null for organization-wide documents.
+    pub branch: Option<TaskBranchDto>,
+    pub stake: Vec<StakePartDto>,
+    /// The caller drafted, edited or submitted it: someone else must decide it.
+    pub self_created: bool,
+    /// Done view only.
+    pub decision: Option<TaskDecisionDto>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub decided_at: Option<OffsetDateTime>,
+}
+
+impl From<Task> for TaskDto {
+    fn from(t: Task) -> Self {
+        let key = t.key();
+        let r = t.row;
+        Self {
+            key,
+            task_type: r.task_type.into(),
+            document_id: r.document_id,
+            number: r.number,
+            title: r.title,
+            collection: r.collection,
+            agreement_id: r.agreement_id,
+            agreement_new: r.agreement_new,
+            line_no: r.line_no,
+            requested_by: r.requested_by_name,
+            requested_at: r.requested_at,
+            branch: r.branch_id.map(|id| TaskBranchDto {
+                id: id.as_uuid(),
+                name: r.branch_name.unwrap_or_default(),
+            }),
+            stake: r.stake.into_iter().map(Into::into).collect(),
+            self_created: t.self_created,
+            decision: r.decision.map(Into::into),
+            decided_at: r.decided_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TaskPageDto {
+    pub items: Vec<TaskDto>,
+    pub next_cursor: Option<String>,
+    /// All tasks matching the filter, every page.
+    pub total: usize,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskViewDto {
+    #[default]
+    Waiting,
+    Done,
+}
+
+impl From<TaskViewDto> for TaskView {
+    fn from(v: TaskViewDto) -> Self {
+        match v {
+            TaskViewDto::Waiting => Self::Waiting,
+            TaskViewDto::Done => Self::Done,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct TaskQuery {
+    /// `waiting` (default): what waits for the caller's decision, oldest first. `done`: what
+    /// they decided in the last 90 days, newest first.
+    pub view: Option<TaskViewDto>,
+    #[serde(rename = "type")]
+    #[param(rename = "type")]
+    pub task_type: Option<TaskTypeDto>,
+    pub branch_id: Option<Uuid>,
+    /// `next_cursor` from the previous page.
+    pub after: Option<String>,
+    /// 1-200, default 50.
+    pub limit: Option<u32>,
+}

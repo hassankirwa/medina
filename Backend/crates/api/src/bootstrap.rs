@@ -32,12 +32,13 @@ fn api_v1() -> Router<AppState> {
     use routes::{
         audit, branches, catalogue, credit, customer_imports, customers, goods_receipts, imports,
         me, price_agreements, prices, pricing, products, purchase_orders, search, stock, suppliers,
-        transfers, users,
+        tasks, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
         .route("/me/branches", get(me::my_branches))
         .route("/me/working-branch", put(me::select_working_branch))
+        .route("/my-tasks", get(tasks::list))
         .route("/me/sign-out", post(me::sign_out))
         .route("/branches", get(branches::list).post(branches::create))
         .route(

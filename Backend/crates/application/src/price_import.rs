@@ -15,6 +15,9 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
+use crate::ports::transfers::TransferStore;
+use crate::pricing::{own_costs, own_of};
+
 use medina_domain::catalogue::lifecycle::CatalogueStatus;
 use medina_domain::catalogue::naming::StockCode;
 use medina_domain::identity::Permission;
@@ -119,7 +122,7 @@ pub async fn export<S>(
     format: FileFormat,
 ) -> AppResult<ExportFile>
 where
-    S: PriceStore + SettingsStore + OrganizationStore,
+    S: PriceStore + SettingsStore + OrganizationStore + TransferStore,
 {
     let costs = can_read_cost(principal);
     let levels = if levels.is_empty() {
@@ -584,7 +587,7 @@ pub async fn check_import<S>(
     choice: &ColumnChoice,
 ) -> AppResult<ImportCheck>
 where
-    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore + TransferStore,
 {
     principal.require(Permission::PricingManage)?;
     let org = principal.organization_id();
@@ -719,7 +722,8 @@ where
 
     let mut units: BTreeMap<SkuId, Vec<SaleUnit>> = BTreeMap::new();
     let mut in_force: BTreeMap<SkuId, Vec<SkuPrice>> = BTreeMap::new();
-    let mut averages: BTreeMap<SkuId, Option<Decimal>> = BTreeMap::new();
+    // Each SKU's company average and, on a branch's list, the branch's own (ADR 0014).
+    let mut averages: BTreeMap<SkuId, (Option<Decimal>, Option<Decimal>)> = BTreeMap::new();
     let mut seen: Vec<(SkuId, PriceLevel, String)> = Vec::new();
     let mut rows = Vec::with_capacity(cells.len());
     for (number, r) in &cells {
@@ -877,18 +881,19 @@ where
                         .sku_cost(org, s.id)
                         .await?
                         .and_then(|c| c.average_cost);
-                    e.insert(avg);
+                    let at: Vec<_> = branch_id.into_iter().collect();
+                    let own = own_costs(store, org, &[s.id], &at).await?;
+                    e.insert((avg, own_of(&own, branch_id, s.id)));
                 }
                 let base = units[&s.id]
                     .iter()
                     .find(|u| u.unit_code == unit)
                     .map_or(1, |u| u.base_quantity);
                 if let Some(price) = row.new_price {
-                    let basis = CostBasis::new(
-                        seller,
-                        pricing::unit_cost(averages[&s.id], base),
-                        Some(&settings),
-                    );
+                    let (average, own) = averages[&s.id];
+                    let basis =
+                        CostBasis::new(seller, pricing::unit_cost(average, base), Some(&settings))
+                            .with_branch_cost(seller, pricing::unit_cost(own, base));
                     row.check = Some(pricing::check(price, basis, Some(&settings)));
                 }
             }

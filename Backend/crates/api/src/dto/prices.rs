@@ -120,7 +120,8 @@ pub struct PriceFiguresDto {
     /// first costed receipt.
     #[schema(example = "248.000000")]
     pub unit_cost: Option<String>,
-    /// The branch cost the minimum is applied to: cost × (1 + transfer markup), 6 places;
+    /// The branch cost the minimum is applied to: the branch's own average where it keeps one,
+    /// else cost × (1 + transfer markup), 6 places;
     /// null without a cost or approved settings.
     #[schema(example = "252.960000")]
     pub branch_cost: Option<String>,

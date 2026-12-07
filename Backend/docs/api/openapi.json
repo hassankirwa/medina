@@ -12763,7 +12763,7 @@
               "string",
               "null"
             ],
-            "description": "The branch cost the minimum is applied to: cost × (1 + transfer markup), 6 places;\nnull without a cost or approved settings.",
+            "description": "The branch cost the minimum is applied to: the branch's own average where it keeps one,\nelse cost × (1 + transfer markup), 6 places;\nnull without a cost or approved settings.",
             "example": "252.960000"
           },
           "margin_flagged": {
@@ -17383,6 +17383,7 @@
           "status",
           "costs_visible",
           "lines",
+          "prices_fixed",
           "open_short",
           "resolutions",
           "created_by",
@@ -17526,6 +17527,10 @@
             "format": "int64",
             "description": "Short and not yet settled, over every batch, in line units."
           },
+          "prices_fixed": {
+            "type": "boolean",
+            "description": "False before dispatch: the prices shown are today's, and dispatch fixes them."
+          },
           "receipt_posting_id": {
             "type": [
               "string",
@@ -17624,12 +17629,26 @@
           "to_branch": {
             "$ref": "#/components/schemas/TransferSiteDto"
           },
+          "total_cost_value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cost readers only: the sum of the lines' values at the organization's cost (KES); the\ndifference to `total_value` is the internal transfer charge."
+          },
           "total_value": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Cost readers only, once dispatched: the sum of the lines' values (KES)."
+            "description": "Cost readers only: the sum of the lines' values at transfer price (KES)."
+          },
+          "transfer_markup": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cost readers only, before dispatch: the transfer markup in force, percent."
           },
           "updated_at": {
             "type": "string",
@@ -17660,6 +17679,7 @@
           "quantity",
           "base_quantity",
           "dispatched",
+          "cost_missing",
           "picks"
         ],
         "properties": {
@@ -17668,12 +17688,23 @@
               "string",
               "null"
             ],
-            "description": "Cost readers only, fixed at dispatch: the organization's average cost per base unit\nthen (6 decimals, KES)."
+            "description": "Cost readers only: the organization's average cost per base unit (6 decimals, KES),\nfixed at dispatch; before dispatch, today's (see `TransferDto.prices_fixed`)."
           },
           "base_quantity": {
             "type": "integer",
             "format": "int64",
             "description": "The quantity in the SKU's base unit."
+          },
+          "cost_missing": {
+            "type": "boolean",
+            "description": "Before dispatch: the SKU has no cost yet, so the line cannot be dispatched\n(`NO_COST`). Shown to every reader; false once dispatched."
+          },
+          "cost_value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cost readers only: the same quantity at the organization's average cost, what company\nstock value moves by (2 decimals)."
           },
           "dispatched": {
             "type": "integer",
@@ -17727,7 +17758,7 @@
               "string",
               "null"
             ],
-            "description": "Cost readers only: `transfer_price` × dispatched."
+            "description": "Cost readers only: `transfer_price` × dispatched (× asked for, before dispatch)."
           }
         }
       },

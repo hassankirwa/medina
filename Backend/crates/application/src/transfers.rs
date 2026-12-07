@@ -17,15 +17,17 @@ use std::collections::BTreeSet;
 use medina_domain::identity::Permission;
 use medina_domain::inventory::StockBucket;
 use medina_domain::inventory::transfers::{
-    self as rules, MAX_LINES, MAX_PICKS, ResolutionKind, TransferError, TransferStatus,
-    TransferStep,
+    self as rules, MAX_LINES, MAX_PICKS, ResolutionKind, TransferError, TransferPrice,
+    TransferStatus, TransferStep, transfer_price,
 };
 use medina_domain::organization::{BranchKind, LocationType};
+use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{BranchId, LocationId, TransferId};
 
 use crate::context::CommandMeta;
 use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
+use crate::ports::costing::CostStore;
 use crate::ports::inventory::{BalanceFilter, InventoryStore, StockBalance};
 use crate::ports::settings::SettingsStore;
 use crate::ports::store::{Branch, Location, OrganizationStore};
@@ -66,6 +68,20 @@ pub struct TransferView {
     pub stock: Vec<StockBalance>,
     /// For a receiver of a dispatched transfer: the branch's live locations outside transit.
     pub receiving_locations: Vec<Location>,
+    /// Before dispatch: each line's transfer price at today's cost, as dispatch would fix it.
+    pub quotes: Vec<LineQuote>,
+    /// Before dispatch, for cost readers: the transfer markup in force, percent.
+    pub markup: Option<Decimal>,
+}
+
+/// A line's transfer price at today's cost, before dispatch fixes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineQuote {
+    pub line_no: i32,
+    /// False when the SKU has no cost yet: dispatch is refused (`NO_COST`). Shown to all.
+    pub has_cost: bool,
+    /// Cost readers with an approved pricing setting only.
+    pub price: Option<TransferPrice>,
 }
 
 async fn site<S: OrganizationStore>(
@@ -81,7 +97,7 @@ async fn site<S: OrganizationStore>(
 
 async fn view<S>(store: &S, principal: &Principal, transfer: Transfer) -> AppResult<TransferView>
 where
-    S: OrganizationStore + InventoryStore,
+    S: OrganizationStore + InventoryStore + CostStore + SettingsStore,
 {
     let from = site(store, principal, transfer.from_branch).await?;
     let to = site(store, principal, transfer.to_branch).await?;
@@ -135,13 +151,52 @@ where
             .filter(|l| l.active && l.location_type != LocationType::Transit)
             .collect();
     }
+    let costs = can_read_cost(principal);
+    let mut quotes = Vec::new();
+    let mut markup = None;
+    if matches!(
+        transfer.status,
+        TransferStatus::Draft | TransferStatus::Submitted | TransferStatus::Approved
+    ) {
+        let settings = if costs {
+            match effective_pricing(store, org).await {
+                Ok((_, s)) => Some(s),
+                Err(AppError::Precondition { .. }) => None,
+                Err(e) => return Err(e),
+            }
+        } else {
+            None
+        };
+        markup = settings.as_ref().map(|s| s.min_markup_main_to_branch);
+        for l in &transfer.lines {
+            let average = store
+                .sku_cost(org, l.sku_id)
+                .await?
+                .and_then(|c| c.average_cost)
+                .filter(|a| *a > Decimal::ZERO);
+            let per_unit = if l.quantity > 0 {
+                l.base_quantity / l.quantity
+            } else {
+                1
+            };
+            quotes.push(LineQuote {
+                line_no: l.line_no,
+                has_cost: average.is_some(),
+                price: settings
+                    .as_ref()
+                    .and_then(|s| transfer_price(average, per_unit, s)),
+            });
+        }
+    }
     Ok(TransferView {
         transfer,
         from,
         to,
-        costs: can_read_cost(principal),
+        costs,
         stock,
         receiving_locations,
+        quotes,
+        markup,
     })
 }
 
@@ -215,7 +270,7 @@ pub async fn create<S>(
     lines: Vec<NewTransferLine>,
 ) -> AppResult<TransferView>
 where
-    S: TransferStore + OrganizationStore + InventoryStore,
+    S: TransferStore + OrganizationStore + InventoryStore + CostStore + SettingsStore,
 {
     principal.require_at(Permission::TransferRequest, to)?;
     let sender = site(store, principal, from).await?;
@@ -263,7 +318,7 @@ pub async fn update<S>(
     lines: Option<Vec<NewTransferLine>>,
 ) -> AppResult<TransferView>
 where
-    S: TransferStore + OrganizationStore + InventoryStore,
+    S: TransferStore + OrganizationStore + InventoryStore + CostStore + SettingsStore,
 {
     let t = load(store, principal, id).await?;
     principal.require_at(Permission::TransferRequest, t.to_branch)?;
@@ -299,7 +354,7 @@ pub async fn step<S>(
     comment: Option<&str>,
 ) -> AppResult<TransferView>
 where
-    S: TransferStore + OrganizationStore + InventoryStore,
+    S: TransferStore + OrganizationStore + InventoryStore + CostStore + SettingsStore,
 {
     let t = load(store, principal, id).await?;
     let permission_site = match step {
@@ -365,7 +420,7 @@ pub async fn dispatch<S>(
     input: &DispatchInput,
 ) -> AppResult<TransferView>
 where
-    S: TransferStore + OrganizationStore + InventoryStore + SettingsStore,
+    S: TransferStore + OrganizationStore + InventoryStore + CostStore + SettingsStore,
 {
     let t = load(store, principal, id).await?;
     principal.require_at(Permission::TransferDispatch, t.from_branch)?;
@@ -435,7 +490,7 @@ pub async fn receive<S>(
     input: &ReceiveInput,
 ) -> AppResult<TransferView>
 where
-    S: TransferStore + OrganizationStore + InventoryStore + SettingsStore,
+    S: TransferStore + OrganizationStore + InventoryStore + CostStore + SettingsStore,
 {
     let t = load(store, principal, id).await?;
     principal.require_at(Permission::TransferReceive, t.to_branch)?;
@@ -498,7 +553,7 @@ pub async fn resolve<S>(
     input: &ResolveInput,
 ) -> AppResult<TransferView>
 where
-    S: TransferStore + OrganizationStore + InventoryStore + SettingsStore,
+    S: TransferStore + OrganizationStore + InventoryStore + CostStore + SettingsStore,
 {
     let t = load(store, principal, id).await?;
     principal.require_at(Permission::TransferApprove, t.from_branch)?;
@@ -536,7 +591,7 @@ where
 
 pub async fn get<S>(store: &S, principal: &Principal, id: TransferId) -> AppResult<TransferView>
 where
-    S: TransferStore + OrganizationStore + InventoryStore,
+    S: TransferStore + OrganizationStore + InventoryStore + CostStore + SettingsStore,
 {
     let t = load(store, principal, id).await?;
     view(store, principal, t).await

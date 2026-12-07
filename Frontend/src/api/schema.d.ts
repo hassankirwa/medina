@@ -3526,7 +3526,8 @@ export interface components {
       /** @description Under `minimum_price`; null when it cannot be checked. */
       below_minimum?: boolean | null;
       /**
-       * @description The branch cost the minimum is applied to: cost × (1 + transfer markup), 6 places;
+       * @description The branch cost the minimum is applied to: the branch's own average where it keeps one,
+       *     else cost × (1 + transfer markup), 6 places;
        *     null without a cost or approved settings.
        * @example 252.960000
        */
@@ -5502,6 +5503,8 @@ export interface components {
        * @description Short and not yet settled, over every batch, in line units.
        */
       open_short: number;
+      /** @description False before dispatch: the prices shown are today's, and dispatch fixes them. */
+      prices_fixed: boolean;
       /** Format: uuid */
       receipt_posting_id?: string | null;
       /** Format: date-time */
@@ -5531,8 +5534,15 @@ export interface components {
       submitted_by?: string | null;
       submitted_by_name?: string | null;
       to_branch: components["schemas"]["TransferSiteDto"];
-      /** @description Cost readers only, once dispatched: the sum of the lines' values (KES). */
+      /**
+       * @description Cost readers only: the sum of the lines' values at the organization's cost (KES); the
+       *     difference to `total_value` is the internal transfer charge.
+       */
+      total_cost_value?: string | null;
+      /** @description Cost readers only: the sum of the lines' values at transfer price (KES). */
       total_value?: string | null;
+      /** @description Cost readers only, before dispatch: the transfer markup in force, percent. */
+      transfer_markup?: string | null;
       /** Format: date-time */
       updated_at: string;
       /** Format: uuid */
@@ -5546,8 +5556,8 @@ export interface components {
     };
     TransferLineDto: {
       /**
-       * @description Cost readers only, fixed at dispatch: the organization's average cost per base unit
-       *     then (6 decimals, KES).
+       * @description Cost readers only: the organization's average cost per base unit (6 decimals, KES),
+       *     fixed at dispatch; before dispatch, today's (see `TransferDto.prices_fixed`).
        */
       average_cost?: string | null;
       /**
@@ -5555,6 +5565,16 @@ export interface components {
        * @description The quantity in the SKU's base unit.
        */
       base_quantity: number;
+      /**
+       * @description Before dispatch: the SKU has no cost yet, so the line cannot be dispatched
+       *     (`NO_COST`). Shown to every reader; false once dispatched.
+       */
+      cost_missing: boolean;
+      /**
+       * @description Cost readers only: the same quantity at the organization's average cost, what company
+       *     stock value moves by (2 decimals).
+       */
+      cost_value?: string | null;
       /**
        * Format: int64
        * @description Dispatched, in the unit (0 before dispatch).
@@ -5577,7 +5597,7 @@ export interface components {
       /** @description Cost readers only: per base unit, the average plus the transfer markup. */
       transfer_unit_cost?: string | null;
       unit_code: string;
-      /** @description Cost readers only: `transfer_price` × dispatched. */
+      /** @description Cost readers only: `transfer_price` × dispatched (× asked for, before dispatch). */
       value?: string | null;
     };
     TransferLineRequest: {

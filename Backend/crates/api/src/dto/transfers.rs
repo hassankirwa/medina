@@ -7,7 +7,7 @@ use medina_application::ports::transfers::{
     DispatchInput, NewTransferLine, PickInput, ReceiveInput, ReceivedPick, ResolveInput,
     TransferLine, TransferPick, TransferResolution, TransferSummary,
 };
-use medina_application::transfers::TransferView;
+use medina_application::transfers::{LineQuote, TransferView};
 use medina_domain::inventory::ExpiryPrecision;
 use medina_domain::inventory::transfers::{ResolutionKind, TransferStatus, TransferStep};
 use medina_domain::shared::amount::Decimal;
@@ -359,22 +359,30 @@ pub struct TransferLineDto {
     pub base_quantity: i64,
     /// Dispatched, in the unit (0 before dispatch).
     pub dispatched: i64,
-    /// Cost readers only, fixed at dispatch: the organization's average cost per base unit
-    /// then (6 decimals, KES).
+    /// Before dispatch: the SKU has no cost yet, so the line cannot be dispatched
+    /// (`NO_COST`). Shown to every reader; false once dispatched.
+    pub cost_missing: bool,
+    /// Cost readers only: the organization's average cost per base unit (6 decimals, KES),
+    /// fixed at dispatch; before dispatch, today's (see `TransferDto.prices_fixed`).
     pub average_cost: Option<String>,
     /// Cost readers only: per base unit, the average plus the transfer markup.
     pub transfer_unit_cost: Option<String>,
     /// Cost readers only: one of the line's unit at transfer cost (2 decimals).
     pub transfer_price: Option<String>,
-    /// Cost readers only: `transfer_price` × dispatched.
+    /// Cost readers only: `transfer_price` × dispatched (× asked for, before dispatch).
     pub value: Option<String>,
+    /// Cost readers only: the same quantity at the organization's average cost, what company
+    /// stock value moves by (2 decimals).
+    pub cost_value: Option<String>,
     pub picks: Vec<TransferPickDto>,
 }
 
 impl TransferLineDto {
-    fn named(l: &TransferLine, names: &Names, costs: bool) -> Self {
+    fn named(l: &TransferLine, quote: Option<&LineQuote>, names: &Names, costs: bool) -> Self {
         let (stock_code, sku_label) = names.sku(l.sku_id);
         let shown = |d: Option<Decimal>| d.filter(|_| costs).map(|d| d.to_string());
+        let fixed = priced(l, quote);
+        let money = |d: Option<Decimal>| d.filter(|_| costs).map(|d| format!("{d:.2}"));
         Self {
             line_no: l.line_no,
             sku_id: l.sku_id.as_uuid(),
@@ -384,13 +392,12 @@ impl TransferLineDto {
             quantity: l.quantity,
             base_quantity: l.base_quantity,
             dispatched: l.dispatched(),
-            average_cost: shown(l.average_cost),
-            transfer_unit_cost: shown(l.transfer_unit_cost),
-            transfer_price: l
-                .transfer_price
-                .filter(|_| costs)
-                .map(|d| format!("{d:.2}")),
-            value: line_value(l).filter(|_| costs).map(|d| format!("{d:.2}")),
+            cost_missing: quote.is_some_and(|q| !q.has_cost),
+            average_cost: shown(fixed.average_cost),
+            transfer_unit_cost: shown(fixed.transfer_unit_cost),
+            transfer_price: money(fixed.transfer_price),
+            value: money(line_value(&fixed)),
+            cost_value: money(cost_value(&fixed)),
             picks: l
                 .picks
                 .iter()
@@ -400,9 +407,50 @@ impl TransferLineDto {
     }
 }
 
-fn line_value(l: &TransferLine) -> Option<Decimal> {
+/// The line with its prices: fixed at dispatch, else today's quote, valued at the quantity
+/// asked for.
+struct Priced {
+    average_cost: Option<Decimal>,
+    transfer_unit_cost: Option<Decimal>,
+    transfer_price: Option<Decimal>,
+    /// Base units in one of the line's unit.
+    per_unit: i64,
+    quantity: i64,
+}
+
+fn priced(l: &TransferLine, quote: Option<&LineQuote>) -> Priced {
+    let per_unit = if l.quantity > 0 {
+        l.base_quantity / l.quantity
+    } else {
+        1
+    };
+    match quote {
+        Some(q) => Priced {
+            average_cost: q.price.map(|p| p.average_cost),
+            transfer_unit_cost: q.price.map(|p| p.unit_cost),
+            transfer_price: q.price.map(|p| p.price),
+            per_unit,
+            quantity: l.quantity,
+        },
+        None => Priced {
+            average_cost: l.average_cost,
+            transfer_unit_cost: l.transfer_unit_cost,
+            transfer_price: l.transfer_price,
+            per_unit,
+            quantity: l.dispatched(),
+        },
+    }
+}
+
+fn line_value(l: &Priced) -> Option<Decimal> {
     l.transfer_price
-        .and_then(|p| p.checked_mul(Decimal::from(l.dispatched())))
+        .and_then(|p| p.checked_mul(Decimal::from(l.quantity)))
+}
+
+fn cost_value(l: &Priced) -> Option<Decimal> {
+    l.average_cost
+        .and_then(|a| a.checked_mul(Decimal::from(l.per_unit * l.quantity)))
+        .map(|d| d.round_dp(2))
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -484,8 +532,15 @@ pub struct TransferDto {
     /// Whether average costs, transfer prices and values are shown to this reader.
     pub costs_visible: bool,
     pub lines: Vec<TransferLineDto>,
-    /// Cost readers only, once dispatched: the sum of the lines' values (KES).
+    /// False before dispatch: the prices shown are today's, and dispatch fixes them.
+    pub prices_fixed: bool,
+    /// Cost readers only, before dispatch: the transfer markup in force, percent.
+    pub transfer_markup: Option<String>,
+    /// Cost readers only: the sum of the lines' values at transfer price (KES).
     pub total_value: Option<String>,
+    /// Cost readers only: the sum of the lines' values at the organization's cost (KES); the
+    /// difference to `total_value` is the internal transfer charge.
+    pub total_cost_value: Option<String>,
     /// Short and not yet settled, over every batch, in line units.
     pub open_short: i64,
     pub resolutions: Vec<TransferResolutionDto>,
@@ -539,13 +594,17 @@ impl TransferDto {
     pub fn named(v: TransferView, names: &Names) -> Self {
         let t = v.transfer;
         let costs = v.costs;
-        let total = t
-            .lines
-            .iter()
-            .filter_map(line_value)
-            .fold(None, |acc: Option<Decimal>, v| {
-                Some(acc.unwrap_or_default() + v)
-            });
+        let quote = |l: &TransferLine| v.quotes.iter().find(|q| q.line_no == l.line_no);
+        let sum = |f: fn(&Priced) -> Option<Decimal>| {
+            t.lines
+                .iter()
+                .filter_map(|l| f(&priced(l, quote(l))))
+                .fold(None, |acc: Option<Decimal>, v| {
+                    Some(acc.unwrap_or_default() + v)
+                })
+        };
+        let total = sum(line_value);
+        let total_cost = sum(cost_value);
         Self {
             id: t.id.as_uuid(),
             number: t.number,
@@ -558,9 +617,15 @@ impl TransferDto {
             lines: t
                 .lines
                 .iter()
-                .map(|l| TransferLineDto::named(l, names, costs))
+                .map(|l| TransferLineDto::named(l, quote(l), names, costs))
                 .collect(),
+            prices_fixed: v.quotes.is_empty(),
+            transfer_markup: v
+                .markup
+                .filter(|_| costs)
+                .map(|m| m.normalize().to_string()),
             total_value: total.filter(|_| costs).map(|d| format!("{d:.2}")),
+            total_cost_value: total_cost.filter(|_| costs).map(|d| format!("{d:.2}")),
             open_short: t.open_short(),
             resolutions: t
                 .resolutions

@@ -356,11 +356,25 @@ async fn a_transfer_is_dispatched_received_short_and_damaged_then_found(pool: Pg
     assert_eq!(status, StatusCode::OK, "{t}");
     assert_eq!(t["status"], "approved");
 
+    // Before dispatch finance sees today's prices for the 4 boxes asked for, not yet fixed.
+    let quoted = s.ok(&s.director, &format!("{TRANSFERS}/{}", id(&t))).await;
+    assert_eq!(quoted["prices_fixed"], false);
+    assert_eq!(quoted["transfer_markup"], "2");
+    assert_eq!(quoted["lines"][0]["cost_missing"], false);
+    assert_eq!(quoted["lines"][0]["transfer_price"], "252.96");
+    assert_eq!(quoted["lines"][0]["value"], "1011.84");
+    assert_eq!(quoted["lines"][0]["cost_value"], "992.00");
+    assert_eq!(
+        (&quoted["total_value"], &quoted["total_cost_value"]),
+        (&json!("1011.84"), &json!("992.00"))
+    );
+
     // The dispatcher sees the batch to pick from, and no prices.
     let seen = s
         .ok(&s.dispatcher, &format!("{TRANSFERS}/{}", id(&t)))
         .await;
     assert_eq!(seen["costs_visible"], false);
+    assert!(seen["lines"][0]["transfer_price"].is_null() && seen["total_value"].is_null());
     assert_eq!(seen["available_stock"][0]["lot_number"], "SYN-T-1");
     assert_eq!(seen["available_stock"][0]["base_quantity"], 300);
 
@@ -389,6 +403,9 @@ async fn a_transfer_is_dispatched_received_short_and_damaged_then_found(pool: Pg
     assert_eq!(priced["lines"][0]["transfer_price"], "252.96");
     assert_eq!(priced["lines"][0]["value"], "758.88");
     assert_eq!(priced["total_value"], "758.88");
+    assert_eq!(priced["total_cost_value"], "744.00");
+    assert_eq!(priced["prices_fixed"], true);
+    assert!(priced["transfer_markup"].is_null());
 
     // A second dispatch of the same transfer is refused.
     let (status, body) = s.dispatch(&t, 1).await;
@@ -557,6 +574,15 @@ async fn dispatch_needs_a_cost_and_a_lost_box_leaves_transit(pool: PgPool) {
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(code(&body), "NO_COST");
     assert_eq!(s.tablets(s.w.main.id, false, "available").await, 200);
+    // Everyone sees the line has no cost before trying; nobody sees a price for it.
+    let seen = s
+        .ok(&s.dispatcher, &format!("{TRANSFERS}/{}", id(&t)))
+        .await;
+    assert_eq!(seen["lines"][0]["cost_missing"], true);
+    let seen = s.ok(&s.director, &format!("{TRANSFERS}/{}", id(&t))).await;
+    assert_eq!(seen["lines"][0]["cost_missing"], true);
+    assert!(seen["lines"][0]["transfer_price"].is_null());
+    assert!(seen["total_value"].is_null());
 
     s.set_cost("2.48").await;
     let (status, t) = s.dispatch(&t, 2).await;
@@ -614,4 +640,99 @@ async fn dispatch_needs_a_cost_and_a_lost_box_leaves_transit(pool: PgPool) {
         status == StatusCode::CONFLICT || status == StatusCode::FORBIDDEN,
         "{status}: {body}"
     );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_branch_price_is_checked_on_what_the_branch_paid(pool: PgPool) {
+    let s = Shop::new(pool).await;
+    s.approve_settings().await;
+    s.set_cost("2.48").await;
+    s.stock(3).await;
+    let t = s.approved(3).await;
+    let (status, t) = s.dispatch(&t, 3).await;
+    assert_eq!(status, StatusCode::OK, "{t}");
+    let (status, t) = s
+        .post(
+            &s.operator,
+            &format!("{TRANSFERS}/{}/receive", id(&t)),
+            json!({"expected_version": t["version"], "location_id": s.branch_store, "picks": [
+                {"line_no": 1, "pick_no": 1, "received": 3, "damaged": 0}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{t}");
+    assert_eq!(s.branch_cost().await.as_deref(), Some("2.529600"));
+
+    // The company's average then rises to 3.00 a tablet: the organization list is checked
+    // on it (300 a box, minimum 336.60), but BR-A on the 252.96 it paid (minimum 278.26).
+    sqlx::query("UPDATE sku_costs SET average_cost = 3.00 WHERE sku_id = $1")
+        .bind(s.sku)
+        .execute(&s.w.pool)
+        .await
+        .expect("cost");
+    let today: String = sqlx::query_scalar(
+        "SELECT max((now() AT TIME ZONE timezone)::date)::text FROM branches
+         WHERE organization_id = $1 AND active",
+    )
+    .bind(s.w.org.id.as_uuid())
+    .fetch_one(&s.w.pool)
+    .await
+    .expect("date");
+    let draft = |branch: Option<BranchId>| {
+        json!({"sku_id": s.sku, "branch_id": branch, "effective_from": today,
+               "reason": "Weekly review",
+               "lines": [{"level": "wholesale", "unit_code": "box", "price": "290"}]})
+    };
+    let (status, org) = s
+        .post(&s.finance, "/api/v1/price-changes", draft(None))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{org}");
+    assert_eq!(org["lines"][0]["new"]["minimum_price"], "336.60");
+    assert_eq!(org["needs_override"], true);
+    let (status, own) = s
+        .post(
+            &s.finance,
+            "/api/v1/price-changes",
+            draft(Some(s.w.br_a.id)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{own}");
+    assert_eq!(own["lines"][0]["new"]["unit_cost"], "252.960000");
+    assert_eq!(own["lines"][0]["new"]["minimum_price"], "278.26");
+    assert_eq!(own["needs_override"], false);
+
+    // Approval checks it the same way: no override needed.
+    let change = format!("/api/v1/price-changes/{}", id(&own));
+    let (status, c) = s
+        .post(
+            &s.finance,
+            &format!("{change}/submit"),
+            json!({"expected_version": 1}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+    let (status, c) = s
+        .post(
+            &s.director,
+            &format!("{change}/approve"),
+            json!({"expected_version": 2}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{c}");
+    assert_eq!(c["lines"][0]["approved_minimum_price"], "278.26");
+    assert_eq!(c["below_minimum_overridden"], false);
+
+    // The branch's prices read the same: its own 290 against its own cost.
+    let at_a = s
+        .ok(
+            &s.director,
+            &format!("/api/v1/skus/{}/prices?branch_id={}", s.sku, s.w.br_a.id),
+        )
+        .await;
+    let box_price = at_a["in_force"]
+        .as_array()
+        .expect("prices")
+        .iter()
+        .find(|p| p["unit_code"] == "box")
+        .expect("box price");
+    assert_eq!(box_price["figures"]["minimum_price"], "278.26");
 }

@@ -27,6 +27,6 @@ lookup (7) is the scan-and-check view for warehouse and branch staff.
 Branch pricing: Products › Price lists (B) › Import / Export (B2) › draft request (C).
 Detail › Prices by branch › Set branch price (C). Detail stock "transfer 40" › Transfer (D).
 Rules shown: 2% transfer markup, 10% minimum branch markup on the transfer price, margin
-under 15% flagged, all read from pricing settings. Build plan: `plans/pending/branch-pricing.md`.
+under 15% flagged, all read from pricing settings. Build plan: `plans/archive/branch-pricing.md`.
 
 All figures in the designs are sample data.

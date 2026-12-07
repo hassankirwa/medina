@@ -116,7 +116,7 @@ pub async fn create(
         &state.directory,
         &p,
         &meta,
-        BranchId::from_uuid(req.from_branch_id),
+        req.from_branch_id.map(BranchId::from_uuid),
         BranchId::from_uuid(req.to_branch_id),
         req.note.as_deref(),
         req.lines.iter().map(NewTransferLine::from).collect(),

@@ -143,8 +143,9 @@ impl From<&TransferLineRequest> for NewTransferLine {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TransferRequest {
-    /// The supplying site: the main warehouse.
-    pub from_branch_id: Uuid,
+    /// The supplying site: the main warehouse, which is the default when left out.
+    #[serde(default)]
+    pub from_branch_id: Option<Uuid>,
     /// The receiving branch.
     pub to_branch_id: Uuid,
     pub note: Option<String>,

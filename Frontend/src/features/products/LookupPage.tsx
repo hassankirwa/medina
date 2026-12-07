@@ -292,7 +292,7 @@ function ResultCard({
           </>
         )}
       </article>
-      <Actions productId={p.id} />
+      <Actions productId={p.id} skuId={sku?.id ?? null} />
     </>
   );
 }
@@ -396,9 +396,10 @@ function PickFirst({ skuId }: { skuId: string }) {
   );
 }
 
-function Actions({ productId }: { productId: string }) {
+function Actions({ productId, skuId }: { productId: string; skuId: string | null }) {
   const me = useCurrentMe();
   const canAdjust = branchesWith(me, ["inventory.adjust.post"]).length > 0;
+  const canRequest = branchesWith(me, ["transfers.request"]).some((b) => b.kind === "branch");
   const tile =
     "flex min-h-12 flex-col items-center justify-center rounded-control border border-line bg-white/80 px-2 py-2 text-center text-sm font-bold";
   return (
@@ -417,10 +418,20 @@ function Actions({ productId }: { productId: string }) {
         Count
         <span className="text-[0.65rem] font-medium">Arrives with stock take</span>
       </button>
-      <button type="button" disabled className={clsx(tile, "text-ink-subtle")}>
-        Transfer
-        <span className="text-[0.65rem] font-medium">Arrives with transfers</span>
-      </button>
+      {canRequest && skuId ? (
+        <Link
+          to="/products/transfers/new"
+          search={{ sku: skuId }}
+          className={clsx(tile, "text-ink hover:bg-brand-50")}
+        >
+          Transfer
+        </Link>
+      ) : (
+        <button type="button" disabled className={clsx(tile, "text-ink-subtle")}>
+          Transfer
+          <span className="text-[0.65rem] font-medium">Not in your roles</span>
+        </button>
+      )}
     </section>
   );
 }

@@ -48,6 +48,9 @@ import { isBatchView } from "./features/products/batches";
 import type { BatchesSearch } from "./features/products/BatchesPage";
 import type { LookupSearch } from "./features/products/LookupPage";
 import { isChangeTab, type PriceListsSearch } from "./features/products/pricingLabels";
+import { isTransferStatus } from "./features/transfers/labels";
+import type { NewTransferSearch } from "./features/transfers/NewTransferPage";
+import type { TransfersSearch } from "./features/transfers/TransfersPage";
 
 type RedirectSearch = { redirect?: string };
 const redirectSearch = (s: Record<string, unknown>): RedirectSearch => ({
@@ -673,6 +676,62 @@ const priceChange = createRoute({
   },
 });
 
+// Stock transfers (phase 3, design D): filters in the URL; a new transfer can start
+// from a product with its SKU and quantity.
+const transfers = createRoute({
+  getParentRoute: () => app,
+  path: "/products/transfers",
+  validateSearch: (s: Record<string, unknown>): TransfersSearch => ({
+    status: isTransferStatus(s.status) ? s.status : undefined,
+    branch: str(s.branch),
+    short: s.short === true || s.short === "true" ? true : undefined,
+  }),
+  component: function TransfersRoute() {
+    return (
+      <Loading>
+        <ProductsLazy.TransfersPage {...transfers.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newTransfer = createRoute({
+  getParentRoute: () => app,
+  path: "/products/transfers/new",
+  validateSearch: (s: Record<string, unknown>): NewTransferSearch => {
+    const qty = Number(s.qty);
+    return {
+      branch: str(s.branch),
+      sku: str(s.sku),
+      qty: Number.isInteger(qty) && qty > 0 ? qty : undefined,
+    };
+  },
+  component: function NewTransferRoute() {
+    const search = newTransfer.useSearch();
+    return (
+      <Loading>
+        <ProductsLazy.NewTransferPage
+          key={`${search.sku ?? ""}:${search.branch ?? ""}`}
+          {...search}
+        />
+      </Loading>
+    );
+  },
+});
+
+const transfer = createRoute({
+  getParentRoute: () => app,
+  path: "/products/transfers/$transferId",
+  component: function TransferRoute() {
+    const { transferId } = transfer.useParams();
+    return (
+      <Loading>
+        <ProductsLazy.TransferPage key={transferId} id={transferId} />
+      </Loading>
+    );
+  },
+});
+
 const routeTree = root.addChildren([
   index,
   signIn,
@@ -714,6 +773,9 @@ const routeTree = root.addChildren([
     priceImport,
     newPriceChange,
     priceChange,
+    transfers,
+    newTransfer,
+    transfer,
     stockTake,
     categoriesAndUnits,
     newProduct,

@@ -475,6 +475,18 @@ async fn a_transfer_is_dispatched_received_short_and_damaged_then_found(pool: Pg
 async fn a_second_person_decides_and_other_branches_never_see_it(pool: PgPool) {
     let s = Shop::new(pool).await;
 
+    // A branch requester need not name the main warehouse: it is the only sender.
+    let (status, own) = s
+        .post(
+            &s.operator,
+            TRANSFERS,
+            json!({"to_branch_id": s.w.br_a.id,
+                   "lines": [{"sku_id": s.sku, "unit_code": "box", "quantity": 1}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{own}");
+    assert_eq!(own["from_branch"]["code"], "MAIN");
+
     // The manager may approve transfers, but not one they drafted.
     let t = s.draft(&s.manager, 2).await;
     let (status, t) = s.step(&s.manager, &t, "submit", None).await;

@@ -17920,15 +17920,17 @@
       "TransferRequest": {
         "type": "object",
         "required": [
-          "from_branch_id",
           "to_branch_id",
           "lines"
         ],
         "properties": {
           "from_branch_id": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "description": "The supplying site: the main warehouse."
+            "description": "The supplying site: the main warehouse, which is the default when left out."
           },
           "lines": {
             "type": "array",

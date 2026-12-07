@@ -20,6 +20,7 @@ export type ProductsTab =
   | "lookup"
   | "prices"
   | "adjustments"
+  | "transfers"
   | "stocktake"
   | "categories"
   | "catalogue"
@@ -54,6 +55,7 @@ const PRODUCT_SECTIONS: Section[] = [
     to: "/products/adjustments",
     show: (a) => a.stock,
   },
+  { tab: "transfers", label: "Transfers", to: "/products/transfers", show: (a) => a.transfers },
   { tab: "stocktake", label: "Stock take", to: "/products/stock-take", show: () => true },
   {
     tab: "categories",

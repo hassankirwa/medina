@@ -64,6 +64,7 @@ const warehouse = [
   "inventory.receive.post",
   "inventory.stock.read",
   "transfers.dispatch",
+  "transfers.receive",
 ];
 const branchHead = [
   "customers.manage",
@@ -82,6 +83,8 @@ const branchHead = [
   "sales.order.confirm",
   "sales.order.create",
   "transfers.approve",
+  "transfers.receive",
+  "transfers.request",
 ];
 const directorBranch = [
   "customers.read",

@@ -5671,9 +5671,9 @@ export interface components {
     TransferRequest: {
       /**
        * Format: uuid
-       * @description The supplying site: the main warehouse.
+       * @description The supplying site: the main warehouse, which is the default when left out.
        */
-      from_branch_id: string;
+      from_branch_id?: string | null;
       /** @description 1-200 lines, one per SKU and unit. */
       lines: components["schemas"]["TransferLineRequest"][];
       note?: string | null;

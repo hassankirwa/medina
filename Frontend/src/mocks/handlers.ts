@@ -9,6 +9,7 @@ import { personas } from "./personas";
 import { procurementHandlers, resetProcurement } from "./procurement";
 import { productsModuleHandlers, resetProductsModule } from "./productsModule";
 import { resetStockLedger, stockLedgerHandlers } from "./stockLedger";
+import { resetTransfers, transferHandlers } from "./transfers";
 
 // Working-branch choices made during this browser session, per persona.
 const working = new Map<string, string | null>();
@@ -20,6 +21,7 @@ export function resetMockState(): void {
   resetProcurement();
   resetProductsModule();
   resetStockLedger();
+  resetTransfers();
 }
 
 function err(status: number, code: string, message: string) {
@@ -77,4 +79,5 @@ export const handlers = [
   ...importHandlers,
   ...procurementHandlers,
   ...productsModuleHandlers,
+  ...transferHandlers,
 ];

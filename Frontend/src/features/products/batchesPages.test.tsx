@@ -108,7 +108,10 @@ describe("mobile lookup", () => {
       expect.stringMatching(/\/adjust$/),
     );
     expect(within(actions).getByRole("button", { name: /Count/ })).toBeDisabled();
-    expect(within(actions).getByRole("button", { name: /Transfer/ })).toBeDisabled();
+    expect(within(actions).getByRole("link", { name: "Transfer" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/\/products\/transfers\/new\?sku=/),
+    );
 
     await userEvent.click(screen.getByRole("link", { name: "Back to results" }));
     const recent = await screen.findByRole("region", { name: "Recently viewed" });

@@ -24,6 +24,10 @@ export interface CatalogueAccess {
   cost: boolean;
   /** Propose price changes (`pricing.manage`, BD-42). */
   priceManage: boolean;
+  /** Read stock transfers: a transfer permission or stock read at any site. */
+  transfers: boolean;
+  /** Request transfers to a branch (`transfers.request`). */
+  transferRequest: boolean;
 }
 
 export function catalogueAccess(me: Me): CatalogueAccess {
@@ -46,6 +50,14 @@ export function catalogueAccess(me: Me): CatalogueAccess {
     prices: cost || anywhere(me, "pricing.quote"),
     cost,
     priceManage: pricing.manage,
+    transfers: [
+      "inventory.stock.read",
+      "transfers.request",
+      "transfers.approve",
+      "transfers.dispatch",
+      "transfers.receive",
+    ].some((perm) => anywhere(me, perm)),
+    transferRequest: anywhere(me, "transfers.request"),
   };
 }
 

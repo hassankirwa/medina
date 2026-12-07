@@ -259,12 +259,13 @@ fn check_lines(lines: &[NewTransferLine]) -> AppResult<()> {
 }
 
 /// Drafts a transfer from the main warehouse to a branch. Needs `transfers.request` at the
-/// receiving branch.
+/// receiving branch. `from` defaults to the organization's main warehouse, which a branch
+/// requester may not otherwise see.
 pub async fn create<S>(
     store: &S,
     principal: &Principal,
     meta: &CommandMeta,
-    from: BranchId,
+    from: Option<BranchId>,
     to: BranchId,
     note: Option<&str>,
     lines: Vec<NewTransferLine>,
@@ -273,6 +274,16 @@ where
     S: TransferStore + OrganizationStore + InventoryStore + CostStore + SettingsStore,
 {
     principal.require_at(Permission::TransferRequest, to)?;
+    let from = match from {
+        Some(f) => f,
+        None => store
+            .list_branches(principal.organization_id())
+            .await?
+            .into_iter()
+            .find(|b| b.kind == BranchKind::MainWarehouse && b.active)
+            .map(|b| b.id)
+            .ok_or_else(|| AppError::field("from_branch_id", "no active main warehouse"))?,
+    };
     let sender = site(store, principal, from).await?;
     let receiver = site(store, principal, to).await?;
     let mut errors = Vec::new();

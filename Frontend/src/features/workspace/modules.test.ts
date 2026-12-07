@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { personas } from "../../mocks/personas";
 import { effectivePermissions } from "../me/access";
-import { matchModules, modules, visibleModules } from "./modules";
+import { matchModules, moduleLink, modules, visibleModules } from "./modules";
 
 const ids = (personaId: string) => {
   const p = personas.find((x) => x.id === personaId)!;
@@ -41,6 +41,9 @@ describe("visibleModules", () => {
     expect(ids("director")[0]).toBe("my-tasks");
     expect(ids("headmain")[0]).toBe("my-tasks");
     expect(ids("agent")).not.toContain("my-tasks");
+    // Finance approves prices: the inbox lists their price changes.
+    expect(ids("finance")).toContain("my-tasks");
+    expect(moduleLink("my-tasks")).toEqual({ to: "/tasks" });
   });
 
   it("marks out-of-scope modules as later and shows them only to finance readers", () => {

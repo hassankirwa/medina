@@ -11,9 +11,12 @@ import { moduleLink, type ModuleDef } from "./modules";
 export function ModuleTile({
   module: m,
   highlighted,
+  badge,
 }: {
   module: ModuleDef;
   highlighted?: boolean;
+  /** A count on the tile's corner (My Tasks: what waits); hidden when 0 or unknown. */
+  badge?: number | null;
 }) {
   const Icon = m.icon;
   const later = m.phase === "later";
@@ -47,6 +50,15 @@ export function ModuleTile({
             />
           </>
         )}
+        {!!badge && (
+          <span
+            aria-hidden
+            data-testid="tile-badge"
+            className="absolute top-1 right-1 z-10 grid min-w-6 place-items-center rounded-full bg-danger px-1.5 text-xs leading-6 font-bold text-white shadow"
+          >
+            {badge > 99 ? "99+" : badge}
+          </span>
+        )}
         <Icon
           aria-hidden
           strokeWidth={1.6}
@@ -65,6 +77,7 @@ export function ModuleTile({
         )}
       >
         {m.label}
+        {!!badge && <span className="sr-only">, {badge} waiting</span>}
       </span>
     </Link>
   );

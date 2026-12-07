@@ -15,6 +15,7 @@ import { personas } from "./personas";
 import { procurementHandlers, resetProcurement } from "./procurement";
 import { productsModuleHandlers, resetProductsModule } from "./productsModule";
 import { resetStockLedger, stockLedgerHandlers } from "./stockLedger";
+import { taskHandlers } from "./tasks";
 import { resetTransfers, transferHandlers } from "./transfers";
 
 // Working-branch choices made during this browser session, per persona.
@@ -92,4 +93,5 @@ export const handlers = [
   ...customerCreditHandlers,
   ...customerImportHandlers,
   ...customerHandlers,
+  ...taskHandlers,
 ];

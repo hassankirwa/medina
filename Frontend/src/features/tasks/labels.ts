@@ -1,0 +1,201 @@
+//! My Tasks wording (sales design X1, X1p): the type, the document's number, what is at stake,
+//! how long it has waited, and the page that decides it. Pure, so it is unit-tested.
+
+import type { Schemas } from "../../api/client";
+import { isCollection } from "../products/labels";
+import { formatKes } from "../products/priceMath";
+import { priceChangeNumber } from "../products/pricingLabels";
+import { orderNumber, receiptNumber } from "../procurement/labels";
+import { transferReference } from "../transfers/labels";
+
+export type Task = Schemas["TaskDto"];
+export type TaskType = Schemas["TaskTypeDto"];
+export type StakePart = Schemas["StakePartDto"];
+export type TaskView = "waiting" | "done";
+
+export const TASK_TYPES: TaskType[] = [
+  "credit_limit",
+  "price_agreement",
+  "price_change",
+  "purchase_order",
+  "transfer",
+  "catalogue",
+  "quality_release",
+];
+
+export const TASK_TYPE_LABEL: Record<TaskType, string> = {
+  price_change: "Price change",
+  price_agreement: "Price agreement",
+  credit_limit: "Credit limit change",
+  transfer: "Branch transfer",
+  purchase_order: "Purchase order",
+  catalogue: "Catalogue review",
+  quality_release: "Quality release",
+};
+
+export function isTaskType(v: unknown): v is TaskType {
+  return typeof v === "string" && (TASK_TYPES as string[]).includes(v);
+}
+
+export function isTaskView(v: unknown): v is TaskView {
+  return v === "waiting" || v === "done";
+}
+
+const pad = (n: number, w: number) => String(n).padStart(w, "0");
+
+/** The document as the design names it: "PCR-00064", "AG-0003 amendment", "CUS-00118 Coast Care". */
+export function documentLabel(t: Task): string {
+  const n = t.number ?? null;
+  switch (t.type) {
+    case "price_change":
+      return n == null ? t.title : priceChangeNumber(n);
+    case "price_agreement":
+      return `${n == null ? t.title : `AG-${pad(n, 4)}`} ${t.agreement_new ? "new" : "amendment"}`;
+    case "credit_limit":
+      return t.title;
+    case "transfer":
+      return n == null ? t.title : transferReference(n);
+    case "purchase_order":
+      return n == null ? t.title : orderNumber(n);
+    case "quality_release":
+      return n == null ? t.title : `${receiptNumber(n)} line ${t.line_no ?? 1}`;
+    case "catalogue":
+      return t.title;
+  }
+}
+
+/** A second line under the document, when the title adds something the number does not. */
+export function documentDetail(t: Task): string | null {
+  switch (t.type) {
+    case "price_change":
+    case "price_agreement":
+    case "quality_release":
+      return t.title;
+    case "credit_limit": {
+      const n = t.number;
+      return n == null ? null : `CLR-${pad(n, 5)}`;
+    }
+    default:
+      return null;
+  }
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+function stakePart(p: StakePart): string {
+  switch (p.kind) {
+    case "lines":
+      return plural(p.count, "line");
+    case "below_minimum":
+      return `${p.count} below minimum`;
+    case "limit_change":
+      return `${p.from == null ? "No limit" : formatKes(p.from)} → ${formatKes(p.to).replace(/^KES /, "")}`;
+    case "total":
+      return formatKes(p.amount);
+    case "party":
+      return p.name;
+    case "route":
+      return `${p.from} → ${p.to}`;
+    case "quantity":
+      return `${p.quantity} ${p.unit} in quarantine`;
+    case "batch":
+      return `batch ${p.lot}`;
+    case "record":
+      return p.record_type;
+  }
+}
+
+/** "KES 100,000.00 → 130,000.00", "3 lines · 1 below minimum", "KES 412,600.00 · GSK Kenya". */
+export function stakeText(t: Task): string {
+  return t.stake.map(stakePart).join(" · ") || "—";
+}
+
+/** Whether a part needs the reader's attention (prices under the minimum). */
+export function stakeWarns(t: Task): boolean {
+  return t.stake.some((p) => p.kind === "below_minimum");
+}
+
+/** "18 min", "3 h", "1 d": how long the task has waited, or since the decision. */
+export function age(at: string, now: Date = new Date()): string {
+  const minutes = Math.max(0, Math.floor((now.getTime() - new Date(at).getTime()) / 60_000));
+  if (minutes < 60) return `${Math.max(1, minutes)} min`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} h`;
+  return `${Math.floor(hours / 24)} d`;
+}
+
+/** Where the task is decided; the agreement's page for an agreement's request. */
+export type TaskLink =
+  | { to: "/products/price-changes/$priceChangeId"; params: { priceChangeId: string } }
+  | { to: "/customers/agreements/$agreementId"; params: { agreementId: string } }
+  | { to: "/customers/credit/requests/$requestId"; params: { requestId: string } }
+  | { to: "/products/transfers/$transferId"; params: { transferId: string } }
+  | { to: "/procurement/orders/$orderId"; params: { orderId: string } }
+  | {
+      to: "/products/catalogue/$collection/$recordId";
+      params: { collection: Schemas["Collection"]; recordId: string };
+    }
+  | { to: "/procurement/quarantine" };
+
+export function taskLink(t: Task): TaskLink {
+  switch (t.type) {
+    case "price_change":
+      return {
+        to: "/products/price-changes/$priceChangeId",
+        params: { priceChangeId: t.document_id },
+      };
+    case "price_agreement":
+      return t.agreement_id
+        ? { to: "/customers/agreements/$agreementId", params: { agreementId: t.agreement_id } }
+        : {
+            to: "/products/price-changes/$priceChangeId",
+            params: { priceChangeId: t.document_id },
+          };
+    case "credit_limit":
+      return { to: "/customers/credit/requests/$requestId", params: { requestId: t.document_id } };
+    case "transfer":
+      return { to: "/products/transfers/$transferId", params: { transferId: t.document_id } };
+    case "purchase_order":
+      return { to: "/procurement/orders/$orderId", params: { orderId: t.document_id } };
+    case "catalogue":
+      return t.collection && isCollection(t.collection)
+        ? {
+            to: "/products/catalogue/$collection/$recordId",
+            params: { collection: t.collection, recordId: t.document_id },
+          }
+        : {
+            to: "/products/catalogue/$collection/$recordId",
+            params: { collection: "products", recordId: t.document_id },
+          };
+    case "quality_release":
+      return { to: "/procurement/quarantine" };
+  }
+}
+
+export const DECISION_LABEL: Record<Schemas["TaskDecisionDto"], string> = {
+  approved: "Approved",
+  rejected: "Rejected",
+  released: "Released",
+  held: "Held",
+};
+
+export const DECISION_TONE: Record<Schemas["TaskDecisionDto"], string> = {
+  approved: "bg-success-50 text-success",
+  released: "bg-success-50 text-success",
+  rejected: "bg-danger-50 text-danger",
+  held: "bg-warning-50 text-warning",
+};
+
+/** Branch filter choices: only the branches whose tasks are listed, in the caller's order. */
+export function branchChoices(
+  tasks: Task[],
+  branches: Array<{ id: string; name: string }>,
+): Array<{ id: string; name: string }> {
+  const ids = new Set(tasks.map((t) => t.branch?.id).filter(Boolean));
+  const known = branches.filter((b) => ids.has(b.id));
+  const extra = tasks
+    .map((t) => t.branch)
+    .filter((b): b is NonNullable<Task["branch"]> => !!b && !branches.some((x) => x.id === b.id));
+  const seen = new Set<string>();
+  return [...known, ...extra].filter((b) => !seen.has(b.id) && !!seen.add(b.id));
+}

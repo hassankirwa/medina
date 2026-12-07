@@ -30,6 +30,7 @@ import {
 } from "../features/products/pricingMath";
 import { catalogueRecords } from "./catalogue";
 import { customerForPricing } from "./customers";
+import type { TaskSource } from "./taskSource";
 import { branches, personas } from "./personas";
 
 const SITES = [branches.main, branches.mombasa, branches.kisumu];
@@ -779,6 +780,56 @@ function page<T extends { id: string }>(items: T[], url: URL) {
     items: out,
     next_before: start + limit < items.length ? (out[out.length - 1]?.id ?? null) : null,
   };
+}
+
+// ----------------------------------------------------------------- My Tasks
+
+/** Price change and agreement requests as My Tasks lists them (mocks/tasks.ts). */
+export function priceTaskSources(): TaskSource[] {
+  const s = state();
+  return s.changes
+    .filter((c) => c.status !== "draft" && c.submitted_at)
+    .map((c): TaskSource => {
+      const dto = changeDto(s, c);
+      const ag = c.agreement_id ? s.agreements.find((a) => a.id === c.agreement_id) : undefined;
+      const site = siteOf(c.branch_id);
+      const below = dto.lines.filter((l) => needsOverride(l.new)).length;
+      const decided = c.status === "approved" || c.status === "rejected";
+      return {
+        task: {
+          type: ag ? "price_agreement" : "price_change",
+          document_id: c.id,
+          number: ag ? ag.number : c.number,
+          title: ag
+            ? agreementCustomer(ag).name
+            : site
+              ? `${site.code} price list`
+              : "Organization price list",
+          collection: null,
+          agreement_id: ag?.id ?? null,
+          agreement_new: ag
+            ? !s.changes.some((x) => x.agreement_id === ag.id && x.number < c.number)
+            : false,
+          line_no: null,
+          requested_by: nameOf(c.submitted_by),
+          requested_at: c.submitted_at!,
+          branch: site ? { id: site.id, name: site.name } : null,
+          stake: [
+            { kind: "lines", count: c.lines.length },
+            ...(below > 0 && c.lines.length <= 50
+              ? [{ kind: "below_minimum" as const, count: below }]
+              : []),
+          ],
+        },
+        waiting: c.status === "submitted",
+        makers: [c.created_by, c.updated_by, c.submitted_by].filter((x): x is string => !!x),
+        permission: "pricing.approve",
+        checkedAt: null,
+        decidedBy: decided ? c.decided_by : null,
+        decision: decided ? (c.status as "approved" | "rejected") : null,
+        decidedAt: decided ? c.decided_at : null,
+      };
+    });
 }
 
 // ----------------------------------------------------------------- writes

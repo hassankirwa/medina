@@ -6,6 +6,7 @@ import { StatusScreen } from "../../components/StatusScreen";
 import { AppShell } from "../../layout/AppShell";
 import { useCurrentMe } from "../me/MeContext";
 import { effectivePermissions } from "../me/access";
+import { useWaitingCount } from "../tasks/api";
 import { ModuleTile } from "./ModuleTile";
 import { matchModules, moduleLink, visibleModules, type ModuleDef } from "./modules";
 
@@ -19,6 +20,7 @@ export function WorkspacePage() {
   const input = useRef<HTMLInputElement>(null);
 
   const available = useMemo(() => visibleModules(effectivePermissions(me)), [me]);
+  const waiting = useWaitingCount(available.some((m) => m.id === "my-tasks"));
   const shown = matchModules(available, query);
 
   // Ctrl K / ⌘ K focuses the search, as the design's hint shows.
@@ -111,6 +113,7 @@ export function WorkspacePage() {
                 label="Modules"
                 modules={shown.filter((m) => m.phase !== "later")}
                 highlightFirst={query.trim() !== ""}
+                waiting={waiting}
               />
               {shown.some((m) => m.phase === "later") && (
                 <section aria-labelledby="later-heading" className="mx-auto mt-12 max-w-5xl">
@@ -163,10 +166,13 @@ function ModuleGrid({
   label,
   modules,
   highlightFirst = false,
+  waiting = null,
 }: {
   label: string;
   modules: ModuleDef[];
   highlightFirst?: boolean;
+  /** What waits in My Tasks, for its tile's badge. */
+  waiting?: number | null;
 }) {
   if (modules.length === 0) return null;
   return (
@@ -180,7 +186,11 @@ function ModuleGrid({
       {/* Fixed columns: a short last row lines up under the row above, from the left. */}
       {modules.map((m, i) => (
         <li key={m.id}>
-          <ModuleTile module={m} highlighted={highlightFirst && i === 0} />
+          <ModuleTile
+            module={m}
+            highlighted={highlightFirst && i === 0}
+            badge={m.id === "my-tasks" ? waiting : null}
+          />
         </li>
       ))}
     </ul>

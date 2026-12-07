@@ -11,6 +11,7 @@ import type { Me, Schemas } from "../api/client";
 import { normalizePhone, validKraPin } from "../features/customers/customerForm";
 import { fromMicro, toMicro } from "../features/products/priceMath";
 import { branches, personas } from "./personas";
+import type { TaskSource } from "./taskSource";
 
 /** Stored credit placeholder; reads replace it with `creditOf` (phase 2). */
 const CASH_ONLY: Schemas["CreditSummaryDto"] = {
@@ -1130,6 +1131,8 @@ interface Credit {
   uploads: Upload[];
   /** Upload id → the file's content, standing in for its SHA-256. */
   uploadFiles: Map<string, string>;
+  /** Request id → who decided it (the DTO carries only the name). */
+  deciders: Map<string, string>;
   keys: Map<string, Result>;
 }
 
@@ -1155,6 +1158,7 @@ function credit(): Credit {
     nextRequest: 1,
     uploads: [],
     uploadFiles: new Map(),
+    deciders: new Map(),
     keys: new Map(),
   };
   creditDb = c;
@@ -1162,6 +1166,7 @@ function credit(): Credit {
     const cust = s.customers.find((x) => x.id === customerId(n))!;
     const r = newRequest(c, cust, limit, "Account opened", FINANCE, "2026-04-04T09:00:00Z");
     decide(r, "approved", DIRECTOR, null, "2026-04-04T11:00:00Z");
+    c.deciders.set(r.id, DIRECTOR);
     c.limits.set(cust.id, limit);
     const bands = { ...ZERO_AGEING, ...ageing };
     c.balances.push(
@@ -1277,6 +1282,42 @@ function latestBalance(c: Credit, customer: string): Balance | null {
           : b.as_of.localeCompare(a.as_of),
       )[0] ?? null
   );
+}
+
+/** Credit limit requests as My Tasks lists them (mocks/tasks.ts). */
+export function creditTaskSources(): TaskSource[] {
+  const c = credit();
+  const s = state();
+  return c.requests.map((r): TaskSource => {
+    const cust = s.customers.find((x) => x.id === r.customer_id);
+    const decided = r.status === "approved" || r.status === "rejected";
+    return {
+      task: {
+        type: "credit_limit",
+        document_id: r.id,
+        number: Number(r.code.replace(/\D/g, "")),
+        title: `${r.customer_code} ${r.customer_name}`,
+        collection: null,
+        agreement_id: null,
+        agreement_new: false,
+        line_no: null,
+        requested_by: r.requested_by_name,
+        requested_at: r.requested_at,
+        branch:
+          cust?.home_branch_id && cust.home_branch_name
+            ? { id: cust.home_branch_id, name: cust.home_branch_name }
+            : null,
+        stake: [{ kind: "limit_change", from: r.current_limit ?? null, to: r.requested_limit }],
+      },
+      waiting: r.status === "submitted",
+      makers: [r.requested_by_id],
+      permission: "customers.credit.approve",
+      checkedAt: null,
+      decidedBy: decided ? (c.deciders.get(r.id) ?? null) : null,
+      decision: decided ? (r.status as "approved" | "rejected") : null,
+      decidedAt: decided ? (r.decided_at ?? null) : null,
+    };
+  });
 }
 
 /** The credit summary of a customer as `me` may see it. */
@@ -1500,6 +1541,7 @@ export const customerCreditHandlers = [
     const status =
       decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "withdrawn";
     decide(r, status, me.user_id, body.comment?.trim() || null);
+    credit().deciders.set(r.id, me.user_id);
     if (status === "approved") c.limits.set(r.customer_id, r.requested_limit);
     return HttpResponse.json(r);
   }),

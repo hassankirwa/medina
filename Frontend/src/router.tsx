@@ -60,6 +60,9 @@ import type { BalanceUploadsSearch } from "./features/customers/BalanceUploadsPa
 import { isRequestStatus } from "./features/customers/credit";
 import type { AgreementsSearch } from "./features/customers/AgreementsPage";
 import { isAgreementStatus } from "./features/customers/agreements";
+import * as TasksLazy from "./features/tasks/lazy";
+import type { TasksSearch } from "./features/tasks/TasksPage";
+import { isTaskType, isTaskView } from "./features/tasks/labels";
 import {
   isCustomerStatus,
   isCustomerTab,
@@ -945,6 +948,23 @@ const editCustomer = createRoute({
   },
 });
 
+const tasks = createRoute({
+  getParentRoute: () => app,
+  path: "/tasks",
+  validateSearch: (s: Record<string, unknown>): TasksSearch => ({
+    view: isTaskView(s.view) && s.view !== "waiting" ? s.view : undefined,
+    type: isTaskType(s.type) ? s.type : undefined,
+    branch: str(s.branch),
+  }),
+  component: function TasksRoute() {
+    return (
+      <Loading>
+        <TasksLazy.TasksPage {...tasks.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
 const routeTree = root.addChildren([
   index,
   signIn,
@@ -1008,6 +1028,7 @@ const routeTree = root.addChildren([
     balanceUploads,
     customer,
     editCustomer,
+    tasks,
   ]),
 ]);
 

@@ -50,6 +50,8 @@ export interface ModuleDef {
 // Every permission that approves or decides someone else's work.
 const APPROVALS = [
   "catalogue.approve",
+  "customers.credit.approve",
+  "pricing.approve",
   "imports.approve",
   "procurement.po.approve",
   "sales.order.approve_exception",
@@ -68,8 +70,9 @@ export const modules: ModuleDef[] = [
       "Everything waiting for your decision in one place: reviews, approvals and releases.",
     permissions: APPROVALS,
     keywords: ["approvals", "inbox", "review", "pending", "checker"],
-    arrivesWith: "Increment 2 (catalogue reviews) first; each later approval joins as it's built",
-    planned: ["Approvals inbox", "Catalogue reviews", "Discount exceptions", "Done by me"],
+    arrivesWith:
+      "Built: price changes, agreements, credit limits, transfers, purchase orders, catalogue and quality release; order exceptions join with sales orders",
+    planned: ["Approvals inbox", "Done by me", "Discount exceptions"],
   },
   {
     id: "telesales",
@@ -311,6 +314,7 @@ export function findModule(id: string): ModuleDef | undefined {
 /** Built modules open their own screens; the rest open their placeholder page. */
 /** Built modules open their own screens; the rest open the "coming" page. */
 const BUILT = {
+  "my-tasks": "/tasks",
   products: "/products",
   customers: "/customers",
   procurement: "/procurement",

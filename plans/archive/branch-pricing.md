@@ -230,7 +230,7 @@ Checkpoint: PR 3 (backend 3.1–3.3) and PR 4 (web 3.4), or one PR if review siz
 | Transfer lifecycle (Q1) | draft → submitted → approved → dispatched → received; short stays in transit until resolved, damaged goes to the damaged bucket | User, 2026-12-06; matches the PRD and `transfers.approve` (head of MAIN, never the requester) |
 | Branch cost (Q2) | Each branch keeps its own moving average of the transfer prices it received; before its first transfer of a SKU, org average × 1.02 | User, 2026-12-06; branch margins reflect what the branch paid |
 | Direct supplier receipts at a branch | Enter the branch average at landed cost, without the 2% | Assumption: the 2% is charged only on supply from MAIN |
-| Org-list minimum with per-branch costs | Planned: the highest branch minimum across branches inheriting the price. Built (2026-12-09): the organization list keeps the default floor (org average × 1.02 × 1.10); only a branch's own price is checked on the branch's own average | Checking every branch's cost would block valid organization prices for branches that have their own price; the inheritance-aware rule is a follow-up (see Not yet specified) |
+| Org-list minimum with per-branch costs | Organization cost × 1.02 × 1.10, kept for now (planned: the highest branch minimum across inheriting branches); only a branch's own price is checked on the branch's own average | User, 2026-12-07: keep this for now. Checking every branch's cost would block valid organization prices; the inheritance-aware rule stays a possible follow-up |
 | Branch price checks | A branch's own price uses its own moving average where it keeps one, else org average × 1.02 | Q2: branch margins reflect what the branch paid; applied in reads, change views, import check and approval |
 | Transfer sender | `from_branch_id` optional, defaults to the main warehouse | A branch requester cannot list the main warehouse through `/branches`; MAIN is the only sender |
 | Prices before dispatch | The transfer view quotes today's transfer price and values to cost readers, and flags lines without cost to everyone | Design D shows values and the no-cost block before dispatch; dispatch still fixes the prices |
@@ -270,7 +270,7 @@ Checkpoint: PR 3 (backend 3.1–3.3) and PR 4 (web 3.4), or one PR if review siz
 - Shipped: branch price lists (phase 1), price list import and export (phase 2, PR #15), stock
   transfers MAIN → branch with transfer pricing and branch own cost (phase 3).
 - Deviations: the organization-list minimum keeps the default floor rather than the highest
-  inheriting branch's cost (decision log); the transfer view quotes prices before dispatch;
+  inheriting branch's cost (user decision, 2026-12-07); the transfer view quotes prices before dispatch;
   the sender defaults to MAIN.
 - Verification: backend `./scripts/check.sh` all checks passed (513 tests, including
   `tests/e2e/tests/transfers.rs`, 4 tests); web `npm run check` (186 tests) and mock-mode

@@ -47,6 +47,7 @@ export const branches: Record<"main" | "mombasa" | "kisumu", Branch> = {
 };
 
 const telesales = [
+  "customers.manage",
   "customers.read",
   "inventory.reserve",
   "inventory.stock.read",
@@ -67,6 +68,7 @@ const warehouse = [
   "transfers.receive",
 ];
 const branchHead = [
+  "customers.hold",
   "customers.manage",
   "customers.read",
   "inventory.adjust.post",
@@ -103,6 +105,13 @@ const directorBranch = [
   "transfers.approve",
 ];
 
+const financeBranch = [
+  "customers.hold",
+  "customers.read",
+  "inventory.batch.read",
+  "inventory.stock.read",
+];
+
 // super_admin holds every permission (BD-40): the union of every role's, so the
 // screens' ordinary permission checks cover it with no special case.
 const superBranch = [
@@ -111,12 +120,14 @@ const superBranch = [
     ...warehouse,
     ...branchHead,
     ...directorBranch,
+    ...financeBranch,
     "inventory.rules.manage",
   ]),
 ].sort();
 const superOrg = [
   "accounts.read",
   "audit.read",
+  "customers.block",
   "catalogue.approve",
   "catalogue.draft",
   "catalogue.read",
@@ -201,6 +212,7 @@ export const personas: Persona[] = [
         "accounts.read",
         "audit.read",
         "catalogue.read",
+        "customers.block",
         "identity.user.read",
         "imports.commit",
         "planning.suggestion.approve",
@@ -333,9 +345,9 @@ export const personas: Persona[] = [
       ["finance_officer"],
       ["accounts.read", "catalogue.read", "pricing.approve", "pricing.manage"],
       [
-        [branches.main, ["inventory.batch.read", "inventory.stock.read"]],
-        [branches.mombasa, ["inventory.batch.read", "inventory.stock.read"]],
-        [branches.kisumu, ["inventory.batch.read", "inventory.stock.read"]],
+        [branches.main, financeBranch],
+        [branches.mombasa, financeBranch],
+        [branches.kisumu, financeBranch],
       ],
       branches.main,
     ),

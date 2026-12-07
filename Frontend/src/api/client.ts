@@ -20,6 +20,8 @@ export class ApiError extends Error {
   readonly code: string;
   readonly requestId: string | null;
   readonly fields: FieldError[];
+  /** The envelope's other details (e.g. `candidates` on POSSIBLE_DUPLICATE). */
+  readonly details: Record<string, unknown>;
 
   constructor(opts: {
     status: number;
@@ -27,6 +29,7 @@ export class ApiError extends Error {
     message: string;
     requestId?: string | null;
     fields?: FieldError[];
+    details?: Record<string, unknown>;
     cause?: unknown;
   }) {
     super(opts.message, { cause: opts.cause });
@@ -35,6 +38,7 @@ export class ApiError extends Error {
     this.code = opts.code;
     this.requestId = opts.requestId ?? null;
     this.fields = opts.fields ?? [];
+    this.details = opts.details ?? {};
   }
 
   /** The request never got an answer (offline, DNS, API down behind the proxy). */
@@ -84,7 +88,7 @@ interface ErrorEnvelope {
   code?: string;
   message?: string;
   request_id?: string | null;
-  details?: { fields?: FieldError[] };
+  details?: { fields?: FieldError[] } & Record<string, unknown>;
 }
 
 /** Await an openapi-fetch call and return its data, or throw `ApiError`. */
@@ -120,5 +124,6 @@ export async function call<T>(
     message: body.message ?? response.statusText ?? "Something went wrong.",
     requestId: body.request_id ?? response.headers.get("x-request-id"),
     fields: body.details?.fields ?? [],
+    details: body.details ?? {},
   });
 }

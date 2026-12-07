@@ -98,8 +98,8 @@ export const modules: ModuleDef[] = [
     description: "Pharmacies and clinics you serve: contacts, delivery routes, terms and credit.",
     permissions: ["customers.read", "customers.manage"],
     keywords: ["pharmacy", "clients", "accounts", "credit"],
-    arrivesWith: "Increment 4 (customers and pricing)",
-    planned: ["Customer list", "Customer detail", "New customer"],
+    arrivesWith: "Sales slice 1: customer records are ready; credit and price agreements are next",
+    planned: ["Customer list", "Customer detail", "New customer", "Credit", "Price agreements"],
   },
   {
     id: "products",
@@ -312,6 +312,7 @@ export function findModule(id: string): ModuleDef | undefined {
 /** Built modules open their own screens; the rest open the "coming" page. */
 const BUILT = {
   products: "/products",
+  customers: "/customers",
   procurement: "/procurement",
   suppliers: "/procurement/suppliers",
   warehouse: "/procurement/receipts",

@@ -223,7 +223,7 @@ me lists what they decided.
 | Phase | Status |
 | --- | --- |
 | 0 Ground work (designs, BD-47–50, finance_later) | done (cf48a94) |
-| 1 Customer records | backend done (steps 1.1, 1.2; 2026-12-07); web screens (1.3) pending |
+| 1 Customer records | done 2026-12-07 (backend 1.1, 1.2; web screens 1.3: list, detail, form, hold/block; credit, orders, calls and pricing tabs are placeholders) |
 | 1b Customer import | pending |
 | 2 Credit | pending |
 | 3 Price agreements | pending |

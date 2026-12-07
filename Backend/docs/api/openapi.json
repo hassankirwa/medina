@@ -2399,7 +2399,7 @@
         "tags": [
           "imports"
         ],
-        "summary": "Propose what rows with one dosage-form wording are. Requires `imports.stage` and an\n`Idempotency-Key`. A second steward approves it before parsing uses it.",
+        "summary": "Propose what rows with one dosage-form wording are. Requires `imports.stage` and an\n`Idempotency-Key`. A second person approves it before parsing uses it.",
         "operationId": "propose_mapping",
         "parameters": [
           {
@@ -10919,7 +10919,7 @@
           "requested_by": {
             "type": "string",
             "format": "uuid",
-            "description": "The steward who asked; the worker acted as them."
+            "description": "The person who asked; the worker acted as them."
           },
           "run_id": {
             "type": "string",

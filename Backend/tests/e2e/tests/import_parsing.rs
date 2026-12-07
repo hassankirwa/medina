@@ -178,7 +178,7 @@ fn reasons(row: &StagedRow) -> Vec<ReviewReason> {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn a_second_steward_approves_a_mapping(pool: PgPool) {
+async fn a_second_person_approves_a_mapping(pool: PgPool) {
     let t = Parsing::new(pool).await;
     let proposed = t.propose("Tablet", "medicine", TABLET).await;
     assert_eq!(proposed.status, FormMappingStatus::Proposed);

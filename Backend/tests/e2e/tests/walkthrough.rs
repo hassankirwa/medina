@@ -92,7 +92,7 @@ async fn from_a_new_supplier_to_stock_in_search(pool: PgPool) {
         .await;
     let auditor = w.user("auditor@example.test", &["auditor"], &main).await;
 
-    // 1. Two stewards add the medicine: one drafts, the other approves. It is bought by
+    // 1. Two catalogue editors add the medicine: one drafts, the other approves. It is bought by
     //    the box of 100 capsules and sold by the strip of 10.
     let cat = Catalogue::new(&w).await;
     let ingredient = cat

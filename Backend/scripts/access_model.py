@@ -20,7 +20,7 @@ SELECT json_build_object(
                               'system_admin','director','branch_manager','telesales_agent','sales_clerk',
                               'sales_supervisor','procurement_officer','finance_officer','warehouse_operator',
                               'receiving_clerk','receiving_verifier','quality_officer','branch_operator',
-                              'stock_planner','catalogue_steward','auditor'], code), code) FROM roles),
+                              'stock_planner','auditor'], code), code) FROM roles),
   'permissions', (SELECT json_agg(json_build_object('code', code, 'scope', scope, 'description', description)
                                   ORDER BY scope, code) FROM permissions),
   'grants', (SELECT json_agg(json_build_array(role_code, permission_code)) FROM role_permissions)
@@ -32,7 +32,7 @@ ABBR = {
     "sales_clerk": "Sales", "sales_supervisor": "Sup", "procurement_officer": "Proc",
     "finance_officer": "Fin", "warehouse_operator": "WH", "receiving_clerk": "Recv",
     "receiving_verifier": "Verif", "quality_officer": "QA", "branch_operator": "BrOp",
-    "stock_planner": "Plan", "catalogue_steward": "Cat", "auditor": "Aud",
+    "stock_planner": "Plan", "auditor": "Aud",
     "super_admin": "Super",
 }
 

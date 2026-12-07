@@ -12,7 +12,7 @@
 //!
 //! The mappings file is a CSV with the header
 //! `wording,outcome,dosage_form,route,release_type,…`, no commas inside cells. Each
-//! mapping is proposed by one test steward and approved by another, as a real steward
+//! mapping is proposed by one test editor and approved by another, as a real editor
 //! would after checking them.
 
 use std::collections::BTreeMap;
@@ -24,12 +24,12 @@ use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-struct Steward<'a> {
+struct Editor<'a> {
     w: &'a World,
     user: TestUser,
 }
 
-impl Steward<'_> {
+impl Editor<'_> {
     async fn send(&self, call: Call<'_>) -> Value {
         let (status, body) = call.token(&self.user.token).send(&self.w.app).await;
         assert!(status.is_success(), "{status}: {}", body["code"]);
@@ -108,18 +108,13 @@ async fn rehearse_a_catalogue_list(pool: PgPool) {
     // The production default (`API_REQUEST_TIMEOUT_SECS`), not the tests' 10 seconds.
     let mut w = World::new(pool.clone()).await;
     w.app = app_with_timeout(pool, Duration::from_secs(30));
-    let main = [w.main.id];
-    let maker = Steward {
+    let maker = Editor {
         w: &w,
-        user: w
-            .user("maker@example.test", &["catalogue_steward"], &main)
-            .await,
+        user: w.user("maker@example.test", CATALOGUE_EDITOR, &[]).await,
     };
-    let checker = Steward {
+    let checker = Editor {
         w: &w,
-        user: w
-            .user("checker@example.test", &["catalogue_steward"], &main)
-            .await,
+        user: w.user("checker@example.test", CATALOGUE_EDITOR, &[]).await,
     };
     let started = Instant::now();
     let mut timings = Vec::new();

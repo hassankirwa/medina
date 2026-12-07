@@ -37,8 +37,8 @@ struct Dock {
     /// receiving_clerk and receiving_verifier at MAIN: may post and decide, never both on one
     /// receipt.
     lead: TestUser,
-    /// The two catalogue stewards, to change a unit.
-    stewards: [TestUser; 2],
+    /// The two catalogue editors, to change a unit.
+    editors: [TestUser; 2],
     /// MAIN.STORE, where goods are received.
     store: Uuid,
     sku: Uuid,
@@ -54,7 +54,7 @@ impl Dock {
             .await;
         let cat = Catalogue::new(&w).await;
         let (sku, _) = cat.boxed_sku("Synthamox").await;
-        let stewards = [cat.maker, cat.checker];
+        let editors = [cat.maker, cat.checker];
         let store = location(&w, w.main.id.as_uuid(), "MAIN.STORE", "store", true).await;
         let mut d = Self {
             director: w.user("director@example.test", &["director"], &main).await,
@@ -86,7 +86,7 @@ impl Dock {
                 )
                 .await,
             buyer,
-            stewards,
+            editors,
             store,
             sku,
             supplier: Value::Null,
@@ -1084,8 +1084,8 @@ async fn a_unit_changed_since_ordering_is_not_received(pool: PgPool) {
     };
     let cat = Catalogue {
         w: &d.w,
-        maker: same(&d.stewards[0]),
-        checker: same(&d.stewards[1]),
+        maker: same(&d.editors[0]),
+        checker: same(&d.editors[1]),
     };
     cat.approved(
         "uoms",

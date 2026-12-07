@@ -108,12 +108,8 @@ impl Stock {
     async fn new(pool: PgPool) -> Self {
         let w = World::new(pool.clone()).await;
         let main = [w.main.id];
-        let maker_user = w
-            .user("maker@example.test", &["catalogue_steward"], &main)
-            .await;
-        let checker_user = w
-            .user("checker@example.test", &["catalogue_steward"], &main)
-            .await;
+        let maker_user = w.user("maker@example.test", CATALOGUE_EDITOR, &[]).await;
+        let checker_user = w.user("checker@example.test", CATALOGUE_EDITOR, &[]).await;
         let (maker, checker) = (
             As {
                 w: &w,

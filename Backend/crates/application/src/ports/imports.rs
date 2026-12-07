@@ -109,7 +109,7 @@ pub struct ImportRun {
 pub enum BatchAction {
     /// The maker sends the run's drafts for review.
     Submit,
-    /// A second steward approves the run's records under review.
+    /// A second person approves the run's records under review.
     Approve,
 }
 
@@ -211,7 +211,7 @@ pub struct StepError {
     pub message: String,
 }
 
-/// A long step a steward asked for, and what came of it.
+/// A long step someone asked for, and what came of it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ImportStep {
     pub id: ImportStepId,
@@ -258,7 +258,7 @@ pub struct BatchReview {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DraftSummary {
     /// Rows whose record (the manufacturer, or the product) is a new draft, waiting for
-    /// submission and a second steward's approval.
+    /// submission and a second person's approval.
     pub drafted: i64,
     /// Rows whose record was already in the catalogue (same legacy code imported before,
     /// same name, or same identity), linked instead of drafted again.
@@ -384,7 +384,7 @@ impl fmt::Display for FormMappingStatus {
     }
 }
 
-/// What one dosage-form wording means, as proposed by one steward and approved by another.
+/// What one dosage-form wording means, as proposed by one person and approved by another.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FormMapping {
     pub id: FormMappingId,

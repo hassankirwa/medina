@@ -96,14 +96,11 @@ fn id(record: &Value) -> &str {
     record["id"].as_str().expect("id")
 }
 
-/// Two catalogue stewards: one drafts, the other checks.
-async fn stewards(w: &World) -> (TestUser, TestUser) {
-    let main = [w.main.id];
+/// Two catalogue editors: one drafts, the other checks.
+async fn editors(w: &World) -> (TestUser, TestUser) {
     (
-        w.user("maker@example.test", &["catalogue_steward"], &main)
-            .await,
-        w.user("checker@example.test", &["catalogue_steward"], &main)
-            .await,
+        w.user("maker@example.test", CATALOGUE_EDITOR, &[]).await,
+        w.user("checker@example.test", CATALOGUE_EDITOR, &[]).await,
     )
 }
 
@@ -176,12 +173,8 @@ async fn approved(maker: &As<'_>, checker: &As<'_>, collection: &str, body: Valu
 async fn medicine_from_ingredient_to_sku(pool: PgPool) {
     let w = World::new(pool).await;
     let main = [w.main.id];
-    let maker_user = w
-        .user("maker@example.test", &["catalogue_steward"], &main)
-        .await;
-    let checker_user = w
-        .user("checker@example.test", &["catalogue_steward"], &main)
-        .await;
+    let maker_user = w.user("maker@example.test", CATALOGUE_EDITOR, &[]).await;
+    let checker_user = w.user("checker@example.test", CATALOGUE_EDITOR, &[]).await;
     let clerk_user = w.user("clerk@example.test", &["sales_clerk"], &main).await;
     let maker = As {
         w: &w,
@@ -336,13 +329,8 @@ async fn medicine_from_ingredient_to_sku(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn duplicate_flag_blocks_approval_until_answered(pool: PgPool) {
     let w = World::new(pool).await;
-    let main = [w.main.id];
-    let maker_user = w
-        .user("maker@example.test", &["catalogue_steward"], &main)
-        .await;
-    let checker_user = w
-        .user("checker@example.test", &["catalogue_steward"], &main)
-        .await;
+    let maker_user = w.user("maker@example.test", CATALOGUE_EDITOR, &[]).await;
+    let checker_user = w.user("checker@example.test", CATALOGUE_EDITOR, &[]).await;
     let maker = As {
         w: &w,
         user: &maker_user,
@@ -441,9 +429,7 @@ async fn duplicate_flag_blocks_approval_until_answered(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn malformed_bodies_name_the_field(pool: PgPool) {
     let w = World::new(pool).await;
-    let maker_user = w
-        .user("maker@example.test", &["catalogue_steward"], &[w.main.id])
-        .await;
+    let maker_user = w.user("maker@example.test", CATALOGUE_EDITOR, &[]).await;
     let maker = As {
         w: &w,
         user: &maker_user,
@@ -474,9 +460,7 @@ async fn malformed_bodies_name_the_field(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_retry_with_an_explicit_null_replays(pool: PgPool) {
     let w = World::new(pool).await;
-    let maker_user = w
-        .user("maker@example.test", &["catalogue_steward"], &[w.main.id])
-        .await;
+    let maker_user = w.user("maker@example.test", CATALOGUE_EDITOR, &[]).await;
     let create = |body: Value| {
         Call::post("/api/v1/catalogue/manufacturers")
             .token(&maker_user.token)
@@ -502,7 +486,7 @@ async fn a_retry_with_an_explicit_null_replays(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn telesales_sees_a_sku_only_once_approved_and_cannot_change_it(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (act(&w, &m), act(&w, &c));
     let agent_user = w
         .user("agent@example.test", &["telesales_agent"], &[w.br_a.id])
@@ -560,7 +544,7 @@ async fn telesales_sees_a_sku_only_once_approved_and_cannot_change_it(pool: PgPo
 #[sqlx::test(migrations = "../../migrations")]
 async fn lists_find_records_by_typed_text(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (act(&w, &m), act(&w, &c));
     let agent_user = w
         .user("agent@example.test", &["telesales_agent"], &[w.br_a.id])
@@ -590,7 +574,7 @@ async fn lists_find_records_by_typed_text(pool: PgPool) {
         )
         .await;
 
-    // By a word of the label, ignoring case and punctuation; a stewards sees drafts too.
+    // By a word of the label, ignoring case and punctuation; a catalogue editor sees drafts too.
     let (status, page) = maker.get("skus?q=AMOXICILLIN%20500").await;
     assert_eq!(status, StatusCode::OK, "{page}");
     assert_eq!(labels(&page).len(), 2, "{page}");
@@ -619,7 +603,7 @@ async fn lists_find_records_by_typed_text(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn skus_list_by_product(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (act(&w, &m), act(&w, &c));
     let agent_user = w
         .user("agent@example.test", &["telesales_agent"], &[w.br_a.id])
@@ -746,13 +730,13 @@ async fn every_route_checks_its_permission(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn another_organization_finds_nothing(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (act(&w, &m), act(&w, &c));
     let outsider_user = w
         .user_in(
             &w.other_org,
             "outsider@example.test",
-            &["catalogue_steward"],
+            CATALOGUE_EDITOR,
             &[w.other_branch.id],
         )
         .await;
@@ -807,7 +791,7 @@ async fn another_organization_finds_nothing(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn reject_and_deactivate_need_a_reason_and_history_is_kept(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (act(&w, &m), act(&w, &c));
     let clerk_user = w
         .user("clerk@example.test", &["sales_clerk"], &[w.main.id])
@@ -911,7 +895,7 @@ async fn reject_and_deactivate_need_a_reason_and_history_is_kept(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn only_drafts_can_be_edited(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (act(&w, &m), act(&w, &c));
 
     let (_, record) = maker
@@ -961,7 +945,7 @@ async fn only_drafts_can_be_edited(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn approval_waits_for_approved_parents(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (act(&w, &m), act(&w, &c));
 
     let ingredient = approved(
@@ -1024,7 +1008,7 @@ async fn approval_waits_for_approved_parents(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn product_kind_decides_its_fields(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (act(&w, &m), act(&w, &c));
     let ingredient = approved(
         &maker,
@@ -1079,7 +1063,7 @@ async fn product_kind_decides_its_fields(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn same_name_with_a_different_identity_stays_separate(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (act(&w, &m), act(&w, &c));
     let ingredient = approved(
         &maker,
@@ -1182,7 +1166,7 @@ async fn count(pool: &PgPool, sql: &'static str, id: &Value) -> i64 {
 #[sqlx::test(migrations = "../../migrations")]
 async fn creates_and_review_steps_replay_by_key(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, _) = stewards(&w).await;
+    let (m, _) = editors(&w).await;
     let maker = act(&w, &m);
     let create = |key: &str, name: &str| {
         Call::post("/api/v1/catalogue/ingredients")
@@ -1248,7 +1232,7 @@ async fn creates_and_review_steps_replay_by_key(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn concurrent_creates_with_one_key_make_one_record(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, _) = stewards(&w).await;
+    let (m, _) = editors(&w).await;
     m.user_id(&w.app).await;
     let calls = (0..8).map(|_| {
         let (app, token) = (w.app.clone(), m.token.clone());
@@ -1280,16 +1264,12 @@ async fn concurrent_creates_with_one_key_make_one_record(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn checkers_approving_and_rejecting_at_once_decide_once(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, _) = stewards(&w).await;
+    let (m, _) = editors(&w).await;
     let maker = act(&w, &m);
     let mut checkers = vec![];
     for n in 0..4 {
         let user = w
-            .user(
-                &format!("checker{n}@example.test"),
-                &["catalogue_steward"],
-                &[w.main.id],
-            )
+            .user(&format!("checker{n}@example.test"), CATALOGUE_EDITOR, &[])
             .await;
         user.user_id(&w.app).await;
         checkers.push(user.token);
@@ -1336,7 +1316,7 @@ async fn checkers_approving_and_rejecting_at_once_decide_once(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn every_command_leaves_audit_evidence(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (act(&w, &m), act(&w, &c));
     let auditor = w.admin("admin@example.test").await;
     let (maker_id, checker_id) = (m.user_id(&w.app).await, c.user_id(&w.app).await);
@@ -1392,7 +1372,7 @@ async fn every_command_leaves_audit_evidence(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn lists_page_oldest_first(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, _) = stewards(&w).await;
+    let (m, _) = editors(&w).await;
     let maker = act(&w, &m);
     let names = ["Drug A", "Drug B", "Drug C", "Drug D", "Drug E"];
     for name in names {
@@ -1438,7 +1418,7 @@ async fn lists_page_oldest_first(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_late_replay_returns_the_stored_result_not_a_new_check(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (act(&w, &m), act(&w, &c));
     let (_, record) = maker
         .create("ingredients", json!({"name": "Digoxin"}))
@@ -1463,7 +1443,7 @@ async fn a_late_replay_returns_the_stored_result_not_a_new_check(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn another_users_key_conflicts_instead_of_replaying(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     fn create(user: &TestUser) -> Call<'_> {
         Call::post("/api/v1/catalogue/ingredients")
             .token(&user.token)
@@ -1484,7 +1464,7 @@ async fn another_users_key_conflicts_instead_of_replaying(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_confirmed_duplicate_stays_blocked_and_flags_are_versioned(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (act(&w, &m), act(&w, &c));
     let product = approved_product(&maker, &checker).await;
     let body = json!({"kind": "medicine", "formulation_id": product["formulation_id"], "manufacturer_id": product["manufacturer_id"]});
@@ -1565,7 +1545,7 @@ async fn a_confirmed_duplicate_stays_blocked_and_flags_are_versioned(pool: PgPoo
 #[sqlx::test(migrations = "../../migrations")]
 async fn concurrent_review_steps_with_one_key_run_once(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, _) = stewards(&w).await;
+    let (m, _) = editors(&w).await;
     let maker = act(&w, &m);
     let (_, record) = maker
         .create("ingredients", json!({"name": "Synthetic Prednisolone"}))
@@ -1598,7 +1578,7 @@ async fn concurrent_review_steps_with_one_key_run_once(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn racing_creates_of_one_name_make_one_record(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, _) = stewards(&w).await;
+    let (m, _) = editors(&w).await;
     m.user_id(&w.app).await;
     let calls = (0..8).map(|n| {
         let (app, token) = (w.app.clone(), m.token.clone());
@@ -1635,7 +1615,7 @@ async fn racing_creates_of_one_name_make_one_record(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_base_unit_must_be_a_listed_discrete_unit(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (act(&w, &m), act(&w, &c));
     let product = approved_product(&maker, &checker).await;
     let sku = |unit: &str| json!({"product_id": product["id"], "base_unit": unit, "presentation": format!("box of {unit}")});
@@ -1644,7 +1624,7 @@ async fn a_base_unit_must_be_a_listed_discrete_unit(pool: PgPool) {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["details"]["fields"][0]["field"], "base_unit", "{body}");
 
-    // A steward-added measured unit exists but cannot be a base unit yet.
+    // A editor-added measured unit exists but cannot be a base unit yet.
     sqlx::query(
         "INSERT INTO inventory_units (organization_id, code, name, discrete)
          VALUES ($1, 'millilitre', 'Millilitre', false)",
@@ -1680,7 +1660,7 @@ async fn a_base_unit_must_be_a_listed_discrete_unit(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn an_unverified_product_is_known_by_its_source_wording(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (act(&w, &m), act(&w, &c));
     let verified = approved_product(&maker, &checker).await;
     let unverified = |label: &str| json!({"kind": "medicine", "formulation_id": verified["formulation_id"], "original_label": label});
@@ -1749,7 +1729,7 @@ async fn an_unverified_product_is_known_by_its_source_wording(pool: PgPool) {
     let (status, body) = maker.create("products", branded).await;
     assert_eq!(status, StatusCode::CREATED, "{body}");
 
-    // Approved by a second steward like any product, still marked unverified, and it can
+    // Approved by a second editor like any product, still marked unverified, and it can
     // carry SKUs.
     maker.step("products", &other["id"], "submit").await;
     let (status, approved_other) = checker.step("products", &other["id"], "approve").await;

@@ -194,7 +194,7 @@ Primary key (organization_id, code). Seeded for every organization (existing one
 | code | text | `^[a-z][a-z_]{0,29}$`, same as `skus.base_unit`. Cannot change |
 | name | text | Display name, 1–100 characters; the only column that may change |
 | discrete | boolean | Counted in whole units. Only discrete units can be base units in 2b. Cannot change |
-| created_by | uuid, nullable | NULL for seeded units; otherwise the steward who added it |
+| created_by | uuid, nullable | NULL for seeded units; otherwise the user who added it |
 
 ### sku_uoms
 A SKU's units. Each version is its own reviewed record; changing a factor or rule is a new version. The base unit has its own row (factor 1), which carries its sale and purchase rules.
@@ -229,7 +229,7 @@ At most one approved version (`sku_uoms_one_approved`) and one draft or in-revie
 Approval needs an approved owner.
 
 ## Import staging (increment 2d.R2)
-Migration `20261123000002_import_staging.sql`. Rules: [ADR 0011](adr/0011-catalogue-list-import-and-unverified-manufacturers.md). Reading and limits: `medina_application::imports`; port `medina_application::ports::imports`. Permission `imports.stage` (granted to `catalogue_steward`) stages files and reads staged runs. Nothing here touches the catalogue or stock.
+Migration `20261123000002_import_staging.sql`. Rules: [ADR 0011](adr/0011-catalogue-list-import-and-unverified-manufacturers.md). Reading and limits: `medina_application::imports`; port `medina_application::ports::imports`. Permission `imports.stage` (procurement officers, warehouse operators and heads of branch, BD-46) stages files and reads staged runs. Nothing here touches the catalogue or stock.
 
 ### import_runs
 One uploaded file. A file is identified by its SHA-256: staging the same bytes again in the same organization and kind returns the first run (with its first file name) and writes nothing (`UNIQUE (organization_id, kind, sha256)`; a concurrent second upload waits for the first and then returns it). Audit action `imports.run.staged` (object type `import_run`) with kind, file name, hash, size and row count. Runs are never deleted (`import_runs_kept`); the file columns never change (`import_runs_file_fixed`).
@@ -244,7 +244,7 @@ One uploaded file. A file is identified by its SHA-256: staging the same bytes a
 | row_count | int | Records after the header (the application accepts 1–50,000) |
 | status | import_run_status | `staged` → `parsed` (2d.R3) → `drafted` (2d.R4), forward only (`import_runs_forward`) |
 | version | int | For later status changes by `expected_version` |
-| created_by | uuid | The steward who staged it. Always a user: drafts made from the rows need a maker |
+| created_by | uuid | The user who staged it. Always a user: drafts made from the rows need a maker |
 
 ### import_rows (append-only)
 Every record after the header, exactly as read: cells keep their spaces, quoted commas and line breaks; rows may differ in width (at most 200 cells). Blank lines are skipped. No update or delete (`import_rows_append_only`).
@@ -262,12 +262,12 @@ Files are read as UTF-8 CSV (a leading byte-order mark is dropped before reading
 Migration `20261123000003_import_parsing.sql`. Rules: [ADR 0011](adr/0011-catalogue-list-import-and-unverified-manufacturers.md) decisions 4–5 and its 2d.R3 notes. Parser (pure): `medina_domain::catalogue::list_import`; rules and use cases: `medina_application::imports`.
 
 ### import_form_mappings
-What one dosage-form wording in imported lists means, proposed by one steward (`imports.stage`) and approved by another (`imports.approve`). Parsing uses approved mappings only. Audit actions `imports.form_mapping.proposed`, `.approved`, `.retired` (object type `import_form_mapping`). Never deleted (`import_form_mappings_kept`); what a mapping says never changes (`import_form_mappings_fixed`): a different meaning is a new mapping, after retiring the old one.
+What one dosage-form wording in imported lists means, proposed by one person (`imports.stage`) and approved by another (`imports.approve`). Parsing uses approved mappings only. Audit actions `imports.form_mapping.proposed`, `.approved`, `.retired` (object type `import_form_mapping`). Never deleted (`import_form_mappings_kept`); what a mapping says never changes (`import_form_mappings_fixed`): a different meaning is a new mapping, after retiring the old one.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
 | wording_key | text | `normalize_name(wording)`, so "TABLET", "Tablet." and "tablet" are one wording. One mapping per key that is not retired (`import_form_mappings_one_live`; API code `FORM_MAPPING_EXISTS`) |
-| wording | text | As the steward entered it, trimmed (1–200) |
+| wording | text | As the proposer entered it, trimmed (1–200) |
 | outcome | form_mapping_outcome | `medicine`, `device`, `other` (goods that are neither) or `review` (too vague to map, such as "Tablet / Capsule": every such row goes to a person) |
 | dosage_form / route / release_type | dosage_form, administration_route, release_type | All three for a medicine, none otherwise (`import_form_mappings_medicine_fields`) |
 | status | form_mapping_status | `proposed` → `approved` → `retired`, or `proposed` → `retired` (`import_form_mappings_transition`) |
@@ -288,7 +288,7 @@ Review reasons: `blank_row`, `name_missing`, `name_too_long` (over 500 character
 Added by `20261123000003`: jsonb from the latest parse, `{candidates, in_review, reasons: {code: rows}, unmapped_forms: [{wording, rows}]}`, unmapped wordings most rows first. A parse sets status `parsed`, bumps `version` (parsing takes `expected_version`) and writes audit event `imports.run.parsed` with the counts and how many approved mappings were used.
 
 ## Import drafts (increment 2d.R4a)
-Migration `20261124000001_import_drafts.sql`. Adds import kind `manufacturer_list` (columns found by header name: `MANUFACTURER_CODE` or `Code`, and `DESCRIPTION` or `Name`; the free-text country column is not read, since `manufacturers.country_code` takes ISO codes only). Drafting needs `imports.stage` and `catalogue.draft`; the drafts belong to the caller and a second steward approves them as usual. Audit: `catalogue.manufacturer.created` per draft and `imports.run.drafted` with the counts.
+Migration `20261124000001_import_drafts.sql`. Adds import kind `manufacturer_list` (columns found by header name: `MANUFACTURER_CODE` or `Code`, and `DESCRIPTION` or `Name`; the free-text country column is not read, since `manufacturers.country_code` takes ISO codes only). Drafting needs `imports.stage` and `catalogue.draft`; the drafts belong to the caller and a second person approves them as usual. Audit: `catalogue.manufacturer.created` per draft and `imports.run.drafted` with the counts.
 
 ### import_runs.draft_summary
 jsonb `{drafted, linked, in_review, created}` from drafting: rows whose own record (manufacturer or product) is a new draft, rows linked to a record already there, rows left in review, and `created` = new drafts by kind (`{"ingredient": n, "formulation": n, "product": n}`), counting the ingredients and formulations product rows needed. A run is drafted once (status `drafted`); its parse results are then fixed.
@@ -322,7 +322,7 @@ No migration. Two batch steps over the records a drafted run created (`import_ro
 | Step | Who | Permissions | Each record |
 | --- | --- | --- | --- |
 | submit | the maker | `imports.stage` and `catalogue.draft` | `draft` → `in_review` |
-| approve | a second steward | `imports.approve` and `catalogue.approve` | `in_review` → `approved`, never by one of its makers |
+| approve | a second person | `imports.approve` and `catalogue.approve` | `in_review` → `approved`, never by one of its makers |
 
 Records are tried one at a time through the catalogue's own review (the same rules, `catalogue_reviews` row and `catalogue.<kind>.submitted/approved` audit event as the API), parents first: manufacturers, ingredients, formulations, products, each in file order. Records already past the step are left alone and counted (`already`). A record the review refuses for itself alone is left as it was (its savepoint undone) and listed with a code: `DUPLICATE_UNRESOLVED` (an open or confirmed duplicate flag on it), `INCOMPLETE_RECORD` (a parent not approved, so a product waits for its formulation), `SELF_APPROVAL` or `INVALID_STATE` (e.g. approving a record not yet submitted). Any other error undoes the whole batch. The run is locked while a batch runs. Audit: `imports.run.submitted` or `imports.run.approved` with `{reviewed: {kind: n}, already, left_out}`; with an idempotency key the first result is replayed.
 
@@ -335,7 +335,7 @@ No migration. The import steps over HTTP, documented in `docs/api/openapi.json` 
 | `GET /api/v1/imports`, `GET /api/v1/imports/{run_id}` | Runs, newest first; one run with its parse and draft summaries | `imports.stage` |
 | `GET /api/v1/imports/{run_id}/rows?reason=…` | Rows in file order with their latest parse: the review list | `imports.stage` |
 | `GET`/`POST /api/v1/imports/form-mappings` | List mappings (`?status=`); propose one (`Idempotency-Key`) | `imports.stage` |
-| `POST /api/v1/imports/form-mappings/{id}/approve` or `/retire` | Second steward's review of a mapping (`expected_version`) | `imports.approve` |
+| `POST /api/v1/imports/form-mappings/{id}/approve` or `/retire` | A second person's review of a mapping (`expected_version`) | `imports.approve` |
 | `POST /api/v1/imports/{run_id}/parse` | Parse with the approved mappings (`expected_version`) | `imports.stage` |
 | `POST /api/v1/imports/{run_id}/draft` | Ask for drafts (`expected_version`); queued since 2d.R7, see below | `imports.stage`, `catalogue.draft` |
 | `POST /api/v1/imports/{run_id}/submit` or `/approve` | Ask for a batch review (`Idempotency-Key`); queued since 2d.R7, see below | submit: `imports.stage`, `catalogue.draft`; approve: `imports.approve`, `catalogue.approve` |
@@ -348,7 +348,7 @@ Migration `20261124000003_import_steps.sql`. Drafting and batch review take abou
 | `id`, `organization_id`, `run_id` | The step, of one run of the organization |
 | `step` | `draft`, `submit` or `approve` (`import_step_kind`) |
 | `status` | `queued` until the worker has run it, then `done` or `failed` for good (`import_step_status`) |
-| `expected_version` | The run version the steward saw; drafting checks it again when it runs. Drafts only |
+| `expected_version` | The run version the requester saw; drafting checks it again when it runs. Drafts only |
 | `requested_by`, `session_id`, `request_id` | Who asked, in which session and request: the worker acts as them, so the drafts, reviews and audit events are theirs |
 | `requested_at`, `finished_at` | When asked; when done or failed |
 | `result` | When done: the draft summary, or the batch review |

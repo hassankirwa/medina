@@ -543,7 +543,7 @@ async fn a_price_change_needs_approved_settings_and_a_second_person(pool: PgPool
     assert_eq!(history["items"][0]["price_change_number"], 1);
     let actions: Vec<String> = sqlx::query_scalar(
         "SELECT action FROM audit_events WHERE object_type = 'price_change' AND object_id = $1
-          ORDER BY occurred_at, action",
+          ORDER BY occurred_at, id",
     )
     .bind(Uuid::parse_str(id(&draft)).expect("uuid"))
     .fetch_all(&pool)
@@ -588,7 +588,7 @@ async fn a_sku_deactivated_after_drafting_takes_no_price(pool: PgPool) {
         json!({"expected_version": 1}),
     )
     .await;
-    // A steward retires the SKU while the request waits for approval.
+    // A editor retires the SKU while the request waits for approval.
     sqlx::query("UPDATE skus SET status = 'inactive' WHERE id = $1")
         .bind(s.sku)
         .execute(&s.w.pool)

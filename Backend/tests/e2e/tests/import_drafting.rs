@@ -895,7 +895,7 @@ fn left_out(review: &BatchReview) -> Vec<(&str, &str)> {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn a_second_steward_approves_a_run_parents_first(pool: PgPool) {
+async fn a_second_person_approves_a_run_parents_first(pool: PgPool) {
     let t = Drafting::new(pool).await;
     t.mappings().await;
     // Made by hand and still a draft: the import links it but does not review it.
@@ -1119,7 +1119,7 @@ async fn only_a_drafted_run_in_the_organization_is_reviewed_once_per_key(pool: P
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn a_step_is_queued_as_a_job_and_runs_as_the_steward_who_asked(pool: PgPool) {
+async fn a_step_is_queued_as_a_job_and_runs_as_the_person_who_asked(pool: PgPool) {
     let t = Drafting::new(pool).await;
     let run = t.parsed(ImportKind::ManufacturerList, MAKERS).await;
     let asked = t
@@ -1180,7 +1180,7 @@ async fn a_step_is_queued_as_a_job_and_runs_as_the_steward_who_asked(pool: PgPoo
     let summary: DraftSummary =
         serde_json::from_value(done.result.clone().expect("result")).expect("a draft summary");
     assert_eq!(summary.drafted, 3);
-    // The drafts, and the audit, are the steward's: the worker acted as them.
+    // The drafts, and the audit, are the editor's: the worker acted as them.
     let makers: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT created_by FROM manufacturers WHERE organization_id = $1",
     )

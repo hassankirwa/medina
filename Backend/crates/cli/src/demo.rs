@@ -2,8 +2,8 @@
 //! list, with demo packs, prices and stock.
 //!
 //! 1. The list is read from a local path (never committed, BD-31) and taken through the real
-//!    import: staged, parsed with dosage-form mappings one steward proposes and another
-//!    approves, drafted, submitted by `steward@` and approved by `steward2@`. Rows the
+//!    import: staged, parsed with dosage-form mappings the buyer proposes and the head of
+//!    main approves, drafted, submitted by `buyer@` and approved by `head.main@`. Rows the
 //!    import would send to review stay there; records the batch leaves out stay in review.
 //! 2. Commonly sold painkillers, antimalarials and antibiotics are found by public WHO ATC
 //!    groups through catalogue search, and each gets a SKU and units by dosage form. Every
@@ -54,7 +54,7 @@ pub const DEMO_UNIT: &str = "DEMO pack factor for the prototype, not client data
 /// Written on every demo order; its prices are not the client's.
 pub const DEMO_ORDER: &str = "DEMO order for the prototype: prices are not client data (BD-39)";
 
-/// Plain dosage-form wordings and what a steward reads them as. Wordings that could mean
+/// Plain dosage-form wordings and what a reviewer reads them as. Wordings that could mean
 /// more than one thing ("Tablet / Capsule", "Injection", "Drops") are left unmapped, so
 /// their rows stay in review as the import intends. Matched by `form_wording_key`, so
 /// "TABLET" is "Tablet".
@@ -337,7 +337,7 @@ impl fmt::Display for Report {
     }
 }
 
-/// Runs a requested import step here, as the worker would, as the steward who asked; the
+/// Runs a requested import step here, as the worker would, as the person who asked; the
 /// queued job then finds it done and does nothing.
 async fn finish(store: &PgDirectory, step: ImportStep) -> anyhow::Result<ImportStep> {
     let done = store.run_step(step.id).await?;
@@ -373,11 +373,11 @@ fn mapping_input(
     }
 }
 
-/// Proposes (steward) and approves (second steward) the plain mappings not yet decided.
+/// Proposes (buyer) and approves (head of main) the plain mappings not yet decided.
 async fn map_forms(seed: &Seed<'_>) -> anyhow::Result<usize> {
     let existing = imports::list_form_mappings(
         seed.store,
-        &seed.steward,
+        &seed.maker,
         &[],
         Page::new(Some(Page::MAX_LIMIT), None)?,
     )
@@ -388,10 +388,10 @@ async fn map_forms(seed: &Seed<'_>) -> anyhow::Result<usize> {
         let wording_key = form_wording_key(wording);
         let step = format!("mapping.{wording_key}");
         let mapping = match existing.iter().find(|m| m.wording_key == wording_key) {
-            // The demo steward's own proposal, left unapproved by a run that stopped.
+            // The demo maker's own proposal, left unapproved by a run that stopped.
             Some(m)
                 if m.status == FormMappingStatus::Proposed
-                    && m.created_by == seed.steward.user_id =>
+                    && m.created_by == seed.maker.user_id =>
             {
                 m.clone()
             }
@@ -399,7 +399,7 @@ async fn map_forms(seed: &Seed<'_>) -> anyhow::Result<usize> {
             Some(_) => continue,
             None => imports::propose_form_mapping(
                 seed.store,
-                &seed.steward,
+                &seed.maker,
                 seed.request(),
                 seed.key(&format!("{step}.propose")),
                 &mapping_input(wording, outcome, *form),
@@ -433,7 +433,7 @@ async fn import(
 ) -> anyhow::Result<ImportRun> {
     let store = seed.store;
     let staged =
-        imports::stage_catalogue_list(store, &seed.steward, seed.request(), file_name, bytes)
+        imports::stage_catalogue_list(store, &seed.maker, seed.request(), file_name, bytes)
             .await
             .context("staging the product list")?;
     let mut run = staged.run;
@@ -441,23 +441,17 @@ async fn import(
     report.mappings_approved = map_forms(seed).await?;
 
     if run.status != ImportRunStatus::Drafted {
-        run = imports::parse_catalogue_list(
-            store,
-            &seed.steward,
-            seed.request(),
-            run.id,
-            run.version,
-        )
-        .await
-        .context("parsing the product list")?;
-        let asked =
-            imports::request_draft(store, &seed.steward, seed.request(), run.id, run.version)
+        run =
+            imports::parse_catalogue_list(store, &seed.maker, seed.request(), run.id, run.version)
                 .await
-                .context("asking for drafts")?;
+                .context("parsing the product list")?;
+        let asked = imports::request_draft(store, &seed.maker, seed.request(), run.id, run.version)
+            .await
+            .context("asking for drafts")?;
         report.draft = Some(result(&finish(store, asked).await?)?);
     }
     for (action, by) in [
-        (BatchAction::Submit, &seed.steward),
+        (BatchAction::Submit, &seed.maker),
         (BatchAction::Approve, &seed.checker),
     ] {
         let asked = imports::request_batch(
@@ -873,7 +867,7 @@ pub async fn run(
     let mut report = Report::default();
     import(&seed, file_name, bytes, &mut report).await?;
 
-    let picks = pick(store, &seed.steward).await?;
+    let picks = pick(store, &seed.maker).await?;
     if picks.is_empty() {
         bail!(
             "no approved painkillers, antimalarials or antibiotics to stock; is this the product list?"
@@ -993,7 +987,7 @@ mod tests {
     use medina_application::ports::store::{IdentityStore, OrganizationStore};
     use sqlx::PgPool;
 
-    use crate::prototype::{STEWARD, act_as};
+    use crate::prototype::{MAKER, act_as};
 
     /// A synthetic product list in the client's column layout: invented names, public ATC
     /// codes. 13 rows the demo stocks, and four it does not (two left in review, a device
@@ -1203,10 +1197,8 @@ Tinavex Cream,Tinavex,1,%,Cream,D01AE15,,
             .await
             .expect("members")
             .items;
-        let steward = act_as(&store, &org, &members, STEWARD)
-            .await
-            .expect("steward");
-        let picks = pick(&store, &steward).await.expect("picks");
+        let maker = act_as(&store, &org, &members, MAKER).await.expect("maker");
+        let picks = pick(&store, &maker).await.expect("picks");
         assert_eq!(picks.len(), 13);
         let mut skus = Vec::new();
         for p in &picks {

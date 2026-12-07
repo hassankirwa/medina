@@ -6,8 +6,9 @@ use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
 use crate::routes::{
-    audit, branches, catalogue, customer_imports, customers, goods_receipts, health, imports, me,
-    prices, pricing, products, purchase_orders, search, stock, suppliers, transfers, users,
+    audit, branches, catalogue, credit, customer_imports, customers, goods_receipts, health,
+    imports, me, prices, pricing, products, purchase_orders, search, stock, suppliers, transfers,
+    users,
 };
 
 struct BearerAuth;
@@ -68,6 +69,11 @@ impl Modify for BearerAuth {
         customers::set_status, customers::history, customers::duplicates, customers::routes,
         customer_imports::check, customer_imports::list, customer_imports::get,
         customer_imports::apply, customer_imports::template,
+        credit::request_limit, credit::list_limit_requests, credit::get_limit_request,
+        credit::approve_limit, credit::reject_limit, credit::withdraw_limit,
+        credit::record_balance, credit::list_balances, credit::credit_control,
+        credit::check_upload, credit::list_uploads, credit::get_upload, credit::apply_upload,
+        credit::upload_template, credit::raise_import_limits,
     ),
     components(schemas(
         ErrorBody, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
@@ -92,6 +98,7 @@ impl Modify for BearerAuth {
         (name = "products", description = "Products module (phase 1): categories and product profiles, the catalogue with stock and its overview, reorder rules per SKU and branch, batches with expiry, a SKU's stock by branch and movements. With pricing access, list items carry the wholesale price of each SKU's default unit and, for cost readers, its margin; the overview and batches carry value at weighted-average cost"),
         (name = "transfers", description = "Stock transfers from the main warehouse to a branch (ADR 0014): requested by the branch, approved by a second person at the main warehouse, dispatched from picked batches into transit at a transfer price (organization average cost plus the transfer markup), received with short and damaged quantities, short quantities settled as found or lost; each branch keeps its own moving-average cost"),
         (name = "customers", description = "Customers (sales module, slice 1): pharmacies, clinics, hospitals and the walk-in account, with contacts by purpose and delivery addresses on a branch's routes. Every member who reads customers at any branch reads them all; editing needs customers.manage at the home branch. A possible duplicate (same name, phone or KRA PIN) is refused until confirmed. Status on hold or blocked, with a reason"),
+        (name = "credit", description = "Customer credit (sales module, phase 2; BD-48, BD-51): credit limits changed only by a request (customers.credit.manage) approved by a director, never the requester (customers.credit.approve); balances recorded by finance by hand or from a file, split by age, append-only, the latest in force; credit control. Every customer reader sees limit, used, available and overdue; age bands, balance history, requests and uploads need customers.credit.manage or customers.credit.approve"),
         (name = "pricing", description = "Pricing (phase 2): the governed pricing setting, proposed by finance and approved by a second person (ADR 0007, BD-04, BD-42), each SKU's moving weighted-average landed cost with its history (BD-07), and selling prices per SKU, level and sale unit, effective-dated, changed only by a price change request approved by a second person (BD-42)"),
     )
 )]

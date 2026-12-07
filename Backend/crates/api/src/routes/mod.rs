@@ -1,6 +1,7 @@
 pub mod audit;
 pub mod branches;
 pub mod catalogue;
+pub mod credit;
 pub mod customer_imports;
 pub mod customers;
 pub mod goods_receipts;

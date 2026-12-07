@@ -123,6 +123,8 @@ pub struct CustomerFilter {
     pub customer_type: Option<CustomerType>,
     pub route: Option<DeliveryRouteId>,
     pub status: Option<CustomerStatus>,
+    /// Only customers whose latest balance is above their credit limit.
+    pub over_limit: bool,
 }
 
 /// What a new or edited customer is compared on for possible duplicates.

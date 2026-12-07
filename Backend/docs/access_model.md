@@ -83,6 +83,8 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `catalogue.draft` | organization |  |  | ✓ |  |  |  | ✓ |  | ✓ |  |  |  |  |  |  | ✓ |
 | `catalogue.read` | organization |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `customers.block` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `customers.credit.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `customers.credit.manage` | organization |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
 | `identity.session.revoke` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `identity.user.manage` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `identity.user.read` | organization | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |

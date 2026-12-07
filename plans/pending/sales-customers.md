@@ -225,6 +225,6 @@ me lists what they decided.
 | 0 Ground work (designs, BD-47–50, finance_later) | done (cf48a94) |
 | 1 Customer records | done 2026-12-07 (backend 1.1, 1.2; web screens 1.3: list, detail, form, hold/block; credit, orders, calls and pricing tabs are placeholders) |
 | 1b Customer import | done 2026-12-07 (backend 1b.1, screen 1b.2). Choices: columns matched by name and common spellings, no manual mapping (the run shows what each column was read as); rows whose legacy code is already a customer are reported, never updated; an opening credit limit is kept as a note on the row until credit control (phase 2) can raise limit requests; apply has no four-eyes, like typing customers in; checking needs `imports.stage` plus `customers.manage` somewhere (in practice heads of branch and super admin), applying needs `imports.approve`; mock mode reads CSV only |
-| 2 Credit | pending |
+| 2 Credit | backend done 2026-12-07 (2.1 limits with approval, 2.2 balances by hand and upload, credit summary, credit control, limit requests from an import; BD-51). Choices: limit approval does not bump the customer's version; age bands only for credit staff; a blank date in a balance file is the day of the check; screens pending |
 | 3 Price agreements | pending |
 | 4 My Tasks | pending |

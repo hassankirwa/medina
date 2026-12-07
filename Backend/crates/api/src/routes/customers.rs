@@ -6,7 +6,11 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use medina_application::context::Page;
 use medina_application::customers::{self, CustomerInput};
+use medina_application::identity::Principal;
+use medina_application::ports::credit::CreditFigures;
+use medina_application::ports::customers::Customer;
 use medina_application::ports::customers::CustomerFilter;
+use medina_application::{AppError, AppResult, credit};
 use medina_domain::shared::ids::{BranchId, CustomerId, DeliveryRouteId};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -14,12 +18,37 @@ use uuid::Uuid;
 
 use crate::bootstrap::AppState;
 use crate::dto::AuditEventPage;
+use crate::dto::credit::CreditSummaryDto;
 use crate::dto::customers::{
     CustomerDto, CustomerPage, CustomerRequest, CustomerStatusDto, CustomerStatusRequest,
-    CustomerTypeDto, DeliveryRouteList, DuplicateCandidates,
+    CustomerSummaryDto, CustomerTypeDto, DeliveryRouteList, DuplicateCandidates,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
+
+/// The credit figures of `customers`; none when the caller cannot read customers anywhere.
+async fn figures_of(
+    state: &AppState,
+    p: &Principal,
+    ids: &[CustomerId],
+) -> AppResult<std::collections::BTreeMap<CustomerId, CreditFigures>> {
+    match credit::figures(&state.directory, p, ids).await {
+        Err(AppError::Forbidden(_)) => Ok(Default::default()),
+        other => other,
+    }
+}
+
+/// A customer with its credit summary.
+async fn customer_dto(state: &AppState, p: &Principal, c: Customer) -> AppResult<CustomerDto> {
+    let id = c.id;
+    let figures = figures_of(state, p, &[id]).await?;
+    let mut dto = CustomerDto::from(c);
+    dto.credit = CreditSummaryDto::new(
+        &figures.get(&id).cloned().unwrap_or_default(),
+        credit::reads_detail(p),
+    );
+    Ok(dto)
+}
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -33,6 +62,8 @@ pub struct CustomerQuery {
     /// Customers with an address on this route.
     pub route_id: Option<Uuid>,
     pub status: Option<CustomerStatusDto>,
+    /// Only customers whose latest balance is above their credit limit.
+    pub over_limit: Option<bool>,
     /// 1-200, default 50.
     pub limit: Option<u32>,
     /// `next_cursor` from the previous page.
@@ -62,12 +93,25 @@ pub async fn list(
         customer_type: q.customer_type.map(Into::into),
         route: q.route_id.map(DeliveryRouteId::from_uuid),
         status: q.status.map(Into::into),
+        over_limit: q.over_limit.unwrap_or(false),
     };
     let result = customers::list_customers(&state.directory, &p, &filter, page)
         .await
         .map_err(|e| ctx.err(e))?;
+    let ids: Vec<CustomerId> = result.items.iter().map(|c| c.id).collect();
+    let figures = figures_of(&state, &p, &ids).await.map_err(|e| ctx.err(e))?;
+    let detail = credit::reads_detail(&p);
     Ok(Json(CustomerPage {
-        items: result.items.into_iter().map(Into::into).collect(),
+        items: result
+            .items
+            .into_iter()
+            .map(|c| {
+                let f = figures.get(&c.id).cloned().unwrap_or_default();
+                let mut dto = CustomerSummaryDto::from(c);
+                dto.credit = CreditSummaryDto::new(&f, detail);
+                dto
+            })
+            .collect(),
         next_cursor: result.next_cursor,
     }))
 }
@@ -110,7 +154,10 @@ pub async fn create(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    Ok((StatusCode::CREATED, Json(customer.into())))
+    let dto = customer_dto(&state, &p, customer)
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok((StatusCode::CREATED, Json(dto)))
 }
 
 /// One customer with its contacts and delivery addresses. Requires `customers.read`.
@@ -130,7 +177,10 @@ pub async fn get(
     let customer = customers::get_customer(&state.directory, &p, CustomerId::from_uuid(id))
         .await
         .map_err(|e| ctx.err(e))?;
-    Ok(Json(customer.into()))
+    let dto = customer_dto(&state, &p, customer)
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(dto))
 }
 
 /// Edits a customer: every field, contact and address is replaced by the request's. Requires
@@ -170,7 +220,10 @@ pub async fn update(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    Ok(Json(customer.into()))
+    let dto = customer_dto(&state, &p, customer)
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(dto))
 }
 
 /// Puts a customer on hold or releases them (`customers.hold` at the home branch), or blocks
@@ -203,7 +256,10 @@ pub async fn set_status(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    Ok(Json(customer.into()))
+    let dto = customer_dto(&state, &p, customer)
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(dto))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]

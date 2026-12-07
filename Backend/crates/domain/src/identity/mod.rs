@@ -79,6 +79,8 @@ permissions! {
     CustomersRead => ("customers.read", Branch),
     CustomersManage => ("customers.manage", Branch),
     CustomersHold => ("customers.hold", Branch),
+    CustomersCreditManage => ("customers.credit.manage", Organization),
+    CustomersCreditApprove => ("customers.credit.approve", Organization),
     PriceQuote => ("pricing.quote", Branch),
     PriceOverride => ("pricing.override", Branch),
     OrderCreate => ("sales.order.create", Branch),

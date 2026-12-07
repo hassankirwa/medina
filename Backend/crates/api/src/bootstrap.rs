@@ -30,8 +30,8 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, customer_imports, customers, goods_receipts, imports, me,
-        prices, pricing, products, purchase_orders, search, stock, suppliers, transfers, users,
+        audit, branches, catalogue, credit, customer_imports, customers, goods_receipts, imports,
+        me, prices, pricing, products, purchase_orders, search, stock, suppliers, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -116,6 +116,50 @@ fn api_v1() -> Router<AppState> {
         .route("/stock/postings/{posting_id}/reverse", post(stock::reverse))
         .route("/customers", get(customers::list).post(customers::create))
         .route("/customers/duplicates", post(customers::duplicates))
+        .route("/customers/credit", get(credit::credit_control))
+        .route(
+            "/customers/{customer_id}/credit-limit-requests",
+            post(credit::request_limit),
+        )
+        .route(
+            "/customers/{customer_id}/balances",
+            get(credit::list_balances).post(credit::record_balance),
+        )
+        .route("/credit-limit-requests", get(credit::list_limit_requests))
+        .route(
+            "/credit-limit-requests/{request_id}",
+            get(credit::get_limit_request),
+        )
+        .route(
+            "/credit-limit-requests/{request_id}/approve",
+            post(credit::approve_limit),
+        )
+        .route(
+            "/credit-limit-requests/{request_id}/reject",
+            post(credit::reject_limit),
+        )
+        .route(
+            "/credit-limit-requests/{request_id}/withdraw",
+            post(credit::withdraw_limit),
+        )
+        .route(
+            "/balance-uploads",
+            get(credit::list_uploads)
+                .post(credit::check_upload)
+                .layer(DefaultBodyLimit::max(
+                    medina_application::price_import::MAX_IMPORT_BYTES,
+                )),
+        )
+        .route("/balance-uploads/template", get(credit::upload_template))
+        .route("/balance-uploads/{upload_id}", get(credit::get_upload))
+        .route(
+            "/balance-uploads/{upload_id}/apply",
+            post(credit::apply_upload),
+        )
+        .route(
+            "/customer-imports/{import_id}/limit-requests",
+            post(credit::raise_import_limits),
+        )
         .route(
             "/customers/{customer_id}",
             get(customers::get).put(customers::update),

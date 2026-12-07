@@ -577,6 +577,10 @@ impl CustomerStore for PgDirectory {
                AND ($8::uuid IS NULL
                     OR (c.name, c.id) > (SELECT name, id FROM customers
                                          WHERE organization_id = $1 AND id = $8))
+               AND (NOT $10 OR (c.credit_limit IS NOT NULL AND COALESCE((
+                        SELECT x.balance FROM customer_balances x WHERE x.customer_id = c.id
+                        ORDER BY x.as_of DESC, x.recorded_at DESC, x.id DESC LIMIT 1), 0)
+                        > c.credit_limit))
              ORDER BY c.name, c.id LIMIT $9",
         )
         .bind(organization.as_uuid())
@@ -588,6 +592,7 @@ impl CustomerStore for PgDirectory {
         .bind(filter.phone_digits.as_deref())
         .bind(page.after)
         .bind(i64::from(page.limit) + 1)
+        .bind(filter.over_limit)
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;

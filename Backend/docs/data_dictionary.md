@@ -774,7 +774,7 @@ Kept by the dev seed (`customers_seed.rs`) until system settings manage routes. 
 | synthetic | boolean | Made up for development; never changes |
 | version, created_*, updated_* | | |
 
-Never deleted; number, creator and `synthetic` never change (`guard_customer`). Credit fields arrive with phase 2.
+Never deleted; number, creator and `synthetic` never change (`guard_customer`). Credit columns: see Customer credit below.
 
 ### customer_contacts
 | Column | Type | Meaning |
@@ -805,9 +805,51 @@ Migration `20261211000002_customer_import.sql` (plan `sales-customers`, phase 1b
 | sheet | text | The workbook sheet read; null for CSV |
 | status | `customer_import_status` | `checked`, then `applied` once (`guard_customer_import_run`: an applied run never changes) |
 | columns | jsonb | The file's columns and the field each was read as |
-| rows | jsonb | Every data row: number, values read by field, status (`ok`, `duplicate`, `existing`, `error`), errors by column, notes, duplicate candidates, the earlier row it may be, the customer already holding its legacy code, and once applied its outcome (`created` with the customer, or `skipped` with the reason). A `credit_limit` in the file is kept here only (a note on the row), for a limit request once credit control exists |
+| rows | jsonb | Every data row: number, values read by field, status (`ok`, `duplicate`, `existing`, `error`), errors by column, notes, duplicate candidates, the earlier row it may be, the customer already holding its legacy code, and once applied its outcome (`created` with the customer, or `skipped` with the reason). A `credit_limit` in the file is kept here only (a note on the row); `POST /customer-imports/{id}/limit-requests` raises a limit request from it for each created customer without a limit or an open request |
 | total_rows, ok_rows, duplicate_rows, existing_rows, error_rows | integer | As checked |
 | created_rows, skipped_rows | integer | Set exactly when applied (`customer_import_runs_applied`) |
 | checked_by/at, applied_by/at | | Who checked and who applied; the same person may do both |
 
 A file is applied once per organization (`customer_import_runs_file_once` on the SHA-256 among applied runs; `FILE_ALREADY_IMPORTED`). Applying checks every row again: ok rows and the duplicate rows named in `confirm_rows` are created, each with `customers.import_run_id`; error rows and rows whose `legacy_code` is already a customer's are skipped (updates are not imported). Never deleted.
+
+### Customer credit
+Migration `20261211000003_customer_credit.sql` (plan `sales-customers`, phase 2; BD-48, BD-51). Permissions `customers.credit.manage` (finance officer; request a limit, record and upload balances) and `customers.credit.approve` (director; approve or reject limit requests), both organization scope; super admin holds both. Written by `postgres/credit.rs`. Audit events on the customer (object `customer`, so its history shows them): `customer.credit_limit_requested`, `customer.credit_limit_approved`, `customer.credit_limit_rejected`, `customer.credit_limit_withdrawn` (the comment as the reason), `customer.balance_recorded` (amounts, source, upload run); on the upload run (object `balance_upload_run`): `customers.balance_upload_checked`, `customers.balance_upload_applied`. Idempotency scopes `customers.credit.request`, `customers.balance.record`, `customers.balance_upload.apply`.
+
+Every customer reader sees the credit summary on customers (limit, latest balance and its date, open orders, used = balance + open orders, available = limit − used, overdue, over limit, used %, the open request); the age bands, balance history, limit requests, upload runs and credit control (`GET /customers/credit`) need `customers.credit.manage` or `customers.credit.approve` (BD-51). Open orders are `0.00` until sales orders exist.
+
+#### customers (credit columns)
+| Column | Type | Notes |
+| --- | --- | --- |
+| credit_limit | numeric(14,2) | KES; null: cash only. Set only by approving a request |
+| credit_limit_request_id | uuid | The approved request that set it; null exactly when the limit is (`customers_credit_limit_approved`). `guard_customer_credit_limit`: the limit must equal that approved request's `requested_limit` for this customer. Changing it does not bump the customer's `version` |
+
+#### credit_limit_requests
+| Column | Type | Notes |
+| --- | --- | --- |
+| number | integer | Per organization, from `credit_limit_request_numbers`; shown as `CLR-00001` |
+| customer_id | uuid | |
+| current_limit | numeric(14,2) | The limit in force when requested; null: none |
+| requested_limit | numeric(14,2) | Zero or more; must differ from the current limit |
+| reason | text | 1-1000 characters |
+| status | `credit_limit_request_status` | `submitted`, then `approved`, `rejected` or `withdrawn` once (`guard_credit_limit_request`) |
+| import_run_id | uuid | The customer import whose file gave this opening limit (`POST /customer-imports/{id}/limit-requests`) |
+| requested_by, requested_at | | |
+| decided_by, decided_at, decision_comment | | Set exactly when decided (`credit_limit_requests_decided`); a rejection has a comment (`credit_limit_requests_rejection_comment`); approved or rejected by someone other than the requester (`credit_limit_requests_four_eyes`, `SELF_APPROVAL`); withdrawn by the requester only (`credit_limit_requests_withdrawn_by_requester`) |
+| version | integer | `expected_version` when deciding |
+
+At most one open (`submitted`) request per customer (`credit_limit_requests_one_open`; `LIMIT_REQUEST_OPEN`). Never deleted.
+
+#### customer_balances
+| Column | Type | Notes |
+| --- | --- | --- |
+| customer_id, as_of | | The balance's date; not in the future |
+| balance | numeric(14,2) | KES; negative when the customer is in credit |
+| not_due, days_1_30, days_31_60, days_61_90, days_90_plus | numeric(14,2) | Age bands; overdue bands zero or more; they add up to the balance (`customer_balances_bands_sum`) |
+| source | `customer_balance_source` | `manual` (`POST /customers/{id}/balances`) or `upload`, with `upload_run_id` exactly for uploads (`customer_balances_source`) |
+| note | text | At most 500 characters |
+| recorded_by, recorded_at | | |
+
+Append-only (never updated or deleted). The one in force is the latest by `as_of`, then `recorded_at` (`customer_balances_latest_idx`); until Medina keeps invoices and payments this is the balance credit checks use (BD-48, `docs/finance_later.md`).
+
+#### balance_upload_runs
+One balance file as checked (`POST /balance-uploads`) and, once, as applied (`POST /balance-uploads/{id}/apply`), both with `customers.credit.manage`. Columns as `customer_import_runs`: file name and SHA-256, sheet, columns read (`customer_code`, `balance`, `not_due`, `days_1_30`, `days_31_60`, `days_61_90`, `days_90_plus`, `as_of`, `note`, matched by name and common spellings such as "Account Code", "Current", "1-30", "Over 90", "As at"), rows (values, status `ok` or `error`, errors by column, the customer found by code or legacy code, the checked amounts), counts, checked and applied by and at. A blank `as_of` is the day of the check; a customer twice in a file is an error on the later row. A file is applied once per organization (`balance_upload_runs_file_once`; `FILE_ALREADY_IMPORTED`); an applied run never changes (`guard_balance_upload_run`).

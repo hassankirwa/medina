@@ -1,6 +1,8 @@
 //! Customer shapes (plan `sales-customers`, phase 1).
 
+use crate::dto::credit::CreditSummaryDto;
 use medina_application::customers::{AddressInput, ContactInput, CustomerInput};
+use medina_application::ports::credit::CreditFigures;
 use medina_application::ports::customers::{
     Address, Customer, CustomerSummary, DeliveryRoute, DuplicateCandidate, DuplicateReason,
 };
@@ -254,6 +256,9 @@ pub struct CustomerDto {
     pub synthetic: bool,
     pub contacts: Vec<CustomerContactDto>,
     pub addresses: Vec<CustomerAddressDto>,
+    /// Credit limit, latest balance and what is left (BD-51: the age bands only for credit
+    /// managers and approvers).
+    pub credit: CreditSummaryDto,
     /// Send back as `expected_version` when editing or changing the status.
     pub version: i32,
     #[serde(with = "time::serde::rfc3339")]
@@ -282,6 +287,7 @@ impl From<Customer> for CustomerDto {
             synthetic: c.synthetic,
             contacts: c.contacts.into_iter().map(Into::into).collect(),
             addresses: c.addresses.into_iter().map(Into::into).collect(),
+            credit: CreditSummaryDto::new(&CreditFigures::default(), false),
             version: c.version,
             created_at: c.created_at,
             updated_at: c.updated_at,
@@ -289,7 +295,7 @@ impl From<Customer> for CustomerDto {
     }
 }
 
-/// One row of the customer list. Credit and last order arrive with later phases.
+/// One row of the customer list. Last order arrives with sales orders.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CustomerSummaryDto {
     pub id: Uuid,
@@ -313,6 +319,9 @@ pub struct CustomerSummaryDto {
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_order_at: Option<OffsetDateTime>,
     pub synthetic: bool,
+    /// Credit limit, latest balance and what is left (BD-51: the age bands only for credit
+    /// managers and approvers).
+    pub credit: CreditSummaryDto,
 }
 
 impl From<CustomerSummary> for CustomerSummaryDto {
@@ -335,6 +344,7 @@ impl From<CustomerSummary> for CustomerSummaryDto {
             contacts_count: c.contacts_count,
             last_order_at: None,
             synthetic: c.synthetic,
+            credit: CreditSummaryDto::new(&CreditFigures::default(), false),
         }
     }
 }

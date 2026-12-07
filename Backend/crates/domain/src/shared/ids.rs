@@ -219,3 +219,15 @@ typed_id!(
     /// One customer list file as checked, and as applied.
     CustomerImportRunId
 );
+typed_id!(
+    /// A request to change a customer's credit limit (CLR-00001), approved by a second person.
+    CreditLimitRequestId
+);
+typed_id!(
+    /// A customer's balance and age bands as recorded on a date.
+    CustomerBalanceId
+);
+typed_id!(
+    /// One customer balance file as checked, and as applied.
+    BalanceUploadRunId
+);

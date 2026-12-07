@@ -93,6 +93,307 @@
         ]
       }
     },
+    "/api/v1/balance-uploads": {
+      "get": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Balance uploads, newest first, without rows. Requires `customers.credit.manage` or\n`customers.credit.approve`.",
+        "operationId": "list_balance_uploads",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceUploadPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Reads a balance file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000 rows)\nand checks every row: the customer by code or legacy code, the amounts, the bands adding\nup, the date (blank: today). Nothing is recorded until the upload is applied. Requires\n`customers.credit.manage`.",
+        "operationId": "check_balance_upload",
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "balances-2026-12-01.xlsx"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceUploadDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 10 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `file_name`, `file`, or `columns.customer_code` / `columns.balance` when the column is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/balance-uploads/template": {
+      "get": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "A CSV with the columns a balance upload reads and one synthetic example row. Requires\n`customers.credit.manage`.",
+        "operationId": "balance_upload_template",
+        "responses": {
+          "200": {
+            "description": "The template (.csv)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/balance-uploads/{upload_id}": {
+      "get": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "One balance upload with every row.",
+        "operationId": "get_balance_upload",
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceUploadDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/balance-uploads/{upload_id}/apply": {
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Records the ok rows of a checked upload as balances, in one transaction. A file is\napplied once: another upload of the same file is refused. Applying an applied upload\nreturns it unchanged. Requires `customers.credit.manage` and an `Idempotency-Key`.",
+        "operationId": "apply_balance_upload",
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceUploadDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "FILE_ALREADY_IMPORTED (another upload of the same file was applied) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/branches": {
       "get": {
         "tags": [
@@ -1595,6 +1896,368 @@
         ]
       }
     },
+    "/api/v1/credit-limit-requests": {
+      "get": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Credit limit requests, newest first. Requires `customers.credit.manage` or\n`customers.credit.approve`.",
+        "operationId": "list_credit_limit_requests",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/LimitRequestStatusDto"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditLimitRequestPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/credit-limit-requests/{request_id}": {
+      "get": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "One credit limit request. Requires `customers.credit.manage` or\n`customers.credit.approve`.",
+        "operationId": "get_credit_limit_request",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditLimitRequestDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/credit-limit-requests/{request_id}/approve": {
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Approves an open request: the customer's credit limit becomes the requested one at once.\nRequires `customers.credit.approve`; the requester cannot approve their own request.",
+        "operationId": "approve_credit_limit_request",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditLimitDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditLimitRequestDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE (already decided)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/credit-limit-requests/{request_id}/reject": {
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Rejects an open request, with a comment. Requires `customers.credit.approve`; never the\nrequester.",
+        "operationId": "reject_credit_limit_request",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditLimitDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditLimitRequestDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE (already decided)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `comment` missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/credit-limit-requests/{request_id}/withdraw": {
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Withdraws an open request. Only its requester, with `customers.credit.manage`.",
+        "operationId": "withdraw_credit_limit_request",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditLimitDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditLimitRequestDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, also for anyone but the requester",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE (already decided)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/customer-imports": {
       "get": {
         "tags": [
@@ -1916,6 +2579,70 @@
         ]
       }
     },
+    "/api/v1/customer-imports/{import_id}/limit-requests": {
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Raises a credit limit request for each customer an applied import created whose row had a\ncredit limit, unless the customer already has a limit or an open request (so running it\nagain raises nothing new). A director approves each. Requires `customers.credit.manage`.",
+        "operationId": "raise_import_limit_requests",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportLimitsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE: the import is not applied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/customers": {
       "get": {
         "tags": [
@@ -1967,6 +2694,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/CustomerStatusDto"
+            }
+          },
+          {
+            "name": "over_limit",
+            "in": "query",
+            "description": "Only customers whose latest balance is above their credit limit.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -2083,6 +2819,98 @@
           },
           "422": {
             "description": "VALIDATION_FAILED, naming each field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/credit": {
+      "get": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Credit control: every customer by name with limit, balance, age bands and any open limit\nrequest. Requires `customers.credit.manage` or `customers.credit.approve`.",
+        "operationId": "credit_control",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "Home branch.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CustomerStatusDto"
+            }
+          },
+          {
+            "name": "over_limit",
+            "in": "query",
+            "description": "Latest balance above the credit limit.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "overdue_30_plus",
+            "in": "query",
+            "description": "Something more than 30 days past due.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditControlPage"
+                }
+              }
+            }
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -2262,6 +3090,253 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/balances": {
+      "get": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "A customer's balances, the one in force first. Requires `customers.credit.manage` or\n`customers.credit.approve`.",
+        "operationId": "list_customer_balances",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerBalancePage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Records a customer's balance as finance knows it, split by age. Balances are never edited:\na new one replaces the one in force (latest `as_of`, then latest recorded). Requires\n`customers.credit.manage` and an `Idempotency-Key`.",
+        "operationId": "record_customer_balance",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerBalanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerBalanceDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: an amount, `as_of` (in the future) or `balance` (not the sum of the bands)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/credit-limit-requests": {
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Asks for a customer's credit limit to change; a director approves it (never the\nrequester). One open request per customer. Requires `customers.credit.manage` and an\n`Idempotency-Key`.",
+        "operationId": "request_credit_limit",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditLimitRequestCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditLimitRequestDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "LIMIT_REQUEST_OPEN (decide or withdraw the open one first) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `requested_limit` (not an amount, or the current limit) or `reason`",
             "content": {
               "application/json": {
                 "schema": {
@@ -9215,6 +10290,36 @@
         },
         "additionalProperties": false
       },
+      "AgeingDto": {
+        "type": "object",
+        "description": "A balance split by age, as finance recorded it.",
+        "required": [
+          "not_due",
+          "days_1_30",
+          "days_31_60",
+          "days_61_90",
+          "days_90_plus"
+        ],
+        "properties": {
+          "days_1_30": {
+            "type": "string"
+          },
+          "days_31_60": {
+            "type": "string"
+          },
+          "days_61_90": {
+            "type": "string"
+          },
+          "days_90_plus": {
+            "type": "string"
+          },
+          "not_due": {
+            "type": "string",
+            "description": "Not yet due; negative when the customer is in credit.",
+            "example": "82400.00"
+          }
+        }
+      },
       "AliasDto": {
         "allOf": [
           {
@@ -9500,6 +10605,252 @@
             "description": "Pass as `after` for the next page; null on the last page."
           }
         }
+      },
+      "BalanceSourceDto": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "upload"
+        ]
+      },
+      "BalanceUploadColumnDto": {
+        "type": "object",
+        "required": [
+          "file_column",
+          "sample"
+        ],
+        "properties": {
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The field it was read as; null when ignored."
+          },
+          "file_column": {
+            "type": "string"
+          },
+          "sample": {
+            "type": "string"
+          }
+        }
+      },
+      "BalanceUploadDto": {
+        "type": "object",
+        "description": "A checked balance file, with every row.",
+        "required": [
+          "id",
+          "file_name",
+          "file_sha256",
+          "status",
+          "columns",
+          "rows",
+          "total_rows",
+          "ok_rows",
+          "error_rows",
+          "checked_by_name",
+          "checked_at"
+        ],
+        "properties": {
+          "applied_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "applied_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "applied_rows": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Balances recorded, once applied.",
+            "minimum": 0
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checked_by_name": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BalanceUploadColumnDto"
+            },
+            "description": "Empty in the list."
+          },
+          "error_rows": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "file_sha256": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ok_rows": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BalanceUploadRowDto"
+            },
+            "description": "Empty in the list."
+          },
+          "sheet": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sheet read, for a workbook."
+          },
+          "status": {
+            "$ref": "#/components/schemas/BalanceUploadStatusDto"
+          },
+          "total_rows": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "BalanceUploadPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BalanceUploadDto"
+            },
+            "description": "Newest first, without columns and rows."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "BalanceUploadRowDto": {
+        "type": "object",
+        "required": [
+          "row",
+          "values",
+          "status",
+          "errors"
+        ],
+        "properties": {
+          "checked": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Ok rows: the checked figures (`as_of`, `balance`, `not_due`, `days_1_30` …\n`days_90_plus`), as recorded when applied.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "customer_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BalanceUploadRowErrorDto"
+            }
+          },
+          "row": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The file's row number (the header is row 1).",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/BalanceUploadRowStatusDto"
+          },
+          "values": {
+            "type": "object",
+            "description": "The values read, by field, as typed.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "BalanceUploadRowErrorDto": {
+        "type": "object",
+        "required": [
+          "field",
+          "message"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "The column (`customer_code`, `balance`, `days_31_60`, …)."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "BalanceUploadRowStatusDto": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "error"
+        ]
+      },
+      "BalanceUploadStatusDto": {
+        "type": "string",
+        "enum": [
+          "checked",
+          "applied"
+        ]
       },
       "BarcodeDto": {
         "allOf": [
@@ -10630,6 +11981,340 @@
           }
         }
       },
+      "CreditControlPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditControlRowDto"
+            },
+            "description": "By name."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CreditControlRowDto": {
+        "type": "object",
+        "description": "One customer in credit control.",
+        "required": [
+          "customer_id",
+          "code",
+          "name",
+          "status",
+          "credit"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "credit": {
+            "$ref": "#/components/schemas/CreditSummaryDto",
+            "description": "With the age bands."
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "home_branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "home_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatusDto"
+          },
+          "status_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CreditLimitDecisionRequest": {
+        "type": "object",
+        "description": "Approve, reject or withdraw an open request.",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to reject; 1-1000 characters."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The request's `version` as read."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreditLimitRequestCreate": {
+        "type": "object",
+        "description": "Ask for a customer's credit limit to change.",
+        "required": [
+          "requested_limit",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why: 1-1000 characters.",
+            "example": "Opening a second outlet; pays within terms"
+          },
+          "requested_limit": {
+            "type": "string",
+            "description": "KES, zero or more (\"0.00\": no credit), at most 2 decimal places.",
+            "example": "130000.00"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreditLimitRequestDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "requested_limit",
+          "change",
+          "reason",
+          "status",
+          "requested_by_id",
+          "requested_by_name",
+          "requested_at",
+          "version"
+        ],
+        "properties": {
+          "change": {
+            "type": "string",
+            "description": "Requested − current (current null counts as zero).",
+            "example": "30000.00"
+          },
+          "code": {
+            "type": "string",
+            "example": "CLR-00001"
+          },
+          "current_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In force when requested; null: cash only.",
+            "example": "100000.00"
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision_comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "home_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "import_run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The customer import whose file gave this opening limit."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requested_by_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Never the approver."
+          },
+          "requested_by_name": {
+            "type": "string"
+          },
+          "requested_limit": {
+            "type": "string",
+            "example": "130000.00"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LimitRequestStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send back as `expected_version` to decide."
+          }
+        }
+      },
+      "CreditLimitRequestPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditLimitRequestDto"
+            },
+            "description": "Newest first."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CreditSummaryDto": {
+        "type": "object",
+        "description": "A customer's credit position. Used = latest balance + open orders (always \"0.00\" until\nsales orders exist); available = limit − used. Without a limit the customer buys for cash\nonly: `credit_limit`, `available` and `used_percent` are null.",
+        "required": [
+          "open_orders",
+          "used",
+          "overdue",
+          "over_limit"
+        ],
+        "properties": {
+          "ageing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgeingDto",
+                "description": "The latest balance's age bands: only for `customers.credit.manage` or\n`customers.credit.approve` holders, null otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "available": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Negative when over the limit.",
+            "example": "5200.00"
+          },
+          "balance": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The latest balance recorded; null when none was.",
+            "example": "94800.00"
+          },
+          "balance_as_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its date (YYYY-MM-DD)."
+          },
+          "credit_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "100000.00"
+          },
+          "open_orders": {
+            "type": "string",
+            "example": "0.00"
+          },
+          "over_limit": {
+            "type": "boolean"
+          },
+          "overdue": {
+            "type": "string",
+            "description": "Everything past due in the latest balance.",
+            "example": "12400.00"
+          },
+          "pending_limit_request": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PendingLimitDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "used": {
+            "type": "string",
+            "example": "94800.00"
+          },
+          "used_percent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Used ÷ limit in percent, 1 decimal place; null without a limit or with a zero one.",
+            "example": "94.8"
+          }
+        }
+      },
       "CustomerAddressDto": {
         "type": "object",
         "required": [
@@ -10725,6 +12410,146 @@
         },
         "additionalProperties": false
       },
+      "CustomerBalanceDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "customer_id",
+          "as_of",
+          "balance",
+          "ageing",
+          "overdue",
+          "source",
+          "recorded_by_name",
+          "recorded_at"
+        ],
+        "properties": {
+          "ageing": {
+            "$ref": "#/components/schemas/AgeingDto"
+          },
+          "as_of": {
+            "type": "string",
+            "description": "YYYY-MM-DD."
+          },
+          "balance": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overdue": {
+            "type": "string"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recorded_by_name": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/BalanceSourceDto"
+          },
+          "upload_run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CustomerBalancePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerBalanceDto"
+            },
+            "description": "The one in force first: latest `as_of`, then latest recorded."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CustomerBalanceRequest": {
+        "type": "object",
+        "description": "A customer's balance as finance knows it. Blank bands count as zero; a blank `not_due` is\nwhat the other bands leave; with every band blank the whole balance is not yet due. The\nbands must add up to the balance.",
+        "required": [
+          "as_of",
+          "balance"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "description": "The balance's date, today or earlier: 2026-12-01 or 01/12/2026.",
+            "example": "2026-12-01"
+          },
+          "balance": {
+            "type": "string",
+            "description": "KES; negative when the customer is in credit.",
+            "example": "94800.00"
+          },
+          "days_1_30": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "days_31_60": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "days_61_90": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "days_90_plus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "not_due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "At most 500 characters."
+          }
+        },
+        "additionalProperties": false
+      },
       "CustomerContactDto": {
         "type": "object",
         "required": [
@@ -10813,6 +12638,7 @@
           "synthetic",
           "contacts",
           "addresses",
+          "credit",
           "version",
           "created_at",
           "updated_at"
@@ -10837,6 +12663,10 @@
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "credit": {
+            "$ref": "#/components/schemas/CreditSummaryDto",
+            "description": "Credit limit, latest balance and what is left (BD-51: the age bands only for credit\nmanagers and approvers)."
           },
           "customer_type": {
             "$ref": "#/components/schemas/CustomerTypeDto"
@@ -11422,7 +13252,7 @@
       },
       "CustomerSummaryDto": {
         "type": "object",
-        "description": "One row of the customer list. Credit and last order arrive with later phases.",
+        "description": "One row of the customer list. Last order arrives with sales orders.",
         "required": [
           "id",
           "code",
@@ -11432,7 +13262,8 @@
           "payment_terms",
           "status",
           "contacts_count",
-          "synthetic"
+          "synthetic",
+          "credit"
         ],
         "properties": {
           "code": {
@@ -11441,6 +13272,10 @@
           "contacts_count": {
             "type": "integer",
             "format": "int64"
+          },
+          "credit": {
+            "$ref": "#/components/schemas/CreditSummaryDto",
+            "description": "Credit limit, latest balance and what is left (BD-51: the age bands only for credit\nmanagers and approvers)."
           },
           "customer_type": {
             "$ref": "#/components/schemas/CustomerTypeDto"
@@ -12647,6 +14482,45 @@
           "manufacturer_list"
         ]
       },
+      "ImportLimitSkippedDto": {
+        "type": "object",
+        "required": [
+          "customer_code",
+          "reason"
+        ],
+        "properties": {
+          "customer_code": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "ImportLimitsDto": {
+        "type": "object",
+        "description": "What raising an import's credit limits did.",
+        "required": [
+          "raised",
+          "skipped"
+        ],
+        "properties": {
+          "raised": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditLimitRequestDto"
+            },
+            "description": "The requests raised, waiting for a director."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportLimitSkippedDto"
+            },
+            "description": "Customers with a limit in the file that got no request, and why."
+          }
+        }
+      },
       "ImportRowDto": {
         "type": "object",
         "required": [
@@ -13220,6 +15094,15 @@
             "format": "uuid"
           }
         }
+      },
+      "LimitRequestStatusDto": {
+        "type": "string",
+        "enum": [
+          "submitted",
+          "approved",
+          "rejected",
+          "withdrawn"
+        ]
       },
       "LiveResponse": {
         "type": "object",
@@ -13832,6 +15715,29 @@
           "days30",
           "days60"
         ]
+      },
+      "PendingLimitDto": {
+        "type": "object",
+        "description": "The open limit request of a customer.",
+        "required": [
+          "id",
+          "code",
+          "requested_limit"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "CLR-00001"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_limit": {
+            "type": "string",
+            "example": "130000.00"
+          }
+        }
       },
       "PickRequest": {
         "type": "object",
@@ -20374,6 +22280,10 @@
     {
       "name": "customers",
       "description": "Customers (sales module, slice 1): pharmacies, clinics, hospitals and the walk-in account, with contacts by purpose and delivery addresses on a branch's routes. Every member who reads customers at any branch reads them all; editing needs customers.manage at the home branch. A possible duplicate (same name, phone or KRA PIN) is refused until confirmed. Status on hold or blocked, with a reason"
+    },
+    {
+      "name": "credit",
+      "description": "Customer credit (sales module, phase 2; BD-48, BD-51): credit limits changed only by a request (customers.credit.manage) approved by a director, never the requester (customers.credit.approve); balances recorded by finance by hand or from a file, split by age, append-only, the latest in force; credit control. Every customer reader sees limit, used, available and overdue; age bands, balance history, requests and uploads need customers.credit.manage or customers.credit.approve"
     },
     {
       "name": "pricing",

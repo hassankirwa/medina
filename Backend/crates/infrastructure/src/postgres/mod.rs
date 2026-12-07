@@ -3,6 +3,7 @@
 mod audit;
 mod catalogue;
 mod costing;
+mod credit;
 mod customer_import;
 mod customers;
 mod identity;

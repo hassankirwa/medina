@@ -82,6 +82,7 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `catalogue.approve` | organization |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `catalogue.draft` | organization |  |  | ✓ |  |  |  | ✓ |  | ✓ |  |  |  |  |  |  | ✓ |
 | `catalogue.read` | organization |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `customers.block` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `identity.session.revoke` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `identity.user.manage` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `identity.user.read` | organization | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |
@@ -97,7 +98,8 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `procurement.po.draft` | organization |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
 | `procurement.po.read` | organization |  | ✓ |  |  |  |  | ✓ | ✓ |  | ✓ | ✓ |  |  | ✓ | ✓ | ✓ |
 | `procurement.supplier.manage` | organization |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
-| `customers.manage` | branch |  |  | ✓ |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
+| `customers.hold` | branch |  |  | ✓ |  |  | ✓ |  | ✓ |  |  |  |  |  |  |  | ✓ |
+| `customers.manage` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
 | `customers.read` | branch |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |  |  |  | ✓ | ✓ |
 | `inventory.adjust.post` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `inventory.batch.read` | branch |  | ✓ | ✓ |  |  | ✓ |  |  | ✓ |  | ✓ | ✓ | ✓ |  | ✓ | ✓ |
@@ -138,6 +140,17 @@ None.
 | Price change requests: read | `pricing.manage` or `pricing.approve` |
 | Price change requests: draft, edit, submit, withdraw | `pricing.manage` |
 | Price change requests: approve, reject | `pricing.approve`, never the drafter, an editor or the submitter (`SELF_APPROVAL`) |
+
+## Customers (plan `sales-customers`, 2026-12-07)
+
+| What | Who |
+| --- | --- |
+| Read every customer of the organization, their history and delivery routes | `customers.read` at any one granted branch (telesales at the main warehouse serve branch customers) |
+| Create and edit a customer | `customers.manage` at its home branch, and at the new one when it moves; any branch for the walk-in account (no home branch). Telesales agents and sales clerks hold it as well as supervisors and heads of branch |
+| Put on hold, release | `customers.hold` at the home branch: finance, head of branch, sales supervisor |
+| Block, unblock | `customers.block`: director |
+
+Every status change needs a reason, kept on the customer while it is on hold or blocked and in the audit event always.
 
 ## Safeguards
 

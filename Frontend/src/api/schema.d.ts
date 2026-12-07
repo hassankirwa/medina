@@ -319,6 +319,129 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/customers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Customers by name. Requires `customers.read` at one branch at least: it reads every
+     *     customer of the organization.
+     */
+    get: operations["list_customers"];
+    put?: never;
+    /**
+     * Adds a customer, numbered CUS-00001 on. Requires `customers.manage` at the home branch
+     *     (any branch for a walk-in account) and an `Idempotency-Key`. A customer sharing a phone,
+     *     the KRA PIN or the name with another is refused with `POSSIBLE_DUPLICATE` (409, the
+     *     candidates in `details.candidates`) until sent again with `confirm_not_duplicate: true`.
+     */
+    post: operations["create_customer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/duplicates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Customers that may be the same business as the one being typed: same name (legal words
+     *     such as "Ltd" ignored), same contact phone or same KRA PIN. Up to 10. Requires
+     *     `customers.read`.
+     */
+    post: operations["find_customer_duplicates"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One customer with its contacts and delivery addresses. Requires `customers.read`. */
+    get: operations["get_customer"];
+    /**
+     * Edits a customer: every field, contact and address is replaced by the request's. Requires
+     *     `customers.manage` at the home branch (and at the new one when it changes) and
+     *     `expected_version`. Possible duplicates are refused as on create.
+     */
+    put: operations["update_customer"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** What happened to a customer, newest first (its audit events). Requires `customers.read`. */
+    get: operations["list_customer_history"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Puts a customer on hold or releases them (`customers.hold` at the home branch), or blocks
+     *     or unblocks them (`customers.block`), with a reason.
+     */
+    post: operations["set_customer_status"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/delivery-routes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Delivery routes, by code; with `branch_id`, only that branch's. Requires `customers.read`. */
+    get: operations["list_delivery_routes"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/goods-receipts": {
     parameters: {
       query?: never;
@@ -2197,6 +2320,11 @@ export interface components {
       /** @example orders */
       role?: string | null;
     };
+    /**
+     * @description What a contact is called about; each purpose has at most one primary contact.
+     * @enum {string}
+     */
+    ContactPurposeDto: "orders" | "accounts" | "deliveries" | "owner";
     /** @description An amount of mass or volume, e.g. 60 ml in a bottle. Information only. */
     ContentsDto: {
       /** @example 60 */
@@ -2318,6 +2446,201 @@ export interface components {
        */
       parent_location_id?: string | null;
     };
+    CustomerAddressDto: {
+      address: string;
+      delivery_days: components["schemas"]["WeekdayDto"][];
+      is_default: boolean;
+      label: string;
+      /** @example M2 */
+      route_code?: string | null;
+      /** Format: uuid */
+      route_id?: string | null;
+      route_name?: string | null;
+      town?: string | null;
+    };
+    CustomerAddressRequest: {
+      /** @example Links Road, Nyali */
+      address: string;
+      delivery_days?: components["schemas"]["WeekdayDto"][];
+      /** @description At most one; the first address is the default when none is. */
+      is_default?: boolean;
+      /** @example Main shop */
+      label: string;
+      /**
+       * Format: uuid
+       * @description One of `GET /delivery-routes`.
+       */
+      route_id?: string | null;
+      /** @example Mombasa */
+      town?: string | null;
+    };
+    CustomerContactDto: {
+      email?: string | null;
+      is_primary: boolean;
+      name: string;
+      /** @description As typed. */
+      phone?: string | null;
+      /**
+       * @description E.164.
+       * @example +254712345678
+       */
+      phone_normalized?: string | null;
+      purpose: components["schemas"]["ContactPurposeDto"];
+    };
+    CustomerContactRequest: {
+      email?: string | null;
+      /** @description The one to call first for this purpose. */
+      is_primary?: boolean;
+      /** @example Amina Hassan */
+      name: string;
+      /**
+       * @description A Kenyan number in any common form (`0712 345 678`, `+254712345678`).
+       * @example 0712 345 678
+       */
+      phone?: string | null;
+      purpose: components["schemas"]["ContactPurposeDto"];
+    };
+    CustomerDto: {
+      addresses: components["schemas"]["CustomerAddressDto"][];
+      /** @example CUS-00118 */
+      code: string;
+      contacts: components["schemas"]["CustomerContactDto"][];
+      /** Format: date-time */
+      created_at: string;
+      customer_type: components["schemas"]["CustomerTypeDto"];
+      /**
+       * Format: uuid
+       * @description Absent for a walk-in account, which serves every branch.
+       */
+      home_branch_id?: string | null;
+      home_branch_name?: string | null;
+      /** Format: uuid */
+      id: string;
+      kra_pin?: string | null;
+      legacy_code?: string | null;
+      name: string;
+      notes?: string | null;
+      payment_terms: components["schemas"]["PaymentTermsDto"];
+      ppb_licence?: string | null;
+      price_level: components["schemas"]["PriceLevelDto"];
+      status: components["schemas"]["CustomerStatusDto"];
+      /** @description Why it is on hold or blocked. */
+      status_reason?: string | null;
+      /** @description Made up: screens should say so. */
+      synthetic: boolean;
+      /** Format: date-time */
+      updated_at: string;
+      /**
+       * Format: int32
+       * @description Send back as `expected_version` when editing or changing the status.
+       */
+      version: number;
+    };
+    CustomerPage: {
+      /** @description By name. */
+      items: components["schemas"]["CustomerSummaryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @description A customer as typed: for creating one, and for editing one (every field is replaced). */
+    CustomerRequest: {
+      /** @description Up to 20, in order. */
+      addresses?: components["schemas"]["CustomerAddressRequest"][];
+      /** @description You saw the `POSSIBLE_DUPLICATE` candidates and this is a different customer. */
+      confirm_not_duplicate?: boolean;
+      /** @description Up to 20, in order. */
+      contacts?: components["schemas"]["CustomerContactRequest"][];
+      customer_type: components["schemas"]["CustomerTypeDto"];
+      /**
+       * Format: int32
+       * @description Only on an edit: the `version` you last read.
+       */
+      expected_version?: number | null;
+      /**
+       * Format: uuid
+       * @description Required except for `walk_in`. Creating or moving a customer needs
+       *     `customers.manage` at this branch.
+       */
+      home_branch_id?: string | null;
+      /**
+       * @description A letter, 9 digits, a letter.
+       * @example P051234567X
+       */
+      kra_pin?: string | null;
+      /** @description The customer's code in the previous system. */
+      legacy_code?: string | null;
+      /** @example Coast Care Pharmacy */
+      name: string;
+      notes?: string | null;
+      payment_terms: components["schemas"]["PaymentTermsDto"];
+      ppb_licence?: string | null;
+      price_level: components["schemas"]["PriceLevelDto"];
+    };
+    /**
+     * @description `on_hold`: new orders are saved as drafts but not confirmed. `blocked`: no new orders.
+     * @enum {string}
+     */
+    CustomerStatusDto: "active" | "on_hold" | "blocked";
+    /** @description Holds, releases, blocks or unblocks a customer. */
+    CustomerStatusRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /**
+       * @description Why (1-500 characters).
+       * @example Overdue KES 12,400.00 not cleared by Friday
+       */
+      reason: string;
+      status: components["schemas"]["CustomerStatusDto"];
+    };
+    /** @description One row of the customer list. Credit and last order arrive with later phases. */
+    CustomerSummaryDto: {
+      code: string;
+      /** Format: int64 */
+      contacts_count: number;
+      customer_type: components["schemas"]["CustomerTypeDto"];
+      /** Format: uuid */
+      home_branch_id?: string | null;
+      home_branch_name?: string | null;
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: date-time
+       * @description Always null until sales orders exist.
+       */
+      last_order_at?: string | null;
+      name: string;
+      payment_terms: components["schemas"]["PaymentTermsDto"];
+      price_level: components["schemas"]["PriceLevelDto"];
+      /** @description The primary orders contact's number, else the first contact's. */
+      primary_phone?: string | null;
+      route_code?: string | null;
+      route_name?: string | null;
+      status: components["schemas"]["CustomerStatusDto"];
+      status_reason?: string | null;
+      synthetic: boolean;
+      /** @description From the default delivery address. */
+      town?: string | null;
+    };
+    /**
+     * @description `walk_in` is the counter's cash account: it has no home branch.
+     * @enum {string}
+     */
+    CustomerTypeDto: "pharmacy" | "clinic" | "hospital" | "walk_in";
+    DeliveryRouteDto: {
+      active: boolean;
+      /** Format: uuid */
+      branch_id: string;
+      /** @example M2 */
+      code: string;
+      /** Format: uuid */
+      id: string;
+      /** @example Nyali */
+      name: string;
+    };
+    DeliveryRouteList: {
+      /** @description By code. */
+      items: components["schemas"]["DeliveryRouteDto"][];
+    };
     DependencyCheckDto: {
       detail: string;
       name: string;
@@ -2377,6 +2700,34 @@ export interface components {
        */
       linked: number;
     };
+    /**
+     * @description Another customer that may be the same business. Also the shape of each entry in a
+     *     `POSSIBLE_DUPLICATE` error's `details.candidates`.
+     */
+    DuplicateCandidateDto: {
+      code: string;
+      home_branch_name?: string | null;
+      /** Format: uuid */
+      id: string;
+      name: string;
+      reasons: components["schemas"]["DuplicateReasonDto"][];
+      status: components["schemas"]["CustomerStatusDto"];
+    };
+    DuplicateCandidates: {
+      items: components["schemas"]["DuplicateCandidateDto"][];
+    };
+    /** @description What a customer being typed is compared on. */
+    DuplicateCheckRequest: {
+      /**
+       * Format: uuid
+       * @description The customer being edited, never its own duplicate.
+       */
+      customer_id?: string | null;
+      kra_pin?: string | null;
+      name?: string | null;
+      /** @description Contact numbers in any common form; ones that are not yet valid are skipped. */
+      phones?: string[];
+    };
     DuplicateFlagDto: {
       /**
        * Format: uuid
@@ -2421,6 +2772,11 @@ export interface components {
       /** Format: int32 */
       version: number;
     };
+    /**
+     * @description Why another customer may be the same business.
+     * @enum {string}
+     */
+    DuplicateReasonDto: "same_name" | "same_phone" | "same_kra_pin";
     ErrorBody: {
       /** @description Stable machine-readable code, e.g. `NOT_FOUND`, `VERSION_CONFLICT`. */
       code: string;
@@ -3189,6 +3545,11 @@ export interface components {
       /** @description Dosage-form wordings with no approved mapping, most rows first: what to map next. */
       unmapped_forms: components["schemas"]["UnmappedFormDto"][];
     };
+    /**
+     * @description How long the customer has to pay: cash, or 7, 14, 30 or 60 days.
+     * @enum {string}
+     */
+    PaymentTermsDto: "cash" | "days7" | "days14" | "days30" | "days60";
     PickRequest: {
       /** Format: uuid */
       batch_id: string;
@@ -5796,6 +6157,8 @@ export interface components {
     };
     /** @enum {string} */
     UserStatusDto: "invited" | "active" | "disabled";
+    /** @enum {string} */
+    WeekdayDto: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
     /**
      * @description The wholesale price of a SKU's default unit (its smallest priced sale unit), with its
      *     margin on weighted-average cost for cost readers (BD-43).
@@ -6814,6 +7177,362 @@ export interface operations {
       };
       /** @description A comment is required */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_customers: {
+    parameters: {
+      query?: {
+        /**
+         * @description Typed text: a word of the code or name starts with it (`coast`, `00118`), or, with 4
+         *     digits or more, a contact's phone number holds them (`0712 345`).
+         */
+        q?: string;
+        /** @description Home branch. */
+        branch_id?: string;
+        customer_type?: components["schemas"]["CustomerTypeDto"];
+        /** @description Customers with an address on this route. */
+        route_id?: string;
+        status?: components["schemas"]["CustomerStatusDto"];
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_cursor` from the previous page. */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_customer: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CustomerRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description POSSIBLE_DUPLICATE, DUPLICATE_CODE (legacy code) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED, naming each field */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  find_customer_duplicates: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DuplicateCheckRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DuplicateCandidates"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_customer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_customer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CustomerRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, POSSIBLE_DUPLICATE or DUPLICATE_CODE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_customer_history: {
+    parameters: {
+      query?: {
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuditEventPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  set_customer_status: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CustomerStatusRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `status` unchanged or `reason` missing */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_delivery_routes: {
+    parameters: {
+      query?: {
+        branch_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeliveryRouteList"];
+        };
+      };
+      403: {
         headers: {
           [name: string]: unknown;
         };

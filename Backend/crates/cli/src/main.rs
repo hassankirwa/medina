@@ -3,6 +3,7 @@
 
 #[cfg(test)]
 mod branch_pricing_tests;
+mod customers_seed;
 mod demo;
 mod prototype;
 mod seed;

@@ -1595,6 +1595,570 @@
         ]
       }
     },
+    "/api/v1/customers": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Customers by name. Requires `customers.read` at one branch at least: it reads every\ncustomer of the organization.",
+        "operationId": "list_customers",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Typed text: a word of the code or name starts with it (`coast`, `00118`), or, with 4\ndigits or more, a contact's phone number holds them (`0712 345`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "Home branch.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CustomerTypeDto"
+            }
+          },
+          {
+            "name": "route_id",
+            "in": "query",
+            "description": "Customers with an address on this route.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CustomerStatusDto"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_cursor` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Adds a customer, numbered CUS-00001 on. Requires `customers.manage` at the home branch\n(any branch for a walk-in account) and an `Idempotency-Key`. A customer sharing a phone,\nthe KRA PIN or the name with another is refused with `POSSIBLE_DUPLICATE` (409, the\ncandidates in `details.candidates`) until sent again with `confirm_not_duplicate: true`.",
+        "operationId": "create_customer",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "POSSIBLE_DUPLICATE, DUPLICATE_CODE (legacy code) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED, naming each field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/duplicates": {
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Customers that may be the same business as the one being typed: same name (legal words\nsuch as \"Ltd\" ignored), same contact phone or same KRA PIN. Up to 10. Requires\n`customers.read`.",
+        "operationId": "find_customer_duplicates",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateCandidates"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "One customer with its contacts and delivery addresses. Requires `customers.read`.",
+        "operationId": "get_customer",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Edits a customer: every field, contact and address is replaced by the request's. Requires\n`customers.manage` at the home branch (and at the new one when it changes) and\n`expected_version`. Possible duplicates are refused as on create.",
+        "operationId": "update_customer",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, POSSIBLE_DUPLICATE or DUPLICATE_CODE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/history": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "What happened to a customer, newest first (its audit events). Requires `customers.read`.",
+        "operationId": "list_customer_history",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditEventPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/status": {
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Puts a customer on hold or releases them (`customers.hold` at the home branch), or blocks\nor unblocks them (`customers.block`), with a reason.",
+        "operationId": "set_customer_status",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `status` unchanged or `reason` missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/delivery-routes": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Delivery routes, by code; with `branch_id`, only that branch's. Requires `customers.read`.",
+        "operationId": "list_delivery_routes",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRouteList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/goods-receipts": {
       "get": {
         "tags": [
@@ -9462,6 +10026,16 @@
         },
         "additionalProperties": false
       },
+      "ContactPurposeDto": {
+        "type": "string",
+        "description": "What a contact is called about; each purpose has at most one primary contact.",
+        "enum": [
+          "orders",
+          "accounts",
+          "deliveries",
+          "owner"
+        ]
+      },
       "ContentsDto": {
         "type": "object",
         "description": "An amount of mass or volume, e.g. 60 ml in a bottle. Information only.",
@@ -9721,6 +10295,590 @@
           }
         }
       },
+      "CustomerAddressDto": {
+        "type": "object",
+        "required": [
+          "label",
+          "address",
+          "delivery_days",
+          "is_default"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "delivery_days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WeekdayDto"
+            }
+          },
+          "is_default": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "route_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "M2"
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "route_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "town": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CustomerAddressRequest": {
+        "type": "object",
+        "required": [
+          "label",
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "example": "Links Road, Nyali"
+          },
+          "delivery_days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WeekdayDto"
+            }
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "At most one; the first address is the default when none is."
+          },
+          "label": {
+            "type": "string",
+            "example": "Main shop"
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "One of `GET /delivery-routes`."
+          },
+          "town": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Mombasa"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerContactDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "purpose",
+          "is_primary"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_primary": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As typed."
+          },
+          "phone_normalized": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "E.164.",
+            "example": "+254712345678"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/ContactPurposeDto"
+          }
+        }
+      },
+      "CustomerContactRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "purpose"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_primary": {
+            "type": "boolean",
+            "description": "The one to call first for this purpose."
+          },
+          "name": {
+            "type": "string",
+            "example": "Amina Hassan"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A Kenyan number in any common form (`0712 345 678`, `+254712345678`).",
+            "example": "0712 345 678"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/ContactPurposeDto"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "customer_type",
+          "price_level",
+          "payment_terms",
+          "status",
+          "synthetic",
+          "contacts",
+          "addresses",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "addresses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerAddressDto"
+            }
+          },
+          "code": {
+            "type": "string",
+            "example": "CUS-00118"
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerContactDto"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "customer_type": {
+            "$ref": "#/components/schemas/CustomerTypeDto"
+          },
+          "home_branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Absent for a walk-in account, which serves every branch."
+          },
+          "home_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kra_pin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "legacy_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_terms": {
+            "$ref": "#/components/schemas/PaymentTermsDto"
+          },
+          "ppb_licence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price_level": {
+            "$ref": "#/components/schemas/PriceLevelDto"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatusDto"
+          },
+          "status_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it is on hold or blocked."
+          },
+          "synthetic": {
+            "type": "boolean",
+            "description": "Made up: screens should say so."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send back as `expected_version` when editing or changing the status."
+          }
+        }
+      },
+      "CustomerPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerSummaryDto"
+            },
+            "description": "By name."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CustomerRequest": {
+        "type": "object",
+        "description": "A customer as typed: for creating one, and for editing one (every field is replaced).",
+        "required": [
+          "name",
+          "customer_type",
+          "price_level",
+          "payment_terms"
+        ],
+        "properties": {
+          "addresses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerAddressRequest"
+            },
+            "description": "Up to 20, in order."
+          },
+          "confirm_not_duplicate": {
+            "type": "boolean",
+            "description": "You saw the `POSSIBLE_DUPLICATE` candidates and this is a different customer."
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerContactRequest"
+            },
+            "description": "Up to 20, in order."
+          },
+          "customer_type": {
+            "$ref": "#/components/schemas/CustomerTypeDto"
+          },
+          "expected_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Only on an edit: the `version` you last read."
+          },
+          "home_branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required except for `walk_in`. Creating or moving a customer needs\n`customers.manage` at this branch."
+          },
+          "kra_pin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A letter, 9 digits, a letter.",
+            "example": "P051234567X"
+          },
+          "legacy_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The customer's code in the previous system."
+          },
+          "name": {
+            "type": "string",
+            "example": "Coast Care Pharmacy"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_terms": {
+            "$ref": "#/components/schemas/PaymentTermsDto"
+          },
+          "ppb_licence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price_level": {
+            "$ref": "#/components/schemas/PriceLevelDto"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerStatusDto": {
+        "type": "string",
+        "description": "`on_hold`: new orders are saved as drafts but not confirmed. `blocked`: no new orders.",
+        "enum": [
+          "active",
+          "on_hold",
+          "blocked"
+        ]
+      },
+      "CustomerStatusRequest": {
+        "type": "object",
+        "description": "Holds, releases, blocks or unblocks a customer.",
+        "required": [
+          "expected_version",
+          "status",
+          "reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why (1-500 characters).",
+            "example": "Overdue KES 12,400.00 not cleared by Friday"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatusDto"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerSummaryDto": {
+        "type": "object",
+        "description": "One row of the customer list. Credit and last order arrive with later phases.",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "customer_type",
+          "price_level",
+          "payment_terms",
+          "status",
+          "contacts_count",
+          "synthetic"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "contacts_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "customer_type": {
+            "$ref": "#/components/schemas/CustomerTypeDto"
+          },
+          "home_branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "home_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_order_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Always null until sales orders exist."
+          },
+          "name": {
+            "type": "string"
+          },
+          "payment_terms": {
+            "$ref": "#/components/schemas/PaymentTermsDto"
+          },
+          "price_level": {
+            "$ref": "#/components/schemas/PriceLevelDto"
+          },
+          "primary_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The primary orders contact's number, else the first contact's."
+          },
+          "route_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatusDto"
+          },
+          "status_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "synthetic": {
+            "type": "boolean"
+          },
+          "town": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the default delivery address."
+          }
+        }
+      },
+      "CustomerTypeDto": {
+        "type": "string",
+        "description": "`walk_in` is the counter's cash account: it has no home branch.",
+        "enum": [
+          "pharmacy",
+          "clinic",
+          "hospital",
+          "walk_in"
+        ]
+      },
+      "DeliveryRouteDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "branch_id",
+          "code",
+          "name",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "example": "M2"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Nyali"
+          }
+        }
+      },
+      "DeliveryRouteList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRouteDto"
+            },
+            "description": "By code."
+          }
+        }
+      },
       "DependencyCheckDto": {
         "type": "object",
         "required": [
@@ -9875,6 +11033,92 @@
           }
         }
       },
+      "DuplicateCandidateDto": {
+        "type": "object",
+        "description": "Another customer that may be the same business. Also the shape of each entry in a\n`POSSIBLE_DUPLICATE` error's `details.candidates`.",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "status",
+          "reasons"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "home_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateReasonDto"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatusDto"
+          }
+        }
+      },
+      "DuplicateCandidates": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateCandidateDto"
+            }
+          }
+        }
+      },
+      "DuplicateCheckRequest": {
+        "type": "object",
+        "description": "What a customer being typed is compared on.",
+        "properties": {
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The customer being edited, never its own duplicate."
+          },
+          "kra_pin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phones": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Contact numbers in any common form; ones that are not yet valid are skipped."
+          }
+        },
+        "additionalProperties": false
+      },
       "DuplicateFlagDto": {
         "type": "object",
         "required": [
@@ -9959,6 +11203,15 @@
             "format": "int32"
           }
         }
+      },
+      "DuplicateReasonDto": {
+        "type": "string",
+        "description": "Why another customer may be the same business.",
+        "enum": [
+          "same_name",
+          "same_phone",
+          "same_kra_pin"
+        ]
       },
       "ErrorBody": {
         "type": "object",
@@ -11847,6 +13100,17 @@
             "description": "Dosage-form wordings with no approved mapping, most rows first: what to map next."
           }
         }
+      },
+      "PaymentTermsDto": {
+        "type": "string",
+        "description": "How long the customer has to pay: cash, or 7, 14, 30 or 60 days.",
+        "enum": [
+          "cash",
+          "days7",
+          "days14",
+          "days30",
+          "days60"
+        ]
       },
       "PickRequest": {
         "type": "object",
@@ -18263,6 +19527,18 @@
           "disabled"
         ]
       },
+      "WeekdayDto": {
+        "type": "string",
+        "enum": [
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri",
+          "sat",
+          "sun"
+        ]
+      },
       "WholesalePriceDto": {
         "type": "object",
         "description": "The wholesale price of a SKU's default unit (its smallest priced sale unit), with its\nmargin on weighted-average cost for cost readers (BD-43).",
@@ -18373,6 +19649,10 @@
     {
       "name": "transfers",
       "description": "Stock transfers from the main warehouse to a branch (ADR 0014): requested by the branch, approved by a second person at the main warehouse, dispatched from picked batches into transit at a transfer price (organization average cost plus the transfer markup), received with short and damaged quantities, short quantities settled as found or lost; each branch keeps its own moving-average cost"
+    },
+    {
+      "name": "customers",
+      "description": "Customers (sales module, slice 1): pharmacies, clinics, hospitals and the walk-in account, with contacts by purpose and delivery addresses on a branch's routes. Every member who reads customers at any branch reads them all; editing needs customers.manage at the home branch. A possible duplicate (same name, phone or KRA PIN) is refused until confirmed. Status on hold or blocked, with a reason"
     },
     {
       "name": "pricing",

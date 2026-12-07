@@ -117,6 +117,11 @@ impl ApiError {
                 Self::new(S::FORBIDDEN, "SELF_APPROVAL", e.to_string(), ctx)
             }
             AppError::Precondition { code, message } => Self::new(S::CONFLICT, code, message, ctx),
+            AppError::NeedsConfirmation {
+                code,
+                message,
+                details,
+            } => Self::new(S::CONFLICT, code, message, ctx).with_details(details),
             AppError::Internal(detail) => {
                 tracing::error!(%detail, request_id = ?ctx.request_id, "internal error");
                 Self::new(

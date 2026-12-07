@@ -199,3 +199,19 @@ typed_id!(
     /// One change of a branch's own average cost of a SKU.
     BranchCostChangeId
 );
+typed_id!(
+    /// A customer: a pharmacy, clinic, hospital or the counter's walk-in account.
+    CustomerId
+);
+typed_id!(
+    /// A person to call at a customer.
+    CustomerContactId
+);
+typed_id!(
+    /// A place a customer's orders are delivered to.
+    CustomerAddressId
+);
+typed_id!(
+    /// A delivery route of a branch (M2 Nyali), served on set days.
+    DeliveryRouteId
+);

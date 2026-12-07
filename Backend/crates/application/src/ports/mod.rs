@@ -2,6 +2,7 @@
 
 pub mod catalogue;
 pub mod costing;
+pub mod customers;
 pub mod decimal_text;
 pub mod identity;
 pub mod imports;

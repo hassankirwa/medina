@@ -739,3 +739,59 @@ Written only while the change is a draft; while it is submitted, only the approv
 | approved_by, approved_at | | |
 
 Reads: prices need `pricing.manage`, `pricing.approve` or `pricing.quote` (at the branch asked for). Cost, markup, margin, minimum, flags and value at cost need `pricing.manage` or `pricing.approve` (BD-43); elsewhere those fields are null. The products list shows the wholesale price of each SKU's default unit (its smallest priced sale unit); the overview gives stock value at weighted-average cost (every bucket) over the stock-read branches, and the value of expired, 1-30 and 31-90 day batches over batch-read branches; batch rows give `value_at_cost`.
+
+## Customers (sales module slice 1, plan `sales-customers`, 2026-12-07)
+Migration `20261211000001_customers.sql`: `delivery_routes`, enums `customer_type` (`pharmacy`, `clinic`, `hospital`, `walk_in`), `customer_payment_terms` (`cash`, `days7`, `days14`, `days30`, `days60`), `customer_status` (`active`, `on_hold`, `blocked`), `contact_purpose` (`orders`, `accounts`, `deliveries`, `owner`), `customer_numbers`, `customers`, `customer_contacts`, `customer_addresses`; permissions `customers.hold` (branch) and `customers.block` (organization); `customers.manage` also to telesales agents and sales clerks. Written by `postgres/customers.rs`; audit events `customer.created`, `customer.updated` (before and after, contacts and addresses included), `customer.held`, `customer.released`, `customer.blocked`, `customer.unblocked` (the reason as the reason; object `customer`); idempotency scope `customers.create`.
+
+### delivery_routes
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, branch_id | uuid | The branch whose vehicles run it |
+| code | text | `A-Z0-9-`, up to 10 (`M2`); unique in the organization |
+| name | text | `Nyali` |
+| active | boolean | |
+
+Kept by the dev seed (`customers_seed.rs`) until system settings manage routes. Never deleted.
+
+### customers
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| number | integer | Per organization, from `customer_numbers`; never changes |
+| code | text | Generated: `CUS-00001` |
+| name | text | 1-200 |
+| search_name | text | Generated: `catalogue_search_text(name)` |
+| name_key | text | The name with legal words (Ltd, Limited, Co…) and punctuation dropped, lower case: what possible duplicates are compared on (exactly, nothing fuzzy) |
+| customer_type | `customer_type` | |
+| kra_pin | text | A letter, 9 digits, a letter |
+| ppb_licence | text | As on the licence |
+| home_branch_id | uuid | Required except for `walk_in` (`customers_home_branch`); editing needs `customers.manage` here |
+| price_level | `price_level` | Wholesale or retail list prices |
+| payment_terms | `customer_payment_terms` | |
+| status, status_reason | | The reason is set exactly while not `active` (`customers_status_reason`) |
+| notes | text | |
+| legacy_code | text | The previous system's code, unique when set; for re-import |
+| synthetic | boolean | Made up for development; never changes |
+| version, created_*, updated_* | | |
+
+Never deleted; number, creator and `synthetic` never change (`guard_customer`). Credit fields arrive with phase 2.
+
+### customer_contacts
+| Column | Type | Meaning |
+| --- | --- | --- |
+| customer_id, position | | In order, 1-20; replaced as a set on edit |
+| name, purpose, email | | |
+| phone | text | As typed |
+| phone_normalized | text | E.164 (`+2547XXXXXXXX`), set with `phone`; duplicate checks and phone search use it |
+| is_primary | boolean | At most one per purpose (`customer_contacts_one_primary`) |
+
+### customer_addresses
+| Column | Type | Meaning |
+| --- | --- | --- |
+| customer_id, position | | In order, 1-20; replaced as a set on edit |
+| label, address, town | text | |
+| route_id | uuid | A delivery route of the organization |
+| delivery_days | text[] | `mon`…`sun`, in week order |
+| is_default | boolean | Exactly one when there are addresses (`customer_addresses_one_default`; the first when none is chosen) |
+
+Possible duplicates (`POST /customers/duplicates`, and `POSSIBLE_DUPLICATE` on create and edit until `confirm_not_duplicate`): another customer with the same `name_key`, a contact with the same `phone_normalized`, or the same `kra_pin`.

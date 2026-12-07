@@ -3,6 +3,7 @@
 mod audit;
 mod catalogue;
 mod costing;
+mod customers;
 mod identity;
 mod imports;
 mod inventory;

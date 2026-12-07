@@ -54,6 +54,11 @@ impl Principal {
         Ok(self.access.require_at(permission, branch)?)
     }
 
+    /// At one granted branch at least; see [`Access::require_somewhere`].
+    pub fn require_somewhere(&self, permission: Permission) -> AppResult<()> {
+        Ok(self.access.require_somewhere(permission)?)
+    }
+
     /// A principal with the given access, for use-case unit tests.
     #[cfg(test)]
     pub(crate) fn for_tests(access: Access) -> Self {

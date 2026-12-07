@@ -5,6 +5,7 @@ pub mod audit;
 pub mod catalogue;
 pub mod context;
 pub mod costing;
+pub mod customers;
 pub mod error;
 pub mod health;
 pub mod identity;

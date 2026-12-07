@@ -1,0 +1,7 @@
+Product / SKU,generic_name (INN),strength_value,strength_unit,dosage_form,who_atc_code
+Testamol 500 mg tablet (dev),Paracetamol,500,mg,tablet,N02BE01
+Testamol 120 mg/5 ml syrup (dev),Paracetamol,120,mg/5ml,syrup,N02BE01
+Synthoxil 250 mg capsule (dev),Amoxicillin,250,mg,capsule,J01CA04
+Synthoxil 500 mg caps (dev),Amoxicillin,500,mg,caps,J01CA04
+Ibutest 400 mg tab (dev),Ibuprofen,400,mg,tab,M01AE01
+Artesynth 20/120 mg tablet (dev),Artemether + Lumefantrine,20/120,mg,tablet,P01BF01

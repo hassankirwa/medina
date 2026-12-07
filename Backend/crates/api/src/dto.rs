@@ -6,6 +6,7 @@ pub mod customer_import;
 pub mod customers;
 pub mod imports;
 pub mod inventory;
+pub mod price_agreements;
 pub mod prices;
 pub mod pricing;
 pub mod procurement;

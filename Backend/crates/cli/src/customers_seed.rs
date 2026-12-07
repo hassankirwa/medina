@@ -1,22 +1,31 @@
 //! Synthetic customers and delivery routes for development (plan `sales-customers`). Names
 //! follow the sales design's sample data, marked "(dev)"; phone numbers are made up and
 //! every customer is `synthetic`. Credit limits are requested by finance and approved by the
-//! director, balances recorded by finance (phase 2). Runs again without adding anything.
+//! director, balances recorded by finance (phase 2). Coast Care has a price agreement at
+//! Mombasa (phase 3). Runs again without adding anything.
 
 use anyhow::Context;
+use medina_application::catalogue::search;
 use medina_application::context::Page;
 use medina_application::credit::{self, BalanceInput};
 use medina_application::customers::{self, AddressInput, ContactInput, CustomerInput};
 use medina_application::identity::Principal;
+use medina_application::ports::costing::CostStore;
 use medina_application::ports::credit::{LimitDecision, LimitRequestStatus};
 use medina_application::ports::customers::Customer;
 use medina_application::ports::customers::CustomerStore;
-use medina_application::ports::pricing::PriceStore;
+use medina_application::ports::pricing::{AgreementFilter, PriceStore};
 use medina_application::ports::store::{IdentityStore, Organization, OrganizationStore};
+use medina_application::price_agreements::{
+    self, AgreementInput, AgreementLineInput, AmendmentInput,
+};
+use medina_application::pricing::{self, PriceChangeView};
 use medina_domain::pricing::PriceLevel;
 use medina_domain::sales::customers::{
     ContactPurpose, CustomerStatus, CustomerType, PaymentTerms, Weekday,
 };
+use medina_domain::settings::ProposalAction;
+use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{BranchId, DeliveryRouteId};
 use medina_infrastructure::postgres::PgDirectory;
 
@@ -250,6 +259,7 @@ pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> 
     let finance = act_as(store, org, &members, FINANCE).await?;
     let director = act_as(store, org, &members, DIRECTOR).await?;
     seed_credit(store, org, &finance, &director, &seeded).await?;
+    seed_agreement(store, org, &finance, &director, &seeded, branch("BR-A")?).await?;
     println!(
         "customers: {} synthetic, routes {}",
         CUSTOMERS.len(),
@@ -367,4 +377,156 @@ async fn seed_credit(
         CREDIT.len()
     );
     Ok(())
+}
+
+/// Coast Care's agreement at Mombasa (like the design's AG-0003): a Synthamox strip price
+/// drafted by finance and approved by the director, then an amendment taking it under the
+/// branch minimum, submitted and waiting. Synthamox sells by the strip only, so the
+/// amendment re-prices that strip. From today to 31 March 2027 (or 120 days on, past
+/// February 2027), since an agreement never starts in the past.
+async fn seed_agreement(
+    store: &PgDirectory,
+    org: &Organization,
+    finance: &Principal,
+    director: &Principal,
+    seeded: &[(&str, Customer)],
+    mombasa: BranchId,
+) -> anyhow::Result<()> {
+    let customer = seeded
+        .iter()
+        .find(|(k, _)| *k == "coast-care")
+        .map(|(_, c)| c.id)
+        .context("customer coast-care missing")?;
+    let existing = store
+        .list_agreements(
+            org.id,
+            &AgreementFilter {
+                customer: Some(customer),
+                branch: Some(mombasa),
+            },
+        )
+        .await?;
+    if !existing.is_empty() {
+        println!("agreements: Coast Care at Mombasa exists");
+        return Ok(());
+    }
+    let found = search::search_products(store, finance, Some("Synthamox"), None).await?;
+    let sku = found
+        .items
+        .first()
+        .and_then(|p| p.skus.first())
+        .map(|s| s.id)
+        .context("Synthamox missing")?;
+    let unit = store
+        .sale_units(org.id, sku)
+        .await?
+        .into_iter()
+        .next()
+        .context("Synthamox has no sale unit")?;
+    let average = store
+        .sku_cost(org.id, sku)
+        .await?
+        .and_then(|c| c.average_cost)
+        .context("Synthamox is not costed")?;
+    // The unit's company cost: three times it is well above the branch minimum (cost x 1.02
+    // x 1.10), the cost itself under it.
+    let unit_cost = (average * Decimal::from(unit.base_quantity)).round_dp(0);
+    let today = store.latest_local_date(org.id).await?;
+    let march = time::Date::from_calendar_date(2027, time::Month::March, 31)?;
+    let valid_to = if today + time::Duration::days(30) <= march {
+        march
+    } else {
+        today + time::Duration::days(120)
+    };
+    let key = |step: &str| prefixed_key("dev-seed", &format!("agreement.coast-care.{step}"));
+    let first = price_agreements::create_agreement(
+        store,
+        finance,
+        None,
+        key("create"),
+        &AgreementInput {
+            customer,
+            branch: mombasa,
+            valid_from: today.to_string(),
+            valid_to: valid_to.to_string(),
+            reason: Some("Quarterly volume agreement (dev)".into()),
+            lines: vec![AgreementLineInput {
+                sku,
+                unit_code: unit.unit_code.clone(),
+                price: (unit_cost * Decimal::from(3)).to_string(),
+            }],
+        },
+    )
+    .await
+    .context("agreement")?;
+    let first = step(
+        store,
+        finance,
+        &first,
+        key("submit"),
+        ProposalAction::Submit,
+    )
+    .await?;
+    step(
+        store,
+        director,
+        &first,
+        key("approve"),
+        ProposalAction::Approve,
+    )
+    .await?;
+    let amendment = price_agreements::amend_agreement(
+        store,
+        finance,
+        None,
+        key("amend"),
+        first.change.agreement.as_ref().context("an agreement")?.id,
+        &AmendmentInput {
+            effective_from: today.to_string(),
+            reason: Some("Matching a competitor's strip price (dev)".into()),
+            lines: vec![AgreementLineInput {
+                sku,
+                unit_code: unit.unit_code,
+                price: unit_cost.to_string(),
+            }],
+        },
+    )
+    .await
+    .context("agreement amendment")?;
+    step(
+        store,
+        finance,
+        &amendment,
+        key("amend.submit"),
+        ProposalAction::Submit,
+    )
+    .await?;
+    println!(
+        "agreements: Coast Care at Mombasa until {valid_to}, an amendment under the minimum waiting"
+    );
+    Ok(())
+}
+
+/// Takes one step; an approval the minimum blocks is overridden with a reason.
+async fn step(
+    store: &PgDirectory,
+    who: &Principal,
+    v: &PriceChangeView,
+    idempotency: medina_application::context::IdempotencyKey,
+    action: ProposalAction,
+) -> anyhow::Result<PriceChangeView> {
+    let override_below = action == ProposalAction::Approve && v.needs_override == Some(true);
+    pricing::step_change(
+        store,
+        who,
+        None,
+        idempotency,
+        v.change.id,
+        v.change.version,
+        action,
+        override_below.then_some("Agreed volume justifies the price (dev)"),
+        override_below,
+    )
+    .await
+    .with_context(|| format!("agreement {action:?}"))
 }

@@ -30,7 +30,9 @@ use medina_domain::pricing::{
 };
 use medina_domain::settings::{PricingSettings, ProposalAction, comment, optional_comment};
 use medina_domain::shared::amount::Decimal;
-use medina_domain::shared::ids::{BranchId, OrganizationId, PriceChangeId, SkuId, SkuPriceId};
+use medina_domain::shared::ids::{
+    BranchId, OrganizationId, PriceChangeId, PriceListId, SkuId, SkuPriceId,
+};
 use time::Date;
 
 use crate::context::IdempotencyKey;
@@ -71,7 +73,7 @@ fn require_cost(principal: &Principal) -> AppResult<()> {
 }
 
 /// Prices at `branch` (its timezone) or organization-wide.
-async fn require_prices<S: OrganizationStore>(
+pub(crate) async fn require_prices<S: OrganizationStore>(
     store: &S,
     principal: &Principal,
     branch: Option<BranchId>,
@@ -95,7 +97,7 @@ async fn require_prices<S: OrganizationStore>(
 
 /// A site of the organization by id, for pricing: branch names are not restricted, so finance
 /// can price any branch. `None` (the organization list) stays `None`.
-async fn pricing_branch<S: OrganizationStore>(
+pub(crate) async fn pricing_branch<S: OrganizationStore>(
     store: &S,
     principal: &Principal,
     branch: Option<BranchId>,
@@ -112,7 +114,7 @@ async fn pricing_branch<S: OrganizationStore>(
 
 /// Who sells at prices read at `branch`: a branch sells on its own cost; the main warehouse,
 /// and the organization list itself, on the company's.
-fn seller_at(branch: Option<&Branch>) -> Seller {
+pub(crate) fn seller_at(branch: Option<&Branch>) -> Seller {
     match branch {
         Some(b) if b.kind == BranchKind::Branch => Seller::Branch,
         _ => Seller::Organization,
@@ -121,7 +123,7 @@ fn seller_at(branch: Option<&Branch>) -> Seller {
 
 /// `price` of `base_quantity` base units checked by `seller`'s costs: `average` is the
 /// company's cost per base unit, `own` the branch's own (ADR 0014), where it keeps one.
-fn priced(
+pub(crate) fn priced(
     price: Decimal,
     average: Option<Decimal>,
     own: Option<Decimal>,
@@ -161,7 +163,7 @@ pub(crate) fn own_of(
         .map(|c| c.average_cost)
 }
 
-fn page_limit(limit: Option<u32>) -> AppResult<u32> {
+pub(crate) fn page_limit(limit: Option<u32>) -> AppResult<u32> {
     let limit = limit.unwrap_or(50);
     if (1..=200).contains(&limit) {
         Ok(limit)
@@ -170,7 +172,7 @@ fn page_limit(limit: Option<u32>) -> AppResult<u32> {
     }
 }
 
-async fn priced_sku<S: PriceStore>(
+pub(crate) async fn priced_sku<S: PriceStore>(
     store: &S,
     principal: &Principal,
     sku: SkuId,
@@ -211,7 +213,7 @@ pub struct SkuPrices {
 }
 
 /// The settings in force, or `None` before any approval (reads never refuse for that).
-async fn settings_if_any<S: SettingsStore>(
+pub(crate) async fn settings_if_any<S: SettingsStore>(
     store: &S,
     principal: &Principal,
 ) -> AppResult<Option<(SettingProposal, PricingSettings)>> {
@@ -666,7 +668,11 @@ pub struct LineView {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PriceChangeView {
     pub change: PriceChange,
-    /// The branch whose own list it changes; `None` for the organization list.
+    /// Whose costs the figures are on: the branch's, or the company's for the organization
+    /// list and an agreement at the main warehouse.
+    pub seller: Seller,
+    /// The branch whose own list it changes, or the site of the agreement it prices; `None`
+    /// for the organization list.
     pub branch: Option<Branch>,
     /// The one SKU of a request made from its page; `None` for an imported, multi-product
     /// request (each line names its SKU).
@@ -693,10 +699,19 @@ where
     S: PriceStore + CostStore + SettingsStore + OrganizationStore + TransferStore,
 {
     let org = principal.organization_id();
-    let branch = pricing_branch(store, principal, change.branch_id).await?;
+    // The site selling at these prices: a branch's own list, or an agreement's site.
+    let site = change
+        .branch_id
+        .or(change.agreement.as_ref().map(|a| a.branch_id));
+    let branch = pricing_branch(store, principal, site).await?;
     let seller = seller_at(branch.as_ref());
     let settings = settings_if_any(store, principal).await?;
-    let today = store.local_date(org, change.branch_id).await?;
+    let today = store.local_date(org, site).await?;
+    // An agreement's lines are compared with the agreement's own prices today.
+    let agreed = match &change.agreement {
+        Some(a) => store.agreement_prices(org, a.id, today).await?,
+        None => Vec::new(),
+    };
     let s = settings.as_ref().map(|s| &s.1);
     // Each SKU the request prices, read once: its name, cost and prices in force today.
     let mut ids: BTreeSet<SkuId> = change.lines.iter().map(|l| l.sku_id).collect();
@@ -705,18 +720,26 @@ where
     for id in ids {
         let sku = priced_sku(store, principal, id).await?;
         let cost = store.sku_cost(org, id).await?;
-        let (current, _) = store.prices(org, id, today, change.branch_id).await?;
+        let current = if change.agreement.is_some() {
+            agreed
+                .iter()
+                .filter(|(s, _)| *s == id)
+                .map(|(_, p)| p.clone())
+                .collect()
+        } else {
+            store.prices(org, id, today, change.branch_id).await?.0
+        };
         skus.push((sku, cost, current));
     }
     let own = match seller {
         Seller::Branch => {
             let ids: Vec<SkuId> = skus.iter().map(|(s, ..)| s.id).collect();
-            let at: Vec<BranchId> = change.branch_id.into_iter().collect();
+            let at: Vec<BranchId> = site.into_iter().collect();
             own_costs(store, org, &ids, &at).await?
         }
         Seller::Organization => Vec::new(),
     };
-    let own_at = |sku: SkuId| own_of(&own, change.branch_id, sku);
+    let own_at = |sku: SkuId| own_of(&own, site, sku);
     let product_count = skus
         .iter()
         .map(|(s, ..)| s.product_id)
@@ -731,7 +754,9 @@ where
         let average = cost.as_ref().and_then(|c| c.average_cost);
         let current = current
             .iter()
-            .find(|p| p.level == l.level && p.unit_code == l.unit_code)
+            .find(|p| {
+                (change.agreement.is_some() || p.level == l.level) && p.unit_code == l.unit_code
+            })
             .cloned();
         lines.push(LineView {
             change_percent: pricing::change_percent(l.price, current.as_ref().map(|c| c.price)),
@@ -758,6 +783,7 @@ where
         .then(|| lines.iter().any(|l| l.new.needs_override()));
     Ok(PriceChangeView {
         change,
+        seller,
         branch,
         sku,
         cost,
@@ -840,14 +866,18 @@ pub struct PriceChangePatch {
     pub lines: Option<Vec<PriceLineInput>>,
 }
 
-fn push(errors: &mut Vec<FieldError>, field: impl Into<String>, message: impl Into<String>) {
+pub(crate) fn push(
+    errors: &mut Vec<FieldError>,
+    field: impl Into<String>,
+    message: impl Into<String>,
+) {
     errors.push(FieldError {
         field: field.into(),
         message: message.into(),
     });
 }
 
-fn effective_date(raw: &str, today: Date, errors: &mut Vec<FieldError>) -> Option<Date> {
+pub(crate) fn effective_date(raw: &str, today: Date, errors: &mut Vec<FieldError>) -> Option<Date> {
     let Some(date) = day(raw) else {
         push(
             errors,
@@ -938,9 +968,9 @@ fn unchanged<'a>(
 }
 
 /// A line as the unchanged check reads it: its index, SKU, level, unit and price.
-type Keyed<'a> = (usize, SkuId, PriceLevel, &'a str, Decimal);
+pub(crate) type Keyed<'a> = (usize, SkuId, PriceLevel, &'a str, Decimal);
 
-fn keyed(lines: &[NewPriceLine]) -> impl Iterator<Item = Keyed<'_>> + Clone {
+pub(crate) fn keyed(lines: &[NewPriceLine]) -> impl Iterator<Item = Keyed<'_>> + Clone {
     lines
         .iter()
         .enumerate()
@@ -956,13 +986,25 @@ fn keyed_lines(lines: &[PriceChangeLine]) -> impl Iterator<Item = Keyed<'_>> + C
 
 /// The prices in force on `day` on `branch`'s list (its own, else the organization's) for
 /// every SKU the lines name.
-async fn in_force_for<S: PriceStore>(
+pub(crate) async fn in_force_for<S: PriceStore>(
     store: &S,
     org: OrganizationId,
     skus: impl IntoIterator<Item = SkuId>,
     day: Date,
     branch: Option<BranchId>,
+    agreement: Option<(PriceListId, PriceLevel)>,
 ) -> AppResult<Vec<(SkuId, SkuPrice)>> {
+    // An agreement's prices hold whatever the level: read as the lines' level.
+    if let Some((list, level)) = agreement {
+        let skus: BTreeSet<SkuId> = skus.into_iter().collect();
+        return Ok(store
+            .agreement_prices(org, list, day)
+            .await?
+            .into_iter()
+            .filter(|(s, _)| skus.contains(s))
+            .map(|(s, p)| (s, SkuPrice { level, ..p }))
+            .collect());
+    }
     let mut out = Vec::new();
     for sku in skus.into_iter().collect::<BTreeSet<_>>() {
         let (in_force, _) = store.prices(org, sku, day, branch).await?;
@@ -973,16 +1015,19 @@ async fn in_force_for<S: PriceStore>(
 
 /// A field error per line that changes nothing (see [`unchanged`]).
 /// At a branch, a line equal to the organization price it would inherit changes nothing too.
-async fn refuse_unchanged<'a, S: PriceStore>(
+pub(crate) async fn refuse_unchanged<'a, S: PriceStore>(
     store: &S,
     org: OrganizationId,
     branch: Option<BranchId>,
+    agreement: Option<PriceListId>,
     effective_from: Date,
     lines: impl IntoIterator<Item = Keyed<'a>> + Clone,
     errors: &mut Vec<FieldError>,
 ) -> AppResult<()> {
     let skus = lines.clone().into_iter().map(|(_, s, ..)| s);
-    let in_force = in_force_for(store, org, skus, effective_from, branch).await?;
+    let level = lines.clone().into_iter().next().map(|(_, _, l, ..)| l);
+    let agreement = agreement.zip(level);
+    let in_force = in_force_for(store, org, skus, effective_from, branch, agreement).await?;
     for (i, price) in unchanged(&in_force, lines) {
         push(
             errors,
@@ -994,7 +1039,7 @@ async fn refuse_unchanged<'a, S: PriceStore>(
 }
 
 /// An approved SKU only: a draft or inactive SKU takes no prices.
-fn require_priceable(sku: &PricedSku) -> AppResult<()> {
+pub(crate) fn require_priceable(sku: &PricedSku) -> AppResult<()> {
     if sku.status == CatalogueStatus::Approved {
         Ok(())
     } else {
@@ -1032,7 +1077,16 @@ where
         .ok();
     let lines = price_lines(sku.id, &input.lines, &units, &settings, &mut errors);
     if let Some(day) = effective_from {
-        refuse_unchanged(store, org, input.branch, day, keyed(&lines), &mut errors).await?;
+        refuse_unchanged(
+            store,
+            org,
+            input.branch,
+            None,
+            day,
+            keyed(&lines),
+            &mut errors,
+        )
+        .await?;
     }
     let (Some(effective_from), Some(reason), true) = (effective_from, reason, errors.is_empty())
     else {
@@ -1044,6 +1098,7 @@ where
             &NewPriceChange {
                 sku: Some(sku.id),
                 branch: input.branch,
+                agreement: None,
                 effective_from,
                 reason,
                 lines,
@@ -1178,7 +1233,16 @@ where
         }
     }
     if let (Some(day), true) = (effective_from, errors.is_empty()) {
-        refuse_unchanged(store, org, input.branch, day, keyed(&lines), &mut errors).await?;
+        refuse_unchanged(
+            store,
+            org,
+            input.branch,
+            None,
+            day,
+            keyed(&lines),
+            &mut errors,
+        )
+        .await?;
     }
     let (Some(effective_from), Some(reason), true) = (effective_from, reason, errors.is_empty())
     else {
@@ -1190,6 +1254,7 @@ where
             &NewPriceChange {
                 sku: None,
                 branch: input.branch,
+                agreement: None,
                 effective_from,
                 reason,
                 lines,
@@ -1238,8 +1303,13 @@ where
             push(
                 &mut errors,
                 "lines",
-                "the prices of an imported request change by importing a corrected file; \
-                 withdraw this one",
+                if before.agreement.is_some() {
+                    "the prices of an agreement request are set when it is made; withdraw \
+                     this one and propose them again"
+                } else {
+                    "the prices of an imported request change by importing a corrected file; \
+                     withdraw this one"
+                },
             );
             None
         }
@@ -1249,12 +1319,30 @@ where
         let day = effective_from.unwrap_or(before.effective_from);
         match &lines {
             Some(new) => {
-                refuse_unchanged(store, org, before.branch_id, day, keyed(new), &mut errors)
-                    .await?;
+                refuse_unchanged(
+                    store,
+                    org,
+                    before.branch_id,
+                    None,
+                    day,
+                    keyed(new),
+                    &mut errors,
+                )
+                .await?;
             }
             None => {
                 let old = keyed_lines(&before.lines);
-                refuse_unchanged(store, org, before.branch_id, day, old, &mut errors).await?;
+                let agreement = before.agreement.as_ref().map(|a| a.id);
+                refuse_unchanged(
+                    store,
+                    org,
+                    before.branch_id,
+                    agreement,
+                    day,
+                    old,
+                    &mut errors,
+                )
+                .await?;
             }
         }
     }
@@ -1325,8 +1413,20 @@ where
     if matches!(action, ProposalAction::Submit | ProposalAction::Approve) {
         // Another change may have been approved since this one was drafted.
         let skus = current.lines.iter().map(|l| l.sku_id);
-        let in_force =
-            in_force_for(store, org, skus, current.effective_from, current.branch_id).await?;
+        let agreement = current
+            .agreement
+            .as_ref()
+            .zip(current.lines.first())
+            .map(|(a, l)| (a.id, l.level));
+        let in_force = in_force_for(
+            store,
+            org,
+            skus,
+            current.effective_from,
+            current.branch_id,
+            agreement,
+        )
+        .await?;
         let same = unchanged(&in_force, keyed_lines(&current.lines));
         if !same.is_empty() {
             return Err(AppError::InvalidState(format!(
@@ -1430,6 +1530,7 @@ mod tests {
             price_change_number: 1,
             approved_by: medina_domain::shared::ids::UserId::new(),
             approved_at: time::OffsetDateTime::UNIX_EPOCH,
+            agreement_number: None,
         }
     }
 

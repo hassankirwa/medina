@@ -7,8 +7,8 @@ use utoipa::{Modify, OpenApi};
 use crate::errors::ErrorBody;
 use crate::routes::{
     audit, branches, catalogue, credit, customer_imports, customers, goods_receipts, health,
-    imports, me, prices, pricing, products, purchase_orders, search, stock, suppliers, transfers,
-    users,
+    imports, me, price_agreements, prices, pricing, products, purchase_orders, search, stock,
+    suppliers, transfers, users,
 };
 
 struct BearerAuth;
@@ -56,6 +56,8 @@ impl Modify for BearerAuth {
         prices::update, prices::step, prices::branch_prices, prices::price_list,
         prices::export_price_list, prices::price_import_template,
         prices::check_price_import, prices::create_imported,
+        price_agreements::list, price_agreements::get, price_agreements::create,
+        price_agreements::amend, price_agreements::customer_prices,
         suppliers::list, suppliers::create, suppliers::get, suppliers::update,
         suppliers::list_items, suppliers::create_item, suppliers::update_item,
         purchase_orders::list, purchase_orders::create, purchase_orders::get,

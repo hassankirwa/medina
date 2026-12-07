@@ -4,8 +4,9 @@
 
 use medina_application::context::CommandMeta;
 use medina_application::ports::pricing::{
-    ListedPrice, NewPriceChange, NewPriceLine, PriceChange, PriceChangeEdit, PriceChangeFilter,
-    PriceChangeLine, PriceChangePage, PriceChangeStep, PriceStore, PricedSku, SaleUnit, SkuPrice,
+    Agreement, AgreementFilter, AgreementRef, CustomerPrice, ListedPrice, NewAgreement,
+    NewPriceChange, NewPriceLine, PriceChange, PriceChangeEdit, PriceChangeFilter, PriceChangeLine,
+    PriceChangePage, PriceChangeStep, PriceSource, PriceStore, PricedSku, SaleUnit, SkuPrice,
     SkuPricePage,
 };
 use medina_application::{AppError, AppResult};
@@ -14,8 +15,8 @@ use medina_domain::pricing::{self, CostBasis, PriceLevel, Seller};
 use medina_domain::settings::{ProposalAction, ProposalStatus, SettingKey};
 use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{
-    BranchId, OrganizationId, PriceChangeId, PriceListId, ProductId, SettingProposalId, SkuId,
-    SkuPriceId, SkuUomId, UserId,
+    BranchId, CustomerId, OrganizationId, PriceChangeId, PriceListId, ProductId, SettingProposalId,
+    SkuId, SkuPriceId, SkuUomId, UserId,
 };
 use serde_json::json;
 use sqlx::postgres::PgRow;
@@ -43,7 +44,16 @@ const CHANGE_COLUMNS: &str = "id, number, price_list_id, \
 
 const PRICE_SELECT: &str = "SELECT p.id, l.branch_id, p.level::text AS level, p.unit_code,
         p.base_quantity, p.price::text AS price, p.effective_from, p.price_change_id,
-        c.number AS change_number, p.approved_by, p.approved_at
+        c.number AS change_number, p.approved_by, p.approved_at, l.agreement_number
+    FROM sku_prices p
+    JOIN price_lists l ON l.id = p.price_list_id
+    JOIN price_changes c ON c.id = p.price_change_id";
+
+/// [`PRICE_SELECT`] with the SKU, the list and its kind.
+const PRICE_SELECT_SKU: &str = "SELECT p.id, l.branch_id, p.level::text AS level, p.unit_code,
+        p.base_quantity, p.price::text AS price, p.effective_from, p.price_change_id,
+        c.number AS change_number, p.approved_by, p.approved_at, l.agreement_number,
+        p.sku_id, p.price_list_id, l.kind AS list_kind
     FROM sku_prices p
     JOIN price_lists l ON l.id = p.price_list_id
     JOIN price_changes c ON c.id = p.price_change_id";
@@ -90,6 +100,7 @@ fn price_row(row: &PgRow) -> AppResult<SkuPrice> {
         price_change_number: row.try_get("change_number").map_err(db)?,
         approved_by: UserId::from_uuid(row.try_get("approved_by").map_err(db)?),
         approved_at: row.try_get("approved_at").map_err(db)?,
+        agreement_number: row.try_get("agreement_number").map_err(db)?,
     })
 }
 
@@ -146,6 +157,8 @@ async fn load(
     .iter()
     .map(line_row)
     .collect::<AppResult<Vec<_>>>()?;
+    let list = PriceListId::from_uuid(row.try_get("price_list_id").map_err(db)?);
+    let agreement = agreement_ref(&mut *conn, org, list).await?;
     let user = |c: &str| -> AppResult<Option<UserId>> {
         let id: Option<Uuid> = row.try_get(c).map_err(db)?;
         Ok(id.map(UserId::from_uuid))
@@ -156,7 +169,7 @@ async fn load(
     Ok(Some(PriceChange {
         id,
         number: row.try_get("number").map_err(db)?,
-        price_list_id: PriceListId::from_uuid(row.try_get("price_list_id").map_err(db)?),
+        price_list_id: list,
         branch_id: branch.map(BranchId::from_uuid),
         sku_id: row
             .try_get::<Option<Uuid>, _>("sku_id")
@@ -179,7 +192,95 @@ async fn load(
         below_minimum_overridden: row.try_get("below_minimum_overridden").map_err(db)?,
         version: row.try_get("version").map_err(db)?,
         lines,
+        agreement,
     }))
+}
+
+const AGREEMENT_SELECT: &str =
+    "SELECT l.id, l.agreement_number, l.customer_id, cu.code AS customer_code,
+        cu.name AS customer_name, cu.price_level::text AS customer_level, l.selling_branch_id,
+        l.valid_from, l.valid_to, l.created_by, l.created_at,
+        GREATEST(l.created_at,
+                 (SELECT max(c.updated_at) FROM price_changes c WHERE c.price_list_id = l.id))
+            AS updated_at,
+        (SELECT count(DISTINCT (p.sku_id, p.unit_code)) FROM sku_prices p
+         WHERE p.price_list_id = l.id) AS priced_lines,
+        o.id AS open_id, o.number AS open_number, o.status::text AS open_status,
+        (SELECT count(*) FROM price_change_lines x WHERE x.price_change_id = o.id) AS open_lines
+    FROM price_lists l
+    JOIN customers cu ON cu.organization_id = l.organization_id AND cu.id = l.customer_id
+    LEFT JOIN LATERAL (
+        SELECT c.id, c.number, c.status FROM price_changes c
+        WHERE c.price_list_id = l.id AND c.status IN ('draft', 'submitted')
+        ORDER BY c.number DESC LIMIT 1
+    ) o ON true";
+
+fn agreement_row(row: &PgRow) -> AppResult<Agreement> {
+    let level: String = row.try_get("customer_level").map_err(db)?;
+    let open: Option<Uuid> = row.try_get("open_id").map_err(db)?;
+    let open_change = match open {
+        Some(id) => {
+            let status: String = row.try_get("open_status").map_err(db)?;
+            Some((
+                PriceChangeId::from_uuid(id),
+                row.try_get("open_number").map_err(db)?,
+                stored(&status)?,
+                row.try_get("open_lines").map_err(db)?,
+            ))
+        }
+        None => None,
+    };
+    Ok(Agreement {
+        reference: AgreementRef {
+            id: PriceListId::from_uuid(row.try_get("id").map_err(db)?),
+            number: row.try_get("agreement_number").map_err(db)?,
+            customer_id: CustomerId::from_uuid(row.try_get("customer_id").map_err(db)?),
+            customer_code: row.try_get("customer_code").map_err(db)?,
+            customer_name: row.try_get("customer_name").map_err(db)?,
+            branch_id: BranchId::from_uuid(row.try_get("selling_branch_id").map_err(db)?),
+            valid_from: row.try_get("valid_from").map_err(db)?,
+            valid_to: row.try_get("valid_to").map_err(db)?,
+        },
+        customer_level: stored(&level)?,
+        created_by: UserId::from_uuid(row.try_get("created_by").map_err(db)?),
+        created_at: row.try_get("created_at").map_err(db)?,
+        updated_at: row.try_get("updated_at").map_err(db)?,
+        priced_lines: row.try_get("priced_lines").map_err(db)?,
+        open_change,
+    })
+}
+
+/// The agreement a list is, if it is a customer's.
+async fn agreement_ref(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    list: PriceListId,
+) -> AppResult<Option<AgreementRef>> {
+    let row = sqlx::query(
+        "SELECT l.id, l.agreement_number, l.customer_id, cu.code AS customer_code,
+                cu.name AS customer_name, l.selling_branch_id, l.valid_from, l.valid_to
+         FROM price_lists l
+         JOIN customers cu ON cu.organization_id = l.organization_id AND cu.id = l.customer_id
+         WHERE l.organization_id = $1 AND l.id = $2 AND l.kind = 'customer'",
+    )
+    .bind(org.as_uuid())
+    .bind(list.as_uuid())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    row.map(|r| {
+        Ok(AgreementRef {
+            id: list,
+            number: r.try_get("agreement_number").map_err(db)?,
+            customer_id: CustomerId::from_uuid(r.try_get("customer_id").map_err(db)?),
+            customer_code: r.try_get("customer_code").map_err(db)?,
+            customer_name: r.try_get("customer_name").map_err(db)?,
+            branch_id: BranchId::from_uuid(r.try_get("selling_branch_id").map_err(db)?),
+            valid_from: r.try_get("valid_from").map_err(db)?,
+            valid_to: r.try_get("valid_to").map_err(db)?,
+        })
+    })
+    .transpose()
 }
 
 async fn insert_lines(
@@ -310,6 +411,18 @@ async fn approve(
             ),
         ));
     }
+    if let Some(a) = &change.agreement
+        && change.effective_from > a.valid_to
+    {
+        return Err(precondition(
+            "AGREEMENT_ENDED",
+            format!(
+                "price change {} would take effect after agreement AG-{:04} ends on {}; \
+                 reject it",
+                change.number, a.number, a.valid_to
+            ),
+        ));
+    }
     // A SKU may have been deactivated since the request was drafted (review 2026-12-06).
     let mut skus: Vec<Uuid> = change.lines.iter().map(|l| l.sku_id.as_uuid()).collect();
     skus.sort();
@@ -383,8 +496,24 @@ async fn approve(
     let average_of = |sku: SkuId| averages.iter().find(|(s, _)| *s == sku).map(|(_, a)| *a);
     // A branch's own price is checked on its own cost where it keeps one (ADR 0014); a
     // receipt of a transfer waits for this approval.
+    // The site selling at these prices: a branch's own list, or an agreement's site (the
+    // main warehouse sells on the company's cost, a branch on its own; BD-52).
+    let site = change
+        .branch_id
+        .or(change.agreement.as_ref().map(|a| a.branch_id));
+    let site_is_branch = match site {
+        Some(b) => sqlx::query_scalar::<_, bool>(
+            "SELECT kind = 'branch' FROM branches WHERE organization_id = $1 AND id = $2",
+        )
+        .bind(org.as_uuid())
+        .bind(b.as_uuid())
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db)?,
+        None => false,
+    };
     let mut own: Vec<(SkuId, Decimal)> = Vec::new();
-    if let Some(branch) = change.branch_id {
+    if let Some(branch) = site.filter(|_| site_is_branch) {
         for row in sqlx::query(
             "SELECT sku_id, average_cost::text AS average_cost FROM branch_sku_costs
              WHERE organization_id = $1 AND branch_id = $2 AND sku_id = ANY($3)
@@ -407,7 +536,7 @@ async fn approve(
     let average = change.sku_id.and_then(average_of);
     // A branch's own price earns on the branch cost; an organization price on the company's
     // cost, and both must meet the branch minimum (BD-44).
-    let seller = if change.branch_id.is_some() {
+    let seller = if site_is_branch {
         Seller::Branch
     } else {
         Seller::Organization
@@ -507,12 +636,74 @@ async fn approve(
     Ok(json!({
         "settings_proposal_id": version.id,
         "branch_id": change.branch_id,
+        "agreement_number": change.agreement.as_ref().map(|a| a.number),
+        "selling_branch_id": site,
         "average_cost": average.map(|a| a.to_string()),
         "branch_costs": checks.iter().map(|c| c.branch_cost.map(|b| b.to_string())).collect::<Vec<_>>(),
         "below_minimum_overridden": !under.is_empty(),
         "under_minimum": under,
         "effective_from": change.effective_from.to_string(),
     }))
+}
+
+/// Numbers a request on `list`, writes it and its lines, and audits it.
+async fn write_change(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    user: UserId,
+    list: Uuid,
+    new: &NewPriceChange,
+) -> AppResult<PriceChange> {
+    let org = meta.organization_id;
+    let number: i32 = sqlx::query_scalar(
+        "INSERT INTO price_change_numbers (organization_id, last_number) VALUES ($1, 1)
+             ON CONFLICT (organization_id)
+             DO UPDATE SET last_number = price_change_numbers.last_number + 1
+             RETURNING last_number",
+    )
+    .bind(org.as_uuid())
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let id = PriceChangeId::new();
+    sqlx::query(
+        "INSERT INTO price_changes (id, organization_id, number, price_list_id, sku_id,
+                 effective_from, reason, created_by, updated_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)",
+    )
+    .bind(id.as_uuid())
+    .bind(org.as_uuid())
+    .bind(number)
+    .bind(list)
+    .bind(new.sku.map(|s| s.as_uuid()))
+    .bind(new.effective_from)
+    .bind(&new.reason)
+    .bind(user.as_uuid())
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    insert_lines(&mut *conn, org, id, &new.lines).await?;
+    let c = load(&mut *conn, org, id, false)
+        .await?
+        .ok_or_else(|| AppError::internal("price change vanished"))?;
+    audit_meta(
+        &mut *conn,
+        meta,
+        AuditEntry {
+            action: "pricing.price_change.created",
+            object_type: OBJECT,
+            object_id: Some(id.as_uuid()),
+            reason: Some(&c.reason),
+            changes: json!({
+                "number": c.number, "sku_id": c.sku_id, "branch_id": c.branch_id,
+                "agreement_number": c.agreement.as_ref().map(|a| a.number),
+                "effective_from": c.effective_from.to_string(),
+                "lines": lines_audit(&c.lines),
+            }),
+        },
+    )
+    .await?;
+    Ok(c)
 }
 
 impl PriceStore for PgDirectory {
@@ -718,6 +909,7 @@ impl PriceStore for PgDirectory {
                                    AND sc.sku_id = p.sku_id
              WHERE p.organization_id = $1 AND p.level = $2::price_level
                AND p.effective_from <= $3 AND k.status = 'approved'
+               AND l.kind <> 'customer'
              ORDER BY k.stock_code, p.price_list_id, p.unit_code, p.effective_from DESC,
                       p.approved_at DESC, p.id DESC",
         )
@@ -809,8 +1001,18 @@ impl PriceStore for PgDirectory {
             return Ok(c);
         }
         // The organization's list, or the branch's own, made on first use.
-        let list: Uuid = match new.branch {
-            None => {
+        let list: Uuid = match (new.agreement, new.branch) {
+            (Some(agreement), _) => sqlx::query_scalar(
+                "SELECT id FROM price_lists
+                 WHERE organization_id = $1 AND id = $2 AND kind = 'customer'",
+            )
+            .bind(org.as_uuid())
+            .bind(agreement.as_uuid())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or(AppError::NotFound("price agreement"))?,
+            (None, None) => {
                 sqlx::query(
                     "INSERT INTO price_lists (id, organization_id, kind, name)
                      VALUES ($1, $2, 'organization', 'Organization price list')
@@ -830,7 +1032,7 @@ impl PriceStore for PgDirectory {
                 .await
                 .map_err(db)?
             }
-            Some(branch) => {
+            (None, Some(branch)) => {
                 sqlx::query(
                     "INSERT INTO price_lists (id, organization_id, kind, branch_id, name)
                      SELECT $1, $2, 'branch', b.id, b.code || ' price list'
@@ -855,53 +1057,7 @@ impl PriceStore for PgDirectory {
                 .ok_or(AppError::NotFound("branch"))?
             }
         };
-        let number: i32 = sqlx::query_scalar(
-            "INSERT INTO price_change_numbers (organization_id, last_number) VALUES ($1, 1)
-             ON CONFLICT (organization_id)
-             DO UPDATE SET last_number = price_change_numbers.last_number + 1
-             RETURNING last_number",
-        )
-        .bind(org.as_uuid())
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
-        let id = PriceChangeId::new();
-        sqlx::query(
-            "INSERT INTO price_changes (id, organization_id, number, price_list_id, sku_id,
-                 effective_from, reason, created_by, updated_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)",
-        )
-        .bind(id.as_uuid())
-        .bind(org.as_uuid())
-        .bind(number)
-        .bind(list)
-        .bind(new.sku.map(|s| s.as_uuid()))
-        .bind(new.effective_from)
-        .bind(&new.reason)
-        .bind(user.as_uuid())
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        insert_lines(&mut tx, org, id, &new.lines).await?;
-        let c = load(&mut tx, org, id, false)
-            .await?
-            .ok_or_else(|| AppError::internal("price change vanished"))?;
-        audit_meta(
-            &mut tx,
-            meta,
-            AuditEntry {
-                action: "pricing.price_change.created",
-                object_type: OBJECT,
-                object_id: Some(id.as_uuid()),
-                reason: Some(&c.reason),
-                changes: json!({
-                    "number": c.number, "sku_id": c.sku_id, "branch_id": c.branch_id,
-                    "effective_from": c.effective_from.to_string(),
-                    "lines": lines_audit(&c.lines),
-                }),
-            },
-        )
-        .await?;
+        let c = write_change(&mut tx, meta, user, list, new).await?;
         complete(&mut tx, meta, SCOPE, &c).await?;
         tx.commit().await.map_err(db)?;
         Ok(c)
@@ -1065,6 +1221,240 @@ impl PriceStore for PgDirectory {
         Ok(after)
     }
 
+    async fn create_agreement(
+        &self,
+        meta: &CommandMeta,
+        new: &NewAgreement,
+    ) -> AppResult<PriceChange> {
+        const SCOPE: &str = "pricing.price_agreement.create";
+        let user = actor(meta)?;
+        let org = meta.organization_id;
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        if let Claim::Replay(c) = claim(&mut tx, meta, SCOPE).await? {
+            return Ok(c);
+        }
+        // One customer at one site at a time (the insert trigger takes the same lock).
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!(
+                "{}/{}",
+                new.customer.as_uuid(),
+                new.branch.as_uuid()
+            ))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        let overlapping: Option<i32> = sqlx::query_scalar(
+            "SELECT agreement_number FROM price_lists l
+             WHERE organization_id = $1 AND kind = 'customer' AND customer_id = $2
+               AND selling_branch_id = $3 AND valid_from <= $5 AND $4 <= valid_to
+               AND (EXISTS (SELECT 1 FROM sku_prices p WHERE p.price_list_id = l.id)
+                    OR EXISTS (SELECT 1 FROM price_changes c WHERE c.price_list_id = l.id
+                                 AND c.status IN ('draft', 'submitted')))
+             ORDER BY agreement_number LIMIT 1",
+        )
+        .bind(org.as_uuid())
+        .bind(new.customer.as_uuid())
+        .bind(new.branch.as_uuid())
+        .bind(new.valid_from)
+        .bind(new.valid_to)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if let Some(n) = overlapping {
+            return Err(precondition(
+                "AGREEMENT_OVERLAPS",
+                format!(
+                    "the customer already has agreement AG-{n:04} at this site for part of \
+                     that period; amend it instead"
+                ),
+            ));
+        }
+        let number: i32 = sqlx::query_scalar(
+            "INSERT INTO price_agreement_numbers (organization_id, last_number) VALUES ($1, 1)
+             ON CONFLICT (organization_id)
+             DO UPDATE SET last_number = price_agreement_numbers.last_number + 1
+             RETURNING last_number",
+        )
+        .bind(org.as_uuid())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let list = PriceListId::new();
+        sqlx::query(
+            "INSERT INTO price_lists (id, organization_id, kind, name, customer_id,
+                 selling_branch_id, agreement_number, valid_from, valid_to, created_by)
+             SELECT $1, $2, 'customer', 'AG-' || lpad($5::text, 4, '0') || ' ' || cu.name,
+                    cu.id, $4, $5, $6, $7, $8
+             FROM customers cu WHERE cu.organization_id = $2 AND cu.id = $3",
+        )
+        .bind(list.as_uuid())
+        .bind(org.as_uuid())
+        .bind(new.customer.as_uuid())
+        .bind(new.branch.as_uuid())
+        .bind(number)
+        .bind(new.valid_from)
+        .bind(new.valid_to)
+        .bind(user.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        audit_meta(
+            &mut tx,
+            meta,
+            AuditEntry {
+                action: "pricing.price_agreement.created",
+                object_type: "price_agreement",
+                object_id: Some(list.as_uuid()),
+                reason: Some(&new.change.reason),
+                changes: json!({
+                    "number": number, "customer_id": new.customer, "branch_id": new.branch,
+                    "valid_from": new.valid_from.to_string(),
+                    "valid_to": new.valid_to.to_string(),
+                }),
+            },
+        )
+        .await?;
+        let change = NewPriceChange {
+            agreement: Some(list),
+            branch: None,
+            ..new.change.clone()
+        };
+        let c = write_change(&mut tx, meta, user, list.as_uuid(), &change).await?;
+        complete(&mut tx, meta, SCOPE, &c).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(c)
+    }
+
+    async fn get_agreement(
+        &self,
+        organization: OrganizationId,
+        id: PriceListId,
+    ) -> AppResult<Option<Agreement>> {
+        sqlx::query(AssertSqlSafe(format!(
+            "{AGREEMENT_SELECT} WHERE l.organization_id = $1 AND l.id = $2 AND l.kind = 'customer'"
+        )))
+        .bind(organization.as_uuid())
+        .bind(id.as_uuid())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db)?
+        .as_ref()
+        .map(agreement_row)
+        .transpose()
+    }
+
+    async fn list_agreements(
+        &self,
+        organization: OrganizationId,
+        filter: &AgreementFilter,
+    ) -> AppResult<Vec<Agreement>> {
+        sqlx::query(AssertSqlSafe(format!(
+            "{AGREEMENT_SELECT}
+             WHERE l.organization_id = $1 AND l.kind = 'customer'
+               AND ($2::uuid IS NULL OR l.customer_id = $2)
+               AND ($3::uuid IS NULL OR l.selling_branch_id = $3)
+             ORDER BY l.agreement_number DESC LIMIT 500"
+        )))
+        .bind(organization.as_uuid())
+        .bind(filter.customer.map(|c| c.as_uuid()))
+        .bind(filter.branch.map(|b| b.as_uuid()))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(agreement_row)
+        .collect()
+    }
+
+    async fn agreement_prices(
+        &self,
+        organization: OrganizationId,
+        agreement: PriceListId,
+        day: Date,
+    ) -> AppResult<Vec<(SkuId, SkuPrice)>> {
+        sqlx::query(AssertSqlSafe(format!(
+            "SELECT * FROM (
+                 SELECT DISTINCT ON (x.sku_id, x.unit_code) x.* FROM (
+                     {PRICE_SELECT_SKU}
+                     WHERE p.organization_id = $1 AND p.price_list_id = $2
+                       AND p.effective_from <= $3
+                 ) x
+                 ORDER BY x.sku_id, x.unit_code, x.effective_from DESC, x.approved_at DESC,
+                          x.id DESC
+             ) y ORDER BY sku_id, base_quantity, unit_code"
+        )))
+        .bind(organization.as_uuid())
+        .bind(agreement.as_uuid())
+        .bind(day)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(|row| {
+            Ok((
+                SkuId::from_uuid(row.try_get("sku_id").map_err(db)?),
+                price_row(row)?,
+            ))
+        })
+        .collect()
+    }
+
+    async fn customer_prices(
+        &self,
+        organization: OrganizationId,
+        customer: CustomerId,
+        level: PriceLevel,
+        branch: BranchId,
+        sku: SkuId,
+        day: Date,
+    ) -> AppResult<Vec<CustomerPrice>> {
+        // One row per unit: the agreement's price first, then the site's own list, then the
+        // organization's; within a list the latest effective row (BD-44, BD-52).
+        sqlx::query(AssertSqlSafe(format!(
+            "SELECT * FROM (
+                 SELECT DISTINCT ON (x.unit_code) x.* FROM (
+                     {PRICE_SELECT_SKU}
+                     WHERE p.organization_id = $1 AND p.sku_id = $2 AND p.effective_from <= $3
+                       AND ((l.kind = 'customer' AND l.customer_id = $5
+                             AND l.selling_branch_id = $4
+                             AND $3 BETWEEN l.valid_from AND l.valid_to)
+                            OR (l.kind = 'branch' AND l.branch_id = $4
+                                AND p.level = $6::price_level)
+                            OR (l.kind = 'organization' AND p.level = $6::price_level))
+                 ) x
+                 ORDER BY x.unit_code,
+                          array_position(ARRAY['customer', 'branch', 'organization'], x.list_kind),
+                          x.effective_from DESC, x.approved_at DESC, x.id DESC
+             ) y ORDER BY base_quantity, unit_code"
+        )))
+        .bind(organization.as_uuid())
+        .bind(sku.as_uuid())
+        .bind(day)
+        .bind(branch.as_uuid())
+        .bind(customer.as_uuid())
+        .bind(level.as_str())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(|row| {
+            let kind: String = row.try_get("list_kind").map_err(db)?;
+            let list: Uuid = row.try_get("price_list_id").map_err(db)?;
+            let source = match kind.as_str() {
+                "customer" => PriceSource::Agreement,
+                "branch" => PriceSource::Branch,
+                _ => PriceSource::Organization,
+            };
+            Ok(CustomerPrice {
+                source,
+                agreement_list: (source == PriceSource::Agreement)
+                    .then(|| PriceListId::from_uuid(list)),
+                price: price_row(row)?,
+            })
+        })
+        .collect()
+    }
+
     async fn get_change(
         &self,
         organization: OrganizationId,
@@ -1095,6 +1485,7 @@ impl PriceStore for PgDirectory {
                AND ($6::uuid IS NULL OR price_list_id IN (
                         SELECT id FROM price_lists
                         WHERE organization_id = $1 AND branch_id = $6))
+               AND ($7::uuid IS NULL OR price_list_id = $7)
              ORDER BY number DESC LIMIT $5",
         )
         .bind(organization.as_uuid())
@@ -1103,6 +1494,7 @@ impl PriceStore for PgDirectory {
         .bind(before.map(|b| b.as_uuid()))
         .bind(i64::from(limit) + 1)
         .bind(filter.branch.map(|b| b.as_uuid()))
+        .bind(filter.agreement.map(|a| a.as_uuid()))
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;

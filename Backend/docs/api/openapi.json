@@ -3426,6 +3426,99 @@
         ]
       }
     },
+    "/api/v1/customers/{customer_id}/prices": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "What a customer pays for a SKU at a site on a day, per sale unit, and where each price\ncomes from: their agreement there, else the site's own list at their price level, else\nthe organization list at that level. Requires `customers.read` and `pricing.quote` at the\nsite (or `pricing.manage` / `pricing.approve`).",
+        "operationId": "get_customer_prices",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sku_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "The selling site.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "description": "`YYYY-MM-DD`; default today at the site.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPricesDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer, SKU or site not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `date`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/customers/{customer_id}/status": {
       "post": {
         "tags": [
@@ -5220,6 +5313,317 @@
         ]
       }
     },
+    "/api/v1/price-agreements": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Customer price agreements, newest number first, each with its status today at its site.\nRequires `pricing.manage`, `pricing.approve` or `pricing.quote` (a quoter sees the sites\nthey quote at).",
+        "operationId": "list_price_agreements",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AgreementStatusDto"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "The selling site.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "ending_within_days",
+            "in": "query",
+            "description": "Active or scheduled agreements whose period ends within this many days (0-366).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceAgreementList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Drafts a customer price agreement (AG-0001) at a selling site for a period, with its first\nprice change request effective from `valid_from`. Submit and approve that request (a\nsecond person) to put the prices in force; a price under the site's minimum needs the\napprover's override with a reason. Requires `pricing.manage` and an `Idempotency-Key`.",
+        "operationId": "create_price_agreement",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceAgreementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The agreement's first request; `agreement` names it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceChangeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer or site not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "AGREEMENT_OVERLAPS (the customer has an agreement at the site for part of the period), PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `branch_id`, `valid_from`, `valid_to`, `reason`, `lines[i].sku_id`, `lines[i].unit_code`, `lines[i].price`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/price-agreements/{agreement_id}": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "One agreement: its prices in force (each against the site's list price at the customer's\nlevel), the open request's lines and every request made on it. Minimum, margin and\n`below_minimum` need `pricing.manage` or `pricing.approve` and are null otherwise\n(BD-43).",
+        "operationId": "get_price_agreement",
+        "parameters": [
+          {
+            "name": "agreement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceAgreementDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/price-agreements/{agreement_id}/changes": {
+      "post": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Drafts an amendment: new or changed prices on the agreement from `effective_from`\n(within its period). One request open at a time; an expired agreement is not amended.\nRequires `pricing.manage` and an `Idempotency-Key`.",
+        "operationId": "amend_price_agreement",
+        "parameters": [
+          {
+            "name": "agreement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceAgreementAmendment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceChangeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (a request is open, or the agreement ended), PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `effective_from` (outside the period), `reason`, `lines[i]...` (a price already in force)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/price-changes": {
       "get": {
         "tags": [
@@ -5249,6 +5653,16 @@
             "name": "branch_id",
             "in": "query",
             "description": "Only changes to this branch's own prices.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "agreement_id",
+            "in": "query",
+            "description": "Only the requests of this customer price agreement (its id).",
             "required": false,
             "schema": {
               "type": "string",
@@ -10320,6 +10734,247 @@
           }
         }
       },
+      "AgreementChangeDto": {
+        "type": "object",
+        "description": "A request made on the agreement.",
+        "required": [
+          "id",
+          "number",
+          "status",
+          "effective_from",
+          "reason",
+          "line_count",
+          "created_by_name",
+          "created_at",
+          "below_minimum_overridden"
+        ],
+        "properties": {
+          "below_minimum_overridden": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effective_from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "PCR number."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatusDto"
+          }
+        }
+      },
+      "AgreementLineDto": {
+        "type": "object",
+        "description": "An agreed price in force, against the site's list price.",
+        "required": [
+          "sku",
+          "unit_code",
+          "base_quantity",
+          "agreed_price",
+          "effective_from",
+          "price_change_id",
+          "price_change_number"
+        ],
+        "properties": {
+          "agreed_price": {
+            "type": "string",
+            "description": "What the customer pays under the agreement.",
+            "example": "300.00"
+          },
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "effective_from": {
+            "type": "string"
+          },
+          "figures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceFiguresDto",
+                "description": "Against the site's cost: minimum, margin and `below_minimum`. Null without\n`pricing.manage` or `pricing.approve` (BD-43)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "list_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What they would pay without it: the site's price at the customer's level (its own\nlist, else the organization's); null when none."
+          },
+          "list_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceSourceDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price_change_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "price_change_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sku": {
+            "$ref": "#/components/schemas/AgreementSkuDto"
+          },
+          "unit_code": {
+            "type": "string",
+            "example": "box"
+          }
+        }
+      },
+      "AgreementLineRequest": {
+        "type": "object",
+        "description": "One agreed price.",
+        "required": [
+          "sku_id",
+          "unit_code",
+          "price"
+        ],
+        "properties": {
+          "price": {
+            "type": "string",
+            "description": "KES excluding VAT, at most 2 places; rounded by the approved setting.",
+            "example": "300.00"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit_code": {
+            "type": "string",
+            "description": "A unit the SKU is sold in.",
+            "example": "box"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AgreementPendingLineDto": {
+        "type": "object",
+        "description": "A price the open request proposes.",
+        "required": [
+          "sku",
+          "unit_code",
+          "base_quantity",
+          "proposed_price"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "figures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceFiguresDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "list_price": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proposed_price": {
+            "type": "string"
+          },
+          "sku": {
+            "$ref": "#/components/schemas/AgreementSkuDto"
+          },
+          "unit_code": {
+            "type": "string"
+          }
+        }
+      },
+      "AgreementSkuDto": {
+        "type": "object",
+        "description": "A SKU a line prices.",
+        "required": [
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "product_id",
+          "product_label"
+        ],
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_label": {
+            "type": "string"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string"
+          }
+        }
+      },
+      "AgreementStatusDto": {
+        "type": "string",
+        "description": "Where an agreement stands today at its site.",
+        "enum": [
+          "draft",
+          "awaiting_approval",
+          "scheduled",
+          "active",
+          "expired",
+          "not_approved"
+        ]
+      },
       "AliasDto": {
         "allOf": [
           {
@@ -13130,6 +13785,52 @@
           }
         }
       },
+      "CustomerPricesDto": {
+        "type": "object",
+        "description": "What a customer pays for a SKU at a site on a day: their agreement price there, else the\nsite's own list at their level, else the organization's.",
+        "required": [
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "price_level",
+          "branch",
+          "sku",
+          "date",
+          "units"
+        ],
+        "properties": {
+          "branch": {
+            "$ref": "#/components/schemas/PriceSiteDto"
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "price_level": {
+            "$ref": "#/components/schemas/PriceLevelDto",
+            "description": "Walk-in customers are retail."
+          },
+          "sku": {
+            "$ref": "#/components/schemas/AgreementSkuDto"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerUnitPriceDto"
+            },
+            "description": "Every unit the SKU is sold in."
+          }
+        }
+      },
       "CustomerRequest": {
         "type": "object",
         "description": "A customer as typed: for creating one, and for editing one (every field is replaced).",
@@ -13363,6 +14064,73 @@
           "hospital",
           "walk_in"
         ]
+      },
+      "CustomerUnitPriceDto": {
+        "type": "object",
+        "description": "What the customer pays for one sale unit.",
+        "required": [
+          "unit_code",
+          "unit_name",
+          "base_quantity"
+        ],
+        "properties": {
+          "agreement_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The agreement's id, for an agreement price."
+          },
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "effective_from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "KES excluding VAT; null when no list prices the unit at the customer's level."
+          },
+          "price_change_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The approved request that set the price (PCR number)."
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceSourceDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`AG-0003`, `Mombasa branch list` or `Organization list`."
+          },
+          "unit_code": {
+            "type": "string"
+          },
+          "unit_name": {
+            "type": "string"
+          }
+        }
       },
       "DeliveryRouteDto": {
         "type": "object",
@@ -16034,6 +16802,280 @@
           }
         }
       },
+      "PriceAgreementAmendment": {
+        "type": "object",
+        "required": [
+          "effective_from",
+          "reason",
+          "lines"
+        ],
+        "properties": {
+          "effective_from": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`, today or later and within the agreement's period."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgreementLineRequest"
+            },
+            "description": "New or changed prices; the agreement's other prices stay."
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PriceAgreementDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PriceAgreementSummaryDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "prices_as_of",
+              "lines",
+              "pending_lines",
+              "changes"
+            ],
+            "properties": {
+              "changes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AgreementChangeDto"
+                },
+                "description": "Every request on it, newest first (up to 50); empty for a quoter."
+              },
+              "lines": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AgreementLineDto"
+                }
+              },
+              "pending_lines": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AgreementPendingLineDto"
+                },
+                "description": "The open request's lines; empty without one, or without `pricing.manage` or\n`pricing.approve`."
+              },
+              "prices_as_of": {
+                "type": "string",
+                "description": "The day `lines` are read on: today, kept within the period."
+              }
+            }
+          }
+        ],
+        "description": "One agreement: the prices in force and what is proposed."
+      },
+      "PriceAgreementList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceAgreementSummaryDto"
+            },
+            "description": "Newest number first (at most 500)."
+          }
+        }
+      },
+      "PriceAgreementRefDto": {
+        "type": "object",
+        "description": "The customer price agreement a request prices (BD-52).",
+        "required": [
+          "id",
+          "number",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "branch_id",
+          "valid_from",
+          "valid_to"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The selling site (any site, the main warehouse included)."
+          },
+          "customer_code": {
+            "type": "string",
+            "example": "CUS-00118"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "example": "AG-0003"
+          },
+          "valid_from": {
+            "type": "string"
+          },
+          "valid_to": {
+            "type": "string"
+          }
+        }
+      },
+      "PriceAgreementRequest": {
+        "type": "object",
+        "required": [
+          "customer_id",
+          "branch_id",
+          "valid_from",
+          "valid_to",
+          "reason",
+          "lines"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The selling site: any active site, the main warehouse included."
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgreementLineRequest"
+            },
+            "description": "1-5000 prices, one per SKU and unit."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, 1-1000 characters."
+          },
+          "valid_from": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`, today or later (at most 366 days ahead); the first request takes effect\non it.",
+            "example": "2026-12-01"
+          },
+          "valid_to": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`, on or after `valid_from`; the agreement's prices stop applying after it.",
+            "example": "2027-03-31"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PriceAgreementSummaryDto": {
+        "type": "object",
+        "description": "An agreement in a list.",
+        "required": [
+          "id",
+          "number",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "customer_level",
+          "branch",
+          "line_count",
+          "valid_from",
+          "valid_to",
+          "status",
+          "as_of",
+          "open_amendment",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "description": "Today at its site: what `status` is read on."
+          },
+          "branch": {
+            "$ref": "#/components/schemas/PriceSiteDto",
+            "description": "The selling site; the main warehouse may sell under an agreement too."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_code": {
+            "type": "string",
+            "example": "CUS-00118"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_level": {
+            "$ref": "#/components/schemas/PriceLevelDto",
+            "description": "The customer's price level now (agreement prices apply whatever it is)."
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "SKU and unit pairs it prices; before its first approval, those its request proposes."
+          },
+          "number": {
+            "type": "string",
+            "example": "AG-0003"
+          },
+          "open_amendment": {
+            "type": "boolean",
+            "description": "An approved agreement with a request open (an amendment awaiting a decision)."
+          },
+          "open_change_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The open request (the first one, or an amendment), if any."
+          },
+          "open_change_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AgreementStatusDto"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Its latest change: a request made, edited or decided."
+          },
+          "valid_from": {
+            "type": "string"
+          },
+          "valid_to": {
+            "type": "string"
+          }
+        }
+      },
       "PriceChangeDto": {
         "type": "object",
         "required": [
@@ -16056,6 +17098,17 @@
           "lines"
         ],
         "properties": {
+          "agreement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceAgreementRefDto",
+                "description": "The customer agreement it prices; null for the organization's or a branch's list."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "as_of": {
             "type": "string",
             "description": "Today at the branch, or at the main warehouse: what `current_price` means."
@@ -16075,7 +17128,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PriceSiteDto",
-                "description": "The branch whose own prices it sets; null for the organization list."
+                "description": "The branch whose own prices it sets, or the site of the agreement it prices; null for\nthe organization list."
               },
               {
                 "type": "null"
@@ -16539,6 +17592,17 @@
           "version"
         ],
         "properties": {
+          "agreement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceAgreementRefDto",
+                "description": "The customer agreement it prices; null for the organization's or a branch's list."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "below_minimum_overridden": {
             "type": "boolean"
           },
@@ -16546,7 +17610,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PriceSiteDto",
-                "description": "The branch whose own prices it sets; null for the organization list."
+                "description": "The branch whose own prices it sets, or the agreement's site; null for the\norganization list."
               },
               {
                 "type": "null"
@@ -17207,7 +18271,8 @@
         "description": "Which list a price comes from.",
         "enum": [
           "organization",
-          "branch"
+          "branch",
+          "agreement"
         ]
       },
       "PricingProposalDto": {
@@ -20289,7 +21354,7 @@
       },
       "SkuPriceDto": {
         "type": "object",
-        "description": "A price of the organization's list or of a branch's own list.",
+        "description": "An approved price: of the organization's list, a branch's own list or an agreement.",
         "required": [
           "id",
           "source",
@@ -20305,6 +21370,13 @@
           "approved_at"
         ],
         "properties": {
+          "agreement_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agreement whose price it is (`AG-0003`); null on a list."
+          },
           "approved_at": {
             "type": "string",
             "format": "date-time"
@@ -20327,7 +21399,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The branch whose own price it is; null on the organization list."
+            "description": "The branch whose own price it is; null on the organization list and an agreement."
           },
           "effective_from": {
             "type": "string",

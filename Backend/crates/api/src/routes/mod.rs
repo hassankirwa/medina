@@ -8,6 +8,7 @@ pub mod goods_receipts;
 pub mod health;
 pub mod imports;
 pub mod me;
+pub mod price_agreements;
 pub mod prices;
 pub mod pricing;
 pub mod products;

@@ -692,9 +692,10 @@ Migration `20261206000004_prices.sql`: `price_lists`, enums `price_level` (`whol
 | Column | Type | Meaning |
 | --- | --- | --- |
 | id, organization_id | uuid | |
-| kind | text | `organization` (one per organization, `price_lists_one_organization_list`) or `branch` (one per branch, `price_lists_one_branch_list`; BD-44, migration `20261207000001_branch_price_lists.sql`). Made on the first price change for it. Customer lists are a new kind later |
+| kind | text | `organization` (one per organization, `price_lists_one_organization_list`) or `branch` (one per branch, `price_lists_one_branch_list`; BD-44, migration `20261207000001_branch_price_lists.sql`). Made on the first price change for it. Or `customer`: a customer price agreement (BD-52, below) |
 | branch_id | uuid | Set exactly for `branch` (`price_lists_branch`); a site of kind `branch`, never the main warehouse, and never changed (`guard_price_list`) |
-| name | text | |
+| name | text | For an agreement `AG-0001 <customer name>` |
+| customer_id, selling_branch_id, agreement_number, valid_from, valid_to, created_by | | Set exactly for `customer` (`price_lists_customer`, `price_lists_customer_fields`); see below |
 
 A branch sells at its own list's price for a level and unit where it has one, else at the organization price; the main warehouse sells from the organization list. A branch price is checked on the branch cost (organization average × (1 + transfer markup), until transfers keep a branch's own cost, ADR 0014); an organization price earns on the company's cost but must meet the same branch minimum (BD-44). `sku_prices_in_force_idx` now leads with `price_list_id`.
 
@@ -739,6 +740,29 @@ Written only while the change is a draft; while it is submitted, only the approv
 | approved_by, approved_at | | |
 
 Reads: prices need `pricing.manage`, `pricing.approve` or `pricing.quote` (at the branch asked for). Cost, markup, margin, minimum, flags and value at cost need `pricing.manage` or `pricing.approve` (BD-43); elsewhere those fields are null. The products list shows the wholesale price of each SKU's default unit (its smallest priced sale unit); the overview gives stock value at weighted-average cost (every bucket) over the stock-read branches, and the value of expired, 1-30 and 31-90 day batches over batch-read branches; batch rows give `value_at_cost`.
+
+### Customer price agreements (BD-47, BD-52, plan `sales-customers` phase 3, 2026-12-07)
+Migration `20261211000004_price_agreements.sql`. An agreement is a `price_lists` row of kind `customer`; its prices are `sku_prices` rows on it, set only by price change requests on it (`price_changes.price_list_id`), so drafting, four eyes, the minimum check with its override and the audit are those of price changes. Audit event `pricing.price_agreement.created` (object `price_agreement`, with the customer, site, period and first request); the request's own events carry `agreement_number` and, on approval, `selling_branch_id`. Idempotency scopes `pricing.price_agreement.create` and `pricing.price_agreement.amend`.
+
+| Column (on `price_lists`) | Type | Meaning |
+| --- | --- | --- |
+| customer_id | uuid | The customer (`price_lists_customer_fk`) |
+| selling_branch_id | uuid | The site that sells under it: **any site, the main warehouse included** (`price_lists_selling_branch_fk`). Kept apart from `branch_id` so an agreement is never read as a branch's own list. Its prices are checked against that site's minimum: a branch's on its branch cost, the main warehouse's on the organization rule (BD-44) |
+| agreement_number | integer | Per organization from `price_agreement_numbers`, unique (`price_lists_agreement_number`); shown as `AG-0001` |
+| valid_from, valid_to | date | Both required, `valid_from <= valid_to` (`price_lists_period`); `valid_from` today or later when made. Never changed |
+| created_by | uuid | Who drafted it |
+
+- **Status** is derived, not stored: `draft` or `awaiting_approval` (never approved; its first request is a draft or submitted), `scheduled`, `active` or `expired` (approved; today at its site before, within or after the period), `not_approved` (every request rejected or withdrawn).
+- **No overlap:** two agreements of one customer at one site never share a day. Checked by the application (`AGREEMENT_OVERLAPS`, 409) and by `guard_price_list` on insert (advisory lock per customer and site, then `exclusion_violation`). Only a live agreement counts: one with prices, or with a request draft or submitted.
+- **Price level:** each line's `level` is the customer's level when proposed, for the record; resolution ignores it (BD-52).
+- **Changes:** one request open per agreement; an amendment's date is today or later and within the period; an agreement request's lines are not edited (withdraw and propose again).
+- **What a customer pays** (`GET /customers/{id}/prices`): per sale unit, the latest approved row on or before the day of, in order, the customer's agreement at the site whose period covers the day, the site's own list at the customer's level, the organization list at that level (one query, `DISTINCT ON unit_code`; index `sku_prices_sku_day_idx`).
+
+#### price_agreement_numbers
+| Column | Type | Meaning |
+| --- | --- | --- |
+| organization_id | uuid | Primary key |
+| last_number | integer | The last `AG-` number given |
 
 ## Customers (sales module slice 1, plan `sales-customers`, 2026-12-07)
 Migration `20261211000001_customers.sql`: `delivery_routes`, enums `customer_type` (`pharmacy`, `clinic`, `hospital`, `walk_in`), `customer_payment_terms` (`cash`, `days7`, `days14`, `days30`, `days60`), `customer_status` (`active`, `on_hold`, `blocked`), `contact_purpose` (`orders`, `accounts`, `deliveries`, `owner`), `customer_numbers`, `customers`, `customer_contacts`, `customer_addresses`; permissions `customers.hold` (branch) and `customers.block` (organization); `customers.manage` also to telesales agents and sales clerks. Written by `postgres/customers.rs`; audit events `customer.created`, `customer.updated` (before and after, contacts and addresses included), `customer.held`, `customer.released`, `customer.blocked`, `customer.unblocked` (the reason as the reason; object `customer`); idempotency scope `customers.create`.

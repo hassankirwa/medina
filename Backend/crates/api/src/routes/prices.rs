@@ -14,7 +14,7 @@ use medina_application::pricing::{
     PriceListQuery as ListQuery,
 };
 use medina_domain::settings::{ProposalAction, ProposalStatus};
-use medina_domain::shared::ids::{BranchId, PriceChangeId, SkuId, SkuPriceId};
+use medina_domain::shared::ids::{BranchId, PriceChangeId, PriceListId, SkuId, SkuPriceId};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -40,7 +40,7 @@ fn lines(req: &[PriceLineRequest]) -> Vec<PriceLineInput> {
         .collect()
 }
 
-async fn change_dto(
+pub(crate) async fn change_dto(
     state: &AppState,
     ctx: &RequestContext,
     p: &Principal,
@@ -171,6 +171,8 @@ pub struct PriceChangeQuery {
     pub sku_id: Option<Uuid>,
     /// Only changes to this branch's own prices.
     pub branch_id: Option<Uuid>,
+    /// Only the requests of this customer price agreement (its id).
+    pub agreement_id: Option<Uuid>,
     /// 1-200, default 50.
     pub limit: Option<u32>,
     /// `next_before` from the previous page.
@@ -202,6 +204,7 @@ pub async fn list(
         status,
         sku: q.sku_id.map(SkuId::from_uuid),
         branch: q.branch_id.map(BranchId::from_uuid),
+        agreement: q.agreement_id.map(PriceListId::from_uuid),
     };
     let (page, skus, today) = pricing::list_changes(
         &state.directory,
@@ -229,7 +232,8 @@ pub async fn list(
     let mut items = Vec::with_capacity(page.items.len());
     for c in page.items {
         let sku = skus.iter().find(|s| Some(s.id) == c.sku_id);
-        let branch = branches.iter().find(|b| Some(b.id) == c.branch_id);
+        let site = c.branch_id.or(c.agreement.as_ref().map(|a| a.branch_id));
+        let branch = branches.iter().find(|b| Some(b.id) == site);
         items.push(PriceChangeSummaryDto::new(c, sku, branch, &names));
     }
     Ok(Json(PriceChangePage {

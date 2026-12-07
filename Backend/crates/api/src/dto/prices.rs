@@ -3,7 +3,9 @@
 //! percentages with 2 (computed exactly, rounded half up only for showing).
 
 use medina_application::ports::names::Names;
-use medina_application::ports::pricing::{PriceChange, PriceChangeLine, SaleUnit, SkuPrice};
+use medina_application::ports::pricing::{
+    AgreementRef, PriceChange, PriceChangeLine, SaleUnit, SkuPrice,
+};
 use medina_application::ports::store::Branch;
 use medina_application::pricing::{
     LineView, PriceChangeView, PriceListPage, PriceListRow, PricedLevel, SitePrices, SkuPrices,
@@ -79,6 +81,8 @@ pub enum PriceSourceDto {
     Organization,
     /// The branch's own approved price.
     Branch,
+    /// The customer's price agreement at the site (BD-52).
+    Agreement,
 }
 
 fn source(branch: Option<medina_domain::shared::ids::BranchId>) -> PriceSourceDto {
@@ -86,6 +90,52 @@ fn source(branch: Option<medina_domain::shared::ids::BranchId>) -> PriceSourceDt
         PriceSourceDto::Branch
     } else {
         PriceSourceDto::Organization
+    }
+}
+
+/// Where an approved price comes from: an agreement, a branch's own list or the
+/// organization's.
+pub(crate) fn price_source(p: &SkuPrice) -> PriceSourceDto {
+    if p.agreement_number.is_some() {
+        PriceSourceDto::Agreement
+    } else {
+        source(p.branch_id)
+    }
+}
+
+/// `AG-0003`.
+pub(crate) fn agreement_code(number: i32) -> String {
+    format!("AG-{number:04}")
+}
+
+/// The customer price agreement a request prices (BD-52).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PriceAgreementRefDto {
+    pub id: Uuid,
+    #[schema(example = "AG-0003")]
+    pub number: String,
+    pub customer_id: Uuid,
+    #[schema(example = "CUS-00118")]
+    pub customer_code: String,
+    pub customer_name: String,
+    /// The selling site (any site, the main warehouse included).
+    pub branch_id: Uuid,
+    pub valid_from: String,
+    pub valid_to: String,
+}
+
+impl From<&AgreementRef> for PriceAgreementRefDto {
+    fn from(a: &AgreementRef) -> Self {
+        Self {
+            id: a.id.as_uuid(),
+            number: agreement_code(a.number),
+            customer_id: a.customer_id.as_uuid(),
+            customer_code: a.customer_code.clone(),
+            customer_name: a.customer_name.clone(),
+            branch_id: a.branch_id.as_uuid(),
+            valid_from: a.valid_from.to_string(),
+            valid_to: a.valid_to.to_string(),
+        }
     }
 }
 
@@ -155,12 +205,14 @@ impl From<PriceCheck> for PriceFiguresDto {
     }
 }
 
-/// A price of the organization's list or of a branch's own list.
+/// An approved price: of the organization's list, a branch's own list or an agreement.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct SkuPriceDto {
     pub id: Uuid,
     pub source: PriceSourceDto,
-    /// The branch whose own price it is; null on the organization list.
+    /// The agreement whose price it is (`AG-0003`); null on a list.
+    pub agreement_number: Option<String>,
+    /// The branch whose own price it is; null on the organization list and an agreement.
     pub branch_id: Option<Uuid>,
     pub level: PriceLevelDto,
     #[schema(example = "box")]
@@ -186,7 +238,8 @@ impl SkuPriceDto {
     pub fn new(p: SkuPrice, figures: Option<PriceCheck>, names: &Names) -> Self {
         Self {
             id: p.id.as_uuid(),
-            source: source(p.branch_id),
+            source: price_source(&p),
+            agreement_number: p.agreement_number.map(agreement_code),
             branch_id: p.branch_id.map(|b| b.as_uuid()),
             level: p.level.into(),
             unit_code: p.unit_code,
@@ -406,7 +459,7 @@ impl From<LineView> for PriceChangeLineDto {
             price: money(l.price),
             current_price: v.current.as_ref().map(|c| money(c.price)),
             current_effective_from: v.current.as_ref().map(|c| c.effective_from.to_string()),
-            current_source: v.current.as_ref().map(|c| source(c.branch_id)),
+            current_source: v.current.as_ref().map(price_source),
             current_price_change_number: v.current.as_ref().map(|c| c.price_change_number),
             change_percent: v.change_percent.map(money),
             now: v.now.map(Into::into),
@@ -424,8 +477,11 @@ pub struct PriceChangeDto {
     /// Per organization, from 1 (PCR-00057).
     pub number: i32,
     pub status: ProposalStatusDto,
-    /// The branch whose own prices it sets; null for the organization list.
+    /// The branch whose own prices it sets, or the site of the agreement it prices; null for
+    /// the organization list.
     pub branch: Option<PriceSiteDto>,
+    /// The customer agreement it prices; null for the organization's or a branch's list.
+    pub agreement: Option<PriceAgreementRefDto>,
     /// Whose costs the figures are on.
     pub seller: SellerDto,
     /// The one SKU of a request made from its product's page; null for an imported request
@@ -483,11 +539,8 @@ impl PriceChangeDto {
             id: c.id.as_uuid(),
             number: c.number,
             status: c.status.into(),
-            seller: if v.branch.is_some() {
-                SellerDto::Branch
-            } else {
-                SellerDto::Organization
-            },
+            seller: v.seller.into(),
+            agreement: c.agreement.as_ref().map(Into::into),
             branch: v.branch.as_ref().map(Into::into),
             sku_id: v.sku.as_ref().map(|s| s.id.as_uuid()),
             stock_code: v.sku.as_ref().map(|s| s.stock_code.to_string()),
@@ -533,8 +586,11 @@ pub struct PriceChangeSummaryDto {
     pub id: Uuid,
     pub number: i32,
     pub status: ProposalStatusDto,
-    /// The branch whose own prices it sets; null for the organization list.
+    /// The branch whose own prices it sets, or the agreement's site; null for the
+    /// organization list.
     pub branch: Option<PriceSiteDto>,
+    /// The customer agreement it prices; null for the organization's or a branch's list.
+    pub agreement: Option<PriceAgreementRefDto>,
     /// The one SKU of a one-product request; null for an imported, multi-product one.
     pub sku_id: Option<Uuid>,
     pub stock_code: Option<String>,
@@ -575,6 +631,7 @@ impl PriceChangeSummaryDto {
             number: c.number,
             status: c.status.into(),
             branch: branch.map(Into::into),
+            agreement: c.agreement.as_ref().map(Into::into),
             sku_id: c.sku_id.map(|s| s.as_uuid()),
             stock_code: sku.map(|s| s.stock_code.to_string()),
             sku_label: sku.map(|s| s.display_label.clone()),
@@ -862,7 +919,7 @@ impl From<medina_application::price_import::ImportCheck> for PriceImportCheckDto
                     new_price_text: r.new_price_text,
                     new_price: r.new_price.map(money),
                     current_price: r.current.as_ref().map(|p| money(p.price)),
-                    current_source: r.current.as_ref().map(|p| source(p.branch_id)),
+                    current_source: r.current.as_ref().map(price_source),
                     figures: r.check.map(Into::into),
                     result: match r.result {
                         RowResult::Ok => PriceImportRowResultDto::Ok,

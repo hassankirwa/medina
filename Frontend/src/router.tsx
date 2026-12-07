@@ -58,6 +58,8 @@ import type { CreditControlSearch } from "./features/customers/CreditControlPage
 import type { LimitRequestsSearch } from "./features/customers/LimitRequestPages";
 import type { BalanceUploadsSearch } from "./features/customers/BalanceUploadsPage";
 import { isRequestStatus } from "./features/customers/credit";
+import type { AgreementsSearch } from "./features/customers/AgreementsPage";
+import { isAgreementStatus } from "./features/customers/agreements";
 import {
   isCustomerStatus,
   isCustomerTab,
@@ -852,13 +854,62 @@ const balanceUploads = createRoute({
   },
 });
 
+// Price agreements (sales slice 1 phase 3, designs S5a, S5b, BD-52).
 const agreements = createRoute({
   getParentRoute: () => app,
   path: "/customers/agreements",
+  validateSearch: (s: Record<string, unknown>): AgreementsSearch => ({
+    q: str(s.q),
+    status: isAgreementStatus(s.status) ? s.status : undefined,
+    branch: str(s.branch),
+    ending: s.ending === true || s.ending === "true" ? true : undefined,
+  }),
   component: function AgreementsRoute() {
     return (
       <Loading>
-        <CustomersLazy.AgreementsPlaceholderPage />
+        <CustomersLazy.AgreementsPage {...agreements.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newAgreement = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/agreements/new",
+  validateSearch: (s: Record<string, unknown>): { customer?: string } => ({
+    customer: str(s.customer),
+  }),
+  component: function NewAgreementRoute() {
+    const { customer } = newAgreement.useSearch();
+    return (
+      <Loading>
+        <CustomersLazy.NewAgreementPage key={customer ?? ""} customer={customer} />
+      </Loading>
+    );
+  },
+});
+
+const agreement = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/agreements/$agreementId",
+  component: function AgreementRoute() {
+    const { agreementId } = agreement.useParams();
+    return (
+      <Loading>
+        <CustomersLazy.AgreementPage key={agreementId} id={agreementId} />
+      </Loading>
+    );
+  },
+});
+
+const amendAgreement = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/agreements/$agreementId/amend",
+  component: function AmendAgreementRoute() {
+    const { agreementId } = amendAgreement.useParams();
+    return (
+      <Loading>
+        <CustomersLazy.AmendAgreementPage key={agreementId} id={agreementId} />
       </Loading>
     );
   },
@@ -947,6 +998,9 @@ const routeTree = root.addChildren([
     customers,
     newCustomer,
     agreements,
+    newAgreement,
+    agreement,
+    amendAgreement,
     customerImport,
     creditControl,
     limitRequests,

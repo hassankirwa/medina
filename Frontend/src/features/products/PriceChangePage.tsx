@@ -52,6 +52,7 @@ import {
   PRICING_ERROR,
   changeStatusLabel,
   decisionFor,
+  isMaker,
   priceChangeNumber,
   usePricingAccess,
 } from "./pricingLabels";
@@ -758,7 +759,18 @@ function Request({ change: c }: { change: PriceChange }) {
           </span>
         </div>
         <p>
-          {c.product_id ? (
+          {c.agreement ? (
+            <>
+              <Link
+                to="/customers/agreements/$agreementId"
+                params={{ agreementId: c.agreement.id }}
+                className="font-semibold"
+              >
+                Agreement {c.agreement.number} · {c.agreement.customer_name}
+              </Link>{" "}
+              · {c.lines.length} {c.lines.length === 1 ? "price" : "prices"}
+            </>
+          ) : c.product_id ? (
             <>
               <Link
                 to="/products/p/$productId"
@@ -774,7 +786,8 @@ function Request({ change: c }: { change: PriceChange }) {
               {c.product_count} {c.product_count === 1 ? "product" : "products"} · imported
             </span>
           )}{" "}
-          · Effective {formatDate(c.effective_from)} · {scopeLabel(c.branch)}
+          · Effective {formatDate(c.effective_from)} ·{" "}
+          {c.agreement ? `Sold at ${c.branch?.name ?? "its site"}` : scopeLabel(c.branch)}
         </p>
       </header>
 
@@ -1043,7 +1056,30 @@ function Dot({ tone }: { tone: "done" | "wait" | "no" | "idle" }) {
   );
 }
 
-function Approval({ change: c }: { change: PriceChange }) {
+/**
+ * A request's approval timeline, the approver's decision (four eyes, override below the
+ * minimum) and the maker's submit and withdraw: for screens that show a request inside
+ * another document, such as a customer price agreement (S5b).
+ */
+export function PriceChangeDecisionPanel({
+  change,
+  selfReason,
+}: {
+  change: PriceChange;
+  /** What the requester reads under the disabled Approve, in place of the products wording. */
+  selfReason?: string;
+}) {
+  return (
+    <>
+      <Approval change={change} selfReason={selfReason} />
+      <section aria-label="Request actions" className="glass px-5 py-1 empty:hidden sm:px-6">
+        <MakerActions change={change} onEdit={() => undefined} />
+      </section>
+    </>
+  );
+}
+
+function Approval({ change: c, selfReason }: { change: PriceChange; selfReason?: string }) {
   const me = useCurrentMe();
   const access = usePricingAccess();
   const name = (id: string | null | undefined, n: string | null | undefined) =>
@@ -1119,12 +1155,14 @@ function Approval({ change: c }: { change: PriceChange }) {
           </div>
         </li>
       </ol>
-      {c.status === "submitted" && access.approve && <Decision change={c} />}
+      {c.status === "submitted" && access.approve && (
+        <Decision change={c} selfReason={selfReason} />
+      )}
     </section>
   );
 }
 
-function Decision({ change: c }: { change: PriceChange }) {
+function Decision({ change: c, selfReason }: { change: PriceChange; selfReason?: string }) {
   const me = useCurrentMe();
   const step = useStepPriceChange();
   const approveKey = useIdempotencyKey();
@@ -1246,7 +1284,7 @@ function Decision({ change: c }: { change: PriceChange }) {
       </div>
       {blocked && (
         <p id="decide-why" className="rounded-control bg-warning-50 px-3 py-2 text-sm text-warning">
-          {decision.reason}
+          {selfReason && isMaker(c, me.user_id) ? selfReason : decision.reason}
         </p>
       )}
       {!blocked && needs && !override && (

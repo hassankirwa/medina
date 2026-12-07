@@ -14,8 +14,17 @@ export const NewCustomerPage = lazy(() =>
 export const EditCustomerPage = lazy(() =>
   import("./CustomerFormPage").then((m) => ({ default: m.EditCustomerPage })),
 );
-export const AgreementsPlaceholderPage = lazy(() =>
-  import("./AgreementsPlaceholderPage").then((m) => ({ default: m.AgreementsPlaceholderPage })),
+export const AgreementsPage = lazy(() =>
+  import("./AgreementsPage").then((m) => ({ default: m.AgreementsPage })),
+);
+export const AgreementPage = lazy(() =>
+  import("./AgreementPage").then((m) => ({ default: m.AgreementPage })),
+);
+export const NewAgreementPage = lazy(() =>
+  import("./AgreementFormPage").then((m) => ({ default: m.NewAgreementPage })),
+);
+export const AmendAgreementPage = lazy(() =>
+  import("./AgreementFormPage").then((m) => ({ default: m.AmendAgreementPage })),
 );
 export const CustomerImportPage = lazy(() =>
   import("./CustomerImportPage").then((m) => ({ default: m.CustomerImportPage })),

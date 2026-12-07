@@ -184,6 +184,26 @@ function state(): State {
   return db;
 }
 
+/** A customer as the pricing mock needs it (agreements, customer prices); null if unknown. */
+export function customerForPricing(id: string): {
+  id: string;
+  code: string;
+  name: string;
+  price_level: Schemas["PriceLevelDto"];
+  home_branch_id: string | null;
+} | null {
+  const c = state().customers.find((x) => x.id === id);
+  return c
+    ? {
+        id: c.id,
+        code: c.code,
+        name: c.name,
+        price_level: c.price_level,
+        home_branch_id: c.home_branch_id ?? null,
+      }
+    : null;
+}
+
 // ------------------------------------------------------------------- helpers
 
 const code = (n: number) => `CUS-${String(n).padStart(5, "0")}`;

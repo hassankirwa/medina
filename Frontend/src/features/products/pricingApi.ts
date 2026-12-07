@@ -142,6 +142,8 @@ function useSaveChange() {
     void qc.invalidateQueries({ queryKey: [...pricingKey, "changes"] });
     void qc.invalidateQueries({ queryKey: [...pricingKey, "sku", change.sku_id] });
     void qc.invalidateQueries({ queryKey: [...pricingKey, "price-list"] });
+    // A customer price agreement's request: its agreement and the customer's prices move too.
+    if (change.agreement) void qc.invalidateQueries({ queryKey: [...pricingKey, "agreements"] });
   };
 }
 

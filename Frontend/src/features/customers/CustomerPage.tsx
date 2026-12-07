@@ -1,7 +1,7 @@
 //! One customer (design S2, phone S2p): the header with status, terms and quick actions,
 //! then the tabs. Overview (S2a: contacts by purpose, delivery addresses, notes), Credit (S2e,
-//! with CR2's detail for finance) and History (S2f) work now; Orders, Calls & callbacks and
-//! Pricing say what they arrive with. The header carries the credit summary.
+//! with CR2's detail for finance), Pricing (S2d) and History (S2f) work now; Orders and
+//! Calls & callbacks say what they arrive with. The header carries the credit summary.
 //! Hold, release, block and unblock need a reason (design ST states for a stale version).
 
 import { Link } from "@tanstack/react-router";
@@ -24,6 +24,7 @@ import {
   type CustomerStatus,
 } from "./api";
 import { CreditStrip, CreditTab } from "./CustomerCredit";
+import { CustomerPricing } from "./CustomerPricing";
 import { CustomerStatusPill } from "./CustomersPage";
 import { CustomersShell } from "./CustomersShell";
 import {
@@ -108,12 +109,7 @@ function CustomerView({
             note="Arrives with telesales: call history and open callbacks will show here."
           />
         )}
-        {tab === "pricing" && (
-          <PhasePlaceholder
-            title="Pricing"
-            note={`Price level ${LEVEL_LABEL[c.price_level]}. Arrives with price agreements: agreed prices and a "what this customer pays" lookup will show here.`}
-          />
-        )}
+        {tab === "pricing" && <CustomerPricing customer={c} />}
         {tab === "credit" && (
           <CreditTab
             customer={c}

@@ -11,6 +11,21 @@ import type { Me, Schemas } from "../api/client";
 import { normalizePhone, validKraPin } from "../features/customers/customerForm";
 import { branches, personas } from "./personas";
 
+/** Credit summary of a customer without a limit or balance (mock credit arrives with the credit screens). */
+const CASH_ONLY: Schemas["CreditSummaryDto"] = {
+  credit_limit: null,
+  balance: null,
+  balance_as_of: null,
+  open_orders: "0.00",
+  used: "0.00",
+  available: null,
+  overdue: "0.00",
+  over_limit: false,
+  used_percent: null,
+  pending_limit_request: null,
+  ageing: null,
+};
+
 type Customer = Schemas["CustomerDto"];
 type Request_ = Schemas["CustomerRequest"];
 type Status = Schemas["CustomerStatusDto"];
@@ -122,6 +137,7 @@ function state(): State {
     contacts: [],
     addresses: [],
     synthetic: true,
+    credit: CASH_ONLY,
     created_at: T0,
     updated_at: T0,
     version: 1,
@@ -363,6 +379,7 @@ function summary(c: Customer): Schemas["CustomerSummaryDto"] {
     status: c.status,
     status_reason: c.status_reason ?? null,
     synthetic: c.synthetic,
+    credit: c.credit,
     town: def?.town ?? null,
     route_code: def?.route_code ?? null,
     route_name: def?.route_name ?? null,

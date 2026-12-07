@@ -21,6 +21,90 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/balance-uploads": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Balance uploads, newest first, without rows. Requires `customers.credit.manage` or
+     *     `customers.credit.approve`.
+     */
+    get: operations["list_balance_uploads"];
+    put?: never;
+    /**
+     * Reads a balance file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000 rows)
+     *     and checks every row: the customer by code or legacy code, the amounts, the bands adding
+     *     up, the date (blank: today). Nothing is recorded until the upload is applied. Requires
+     *     `customers.credit.manage`.
+     */
+    post: operations["check_balance_upload"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/balance-uploads/template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A CSV with the columns a balance upload reads and one synthetic example row. Requires
+     *     `customers.credit.manage`.
+     */
+    get: operations["balance_upload_template"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/balance-uploads/{upload_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One balance upload with every row. */
+    get: operations["get_balance_upload"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/balance-uploads/{upload_id}/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Records the ok rows of a checked upload as balances, in one transaction. A file is
+     *     applied once: another upload of the same file is refused. Applying an applied upload
+     *     returns it unchanged. Requires `customers.credit.manage` and an `Idempotency-Key`.
+     */
+    post: operations["apply_balance_upload"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/branches": {
     parameters: {
       query?: never;
@@ -319,6 +403,103 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/credit-limit-requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Credit limit requests, newest first. Requires `customers.credit.manage` or
+     *     `customers.credit.approve`.
+     */
+    get: operations["list_credit_limit_requests"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/credit-limit-requests/{request_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One credit limit request. Requires `customers.credit.manage` or
+     *     `customers.credit.approve`.
+     */
+    get: operations["get_credit_limit_request"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/credit-limit-requests/{request_id}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approves an open request: the customer's credit limit becomes the requested one at once.
+     *     Requires `customers.credit.approve`; the requester cannot approve their own request.
+     */
+    post: operations["approve_credit_limit_request"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/credit-limit-requests/{request_id}/reject": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Rejects an open request, with a comment. Requires `customers.credit.approve`; never the
+     *     requester.
+     */
+    post: operations["reject_credit_limit_request"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/credit-limit-requests/{request_id}/withdraw": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Withdraws an open request. Only its requester, with `customers.credit.manage`. */
+    post: operations["withdraw_credit_limit_request"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/customer-imports": {
     parameters: {
       query?: never;
@@ -405,6 +586,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/customer-imports/{import_id}/limit-requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Raises a credit limit request for each customer an applied import created whose row had a
+     *     credit limit, unless the customer already has a limit or an open request (so running it
+     *     again raises nothing new). A director approves each. Requires `customers.credit.manage`.
+     */
+    post: operations["raise_import_limit_requests"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/customers": {
     parameters: {
       query?: never;
@@ -425,6 +627,26 @@ export interface paths {
      *     candidates in `details.candidates`) until sent again with `confirm_not_duplicate: true`.
      */
     post: operations["create_customer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/credit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Credit control: every customer by name with limit, balance, age bands and any open limit
+     *     request. Requires `customers.credit.manage` or `customers.credit.approve`.
+     */
+    get: operations["credit_control"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -468,6 +690,52 @@ export interface paths {
      */
     put: operations["update_customer"];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/balances": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A customer's balances, the one in force first. Requires `customers.credit.manage` or
+     *     `customers.credit.approve`.
+     */
+    get: operations["list_customer_balances"];
+    put?: never;
+    /**
+     * Records a customer's balance as finance knows it, split by age. Balances are never edited:
+     *     a new one replaces the one in force (latest `as_of`, then latest recorded). Requires
+     *     `customers.credit.manage` and an `Idempotency-Key`.
+     */
+    post: operations["record_customer_balance"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/credit-limit-requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Asks for a customer's credit limit to change; a director approves it (never the
+     *     requester). One open request per customer. Requires `customers.credit.manage` and an
+     *     `Idempotency-Key`.
+     */
+    post: operations["request_credit_limit"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2007,6 +2275,18 @@ export interface components {
        */
       reason: string;
     };
+    /** @description A balance split by age, as finance recorded it. */
+    AgeingDto: {
+      days_1_30: string;
+      days_31_60: string;
+      days_61_90: string;
+      days_90_plus: string;
+      /**
+       * @description Not yet due; negative when the customer is in credit.
+       * @example 82400.00
+       */
+      not_due: string;
+    };
     AliasDto: components["schemas"]["ReviewStateDto"] & {
       alias: string;
       /** Format: uuid */
@@ -2106,6 +2386,84 @@ export interface components {
       /** @description Pass as `after` for the next page; null on the last page. */
       next_cursor?: string | null;
     };
+    /** @enum {string} */
+    BalanceSourceDto: "manual" | "upload";
+    BalanceUploadColumnDto: {
+      /** @description The field it was read as; null when ignored. */
+      field?: string | null;
+      file_column: string;
+      sample: string;
+    };
+    /** @description A checked balance file, with every row. */
+    BalanceUploadDto: {
+      /** Format: date-time */
+      applied_at?: string | null;
+      applied_by_name?: string | null;
+      /**
+       * Format: int32
+       * @description Balances recorded, once applied.
+       */
+      applied_rows?: number | null;
+      /** Format: date-time */
+      checked_at: string;
+      checked_by_name: string;
+      /** @description Empty in the list. */
+      columns: components["schemas"]["BalanceUploadColumnDto"][];
+      /** Format: int32 */
+      error_rows: number;
+      file_name: string;
+      file_sha256: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: int32 */
+      ok_rows: number;
+      /** @description Empty in the list. */
+      rows: components["schemas"]["BalanceUploadRowDto"][];
+      /** @description The sheet read, for a workbook. */
+      sheet?: string | null;
+      status: components["schemas"]["BalanceUploadStatusDto"];
+      /** Format: int32 */
+      total_rows: number;
+    };
+    BalanceUploadPage: {
+      /** @description Newest first, without columns and rows. */
+      items: components["schemas"]["BalanceUploadDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    BalanceUploadRowDto: {
+      /**
+       * @description Ok rows: the checked figures (`as_of`, `balance`, `not_due`, `days_1_30` …
+       *     `days_90_plus`), as recorded when applied.
+       */
+      checked?: {
+        [key: string]: string;
+      } | null;
+      customer_code?: string | null;
+      /** Format: uuid */
+      customer_id?: string | null;
+      customer_name?: string | null;
+      errors: components["schemas"]["BalanceUploadRowErrorDto"][];
+      /**
+       * Format: int32
+       * @description The file's row number (the header is row 1).
+       */
+      row: number;
+      status: components["schemas"]["BalanceUploadRowStatusDto"];
+      /** @description The values read, by field, as typed. */
+      values: {
+        [key: string]: string;
+      };
+    };
+    BalanceUploadRowErrorDto: {
+      /** @description The column (`customer_code`, `balance`, `days_31_60`, …). */
+      field: string;
+      message: string;
+    };
+    /** @enum {string} */
+    BalanceUploadRowStatusDto: "ok" | "error";
+    /** @enum {string} */
+    BalanceUploadStatusDto: "checked" | "applied";
     BarcodeDto: components["schemas"]["ReviewStateDto"] & {
       /**
        * @description As printed.
@@ -2536,6 +2894,140 @@ export interface components {
        */
       parent_location_id?: string | null;
     };
+    CreditControlPage: {
+      /** @description By name. */
+      items: components["schemas"]["CreditControlRowDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @description One customer in credit control. */
+    CreditControlRowDto: {
+      code: string;
+      /** @description With the age bands. */
+      credit: components["schemas"]["CreditSummaryDto"];
+      /** Format: uuid */
+      customer_id: string;
+      /** Format: uuid */
+      home_branch_id?: string | null;
+      home_branch_name?: string | null;
+      name: string;
+      status: components["schemas"]["CustomerStatusDto"];
+      status_reason?: string | null;
+    };
+    /** @description Approve, reject or withdraw an open request. */
+    CreditLimitDecisionRequest: {
+      /** @description Required to reject; 1-1000 characters. */
+      comment?: string | null;
+      /**
+       * Format: int32
+       * @description The request's `version` as read.
+       */
+      expected_version: number;
+    };
+    /** @description Ask for a customer's credit limit to change. */
+    CreditLimitRequestCreate: {
+      /**
+       * @description Why: 1-1000 characters.
+       * @example Opening a second outlet; pays within terms
+       */
+      reason: string;
+      /**
+       * @description KES, zero or more ("0.00": no credit), at most 2 decimal places.
+       * @example 130000.00
+       */
+      requested_limit: string;
+    };
+    CreditLimitRequestDto: {
+      /**
+       * @description Requested − current (current null counts as zero).
+       * @example 30000.00
+       */
+      change: string;
+      /** @example CLR-00001 */
+      code: string;
+      /**
+       * @description In force when requested; null: cash only.
+       * @example 100000.00
+       */
+      current_limit?: string | null;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      decided_by_name?: string | null;
+      decision_comment?: string | null;
+      home_branch_name?: string | null;
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: uuid
+       * @description The customer import whose file gave this opening limit.
+       */
+      import_run_id?: string | null;
+      reason: string;
+      /** Format: date-time */
+      requested_at: string;
+      /**
+       * Format: uuid
+       * @description Never the approver.
+       */
+      requested_by_id: string;
+      requested_by_name: string;
+      /** @example 130000.00 */
+      requested_limit: string;
+      status: components["schemas"]["LimitRequestStatusDto"];
+      /**
+       * Format: int32
+       * @description Send back as `expected_version` to decide.
+       */
+      version: number;
+    };
+    CreditLimitRequestPage: {
+      /** @description Newest first. */
+      items: components["schemas"]["CreditLimitRequestDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /**
+     * @description A customer's credit position. Used = latest balance + open orders (always "0.00" until
+     *     sales orders exist); available = limit − used. Without a limit the customer buys for cash
+     *     only: `credit_limit`, `available` and `used_percent` are null.
+     */
+    CreditSummaryDto: {
+      ageing?: components["schemas"]["AgeingDto"] | null;
+      /**
+       * @description Negative when over the limit.
+       * @example 5200.00
+       */
+      available?: string | null;
+      /**
+       * @description The latest balance recorded; null when none was.
+       * @example 94800.00
+       */
+      balance?: string | null;
+      /** @description Its date (YYYY-MM-DD). */
+      balance_as_of?: string | null;
+      /** @example 100000.00 */
+      credit_limit?: string | null;
+      /** @example 0.00 */
+      open_orders: string;
+      over_limit: boolean;
+      /**
+       * @description Everything past due in the latest balance.
+       * @example 12400.00
+       */
+      overdue: string;
+      pending_limit_request?: components["schemas"]["PendingLimitDto"] | null;
+      /** @example 94800.00 */
+      used: string;
+      /**
+       * @description Used ÷ limit in percent, 1 decimal place; null without a limit or with a zero one.
+       * @example 94.8
+       */
+      used_percent?: string | null;
+    };
     CustomerAddressDto: {
       address: string;
       delivery_days: components["schemas"]["WeekdayDto"][];
@@ -2563,6 +3055,54 @@ export interface components {
       route_id?: string | null;
       /** @example Mombasa */
       town?: string | null;
+    };
+    CustomerBalanceDto: {
+      ageing: components["schemas"]["AgeingDto"];
+      /** @description YYYY-MM-DD. */
+      as_of: string;
+      balance: string;
+      /** Format: uuid */
+      customer_id: string;
+      /** Format: uuid */
+      id: string;
+      note?: string | null;
+      overdue: string;
+      /** Format: date-time */
+      recorded_at: string;
+      recorded_by_name: string;
+      source: components["schemas"]["BalanceSourceDto"];
+      /** Format: uuid */
+      upload_run_id?: string | null;
+    };
+    CustomerBalancePage: {
+      /** @description The one in force first: latest `as_of`, then latest recorded. */
+      items: components["schemas"]["CustomerBalanceDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /**
+     * @description A customer's balance as finance knows it. Blank bands count as zero; a blank `not_due` is
+     *     what the other bands leave; with every band blank the whole balance is not yet due. The
+     *     bands must add up to the balance.
+     */
+    CustomerBalanceRequest: {
+      /**
+       * @description The balance's date, today or earlier: 2026-12-01 or 01/12/2026.
+       * @example 2026-12-01
+       */
+      as_of: string;
+      /**
+       * @description KES; negative when the customer is in credit.
+       * @example 94800.00
+       */
+      balance: string;
+      days_1_30?: string | null;
+      days_31_60?: string | null;
+      days_61_90?: string | null;
+      days_90_plus?: string | null;
+      not_due?: string | null;
+      /** @description At most 500 characters. */
+      note?: string | null;
     };
     CustomerContactDto: {
       email?: string | null;
@@ -2597,6 +3137,11 @@ export interface components {
       contacts: components["schemas"]["CustomerContactDto"][];
       /** Format: date-time */
       created_at: string;
+      /**
+       * @description Credit limit, latest balance and what is left (BD-51: the age bands only for credit
+       *     managers and approvers).
+       */
+      credit: components["schemas"]["CreditSummaryDto"];
       customer_type: components["schemas"]["CustomerTypeDto"];
       /**
        * Format: uuid
@@ -2784,11 +3329,16 @@ export interface components {
       reason: string;
       status: components["schemas"]["CustomerStatusDto"];
     };
-    /** @description One row of the customer list. Credit and last order arrive with later phases. */
+    /** @description One row of the customer list. Last order arrives with sales orders. */
     CustomerSummaryDto: {
       code: string;
       /** Format: int64 */
       contacts_count: number;
+      /**
+       * @description Credit limit, latest balance and what is left (BD-51: the age bands only for credit
+       *     managers and approvers).
+       */
+      credit: components["schemas"]["CreditSummaryDto"];
       customer_type: components["schemas"]["CustomerTypeDto"];
       /** Format: uuid */
       home_branch_id?: string | null;
@@ -3292,6 +3842,17 @@ export interface components {
      * @enum {string}
      */
     ImportKindDto: "catalogue_list" | "manufacturer_list";
+    ImportLimitSkippedDto: {
+      customer_code: string;
+      reason: string;
+    };
+    /** @description What raising an import's credit limits did. */
+    ImportLimitsDto: {
+      /** @description The requests raised, waiting for a director. */
+      raised: components["schemas"]["CreditLimitRequestDto"][];
+      /** @description Customers with a limit in the file that got no request, and why. */
+      skipped: components["schemas"]["ImportLimitSkippedDto"][];
+    };
     ImportRowDto: {
       /**
        * @description What the row was read as (`kind`: `medicine`, `device`, `other` or
@@ -3522,6 +4083,8 @@ export interface components {
       /** Format: uuid */
       record_id: string;
     };
+    /** @enum {string} */
+    LimitRequestStatusDto: "submitted" | "approved" | "rejected" | "withdrawn";
     LiveResponse: {
       /** @description Always `ok` when the process can answer. */
       status: string;
@@ -3750,6 +4313,15 @@ export interface components {
      * @enum {string}
      */
     PaymentTermsDto: "cash" | "days7" | "days14" | "days30" | "days60";
+    /** @description The open limit request of a customer. */
+    PendingLimitDto: {
+      /** @example CLR-00001 */
+      code: string;
+      /** Format: uuid */
+      id: string;
+      /** @example 130000.00 */
+      requested_limit: string;
+    };
     PickRequest: {
       /** Format: uuid */
       batch_id: string;
@@ -6438,6 +7010,205 @@ export interface operations {
       };
     };
   };
+  list_balance_uploads: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BalanceUploadPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  check_balance_upload: {
+    parameters: {
+      query: {
+        /**
+         * @description The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.
+         * @example balances-2026-12-01.xlsx
+         */
+        file_name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BalanceUploadDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 10 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `file_name`, `file`, or `columns.customer_code` / `columns.balance` when the column is missing */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  balance_upload_template: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template (.csv) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_balance_upload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        upload_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BalanceUploadDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  apply_balance_upload: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        upload_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BalanceUploadDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description FILE_ALREADY_IMPORTED (another upload of the same file was applied) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_branches: {
     parameters: {
       query?: never;
@@ -7386,6 +8157,238 @@ export interface operations {
       };
     };
   };
+  list_credit_limit_requests: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["LimitRequestStatusDto"];
+        customer_id?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditLimitRequestPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_credit_limit_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditLimitRequestDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  approve_credit_limit_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreditLimitDecisionRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditLimitRequestDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE (already decided) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  reject_credit_limit_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreditLimitDecisionRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditLimitRequestDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE (already decided) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment` missing */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  withdraw_credit_limit_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreditLimitDecisionRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditLimitRequestDto"];
+        };
+      };
+      /** @description FORBIDDEN, also for anyone but the requester */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE (already decided) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_customer_imports: {
     parameters: {
       query?: {
@@ -7598,6 +8601,52 @@ export interface operations {
       };
     };
   };
+  raise_import_limit_requests: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportLimitsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE: the import is not applied */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_customers: {
     parameters: {
       query?: {
@@ -7612,6 +8661,8 @@ export interface operations {
         /** @description Customers with an address on this route. */
         route_id?: string;
         status?: components["schemas"]["CustomerStatusDto"];
+        /** @description Only customers whose latest balance is above their credit limit. */
+        over_limit?: boolean;
         /** @description 1-200, default 50. */
         limit?: number;
         /** @description `next_cursor` from the previous page. */
@@ -7691,6 +8742,44 @@ export interface operations {
       };
       /** @description VALIDATION_FAILED, naming each field */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  credit_control: {
+    parameters: {
+      query?: {
+        /** @description Home branch. */
+        branch_id?: string;
+        status?: components["schemas"]["CustomerStatusDto"];
+        /** @description Latest balance above the credit limit. */
+        over_limit?: boolean;
+        /** @description Something more than 30 days past due. */
+        overdue_30_plus?: boolean;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditControlPage"];
+        };
+      };
+      403: {
         headers: {
           [name: string]: unknown;
         };
@@ -7816,6 +8905,161 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_customer_balances: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerBalancePage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  record_customer_balance: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CustomerBalanceRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerBalanceDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: an amount, `as_of` (in the future) or `balance` (not the sum of the bands) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  request_credit_limit: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreditLimitRequestCreate"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditLimitRequestDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description LIMIT_REQUEST_OPEN (decide or withdraw the open one first) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `requested_limit` (not an amount, or the current limit) or `reason` */
       422: {
         headers: {
           [name: string]: unknown;

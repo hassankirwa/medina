@@ -20,13 +20,26 @@ describe("visibleModules", () => {
     ]);
   });
 
-  it("shows an administrator administration and audit, not operations or reports", () => {
-    expect(ids("admin")).toEqual(["my-tasks", "products", "user-admin", "audit", "settings"]);
+  it("shows the administrator (super administrator, organization only) every organization module", () => {
+    expect(ids("admin")).toEqual([
+      "my-tasks",
+      "products",
+      "pricing",
+      "procurement",
+      "suppliers",
+      "planning",
+      "accounts",
+      "payments",
+      "reports",
+      "user-admin",
+      "audit",
+      "settings",
+    ]);
   });
 
   it("gives approvers a My Tasks inbox", () => {
     expect(ids("director")[0]).toBe("my-tasks");
-    expect(ids("steward")).toEqual(["my-tasks", "products"]);
+    expect(ids("headmain")[0]).toBe("my-tasks");
     expect(ids("agent")).not.toContain("my-tasks");
   });
 

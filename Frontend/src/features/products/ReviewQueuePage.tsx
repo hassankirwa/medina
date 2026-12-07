@@ -1,5 +1,5 @@
 //! Catalogue review queue (Appendix A.5): every record in review, oldest first,
-//! across record types. The user's own submissions are marked: another steward
+//! across record types. The user's own submissions are marked: someone else
 //! must review them.
 
 import { Link } from "@tanstack/react-router";
@@ -50,7 +50,7 @@ function Queue() {
       ) : rows.length === 0 ? (
         <div className="glass mx-auto mt-6 max-w-md px-6 py-8">
           <StatusScreen icon={ClipboardCheck} tone="success" title="Nothing to review">
-            <p>Records appear here when a steward submits them.</p>
+            <p>Records appear here when someone submits them for review.</p>
           </StatusScreen>
         </div>
       ) : (
@@ -64,7 +64,7 @@ function Queue() {
             <QueueList
               title={`Your submissions (${mine.length})`}
               rows={mine}
-              note="Another steward must review these."
+              note="Someone else must review these."
             />
           )}
         </>

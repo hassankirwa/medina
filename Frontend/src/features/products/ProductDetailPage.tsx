@@ -103,7 +103,7 @@ export function ProductDetailPage({ productId, tab }: { productId: string; tab?:
 function Detail({ product: p, tab }: { product: Product; tab?: DetailTab }) {
   const access = useCatalogueAccess();
   const skus = useAllRecords<Sku>("skus", { parent_id: p.id });
-  // Approved SKUs carry stock; stewards also see drafts in the packaging panel.
+  // Approved SKUs carry stock; catalogue editors also see drafts in the packaging panel.
   const approved = (skus.data ?? []).filter((s) => s.status === "approved");
   const profile = useProductProfile(p.id);
   const stocks = useQueries({
@@ -504,8 +504,8 @@ function StockByBranch({ skus, pending }: { skus: Sku[]; pending: boolean }) {
         <Loading />
       ) : skus.length === 0 ? (
         <p className="text-sm text-ink-subtle">
-          No approved SKU yet, so nothing can be stocked. A steward adds one under Catalogue
-          records.
+          No approved SKU yet, so nothing can be stocked. A catalogue editor adds one under
+          Catalogue records.
         </p>
       ) : (
         <div className="flex flex-col gap-4">

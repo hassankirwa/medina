@@ -7,8 +7,8 @@ export interface CatalogueAccess {
   read: boolean;
   draft: boolean;
   approve: boolean;
-  /** Stewards: anyone who drafts or reviews. */
-  steward: boolean;
+  /** Catalogue editors: anyone who drafts or reviews catalogue records. */
+  catalogueEditor: boolean;
   stock: boolean;
   batches: boolean;
   audit: boolean;
@@ -40,7 +40,7 @@ export function catalogueAccess(me: Me): CatalogueAccess {
     read: p.has("catalogue.read") || draft || approve,
     draft,
     approve,
-    steward: draft || approve,
+    catalogueEditor: draft || approve,
     stock: p.has("inventory.stock.read"),
     batches: p.has("inventory.batch.read"),
     audit: p.has("audit.read"),

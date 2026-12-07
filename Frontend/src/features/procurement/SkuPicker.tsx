@@ -95,7 +95,7 @@ export function UnitSelect({
   if (buyable.length === 0)
     return (
       <p className="rounded-control bg-warning-50 px-3 py-2 text-sm text-warning">
-        This item has no approved unit that can be bought. A catalogue steward must add one first.
+        This item has no approved unit that can be bought. A catalogue editor must add one first.
       </p>
     );
   return (

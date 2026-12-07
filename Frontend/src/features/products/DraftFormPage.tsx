@@ -67,7 +67,7 @@ export function NewDraftPage({
       ) : (
         <FormFrame
           title={`New ${info.singular}`}
-          subtitle="Saved as a draft. Submit it for review when it's complete; another steward approves it."
+          subtitle="Saved as a draft. Submit it for review when it's complete; someone else approves it."
           collection={collection}
           form={form}
           setForm={setForm}

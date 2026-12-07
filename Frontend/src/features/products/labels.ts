@@ -134,7 +134,7 @@ export function approvalFor(record: CatalogueRecord, userId: string): Approval {
   return mine
     ? {
         allowed: false,
-        reason: "You drafted, edited or submitted this record. Another steward must review it.",
+        reason: "You drafted, edited or submitted this record. Someone else must review it.",
       }
     : { allowed: true };
 }

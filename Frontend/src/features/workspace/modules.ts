@@ -106,7 +106,7 @@ export const modules: ModuleDef[] = [
     label: "Products",
     icon: Pill,
     description: "The approved catalogue: medicines, packs, barcodes and their review.",
-    // Catalogue import is a tab of Products (stewards), not a module of its own.
+    // Catalogue import is a tab of Products (catalogue editors), not a module of its own.
     permissions: [
       "catalogue.read",
       "catalogue.draft",

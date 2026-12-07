@@ -454,7 +454,7 @@ export interface paths {
     put?: never;
     /**
      * Propose what rows with one dosage-form wording are. Requires `imports.stage` and an
-     *     `Idempotency-Key`. A second steward approves it before parsing uses it.
+     *     `Idempotency-Key`. A second person approves it before parsing uses it.
      */
     post: operations["propose_mapping"];
     delete?: never;
@@ -2818,7 +2818,7 @@ export interface components {
       requested_at: string;
       /**
        * Format: uuid
-       * @description The steward who asked; the worker acted as them.
+       * @description The person who asked; the worker acted as them.
        */
       requested_by: string;
       /** Format: uuid */

@@ -315,7 +315,7 @@ export interface DraftRef {
 
 /**
  * Submits drafts for review (the maker's step): parents first, so a reviewer can
- * approve them in order. Another steward approves; the API refuses self-approval.
+ * approve them in order. Someone else approves; the API refuses self-approval.
  */
 export async function submitDrafts(
   drafts: DraftRef[],

@@ -2,14 +2,23 @@ import { expect, test } from "@playwright/test";
 import { expectNoHorizontalScroll, signInAs } from "./helpers";
 
 test("modules follow the user's permissions", async ({ page }) => {
+  // The admin is a super administrator with no branch: every organization module, none
+  // of the branch work (telesales, sales orders, customers, inventory).
   await signInAs(page, "Hassan Kirwa");
   const grid = page.getByRole("list", { name: "Modules" });
   await expect(grid.getByRole("link")).toHaveText([
     "My Tasks",
     "Products",
+    "Pricing & Margins",
+    "Procurement",
+    "Suppliers",
+    "Planning",
+    "Reports",
     "User Administration",
     "Audit Trail",
     "System Settings",
+    "Accounts & Finance",
+    "Payments",
   ]);
   await expectNoHorizontalScroll(page);
 });
@@ -37,7 +46,7 @@ test("switching branch changes the working branch", async ({ page }) => {
 });
 
 test("a module page explains what is coming and links back", async ({ page }) => {
-  await signInAs(page, "Fatma Ali");
+  await signInAs(page, "Daniel Ouma");
   await page.getByRole("link", { name: "My Tasks" }).click();
   await expect(page.getByText(/Not built yet/)).toBeVisible();
   await expectNoHorizontalScroll(page);

@@ -3,7 +3,7 @@ import { ApiError } from "../api/client";
 
 const FRIENDLY: Record<string, string> = {
   VERSION_CONFLICT: "This record changed since you opened it. Reload to see the latest.",
-  SELF_APPROVAL: "You can't review your own work. Another steward must do it.",
+  SELF_APPROVAL: "You can't review your own work. Someone else must do it.",
   FORBIDDEN: "Your roles don't allow this.",
   NOT_FOUND: "This record doesn't exist, or you can't see it.",
 };

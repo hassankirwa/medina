@@ -1,5 +1,5 @@
 //! Products module frame: the app shell, the module's section nav (as in the
-//! designs), the catalogue tools for stewards, and the permission checks every
+//! designs), the catalogue tools for catalogue editors, and the permission checks every
 //! screen uses.
 
 import { Link } from "@tanstack/react-router";
@@ -94,13 +94,13 @@ export function ProductsShell({
           ))}
         </ul>
       </nav>
-      {(access.steward || importing) && (
+      {(access.catalogueEditor || importing) && (
         <nav
           aria-label="Catalogue tools"
           className="ml-auto flex shrink-0 items-center border-l border-line pl-2"
         >
           <ul className="flex items-center gap-1">
-            {access.steward && (
+            {access.catalogueEditor && (
               <ModuleTool to="/products/catalogue" active={tab === "catalogue"}>
                 Catalogue records
               </ModuleTool>

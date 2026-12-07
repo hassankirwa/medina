@@ -12,7 +12,7 @@ function signInAs(persona: string, path: string) {
 
 describe("product browser", () => {
   it("keeps catalogue management from readers", async () => {
-    signInAs("head", "/products/catalogue");
+    signInAs("director", "/products/catalogue");
     expect(
       await screen.findByRole("heading", { name: "No access to catalogue management" }),
     ).toBeVisible();
@@ -22,7 +22,8 @@ describe("product browser", () => {
 
 describe("catalogue maker–checker", () => {
   it("drafts and submits an ingredient, then refuses the maker's own approval", async () => {
-    signInAs("steward", "/products/catalogue/ingredients/new");
+    // The head of main may approve catalogue records, but never their own.
+    signInAs("headmain", "/products/catalogue/ingredients/new");
     await userEvent.type(await screen.findByLabelText("Name"), "Testocillin (synthetic)");
     await userEvent.click(screen.getByRole("button", { name: "Save draft" }));
 
@@ -32,24 +33,24 @@ describe("catalogue maker–checker", () => {
     expect(screen.getByText(/Draft: edit it until/)).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
-    expect(await screen.findByText(/Waiting for another steward/)).toBeVisible();
+    expect(await screen.findByText(/Waiting for someone else/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
     expect(screen.getByText(/You drafted, edited or submitted this record/)).toBeVisible();
   });
 
-  it("lets a second steward approve from the review queue", async () => {
-    signInAs("steward2", "/products/review");
+  it("lets the head of main approve from the review queue", async () => {
+    signInAs("headmain", "/products/review");
     const waiting = await screen.findByRole("list", { name: /Waiting for you/ });
     await userEvent.click(within(waiting).getByRole("link", { name: /Cetirizine/ }));
     await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
     expect(await screen.findByText(/Approved: in use/)).toBeVisible();
     // Their own submission is listed apart and can't be approved by them.
-    signInAs("steward2", "/products/review");
+    signInAs("headmain", "/products/review");
     expect(await screen.findAllByRole("list", { name: /Your submissions/ })).not.toHaveLength(0);
   });
 
   it("needs a comment to reject, and sends the record back as a draft", async () => {
-    signInAs("steward2", "/products/review");
+    signInAs("headmain", "/products/review");
     await userEvent.click(await screen.findByRole("link", { name: /Cetirizine/ }));
     await userEvent.click(await screen.findByRole("button", { name: "Reject" }));
     const dialog = await screen.findByRole("dialog", { name: "Reject this record" });
@@ -64,7 +65,7 @@ describe("catalogue maker–checker", () => {
   });
 
   it("shows the API's field errors under the right field", async () => {
-    signInAs("steward", "/products/catalogue/formulations/new");
+    signInAs("buyer", "/products/catalogue/formulations/new");
     await screen.findByRole("heading", { name: "New formulation" });
     await userEvent.type(screen.getByRole("combobox", { name: "Ingredient 1" }), "amox");
     await userEvent.click(await screen.findByRole("option", { name: /Amoxicillin \(synthetic\)/ }));
@@ -75,7 +76,8 @@ describe("catalogue maker–checker", () => {
   });
 
   it("answers a duplicate flag before approval", async () => {
-    signInAs("steward", "/products/catalogue?collection=brands");
+    // Submitted by the head of main; another head of branch approves it.
+    signInAs("head", "/products/catalogue?collection=brands");
     await userEvent.click(await screen.findByRole("link", { name: /Synthamol Plus/ }));
     expect(await screen.findByRole("heading", { name: "Possible duplicates" })).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Approve" }));
@@ -87,7 +89,7 @@ describe("catalogue maker–checker", () => {
   });
 
   it("filters the catalogue by status", async () => {
-    signInAs("steward", "/products/catalogue?collection=ingredients");
+    signInAs("buyer", "/products/catalogue?collection=ingredients");
     const list = await screen.findByRole("list", { name: "Records" });
     await waitFor(() => expect(within(list).getAllByRole("link")).toHaveLength(4));
     await userEvent.click(screen.getByRole("radio", { name: "In review" }));
@@ -101,7 +103,7 @@ describe("catalogue maker–checker", () => {
 
 describe("record picker (search as you type)", () => {
   it("asks the server for matches from the start of a word, and picks with the keyboard", async () => {
-    signInAs("steward", "/products/catalogue/formulations/new");
+    signInAs("buyer", "/products/catalogue/formulations/new");
     const box = await screen.findByRole("combobox", { name: "Ingredient 1" });
     await userEvent.type(box, "cet");
     const list = await screen.findByRole("listbox", { name: "Ingredient 1" });
@@ -120,13 +122,13 @@ describe("record picker (search as you type)", () => {
   });
 
   it("says when nothing matches, and never matches the middle of a word", async () => {
-    signInAs("steward", "/products/catalogue/formulations/new");
+    signInAs("buyer", "/products/catalogue/formulations/new");
     await userEvent.type(await screen.findByRole("combobox", { name: "Ingredient 1" }), "moxi");
     expect(await screen.findByText("Nothing starts with “moxi”.")).toBeVisible();
   });
 
   it("clears an optional choice", async () => {
-    signInAs("steward", "/products/catalogue/brands/new");
+    signInAs("buyer", "/products/catalogue/brands/new");
     const box = await screen.findByRole("combobox", { name: "Manufacturer" });
     await userEvent.type(box, "synth");
     await userEvent.click(await screen.findByRole("option", { name: /Synthetic Pharma Ltd/ }));

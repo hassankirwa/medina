@@ -28,6 +28,7 @@ export function needsBranchChoice(me: Me): boolean {
 
 const ROLE_LABELS: Record<string, string> = {
   system_admin: "System administrator",
+  super_admin: "Super administrator",
   director: "Director",
   branch_manager: "Head of branch",
   telesales_agent: "Telesales agent",
@@ -41,7 +42,6 @@ const ROLE_LABELS: Record<string, string> = {
   quality_officer: "Quality officer",
   branch_operator: "Branch operator",
   stock_planner: "Stock planner",
-  catalogue_steward: "Catalogue steward",
   auditor: "Auditor",
 };
 

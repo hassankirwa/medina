@@ -1,7 +1,7 @@
 //! New / edit product (NewProduct design, screen 4): one page for a product's
 //! basics and composition, classification, units, stock rules and codes, with a
 //! sticky summary. "Save as draft" and "Submit for review" go through the catalogue
-//! draft and review flow (ADR 0009): another steward approves. The profile and the
+//! draft and review flow (ADR 0009): someone else approves. The profile and the
 //! reorder rules use their own endpoints. Prices are never set here: the pricing
 //! section shows the prices in force and links to a price change request (BD-42).
 
@@ -406,7 +406,7 @@ function ProductFormView({
           {status === "draft"
             ? "Draft · not visible to sales"
             : status === "in_review"
-              ? "In review · waiting for another steward"
+              ? "In review · waiting for someone else"
               : STATUS_LABEL[status]}
         </span>
       </div>
@@ -582,7 +582,7 @@ function ProductFormView({
             </div>
             <p className="text-xs text-ink-subtle">
               {canSubmit
-                ? "A draft isn't visible to sales. Submitting sends it to another steward, who approves it; you can't approve your own work."
+                ? "A draft isn't visible to sales. Submitting sends it to someone else, who approves it; you can't approve your own work."
                 : "Identity is frozen once submitted. Profile and stock rule changes save straight away."}
             </p>
           </div>
@@ -788,7 +788,7 @@ function BasicsSection({
         )}
         <Note>
           {p.status === "in_review"
-            ? "In review: name and composition are frozen until another steward approves or returns it."
+            ? "In review: name and composition are frozen until someone else approves or returns it."
             : "Approved name and composition are never rewritten. To change them, draft a new product in the catalogue."}
         </Note>
       </Section>
@@ -1532,8 +1532,8 @@ function CodesSection({
         </div>
       ) : (
         <Note>
-          Barcodes are added once the SKU is approved: each is printed on a pack unit, and another
-          steward approves it.
+          Barcodes are added once the SKU is approved: each is printed on a pack unit, and someone
+          else approves it.
         </Note>
       )}
       <Placeholder
@@ -1667,7 +1667,7 @@ function QuickCreateRecord({
   return (
     <NameDialog
       noun={noun}
-      description={`Saved as a draft ${noun}. It goes for review with this product; another steward approves it.`}
+      description={`Saved as a draft ${noun}. It goes for review with this product; someone else approves it.`}
       create={(name, key) => create.mutateAsync({ body: { name }, key })}
       onCreated={onCreated}
     />

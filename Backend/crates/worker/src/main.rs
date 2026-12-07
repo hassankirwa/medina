@@ -33,7 +33,7 @@ async fn main() -> anyhow::Result<()> {
             retry: Default::default(),
         },
     )
-    // Drafting and batch review of imports, as the steward who asked (2d.R7).
+    // Drafting and batch review of imports, as the person who asked (2d.R7).
     .register(ImportStepHandler::new(PgDirectory::new(pool.clone())));
     tracing::info!(%worker_id, kinds = ?runner.registered_kinds(), "medina-worker started");
 

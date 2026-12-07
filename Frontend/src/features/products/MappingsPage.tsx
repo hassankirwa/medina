@@ -1,5 +1,5 @@
 //! Dosage-form mappings (Appendix A.5 "Import: mapping"): what rows with one
-//! dosage-form wording are. One steward proposes, another approves; reading a
+//! dosage-form wording are. One person proposes, another approves; reading a
 //! file uses approved mappings only.
 
 import clsx from "clsx";
@@ -41,7 +41,7 @@ export function MappingsPage({ wording }: { wording?: string }) {
           <div>
             <h1 className="text-3xl font-extrabold tracking-tight">Dosage-form mappings</h1>
             <p className="mt-1">
-              Say what a file&apos;s dosage-form wording means, once. One steward proposes; a second
+              Say what a file&apos;s dosage-form wording means, once. One person proposes; a second
               approves; then “Read again” on a run uses it.
             </p>
           </div>
@@ -139,8 +139,8 @@ function ProposeForm({ wording: initial }: { wording: string }) {
       {propose.error && <ErrorNotice error={propose.error} className="mt-4" />}
       {saved && !propose.error && (
         <p role="status" className="mt-4 flex items-center gap-2 text-success">
-          <CheckCircle2 aria-hidden className="size-5" /> “{saved}” proposed. Another steward
-          approves it below.
+          <CheckCircle2 aria-hidden className="size-5" /> “{saved}” proposed. Someone else approves
+          it below.
         </p>
       )}
       <div className="mt-5 flex justify-end">
@@ -221,14 +221,14 @@ function MappingRow({ mapping: m }: { mapping: FormMapping }) {
       <div className="min-w-0">
         <p className="font-semibold text-ink">“{m.wording}”</p>
         <p className="text-sm">
-          {meaning} · proposed {formatDateTime(m.created_at)} by {mine ? "you" : "another steward"}
+          {meaning} · proposed {formatDateTime(m.created_at)} by {mine ? "you" : "someone else"}
         </p>
       </div>
       {access.importApprove && m.status !== "retired" && (
         <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-center">
           {m.status === "proposed" &&
             (mine ? (
-              <span className="text-sm text-warning">Another steward must approve it.</span>
+              <span className="text-sm text-warning">Someone else must approve it.</span>
             ) : (
               <button
                 type="button"

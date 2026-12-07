@@ -103,22 +103,27 @@ describe("products catalogue", () => {
     expect(screen.getByRole("searchbox", { name: "Search products" })).toHaveValue("");
   });
 
-  it("shows stewards without stock access honest placeholders and the inactive tab", async () => {
-    signInAs("steward", "/products");
+  it("shows catalogue editors without stock access honest placeholders and the inactive tab", async () => {
+    // The admin works organization-wide only: no branch, so no stock access.
+    signInAs("admin", "/products");
     const table = await screen.findByRole("table", { name: "Products" });
     expect(within(table).getByText(/Stock \(no access\)/)).toBeVisible();
-    // Catalogue stewards see no price (BD-43).
-    expect(within(table).queryByRole("columnheader", { name: "Wholesale" })).toBeNull();
     expect(screen.getAllByText("Needs stock access").length).toBeGreaterThan(0);
     expect(screen.queryByRole("radio", { name: /Low stock/ })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Location" })).toBeNull();
-    // The steward's tools stay reachable from the module.
+    // The catalogue tools stay reachable from the module.
     const tools = screen.getByRole("navigation", { name: "Catalogue tools" });
     expect(within(tools).getByRole("link", { name: "Review queue" })).toBeVisible();
     expect(within(tools).getByRole("link", { name: "Import" })).toBeVisible();
 
     await userEvent.click(screen.getByRole("radio", { name: /Inactive/ }));
     expect(await screen.findByRole("link", { name: /Chloroquine/ })).toBeVisible();
+  });
+
+  it("shows catalogue editors without pricing rights no price (BD-43)", async () => {
+    signInAs("buyer", "/products");
+    const table = await screen.findByRole("table", { name: "Products" });
+    expect(within(table).queryByRole("columnheader", { name: "Wholesale" })).toBeNull();
   });
 
   it("shows the module's sections, with placeholders for later modules", async () => {
@@ -293,8 +298,8 @@ describe("product detail", () => {
     ).toBeVisible();
   });
 
-  it("shows a steward the edit flow and a placeholder where stock needs access", async () => {
-    await openParacetamol("steward");
+  it("shows a catalogue editor the edit flow and a placeholder where stock needs access", async () => {
+    await openParacetamol("admin");
     expect(screen.getByRole("link", { name: /Edit product/ })).toHaveAttribute(
       "href",
       expect.stringMatching(/\/products\/p\/[^/]+\/edit$/),

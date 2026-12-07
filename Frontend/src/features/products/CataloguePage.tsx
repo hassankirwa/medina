@@ -1,5 +1,5 @@
 //! Catalogue management (Appendix A.5, F2.2): one list per record type with a
-//! status filter and cursor paging. Stewards only.
+//! status filter and cursor paging. Catalogue editors only.
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -25,7 +25,7 @@ export function CataloguePage({
   const navigate = useNavigate();
   const info = collectionInfo(collection) ?? COLLECTIONS[0]!;
 
-  if (!access.steward) {
+  if (!access.catalogueEditor) {
     return (
       <ProductsShell tab="catalogue" crumbs={[{ label: "Catalogue" }]}>
         <NoAccess what="catalogue management" />
@@ -46,7 +46,7 @@ export function CataloguePage({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <h1 className="text-3xl font-extrabold tracking-tight">Catalogue</h1>
-            <p className="mt-1">Every record is drafted by one steward and approved by another.</p>
+            <p className="mt-1">Every record is drafted by one person and approved by another.</p>
           </div>
           {access.draft && collection === "products" && (
             <Link to="/products/new" className="btn btn-primary">

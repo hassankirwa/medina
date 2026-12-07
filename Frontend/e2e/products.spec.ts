@@ -24,19 +24,25 @@ test("the Products tile opens the catalogue, and search shows stock and batches"
   await expectNoHorizontalScroll(page);
 });
 
-test("two stewards take a record from draft to approved", async ({ page }) => {
-  await signInAs(page, "Fatma Ali", "/products/catalogue?collection=ingredients");
+// Maker and checker are two tests: every page load reseeds the mock data, so they share
+// nothing, and each sign-in is two full page loads. As one test, four cold loads ran past
+// the 30 s budget on a busy machine even though every step passed.
+test("the head of main drafts and submits a record, and can't approve it", async ({ page }) => {
+  await signInAs(page, "Daniel Ouma", "/products/catalogue?collection=ingredients");
   await page.getByRole("link", { name: "New ingredient" }).click();
   await page.getByLabel("Name").fill("Playwrightamycin (synthetic)");
   await page.getByRole("button", { name: "Save draft" }).click();
   await page.getByRole("button", { name: "Submit for review" }).click();
   await expect(page.getByRole("button", { name: "Approve" })).toBeDisabled();
-  await expect(page.getByText(/Another steward must review it/)).toBeVisible();
+  await expect(page.getByText(/Someone else must review it/)).toBeVisible();
   await expectNoHorizontalScroll(page);
+});
 
-  // The second steward approves Fatma's earlier submission from the queue.
-  await page.evaluate(() => window.sessionStorage.clear());
-  await signInAs(page, "Omar Said", "/products/review");
+test("the head of main approves procurement's submission from the review queue", async ({
+  page,
+}) => {
+  // Cetirizine is seeded in review, drafted and submitted by the buyer.
+  await signInAs(page, "Daniel Ouma", "/products/review");
   const waiting = page.getByRole("list", { name: /Waiting for you/ });
   await waiting.getByRole("link", { name: /Cetirizine/ }).click();
   await page.getByRole("button", { name: "Approve" }).click();
@@ -44,7 +50,7 @@ test("two stewards take a record from draft to approved", async ({ page }) => {
 });
 
 test("the catalogue works at every size", async ({ page }) => {
-  await signInAs(page, "Fatma Ali", "/products/catalogue");
+  await signInAs(page, "Brian Kiptoo", "/products/catalogue");
   await expect(page.getByRole("list", { name: "Records" }).getByRole("link").first()).toBeVisible();
   await page.getByRole("radio", { name: "In review" }).click();
   await expect(page).toHaveURL(/status=in_review/);

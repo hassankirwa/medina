@@ -1043,7 +1043,7 @@ async fn write_barcode(
     insert: bool,
 ) -> AppResult<()> {
     let key = new.barcode.lookup_key();
-    // Drafts hold no unique index, so two stewards adding one code at once would both see it
+    // Drafts hold no unique index, so two people adding one code at once would both see it
     // free under READ COMMITTED. The lock makes the later one wait and see the first.
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(barcode_lock_key(org, &key))

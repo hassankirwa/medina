@@ -51,7 +51,7 @@ The values below were sampled from the PNGs. **The brand owner must confirm them
 
 The **workspace screen** is the home: a module grid with search (`Ctrl K`). The design shows 16 modules: Telesales, Sales Orders, Customers, Products, Pricing & Margins, Inventory, Warehouse, Procurement, Suppliers, Branch Transfers, Dispatch & Delivery, Accounts & Finance, Payments, Reports, User Administration, System Settings.
 
-As built, the grid also has four modules the design lacks: **My Tasks** (one inbox for every approval), **Quality**, **Planning** and **Audit Trail**. Catalogue import was a fifth, **Data Import**, until 2026-11-27: it imports only the catalogue, its users are the stewards, and this plan already listed its screens under Products, so it became the **Import** tab of Products. Opening balances (the director's `imports.commit`) will be built in Inventory. Each one gives a role that the access model defines a home of its own. Accounts & Finance and Payments are out of the current scope, so they appear only to finance readers, as muted "later phase" tiles. Only modules the user's permissions allow appear (section 6).
+As built, the grid also has four modules the design lacks: **My Tasks** (one inbox for every approval), **Quality**, **Planning** and **Audit Trail**. Catalogue import was a fifth, **Data Import**, until 2026-11-27: it imports only the catalogue, its users are the catalogue editors, and this plan already listed its screens under Products, so it became the **Import** tab of Products. Opening balances (the director's `imports.commit`) will be built in Inventory. Each one gives a role that the access model defines a home of its own. Accounts & Finance and Payments are out of the current scope, so they appear only to finance readers, as muted "later phase" tiles. Only modules the user's permissions allow appear (section 6).
 
 ### 2.4 Shared building blocks seen across screens
 
@@ -332,7 +332,7 @@ Import staging review (2d), governed settings (ADR 0007), branch transfers, coun
 
 Brainstormed from the workspace's 16 modules, the PRD increments, the access model's roles and the discovery notes. It's a starting list for review: add, merge or cut screens as the team decides.
 
-**Legend.** Design: ✅ designed (file name) · ✏️ needs design · 🟢 built (see [TASKS.md](TASKS.md)). Device: the primary device to design for first (**D** desktop, **T** tablet, **P** phone); every screen must still work on all three. Backend: the increment or ADR the screen depends on. Users use the access model's roles: Admin, Director, Branch head, Telesales, Sales, Supervisor, Procurement, Finance, Warehouse, Receiver, Verifier, QA, Branch operator, Planner, Catalogue steward, Auditor.
+**Legend.** Design: ✅ designed (file name) · ✏️ needs design · 🟢 built (see [TASKS.md](TASKS.md)). Device: the primary device to design for first (**D** desktop, **T** tablet, **P** phone); every screen must still work on all three. Backend: the increment or ADR the screen depends on. Users use the access model's roles: Admin, Director, Branch head, Telesales, Sales, Supervisor, Procurement, Finance, Warehouse, Receiver, Verifier, QA, Branch operator, Planner, Auditor. **Catalogue editors** are Procurement, Warehouse and Branch head (`catalogue.draft`, `imports.stage`); Branch head and the super admin approve (`catalogue.approve`, `imports.approve`). The catalogue steward role was removed on 2026-12-07.
 
 ### A.1 Cross-cutting
 
@@ -408,17 +408,17 @@ Brainstormed from the workspace's 16 modules, the PRD increments, the access mod
 | Product browser | Approved products for everyone: search, filters, stock and price at a glance | All with `catalogue.read` | Inc 2a–2c | ✏️ | D |
 | Product detail | Identity, strength, packs, barcodes, aliases, stock by location, alternatives | All | Inc 2–3 | ✏️ (linked as "Product details →") | D |
 | Barcode lookup | Scan a barcode to open the product | Warehouse, Receiver, Branch operator | Inc 2b | ✏️ | P |
-| Catalogue management | Lists per record type (ingredients, manufacturers, brands, formulations, products, SKUs) with status filter | Catalogue steward | Inc 2a | ✏️ | D |
-| Draft forms | One form per record type; formulation ingredients with exact strengths; device attributes | Catalogue steward | Inc 2a | ✏️ | D |
-| Catalogue review queue | Records in review; approve, reject with comment | Catalogue steward (not the maker) | Inc 2a | ✏️ | D |
-| Duplicate flags | Compare flagged record with candidate side by side; answer duplicate / not duplicate | Catalogue steward | Inc 2a | ✏️ | D |
-| Packaging | Units, conversions, barcodes, aliases on a SKU | Catalogue steward | Inc 2b | ✏️ | D |
-| Record history | Review and audit trail of one record | Catalogue steward, Auditor | Inc 2a | ✏️ | D |
-| Import: upload | Upload the legacy workbook; shows the existing run if the same file was uploaded before | Catalogue steward | Inc 2d | 🟢 Products → Import | D |
-| Import: run detail | Status, row counts by class, progress | Catalogue steward | Inc 2d | 🟢 Products → Import | D |
-| Import: review queue | Uncertain rows by reason (unit, strength, duplicate, manufacturer) | Catalogue steward | Inc 2d | 🟢 Products → Import | D |
-| Import: mapping | Map a legacy code to an approved SKU or create a draft; approve the source unit | Catalogue steward | Inc 2d | ✏️ (not in the backend yet; the dosage-form mappings 2d needs are 🟢 Products → Import → Dosage-form mappings) | D |
-| Import: dry-run reconciliation | Counts and differences before approval; review export | Catalogue steward, `imports.approve` | Inc 2d | ✏️ | D |
+| Catalogue management | Lists per record type (ingredients, manufacturers, brands, formulations, products, SKUs) with status filter | Catalogue editors | Inc 2a | ✏️ | D |
+| Draft forms | One form per record type; formulation ingredients with exact strengths; device attributes | Catalogue editors | Inc 2a | ✏️ | D |
+| Catalogue review queue | Records in review; approve, reject with comment | Branch head (not the maker) | Inc 2a | ✏️ | D |
+| Duplicate flags | Compare flagged record with candidate side by side; answer duplicate / not duplicate | Branch head | Inc 2a | ✏️ | D |
+| Packaging | Units, conversions, barcodes, aliases on a SKU | Catalogue editors | Inc 2b | ✏️ | D |
+| Record history | Review and audit trail of one record | Catalogue editors, Auditor | Inc 2a | ✏️ | D |
+| Import: upload | Upload the legacy workbook; shows the existing run if the same file was uploaded before | Catalogue editors | Inc 2d | 🟢 Products → Import | D |
+| Import: run detail | Status, row counts by class, progress | Catalogue editors | Inc 2d | 🟢 Products → Import | D |
+| Import: review queue | Uncertain rows by reason (unit, strength, duplicate, manufacturer) | Catalogue editors | Inc 2d | 🟢 Products → Import | D |
+| Import: mapping | Map a legacy code to an approved SKU or create a draft; approve the source unit | Catalogue editors | Inc 2d | ✏️ (not in the backend yet; the dosage-form mappings 2d needs are 🟢 Products → Import → Dosage-form mappings) | D |
+| Import: dry-run reconciliation | Counts and differences before approval; review export | Branch head (`imports.approve`) | Inc 2d | ✏️ | D |
 
 ### A.6 Pricing & margins
 

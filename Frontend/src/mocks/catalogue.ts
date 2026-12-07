@@ -14,8 +14,9 @@ type Status = Rec["status"];
 const T0 = "2026-11-20T08:00:00Z";
 const user = (id: string) =>
   `00000000-0000-4000-8000-0000000000${id}`; /* persona user ids, see personas.ts */
-const STEWARD = user("a6");
-const STEWARD2 = user("a7");
+// Catalogue records are drafted by the buyer and approved by the head of main.
+const MAKER = user("a8");
+const CHECKER = user("ac");
 const MAIN = "00000000-0000-4000-8000-0000000000b1";
 
 const ENTITY: Record<Collection, Rec["entity"]> = {
@@ -33,7 +34,7 @@ const ENTITY: Record<Collection, Rec["entity"]> = {
 let seq = 0;
 const nextId = () => `10000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
 
-function state(status: Status, by = STEWARD, approver = STEWARD2) {
+function state(status: Status, by = MAKER, approver = CHECKER) {
   return {
     status,
     version: status === "draft" ? 1 : status === "in_review" ? 2 : 3,
@@ -145,18 +146,19 @@ function seed(): Store {
     lookup_key: "04006381333931",
     ...state("approved"),
   });
-  // Waiting for review: one by each steward, so each sees one they may approve.
+  // Waiting for review: the head of main approves the buyer's; the head of main's own
+  // submissions wait for someone else (another head of branch or an admin).
   add({
     entity: "ingredient",
     id: nextId(),
     name: "Ibuprofen (synthetic)",
-    ...state("in_review", STEWARD2),
+    ...state("in_review", CHECKER),
   });
   add({
     entity: "ingredient",
     id: nextId(),
     name: "Cetirizine (synthetic)",
-    ...state("in_review", STEWARD),
+    ...state("in_review", MAKER),
   });
   add({
     entity: "brand",
@@ -170,7 +172,7 @@ function seed(): Store {
     id: nextId(),
     name: "Synthamol Plus",
     manufacturer_id: mfr.id,
-    ...state("in_review", STEWARD2),
+    ...state("in_review", CHECKER),
   });
   const b1 = [...records.values()].find((r) => r.entity === "brand" && r.name === "Synthamol")!;
   const flagId = nextId();

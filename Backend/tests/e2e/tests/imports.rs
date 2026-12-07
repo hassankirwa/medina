@@ -20,7 +20,7 @@ struct Imports {
     store: PgDirectory,
     org: OrganizationId,
     other_org: OrganizationId,
-    steward: UserId,
+    editor: UserId,
 }
 
 impl Imports {
@@ -29,7 +29,7 @@ impl Imports {
         let id = Uuid::now_v7();
         sqlx::query("INSERT INTO users (id, email, display_name) VALUES ($1, $2, $2)")
             .bind(id)
-            .bind("steward@example.test")
+            .bind("maker@example.test")
             .execute(&pool)
             .await
             .expect("test setup query");
@@ -38,7 +38,7 @@ impl Imports {
             store: world.directory.clone(),
             org: world.org.id,
             other_org: world.other_org.id,
-            steward: UserId::from_uuid(id),
+            editor: UserId::from_uuid(id),
         }
     }
 
@@ -46,7 +46,7 @@ impl Imports {
         CommandMeta {
             organization_id: org,
             actor: Actor::User {
-                user_id: self.steward,
+                user_id: self.editor,
                 session_id: None,
             },
             request_id: Some("req-stage".into()),
@@ -90,7 +90,7 @@ async fn a_staged_file_keeps_its_rows_and_one_audit_event(pool: PgPool) {
     assert_eq!(run.header, ["Name", "Generic", "Form"]);
     assert_eq!(run.row_count, 3);
     assert_eq!(run.status, ImportRunStatus::Staged);
-    assert_eq!(run.created_by, t.steward);
+    assert_eq!(run.created_by, t.editor);
     assert_eq!(
         t.store.get_run(t.org, run.id).await.expect("get").as_ref(),
         Some(run)
@@ -370,7 +370,7 @@ async fn run_columns_hold_only_sound_values(pool: PgPool) {
     let insert = |file_name: &'static str, sha: String, header: &'static str| {
         let pool = t.pool.clone();
         let org = t.org.as_uuid();
-        let user = t.steward.as_uuid();
+        let user = t.editor.as_uuid();
         async move {
             sqlx::query(
                 "INSERT INTO import_runs
@@ -412,7 +412,7 @@ async fn run_columns_hold_only_sound_values(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn stewards_hold_the_stage_permission(pool: PgPool) {
+async fn catalogue_staff_hold_the_stage_permission(pool: PgPool) {
     let roles: Vec<String> = sqlx::query_scalar(
         "SELECT role_code FROM role_permissions WHERE permission_code = 'imports.stage'
          ORDER BY role_code",
@@ -420,6 +420,14 @@ async fn stewards_hold_the_stage_permission(pool: PgPool) {
     .fetch_all(&pool)
     .await
     .expect("roles");
-    // And the super admin, who holds everything (BD-40).
-    assert_eq!(roles, ["catalogue_steward", "super_admin"]);
+    // BD-46; and the super admin, who holds everything (BD-40).
+    assert_eq!(
+        roles,
+        [
+            "branch_manager",
+            "procurement_officer",
+            "super_admin",
+            "warehouse_operator"
+        ]
+    );
 }

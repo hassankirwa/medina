@@ -15,12 +15,12 @@ Combo Tabs,Synthol + Testine,500 / 125,MG,Tablet\r\n\
 Test Syringe,N/A,10,ML,Medical Supply / Device\r\n\
 Testine Drops,Testine,1,MG,Drops\r\n";
 
-struct Steward<'a> {
+struct Editor<'a> {
     w: &'a World,
     user: TestUser,
 }
 
-impl Steward<'_> {
+impl Editor<'_> {
     async fn upload(&self, kind: &str, bytes: &[u8]) -> (StatusCode, Value) {
         Call::post(format!("/api/v1/imports?kind={kind}&file_name=list.csv"))
             .token(&self.user.token)
@@ -81,20 +81,15 @@ fn id(v: &Value) -> &str {
     v["id"].as_str().expect("id")
 }
 
-async fn stewards(w: &World) -> (Steward<'_>, Steward<'_>) {
-    let main = [w.main.id];
+async fn editors(w: &World) -> (Editor<'_>, Editor<'_>) {
     (
-        Steward {
+        Editor {
             w,
-            user: w
-                .user("maker@example.test", &["catalogue_steward"], &main)
-                .await,
+            user: w.user("maker@example.test", CATALOGUE_EDITOR, &[]).await,
         },
-        Steward {
+        Editor {
             w,
-            user: w
-                .user("checker@example.test", &["catalogue_steward"], &main)
-                .await,
+            user: w.user("checker@example.test", CATALOGUE_EDITOR, &[]).await,
         },
     )
 }
@@ -102,7 +97,7 @@ async fn stewards(w: &World) -> (Steward<'_>, Steward<'_>) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_product_list_goes_from_upload_to_approved_drafts(pool: PgPool) {
     let w = World::new(pool).await;
-    let (maker, checker) = stewards(&w).await;
+    let (maker, checker) = editors(&w).await;
 
     let (status, run) = maker.upload("catalogue_list", LIST).await;
     assert_eq!(status, StatusCode::CREATED, "{run}");
@@ -129,7 +124,7 @@ async fn a_product_list_goes_from_upload_to_approved_drafts(pool: PgPool) {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(page["items"][0]["id"], run["id"]);
 
-    // Mappings: proposed by one steward, approved by another.
+    // Mappings: proposed by one editor, approved by another.
     for (wording, body) in [
         (
             "Tablet",
@@ -273,22 +268,22 @@ async fn a_product_list_goes_from_upload_to_approved_drafts(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn imports_are_for_stewards_of_the_organization(pool: PgPool) {
+async fn imports_are_for_catalogue_editors_of_the_organization(pool: PgPool) {
     let w = World::new(pool).await;
-    let (maker, _) = stewards(&w).await;
-    let agent = Steward {
+    let (maker, _) = editors(&w).await;
+    let agent = Editor {
         w: &w,
         user: w
             .user("agent@example.test", &["telesales_agent"], &[w.br_a.id])
             .await,
     };
-    let stranger = Steward {
+    let stranger = Editor {
         w: &w,
         user: w
             .user_in(
                 &w.other_org,
-                "steward@other.test",
-                &["catalogue_steward"],
+                "editor@other.test",
+                CATALOGUE_EDITOR,
                 &[w.other_branch.id],
             )
             .await,
@@ -364,7 +359,7 @@ async fn imports_are_for_stewards_of_the_organization(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn uploads_are_csv_up_to_the_file_limit(pool: PgPool) {
     let w = World::new(pool).await;
-    let (maker, _) = stewards(&w).await;
+    let (maker, _) = editors(&w).await;
 
     let (status, body) = maker.upload("legacy_stock", LIST).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");

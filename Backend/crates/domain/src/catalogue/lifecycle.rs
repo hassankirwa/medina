@@ -119,7 +119,7 @@ pub struct ReviewOutcome {
 /// Decides a review step.
 ///
 /// `makers` are everyone who drafted, edited or submitted the record. The approver must not
-/// be one of them: `catalogue_steward` holds both draft and approve, so the permission model
+/// be one of them: a head of branch or super admin holds both draft and approve, so the permission model
 /// alone cannot enforce four-eyes review (ADR 0009 §2).
 pub fn review(
     status: CatalogueStatus,

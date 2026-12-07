@@ -27,9 +27,9 @@ Provided by the product owner (BD-25). Main and every branch use the same roles;
 | Head of branch | `branch_manager` | ✓ (head of main) | ✓ |
 | Overall head / director | `director` | organization-wide | |
 
-Other roles kept from the PRD: `system_admin` (users, branches and sessions only), `sales_supervisor`, `catalogue_steward`, `stock_planner`, `quality_officer`, `branch_operator`, `auditor`.
+Other roles kept from the PRD: `system_admin` (users, branches and sessions only), `sales_supervisor`, `stock_planner`, `quality_officer`, `branch_operator`, `auditor`.
 
-**Catalogue stewardship is done by the admins** (product owner, 2026-11-27). Each admin is given both `system_admin` and `catalogue_steward`; the roles stay separate, so stewardship can later move to other staff by changing role grants, not code. The four-eyes rule (ADR 0009) still applies: an admin never approves a catalogue record they drafted, edited or submitted, so approving catalogue records needs at least two admins.
+**There is no catalogue steward role** (BD-46, product owner, 2026-12-07; it replaces BD-38). Catalogue work is done by Medina's own roles: procurement officers, warehouse operators and heads of branch draft products, SKUs and packaging and stage import files (`catalogue.draft`, `imports.stage`); heads of branch approve catalogue records and imports (`catalogue.approve`, `imports.approve`); the super administrator holds all of it. These permissions are organization-wide, so a head of any branch can approve. The four-eyes rule (ADR 0009) still applies per record: nobody approves a catalogue record they drafted, edited or submitted.
 
 ### Who approves what (maker–checker)
 
@@ -43,7 +43,8 @@ Other roles kept from the PRD: `system_admin` (users, branches and sessions only
 | Price override on an order | Telesales, sales clerk (request) | Sales supervisor, head of branch |
 | Pricing rules (2% / 10% …) | Finance | Director (settings approval, ADR 0007) |
 | Replenishment suggestions | Stock planner | Director |
-| Legacy import | Catalogue steward approves the mapping | Director commits |
+| Catalogue record (product, SKU, packaging) | Procurement, warehouse, head of branch | Head of branch, super admin (never the one who drafted it) |
+| Legacy import | Procurement, warehouse or head of branch stages it; a head of branch approves the mapping | Director commits |
 
 Where one role holds both sides (e.g. a head of branch can record a count and approve counts), the workflow refuses approval by the same person who recorded the document. That is the no-self-approval rule in ADR 0007, enforced per document.
 
@@ -67,61 +68,60 @@ Where one role holds both sides (e.g. a head of branch can record a count and ap
 | Quality officer | `quality_officer` | Release, block and disposition stock |
 | Branch operator | `branch_operator` | Assigned branch stock, transfer requests and receipt |
 | Stock planner | `stock_planner` | Replenishment and supply recommendations |
-| Catalogue steward | `catalogue_steward` | Draft, review and approve products, SKUs and packaging |
 | Auditor | `auditor` | Read-only evidence; no mutation privileges |
 | Super administrator | `super_admin` | Every permission in the system. Still audited, and still cannot approve their own work. |
 
 ## Permission matrix
 
-Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `telesales_agent`, Sales = `sales_clerk`, Sup = `sales_supervisor`, Proc = `procurement_officer`, Fin = `finance_officer`, WH = `warehouse_operator`, Recv = `receiving_clerk`, Verif = `receiving_verifier`, QA = `quality_officer`, BrOp = `branch_operator`, Plan = `stock_planner`, Cat = `catalogue_steward`, Aud = `auditor`, Super = `super_admin`.
+Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `telesales_agent`, Sales = `sales_clerk`, Sup = `sales_supervisor`, Proc = `procurement_officer`, Fin = `finance_officer`, WH = `warehouse_operator`, Recv = `receiving_clerk`, Verif = `receiving_verifier`, QA = `quality_officer`, BrOp = `branch_operator`, Plan = `stock_planner`, Aud = `auditor`, Super = `super_admin`.
 
-| Permission | Scope | Admin | Dir | Head | Tele | Sales | Sup | Proc | Fin | WH | Recv | Verif | QA | BrOp | Plan | Cat | Aud | Super |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `accounts.read` | organization |  | ✓ |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ | ✓ |
-| `audit.read` | organization | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |
-| `catalogue.approve` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  | ✓ |
-| `catalogue.draft` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  | ✓ |
-| `catalogue.read` | organization |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `identity.session.revoke` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `identity.user.manage` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `identity.user.read` | organization | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |
-| `imports.approve` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  | ✓ |
-| `imports.commit` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `imports.stage` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  | ✓ |
-| `organization.branch.manage` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `planning.replenishment.run` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  |  | ✓ |
-| `planning.suggestion.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `pricing.approve` | organization |  | ✓ |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
-| `pricing.manage` | organization |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
-| `procurement.po.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `procurement.po.draft` | organization |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
-| `procurement.po.read` | organization |  | ✓ |  |  |  |  | ✓ | ✓ |  | ✓ | ✓ |  |  | ✓ |  | ✓ | ✓ |
-| `procurement.supplier.manage` | organization |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
-| `customers.manage` | branch |  |  | ✓ |  |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `customers.read` | branch |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |  |  |  |  | ✓ | ✓ |
-| `inventory.adjust.post` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `inventory.batch.read` | branch |  | ✓ | ✓ |  |  | ✓ |  |  | ✓ |  | ✓ | ✓ | ✓ |  |  | ✓ | ✓ |
-| `inventory.count.approve` | branch |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `inventory.count.post` | branch |  |  | ✓ |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |
-| `inventory.dispatch.post` | branch |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
-| `inventory.issue.post` | branch |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
-| `inventory.pick` | branch |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
-| `inventory.quality.release` | branch |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  | ✓ |
-| `inventory.receive.post` | branch |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  |  | ✓ |
-| `inventory.reserve` | branch |  |  |  | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `inventory.rules.manage` | branch |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `inventory.stock.read` | branch |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ | ✓ |
-| `inventory.writeoff.post` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `pricing.override` | branch |  |  | ✓ |  |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `pricing.quote` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `sales.callback.manage` | branch |  |  | ✓ | ✓ |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `sales.order.approve_exception` | branch |  |  | ✓ |  |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `sales.order.confirm` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `sales.order.create` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `transfers.approve` | branch |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
-| `transfers.dispatch` | branch |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
-| `transfers.receive` | branch |  |  | ✓ |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  | ✓ |
-| `transfers.request` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  | ✓ |
+| Permission | Scope | Admin | Dir | Head | Tele | Sales | Sup | Proc | Fin | WH | Recv | Verif | QA | BrOp | Plan | Aud | Super |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `accounts.read` | organization |  | ✓ |  |  |  |  |  | ✓ |  |  |  |  |  |  | ✓ | ✓ |
+| `audit.read` | organization | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |
+| `catalogue.approve` | organization |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `catalogue.draft` | organization |  |  | ✓ |  |  |  | ✓ |  | ✓ |  |  |  |  |  |  | ✓ |
+| `catalogue.read` | organization |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `identity.session.revoke` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `identity.user.manage` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `identity.user.read` | organization | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |
+| `imports.approve` | organization |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `imports.commit` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `imports.stage` | organization |  |  | ✓ |  |  |  | ✓ |  | ✓ |  |  |  |  |  |  | ✓ |
+| `organization.branch.manage` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `planning.replenishment.run` | organization |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |  | ✓ |
+| `planning.suggestion.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `pricing.approve` | organization |  | ✓ |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
+| `pricing.manage` | organization |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
+| `procurement.po.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `procurement.po.draft` | organization |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
+| `procurement.po.read` | organization |  | ✓ |  |  |  |  | ✓ | ✓ |  | ✓ | ✓ |  |  | ✓ | ✓ | ✓ |
+| `procurement.supplier.manage` | organization |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
+| `customers.manage` | branch |  |  | ✓ |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
+| `customers.read` | branch |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |  |  |  | ✓ | ✓ |
+| `inventory.adjust.post` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `inventory.batch.read` | branch |  | ✓ | ✓ |  |  | ✓ |  |  | ✓ |  | ✓ | ✓ | ✓ |  | ✓ | ✓ |
+| `inventory.count.approve` | branch |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `inventory.count.post` | branch |  |  | ✓ |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  | ✓ |
+| `inventory.dispatch.post` | branch |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  | ✓ |
+| `inventory.issue.post` | branch |  |  |  |  | ✓ |  |  |  | ✓ |  |  |  |  |  |  | ✓ |
+| `inventory.pick` | branch |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  | ✓ |
+| `inventory.quality.release` | branch |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  | ✓ |
+| `inventory.receive.post` | branch |  |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |  | ✓ |
+| `inventory.reserve` | branch |  |  |  | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
+| `inventory.rules.manage` | branch |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `inventory.stock.read` | branch |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `inventory.writeoff.post` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `pricing.override` | branch |  |  | ✓ |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
+| `pricing.quote` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
+| `sales.callback.manage` | branch |  |  | ✓ | ✓ |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
+| `sales.order.approve_exception` | branch |  |  | ✓ |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
+| `sales.order.confirm` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
+| `sales.order.create` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
+| `transfers.approve` | branch |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `transfers.dispatch` | branch |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  | ✓ |
+| `transfers.receive` | branch |  |  | ✓ |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  | ✓ |
+| `transfers.request` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  | ✓ |
 
 ### Unassigned permissions
 

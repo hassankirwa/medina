@@ -421,7 +421,12 @@ impl World {
     }
 }
 
-/// Catalogue records made over HTTP: drafted by one steward and approved by another.
+/// The role tests use to draft and approve catalogue records (BD-46: heads of branch draft
+/// and approve). Given with no branch, it holds the organization-wide catalogue permissions
+/// and reads no stock anywhere.
+pub const CATALOGUE_EDITOR: &[&str] = &["branch_manager"];
+
+/// Catalogue records made over HTTP: drafted by one editor and approved by another.
 pub struct Catalogue<'a> {
     pub w: &'a World,
     pub maker: TestUser,
@@ -429,16 +434,11 @@ pub struct Catalogue<'a> {
 }
 
 impl<'a> Catalogue<'a> {
-    /// Two `catalogue_steward`s at MAIN.
+    /// Two catalogue editors ([`CATALOGUE_EDITOR`], no branch granted).
     pub async fn new(w: &'a World) -> Self {
-        let main = [w.main.id];
         Self {
-            maker: w
-                .user("maker@example.test", &["catalogue_steward"], &main)
-                .await,
-            checker: w
-                .user("checker@example.test", &["catalogue_steward"], &main)
-                .await,
+            maker: w.user("maker@example.test", CATALOGUE_EDITOR, &[]).await,
+            checker: w.user("checker@example.test", CATALOGUE_EDITOR, &[]).await,
             w,
         }
     }

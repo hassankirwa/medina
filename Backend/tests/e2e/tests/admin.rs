@@ -509,11 +509,12 @@ async fn roles_catalogue_lists_permissions(pool: PgPool) {
         .iter()
         .map(|r| r["code"].as_str().unwrap())
         .collect();
-    assert_eq!(codes.len(), 17);
+    assert_eq!(codes.len(), 16);
     assert!(
         !codes.contains(&"accounts_user"),
         "replaced by finance_officer"
     );
+    assert!(!codes.contains(&"catalogue_steward"), "removed by BD-46");
     for expected in [
         "system_admin",
         "super_admin",

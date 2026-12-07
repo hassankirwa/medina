@@ -68,8 +68,8 @@ pub struct SearchHit {
     pub dosage_form: Option<String>,
     pub route: Option<String>,
     pub release_type: Option<String>,
-    /// Approved SKUs, by stock code. A product imported from a list has none until a
-    /// steward adds one.
+    /// Approved SKUs, by stock code. A product imported from a list has none until
+    /// someone adds one.
     pub skus: Vec<SkuHit>,
     pub tier: MatchTier,
     pub matched_on: MatchedOn,

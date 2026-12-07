@@ -99,7 +99,7 @@ describe("stock adjustment", () => {
   });
 
   it("keeps adjustments from people without stock access", async () => {
-    signInAs("steward", "/products/adjustments");
+    signInAs("admin", "/products/adjustments");
     expect(
       await screen.findByRole("heading", { name: "No access to stock adjustments" }),
     ).toBeVisible();

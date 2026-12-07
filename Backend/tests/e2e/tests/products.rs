@@ -77,7 +77,7 @@ async fn audit_count(w: &World, action: &str) -> i64 {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn stewards_keep_categories_and_profiles_with_safe_retries(pool: PgPool) {
+async fn catalogue_editors_keep_categories_and_profiles_with_safe_retries(pool: PgPool) {
     let w = World::new(pool).await;
     let cat = Catalogue::new(&w).await;
     let main = [w.main.id];
@@ -86,7 +86,7 @@ async fn stewards_keep_categories_and_profiles_with_safe_retries(pool: PgPool) {
         .user_in(
             &w.other_org,
             "other@example.test",
-            &["catalogue_steward"],
+            CATALOGUE_EDITOR,
             &[w.other_branch.id],
         )
         .await;
@@ -314,7 +314,7 @@ async fn stewards_keep_categories_and_profiles_with_safe_retries(pool: PgPool) {
         ),
         (&json!(2), &json!(0), &json!(1), &json!(2))
     );
-    // A steward reads no stock: stock figures are null, never zero.
+    // A editor reads no stock: stock figures are null, never zero.
     let (_, overview) = get(&w, &cat.maker, "/api/v1/products/overview").await;
     assert_eq!(overview["stock"], Value::Null, "{overview}");
     assert_eq!(overview["stock_branch_ids"], json!([]));
@@ -566,7 +566,7 @@ async fn heads_of_branch_keep_reorder_rules_that_stock_is_judged_by(pool: PgPool
             &json!(in_days(20))
         )
     );
-    // A seller sees stock but no expiry; a steward sees no stock at all.
+    // A seller sees stock but no expiry; a editor sees no stock at all.
     let (_, page) = s.get(&s.seller, "/api/v1/products").await;
     assert_eq!(
         (

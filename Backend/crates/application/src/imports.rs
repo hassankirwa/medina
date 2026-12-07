@@ -5,14 +5,14 @@
 //! same file again returns the first run: its SHA-256 identifies it.
 //!
 //! Parsing (2d.R3) reads each row into a catalogue candidate or review reasons, using only
-//! dosage-form mappings a second steward approved (ADR 0011 decision 4).
+//! dosage-form mappings a second person approved (ADR 0011 decision 4).
 //!
 //! Permissions: `imports.stage` to stage and parse files, propose mappings and read;
 //! `imports.approve` to approve or retire a mapping (never one you proposed).
 //!
 //! Drafting and batch review are long (about 20 s for 5,000 rows, 2d.R6), so a request
 //! only asks for them: the step is kept and queued as a job, and the worker runs it as the
-//! steward who asked (2d.R7, ADR 0003).
+//! maker who asked (2d.R7, ADR 0003).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -406,7 +406,7 @@ impl FormMappingInput {
     }
 }
 
-/// Approving is a second steward's call; retiring takes a mapping out of use (it is kept).
+/// Approving is a second person's call; retiring takes a mapping out of use (it is kept).
 pub fn decide_mapping_review(
     current: &FormMapping,
     actor: UserId,
@@ -736,7 +736,7 @@ pub fn product_draft(
 
 /// Asks for catalogue drafts from a parsed run's candidates (or links rows to records the
 /// catalogue already has); the worker makes them. Needs `imports.stage` and
-/// `catalogue.draft`: the drafts are the caller's, and a second steward approves them.
+/// `catalogue.draft`: the drafts are the caller's, and a second person approves them.
 pub async fn request_draft<S: ImportStore>(
     store: &S,
     principal: &Principal,
@@ -782,7 +782,7 @@ pub fn left_out_code(error: &AppError) -> Option<&'static str> {
 /// Asks for a batch step over a run's drafts; the worker takes it. Submitting sends every
 /// draft the run made for review, as their maker: it needs `imports.stage` and
 /// `catalogue.draft` (the permission to submit a single record). Approving approves every
-/// record the run drafted that is under review, as a second steward, each record keeping
+/// record the run drafted that is under review, as a second person, each record keeping
 /// the four-eyes rule: it needs `imports.approve` and `catalogue.approve`.
 pub async fn request_batch<S: ImportStore>(
     store: &S,
@@ -1373,7 +1373,7 @@ mod tests {
     }
 
     #[test]
-    fn a_second_steward_approves_and_anyone_may_retire() {
+    fn a_second_person_approves_and_anyone_may_retire() {
         let maker = UserId::new();
         let checker = UserId::new();
         let proposed = mapping(FormMappingStatus::Proposed, maker);
@@ -1813,8 +1813,8 @@ mod tests {
         );
         assert!(store.staged.lock().expect("lock").is_none());
 
-        let steward = with(&[Permission::ImportStage]);
-        let unreadable = stage_catalogue_list(&store, &steward, None, "list.csv", b"").await;
+        let maker = with(&[Permission::ImportStage]);
+        let unreadable = stage_catalogue_list(&store, &maker, None, "list.csv", b"").await;
         assert!(matches!(unreadable, Err(AppError::Validation(_))));
         assert!(
             store.staged.lock().expect("lock").is_none(),
@@ -1823,7 +1823,7 @@ mod tests {
 
         let staged = stage_catalogue_list(
             &store,
-            &steward,
+            &maker,
             Some("req-1".into()),
             "list.csv",
             b"Name\nx\n",
@@ -1832,8 +1832,8 @@ mod tests {
         .expect("staged");
         assert_eq!(staged.run.kind, ImportKind::CatalogueList);
         let (meta, run) = store.staged.lock().expect("lock").clone().expect("stored");
-        assert_eq!(meta.organization_id, steward.organization_id());
-        assert_eq!(meta.actor, steward.actor());
+        assert_eq!(meta.organization_id, maker.organization_id());
+        assert_eq!(meta.actor, maker.actor());
         assert_eq!(meta.request_id.as_deref(), Some("req-1"));
         assert!(
             meta.idempotency.is_none(),
@@ -1865,13 +1865,13 @@ mod tests {
             Err(AppError::Forbidden(_))
         ));
 
-        let steward = with(&[Permission::ImportStage]);
+        let maker = with(&[Permission::ImportStage]);
         assert_eq!(
-            get_run(&store, &steward, id).await,
+            get_run(&store, &maker, id).await,
             Err(AppError::NotFound("import run"))
         );
         assert!(
-            list_runs(&store, &steward, Page::new(None, None).expect("page"))
+            list_runs(&store, &maker, Page::new(None, None).expect("page"))
                 .await
                 .is_ok()
         );
@@ -1880,9 +1880,9 @@ mod tests {
     #[tokio::test]
     async fn row_pages_are_bounded_and_filter_by_reason() {
         let store = FakeStore::default();
-        let steward = with(&[Permission::ImportStage]);
+        let maker = with(&[Permission::ImportStage]);
         let id = ImportRunId::new();
-        list_rows(&store, &steward, id, None, Some(40), Some("form_unmapped"))
+        list_rows(&store, &maker, id, None, Some(40), Some("form_unmapped"))
             .await
             .expect("page");
         assert_eq!(
@@ -1895,16 +1895,16 @@ mod tests {
         );
         for limit in [0, Page::MAX_LIMIT + 1] {
             assert!(matches!(
-                list_rows(&store, &steward, id, Some(limit), None, None).await,
+                list_rows(&store, &maker, id, Some(limit), None, None).await,
                 Err(AppError::Validation(_))
             ));
         }
         assert!(matches!(
-            list_rows(&store, &steward, id, None, Some(-1), None).await,
+            list_rows(&store, &maker, id, None, Some(-1), None).await,
             Err(AppError::Validation(_))
         ));
         assert_eq!(
-            list_rows(&store, &steward, id, None, None, Some("nonsense")).await,
+            list_rows(&store, &maker, id, None, None, Some("nonsense")).await,
             Err(AppError::field("reason", "is not a review reason code"))
         );
     }
@@ -1917,9 +1917,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stewards_propose_and_approvers_review_mappings() {
+    async fn makers_propose_and_approvers_review_mappings() {
         let store = FakeStore::default();
-        let steward = with(&[Permission::ImportStage]);
+        let maker = with(&[Permission::ImportStage]);
         let approver = with(&[Permission::ImportApprove]);
         let device = input("Gloves", "device", None);
 
@@ -1928,11 +1928,11 @@ mod tests {
             Err(AppError::Forbidden(_))
         ));
         assert!(matches!(
-            propose_form_mapping(&store, &steward, None, key(), &input("", "device", None)).await,
+            propose_form_mapping(&store, &maker, None, key(), &input("", "device", None)).await,
             Err(AppError::Validation(_))
         ));
         assert!(store.proposed.lock().expect("lock").is_none());
-        propose_form_mapping(&store, &steward, None, key(), &device)
+        propose_form_mapping(&store, &maker, None, key(), &device)
             .await
             .expect("proposed");
         let (meta, new) = store
@@ -1942,12 +1942,12 @@ mod tests {
             .clone()
             .expect("stored");
         assert_eq!(meta.idempotency, Some(key()));
-        assert_eq!(meta.actor, steward.actor());
+        assert_eq!(meta.actor, maker.actor());
         assert_eq!(new.wording_key, "gloves");
 
         let id = FormMappingId::new();
         assert!(matches!(
-            review_form_mapping(&store, &steward, None, id, 1, FormMappingAction::Approve).await,
+            review_form_mapping(&store, &maker, None, id, 1, FormMappingAction::Approve).await,
             Err(AppError::Forbidden(_))
         ));
         review_form_mapping(&store, &approver, None, id, 3, FormMappingAction::Retire)
@@ -1962,7 +1962,7 @@ mod tests {
         assert_eq!(meta.actor, approver.actor());
         assert_eq!((version, action), (3, FormMappingAction::Retire));
 
-        list_form_mappings(&store, &steward, &[], Page::new(None, None).expect("page"))
+        list_form_mappings(&store, &maker, &[], Page::new(None, None).expect("page"))
             .await
             .expect("listed");
         assert_eq!(
@@ -1982,8 +1982,8 @@ mod tests {
             Err(AppError::Forbidden(_))
         ));
         assert!(store.parsed.lock().expect("lock").is_none());
-        let steward = with(&[Permission::ImportStage]);
-        parse_catalogue_list(&store, &steward, Some("r".into()), id, 2)
+        let maker = with(&[Permission::ImportStage]);
+        parse_catalogue_list(&store, &maker, Some("r".into()), id, 2)
             .await
             .expect("parsed");
         let (meta, version) = store.parsed.lock().expect("lock").clone().expect("stored");
@@ -1999,8 +1999,8 @@ mod tests {
             stage_manufacturer_list(&store, &reader, None, "m.csv", b"Code,Name\nM1,X\n").await,
             Err(AppError::Forbidden(_))
         ));
-        let steward = with(&[Permission::ImportStage]);
-        stage_manufacturer_list(&store, &steward, None, "m.csv", b"Code,Name\nM1,X\n")
+        let maker = with(&[Permission::ImportStage]);
+        stage_manufacturer_list(&store, &maker, None, "m.csv", b"Code,Name\nM1,X\n")
             .await
             .expect("staged");
         let (_, run) = store.staged.lock().expect("lock").clone().expect("stored");
@@ -2018,20 +2018,20 @@ mod tests {
             ));
         }
         assert!(store.steps.lock().expect("lock").is_empty());
-        let steward = with(&[Permission::ImportStage, Permission::CatalogueDraft]);
-        let asked = request_draft(&store, &steward, Some("r".into()), id, 4)
+        let maker = with(&[Permission::ImportStage, Permission::CatalogueDraft]);
+        let asked = request_draft(&store, &maker, Some("r".into()), id, 4)
             .await
             .expect("asked");
         assert_eq!(asked.step, ImportStepKind::Draft);
         let steps = store.steps.lock().expect("lock").clone();
         let (meta, kind, version) = &steps[0];
         assert_eq!((*kind, *version), (ImportStepKind::Draft, Some(4)));
-        assert_eq!(meta.actor, steward.actor());
+        assert_eq!(meta.actor, maker.actor());
         assert_eq!(meta.request_id.as_deref(), Some("r"));
     }
 
     #[tokio::test]
-    async fn the_maker_asks_to_submit_and_a_second_steward_to_approve() {
+    async fn the_maker_asks_to_submit_and_a_second_person_to_approve() {
         let store = FakeStore::default();
         let id = ImportRunId::new();
         for only in [Permission::ImportStage, Permission::CatalogueDraft] {
@@ -2069,7 +2069,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn steps_are_read_by_stewards_of_the_organization() {
+    async fn steps_are_read_by_import_staff_of_the_organization() {
         let store = FakeStore::default();
         let (run, id) = (ImportRunId::new(), ImportStepId::new());
         let page = Page::new(None, None).expect("page");
@@ -2082,21 +2082,19 @@ mod tests {
             list_steps(&store, &approver, run, page).await,
             Err(AppError::Forbidden(_))
         ));
-        let steward = with(&[Permission::ImportStage]);
+        let maker = with(&[Permission::ImportStage]);
         assert_eq!(
-            get_step(&store, &steward, run, id).await,
+            get_step(&store, &maker, run, id).await,
             Err(AppError::NotFound("import step"))
         );
         assert_eq!(
             *store.asked.lock().expect("lock"),
-            Some((steward.organization_id(), run, Some(id)))
+            Some((maker.organization_id(), run, Some(id)))
         );
-        list_steps(&store, &steward, run, page)
-            .await
-            .expect("listed");
+        list_steps(&store, &maker, run, page).await.expect("listed");
         assert_eq!(
             *store.asked.lock().expect("lock"),
-            Some((steward.organization_id(), run, None))
+            Some((maker.organization_id(), run, None))
         );
     }
 

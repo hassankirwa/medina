@@ -84,13 +84,10 @@ fn field(body: &Value) -> Option<&str> {
     body["details"]["fields"][0]["field"].as_str()
 }
 
-async fn stewards(w: &World) -> (TestUser, TestUser) {
-    let main = [w.main.id];
+async fn editors(w: &World) -> (TestUser, TestUser) {
     (
-        w.user("maker@example.test", &["catalogue_steward"], &main)
-            .await,
-        w.user("checker@example.test", &["catalogue_steward"], &main)
-            .await,
+        w.user("maker@example.test", CATALOGUE_EDITOR, &[]).await,
+        w.user("checker@example.test", CATALOGUE_EDITOR, &[]).await,
     )
 }
 
@@ -161,7 +158,7 @@ fn unit(sku: &Value, unit_code: &str, numerator: u64) -> Value {
 #[sqlx::test(migrations = "../../migrations")]
 async fn amoxicillin_is_counted_in_capsules_packs_and_cartons(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let sku = approved_sku(&maker, &checker).await;
 
@@ -259,7 +256,7 @@ async fn amoxicillin_is_counted_in_capsules_packs_and_cartons(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_new_factor_is_a_new_version_and_the_old_one_stays_readable(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let sku = approved_sku(&maker, &checker).await;
     let v1 = approved(&maker, &checker, "uoms", unit(&sku, "pack", 100)).await;
@@ -334,7 +331,7 @@ async fn a_new_factor_is_a_new_version_and_the_old_one_stays_readable(pool: PgPo
 #[sqlx::test(migrations = "../../migrations")]
 async fn the_base_unit_locks_when_the_sku_leaves_draft(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let sku = approved_sku(&maker, &checker).await;
 
@@ -361,7 +358,7 @@ async fn the_base_unit_locks_when_the_sku_leaves_draft(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn units_need_an_approved_sku_a_listed_code_and_a_base_of_one(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let sku = approved_sku(&maker, &checker).await;
 
@@ -426,7 +423,7 @@ async fn units_need_an_approved_sku_a_listed_code_and_a_base_of_one(pool: PgPool
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_barcode_belongs_to_one_active_unit_in_the_organization(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let sku = approved_sku(&maker, &checker).await;
     let barcode = |unit_code: &str, text: &str, symbology: &str| json!({"sku_id": sku["id"], "unit_code": unit_code, "barcode": text, "symbology": symbology});
@@ -520,7 +517,7 @@ async fn a_barcode_belongs_to_one_active_unit_in_the_organization(pool: PgPool) 
 #[sqlx::test(migrations = "../../migrations")]
 async fn an_alias_is_searchable_by_operational_users_only_once_approved(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let agent_user = w
         .user("agent@example.test", &["telesales_agent"], &[w.br_a.id])
@@ -620,7 +617,7 @@ async fn approve_while_open(
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_barcode_needs_an_approved_sku_as_well_as_its_unit(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let (sku, _, barcode) = barcode_in_review(&maker, &checker).await;
 
@@ -661,7 +658,7 @@ async fn a_barcode_needs_an_approved_sku_as_well_as_its_unit(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_barcode_approval_waiting_on_a_superseded_unit_uses_the_new_version(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let (sku, v1, barcode) = barcode_in_review(&maker, &checker).await;
     let (_, v2) = maker.create("uoms", unit(&sku, "pack", 50)).await;
@@ -692,7 +689,7 @@ async fn a_barcode_approval_waiting_on_a_superseded_unit_uses_the_new_version(po
 #[sqlx::test(migrations = "../../migrations")]
 async fn an_approval_whose_unit_is_retired_meanwhile_is_a_conflict(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let (_, pack, barcode) = barcode_in_review(&maker, &checker).await;
 
@@ -853,21 +850,21 @@ async fn every_packaging_route_checks_its_permission(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn another_organization_finds_none_of_our_packaging(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let other = [w.other_branch.id];
     let (om, oc) = (
         w.user_in(
             &w.other_org,
             "outsider@example.test",
-            &["catalogue_steward"],
+            CATALOGUE_EDITOR,
             &other,
         )
         .await,
         w.user_in(
             &w.other_org,
             "outsider2@example.test",
-            &["catalogue_steward"],
+            CATALOGUE_EDITOR,
             &other,
         )
         .await,
@@ -962,7 +959,7 @@ async fn another_organization_finds_none_of_our_packaging(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn packaging_creates_and_steps_replay_by_key(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let sku = approved_sku(&maker, &checker).await;
     approved(&maker, &checker, "uoms", unit(&sku, "pack", 100)).await;
@@ -1035,7 +1032,7 @@ async fn packaging_creates_and_steps_replay_by_key(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn concurrent_packaging_creates_with_one_key_make_one_record(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let sku = approved_sku(&maker, &checker).await;
     approved(&maker, &checker, "uoms", unit(&sku, "pack", 100)).await;
@@ -1087,18 +1084,14 @@ async fn concurrent_packaging_creates_with_one_key_make_one_record(pool: PgPool)
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn stewards_racing_on_one_barcode_unit_or_alias_leave_one(pool: PgPool) {
+async fn editors_racing_on_one_barcode_unit_or_alias_leave_one(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let mut tokens = vec![];
     for n in 0..4 {
         let user = w
-            .user(
-                &format!("steward{n}@example.test"),
-                &["catalogue_steward"],
-                &[w.main.id],
-            )
+            .user(&format!("editor{n}@example.test"), CATALOGUE_EDITOR, &[])
             .await;
         user.user_id(&w.app).await;
         tokens.push(user.token);
@@ -1167,7 +1160,7 @@ async fn stewards_racing_on_one_barcode_unit_or_alias_leave_one(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_stale_version_is_refused_for_every_packaging_record(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let sku = approved_sku(&maker, &checker).await;
     approved(&maker, &checker, "uoms", unit(&sku, "pack", 100)).await;
@@ -1212,7 +1205,7 @@ async fn a_stale_version_is_refused_for_every_packaging_record(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn every_packaging_command_leaves_one_audit_event(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let sku = approved_sku(&maker, &checker).await;
     let by = |action: &str, who: &str| (action.to_owned(), format!("{who}@example.test"));
@@ -1318,7 +1311,7 @@ async fn every_packaging_command_leaves_one_audit_event(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn packaging_lists_page_within_one_parent(pool: PgPool) {
     let w = World::new(pool).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let sku = approved_sku(&maker, &checker).await;
     let other_sku = approved(
@@ -1379,7 +1372,7 @@ async fn packaging_lists_page_within_one_parent(pool: PgPool) {
 #[sqlx::test(migrations = "../../migrations")]
 async fn concurrent_approvals_of_a_new_version_with_one_key_supersede_once(pool: PgPool) {
     let w = World::new(pool.clone()).await;
-    let (m, c) = stewards(&w).await;
+    let (m, c) = editors(&w).await;
     let (maker, checker) = (As { w: &w, user: &m }, As { w: &w, user: &c });
     let sku = approved_sku(&maker, &checker).await;
     let v1 = approved(&maker, &checker, "uoms", unit(&sku, "pack", 100)).await;

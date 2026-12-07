@@ -77,20 +77,16 @@ struct Shop {
     seller: TestUser,
     /// receiving_clerk at BR-A only.
     br_a_clerk: TestUser,
-    /// catalogue_steward at MAIN: no stock access.
-    steward: TestUser,
+    /// Head of branch with no branch granted: catalogue rights, no stock access.
+    editor: TestUser,
 }
 
 impl Shop {
     async fn new(pool: PgPool) -> Self {
         let w = World::new(pool.clone()).await;
         let main = [w.main.id];
-        let maker = w
-            .user("maker@example.test", &["catalogue_steward"], &main)
-            .await;
-        let checker = w
-            .user("checker@example.test", &["catalogue_steward"], &main)
-            .await;
+        let maker = w.user("maker@example.test", CATALOGUE_EDITOR, &[]).await;
+        let checker = w.user("checker@example.test", CATALOGUE_EDITOR, &[]).await;
         let mf = approved(
             &w,
             &maker,
@@ -156,7 +152,7 @@ impl Shop {
             br_a_clerk: w
                 .user("bra@example.test", &["receiving_clerk"], &[w.br_a.id])
                 .await,
-            steward: maker,
+            editor: maker,
             w,
         }
     }
@@ -411,9 +407,15 @@ async fn balances_show_a_sites_stock_with_lot_detail_only_for_batch_readers(pool
         )
         .await;
     assert_eq!((status, &body["items"]), (StatusCode::OK, &json!([])));
+    // Granted MAIN without stock permissions: refused. Not granted MAIN: it is not found.
+    let sysadmin =
+        s.w.user("sysadmin@example.test", &["system_admin"], &[s.w.main.id])
+            .await;
     for rest in ["balances", "postings", "reconciliation"] {
-        let (status, body) = s.get(&s.steward, &s.main_path(rest)).await;
+        let (status, body) = s.get(&sysadmin, &s.main_path(rest)).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{rest}: {body}");
+        let (status, body) = s.get(&s.editor, &s.main_path(rest)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{rest}: {body}");
     }
 }
 
@@ -794,8 +796,9 @@ async fn search_shows_sellable_stock_at_the_branch_asked_for(pool: PgPool) {
         let (status, body) = search(&s.manager, Some(branch)).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     }
-    let (status, body) = search(&s.steward, main).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-    let (status, _) = search(&s.steward, None).await;
+    // The catalogue editor is granted no branch, so MAIN is not found for them.
+    let (status, body) = search(&s.editor, main).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (status, _) = search(&s.editor, None).await;
     assert_eq!(status, StatusCode::OK);
 }

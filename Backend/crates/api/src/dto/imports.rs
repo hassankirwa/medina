@@ -460,7 +460,7 @@ pub struct ImportStepDto {
     pub run_id: Uuid,
     pub step: ImportStepKindDto,
     pub status: ImportStepStatusDto,
-    /// The steward who asked; the worker acted as them.
+    /// The person who asked; the worker acted as them.
     pub requested_by: Uuid,
     #[serde(with = "time::serde::rfc3339")]
     pub requested_at: OffsetDateTime,

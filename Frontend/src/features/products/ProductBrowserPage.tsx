@@ -265,7 +265,12 @@ function ViewTabs({ search, go }: { search: CatalogueSearch; go: (s: CatalogueSe
       { view: "low", label: "Low stock", count: o?.stock?.below_reorder, show: access.stock },
       { view: "expiring", label: "Expiring soon", show: access.stock && access.batches },
       { view: "rx", label: "Prescription (Rx)", count: o?.prescription_products, show: true },
-      { view: "inactive", label: "Inactive", count: o?.inactive_products, show: access.steward },
+      {
+        view: "inactive",
+        label: "Inactive",
+        count: o?.inactive_products,
+        show: access.catalogueEditor,
+      },
     ];
   return (
     <div
@@ -479,7 +484,7 @@ function ProductTable({
               </button>
             </>
           ) : (
-            <p>Products appear here once a second steward approves them.</p>
+            <p>Products appear here once a second person approves them.</p>
           )}
         </StatusScreen>
       </div>

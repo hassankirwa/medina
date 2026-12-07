@@ -47,19 +47,18 @@ const BRANCHES: &[SeedBranch] = &[
 
 /// (email, display name, roles, branch codes; empty = all branches)
 const USERS: &[(&str, &str, &[&str], &[&str])] = &[
-    // Admins are also the catalogue stewards (product owner, 2026-11-27). Two of them, so
-    // one approves what the other drafts (ADR 0009's four eyes).
-    // admin@ is also the super admin (BD-40): every module, still never approving its own work.
+    // Both admins are super admins (BD-40, BD-46): every module, and two of them so one
+    // approves what the other drafts; nobody approves their own work (ADR 0009).
     (
         "admin@medina.test",
         "Dev Admin",
-        &["system_admin", "catalogue_steward", "super_admin"],
+        &["system_admin", "super_admin"],
         &[],
     ),
     (
         "admin2@medina.test",
         "Dev Admin 2",
-        &["system_admin", "catalogue_steward"],
+        &["system_admin", "super_admin"],
         &[],
     ),
     (
@@ -108,20 +107,9 @@ const USERS: &[(&str, &str, &[&str], &[&str])] = &[
         &["finance_officer"],
         &[],
     ),
-    // The prototype walkthrough's people (`prototype.rs`): two stewards so one approves
-    // what the other drafts, a buyer, a receiving clerk and a verifier who is not the clerk.
-    (
-        "steward@medina.test",
-        "Dev Catalogue Steward",
-        &["catalogue_steward"],
-        &["MAIN"],
-    ),
-    (
-        "steward2@medina.test",
-        "Dev Catalogue Steward 2",
-        &["catalogue_steward"],
-        &["MAIN"],
-    ),
+    // The prototype walkthrough's people (`prototype.rs`): the buyer also drafts catalogue
+    // records, which the head of main approves (BD-46); a receiving clerk and a verifier
+    // who is not the clerk.
     (
         "buyer@medina.test",
         "Dev Buyer",

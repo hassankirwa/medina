@@ -2,9 +2,10 @@
 //! two synthetic suppliers, and purchase orders in each state the demo shows, with stock
 //! received, released and held at the main warehouse and Branch A.
 //!
-//! Every step goes through the use cases as the dev user whose job it is (a steward drafts
-//! and another approves; a buyer orders and the director approves; a clerk receives and a
-//! verifier releases), so the audit trail and the ledger read as they would in use. All
+//! Every step goes through the use cases as the dev user whose job it is (the buyer drafts
+//! catalogue records and the head of main approves them; the buyer orders and the director
+//! approves; a clerk receives and a verifier releases), so the audit trail and the ledger
+//! read as they would in use. All
 //! names are invented and marked; nothing comes from the knowledge-base files.
 //!
 //! Each step has a fixed idempotency key, so running the seed again replays what is done
@@ -34,8 +35,9 @@ use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 /// The dev users who take each step; all are in `seed::USERS`.
-pub(crate) const STEWARD: &str = "steward@medina.test";
-const CHECKER: &str = "steward2@medina.test";
+/// Drafts catalogue records (procurement officer) and approves them (head of main): BD-46.
+pub(crate) const MAKER: &str = "buyer@medina.test";
+const CHECKER: &str = "head.main@medina.test";
 const BUYER: &str = "buyer@medina.test";
 const DIRECTOR: &str = "director@medina.test";
 const CLERK: &str = "receiving@medina.test";
@@ -93,7 +95,7 @@ pub(crate) async fn act_as(
 pub(crate) struct Seed<'a> {
     pub(crate) store: &'a PgDirectory,
     prefix: &'static str,
-    pub(crate) steward: Principal,
+    pub(crate) maker: Principal,
     pub(crate) checker: Principal,
     pub(crate) buyer: Principal,
     pub(crate) director: Principal,
@@ -115,7 +117,7 @@ impl<'a> Seed<'a> {
         Ok(Self {
             store,
             prefix,
-            steward: act_as(store, org, &members, STEWARD).await?,
+            maker: act_as(store, org, &members, MAKER).await?,
             checker: act_as(store, org, &members, CHECKER).await?,
             buyer: act_as(store, org, &members, BUYER).await?,
             director: act_as(store, org, &members, DIRECTOR).await?,
@@ -172,7 +174,7 @@ impl<'a> Seed<'a> {
         Some(self.prefix.to_owned())
     }
 
-    /// A record drafted and submitted by one steward and approved by the other.
+    /// A record drafted and submitted by the buyer and approved by the head of main.
     pub(crate) async fn approved(
         &self,
         step: &str,
@@ -182,7 +184,7 @@ impl<'a> Seed<'a> {
         let input = CatalogueInput::from(draft_request(collection, body)?);
         let record = catalogue::create_draft(
             self.store,
-            &self.steward,
+            &self.maker,
             self.request(),
             self.key(&format!("{step}.draft")),
             &input,
@@ -192,7 +194,7 @@ impl<'a> Seed<'a> {
         let target = record.record_ref();
         catalogue::review_record(
             self.store,
-            &self.steward,
+            &self.maker,
             self.request(),
             self.key(&format!("{step}.submit")),
             target,

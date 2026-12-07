@@ -102,7 +102,7 @@ pub fn decide_review(context: &ReviewContext, request: &ReviewRequest) -> AppRes
 }
 
 /// Clearing a flag as `not_duplicate` is a checker's call on the flagged record, so its
-/// makers cannot do it (else a steward could draft a copy and silence the flag). Confirming
+/// makers cannot do it (else a maker could draft a copy and silence the flag). Confirming
 /// a duplicate only blocks the record, so anyone with the permission may do that.
 ///
 /// An answer is final: flipping `duplicate` to `not_duplicate` would unblock a confirmed copy
@@ -693,7 +693,7 @@ mod tests {
             Principal::for_tests(access(&[Permission::CatalogueRead]))
         }
 
-        fn steward() -> Principal {
+        fn editor() -> Principal {
             Principal::for_tests(access(&[
                 Permission::CatalogueRead,
                 Permission::CatalogueDraft,
@@ -742,7 +742,7 @@ mod tests {
                 get_record(&store, &reader(), target).await,
                 Err(AppError::NotFound("ingredient"))
             );
-            assert!(get_record(&store, &steward(), target).await.is_ok());
+            assert!(get_record(&store, &editor(), target).await.is_ok());
 
             let (approved, target) = store_with(CatalogueStatus::Approved);
             assert!(get_record(&approved, &reader(), target).await.is_ok());
@@ -887,7 +887,7 @@ mod tests {
                 Err(AppError::Forbidden(_))
             ));
             assert!(
-                list_duplicate_flags(&store, &steward(), target)
+                list_duplicate_flags(&store, &editor(), target)
                     .await
                     .is_ok()
             );
@@ -898,7 +898,7 @@ mod tests {
             let (store, _) = store_with(CatalogueStatus::Draft);
             let brand = RecordRef::Brand(BrandId::new());
             assert!(matches!(
-                update_draft(&store, &steward(), None, brand, 1, &ingredient()).await,
+                update_draft(&store, &editor(), None, brand, 1, &ingredient()).await,
                 Err(AppError::Internal(_))
             ));
         }

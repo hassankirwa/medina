@@ -893,7 +893,7 @@ impl ImportStore for PgDirectory {
             return Ok(asked);
         }
         let expected_version: Option<i32> = row.try_get("expected_version").map_err(db)?;
-        // The worker acts as the steward who asked, as the request would have.
+        // The worker acts as the person who asked, as the request would have.
         let meta = CommandMeta {
             organization_id: OrganizationId::from_uuid(row.try_get("organization_id").map_err(db)?),
             actor: Actor::User {

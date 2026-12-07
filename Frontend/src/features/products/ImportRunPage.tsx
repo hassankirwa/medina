@@ -193,7 +193,7 @@ function NextStep({ run, steps }: { run: ImportRun; steps: ImportStep[] }) {
         <p className="font-semibold text-ink">
           {!ran("submit")
             ? "Next: submit the drafts for review."
-            : "Next: a second steward approves the drafts. Records the drafter can't approve are left for another steward."}
+            : "Next: a second person approves the drafts. Records the drafter can't approve are left for someone else."}
         </p>
         <div className="flex flex-col gap-2 sm:flex-row">
           {access.draft && (

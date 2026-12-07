@@ -7,7 +7,7 @@ const CSV =
   "Testamol 250mg Caps,Testamol,250,MG,Caps\n";
 
 test("catalogue import is a Products tab and works at every size", async ({ page }) => {
-  await signInAs(page, "Fatma Ali", "/products/import");
+  await signInAs(page, "Brian Kiptoo", "/products/import");
   await expect(page.getByRole("heading", { name: "Import", level: 1 })).toBeVisible();
   await expectNoHorizontalScroll(page);
 

@@ -28,8 +28,8 @@ type Sku = Extract<Rec, { entity: "sku" }>;
 type Status = Rec["status"];
 
 const T0 = "2026-11-20T08:00:00Z";
-const STEWARD = "00000000-0000-4000-8000-0000000000a6";
-const STEWARD2 = "00000000-0000-4000-8000-0000000000a7";
+const MAKER = "00000000-0000-4000-8000-0000000000a8"; // buyer@
+const CHECKER = "00000000-0000-4000-8000-0000000000ac"; // head.main@
 const WAREHOUSE = "00000000-0000-4000-8000-0000000000a4";
 
 const BRANCH_LIST = [BRANCHES.main, BRANCHES.mombasa, BRANCHES.kisumu];
@@ -56,13 +56,13 @@ function review(status: Status) {
   return {
     status,
     version: 3,
-    created_by: STEWARD,
+    created_by: MAKER,
     created_at: T0,
-    updated_by: STEWARD,
+    updated_by: MAKER,
     updated_at: T0,
-    submitted_by: STEWARD,
+    submitted_by: MAKER,
     submitted_at: T0,
-    approved_by: STEWARD2,
+    approved_by: CHECKER,
     approved_at: T0,
   };
 }
@@ -315,7 +315,7 @@ function seed(): Store {
       storage_instructions: extra.storage ?? "Store below 25°C in a dry place",
       cold_chain: extra.cold ?? false,
       version: 1,
-      updated_by: STEWARD,
+      updated_by: MAKER,
       updated_at: T0,
     });
   };
@@ -392,7 +392,7 @@ function seed(): Store {
       reorder_at: reorderAt,
       max,
       version: 1,
-      updated_by: STEWARD,
+      updated_by: MAKER,
       updated_at: T0,
     });
   };
@@ -822,7 +822,7 @@ export const productsModuleHandlers = [
     if (sp.get("expiring") === "true" && s.batch.length === 0)
       return err(403, "FORBIDDEN", "inventory.batch.read is required for the expiry filter");
     const status = sp.get("status") ?? "approved";
-    const steward = perms.has("catalogue.draft") || perms.has("catalogue.approve");
+    const catalogueEditor = perms.has("catalogue.draft") || perms.has("catalogue.approve");
     const q = sp.get("q")?.trim().toLowerCase();
     const norm = (t: string) =>
       ` ${t
@@ -831,7 +831,7 @@ export const productsModuleHandlers = [
         .trim()}`;
     let items = records()
       .filter((r): r is Product => r.entity === "product" && r.status === status)
-      .filter(() => steward || status === "approved")
+      .filter(() => catalogueEditor || status === "approved")
       .map((p) => listItem(p, s.stock.length ? s.stock : null, s.batch, me));
     if (q)
       items = items.filter((i) =>
@@ -873,8 +873,8 @@ export const productsModuleHandlers = [
     if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
     const p = catalogueRecords().get(String(params.productId));
     const perms = orgPerms(me);
-    const steward = perms.has("catalogue.draft") || perms.has("catalogue.approve");
-    if (!p || p.entity !== "product" || (!steward && p.status !== "approved"))
+    const catalogueEditor = perms.has("catalogue.draft") || perms.has("catalogue.approve");
+    if (!p || p.entity !== "product" || (!catalogueEditor && p.status !== "approved"))
       return err(404, "NOT_FOUND", "no such product");
     const pr = db.profiles.get(p.id);
     return HttpResponse.json({

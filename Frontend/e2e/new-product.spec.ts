@@ -6,10 +6,10 @@ async function pick(page: Page, label: string, typed: string, option: RegExp) {
   await page.getByRole("option", { name: option }).click();
 }
 
-test("a steward drafts a combination medicine on one page and submits it for review", async ({
+test("procurement drafts a combination medicine on one page and submits it for review", async ({
   page,
 }) => {
-  await signInAs(page, "Fatma Ali", "/products/catalogue");
+  await signInAs(page, "Brian Kiptoo", "/products/catalogue");
   await page.getByRole("link", { name: "New product" }).click();
   await expect(page).toHaveURL(/\/products\/new$/);
   await expect(page.getByRole("heading", { name: "New product", level: 1 })).toBeVisible();
@@ -36,7 +36,7 @@ test("a steward drafts a combination medicine on one page and submits it for rev
   await expect(page.getByLabel("Category", { exact: true })).toHaveValue(/.+/);
   await page.getByLabel("PPB registration no.").fill("SYN-PPB-7788");
 
-  // 3 Units; 4 Pricing comes after approval; 5 no rule rights for a steward.
+  // 3 Units; 4 Pricing comes after approval; 5 no rule rights for procurement.
   await page.getByLabel("Base unit", { exact: true }).fill("bottle");
   await page.getByLabel("Presentation").fill("bottle");
   await expect(page.getByText("Prices come after approval")).toBeVisible();
@@ -99,6 +99,6 @@ test("an approved product keeps its identity; profile and rules still change", a
 });
 
 test("readers without drafting rights are told so", async ({ page }) => {
-  await signInAs(page, "Mary Achieng", "/products/new");
+  await signInAs(page, "Grace Wanjiku", "/products/new");
   await expect(page.getByRole("heading", { name: "No access to product drafting" })).toBeVisible();
 });

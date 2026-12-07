@@ -44,7 +44,7 @@ export function RecordPage({ collection, recordId }: { collection: Collection; r
     { label: "Catalogue", to: "/products/catalogue" },
     { label: record.data ? recordTitle(record.data) : info.singular },
   ];
-  if (!access.steward) {
+  if (!access.catalogueEditor) {
     return (
       <ProductsShell tab="catalogue" crumbs={crumbs}>
         <NoAccess what="catalogue management" />
@@ -343,7 +343,7 @@ function ReviewPanel({ collection, record }: { collection: Collection; record: C
     record.status === "draft"
       ? "Draft: edit it until it's complete, then submit it for review."
       : record.status === "in_review"
-        ? "Waiting for another steward to approve or reject it."
+        ? "Waiting for someone else to approve or reject it."
         : record.status === "approved"
           ? "Approved: in use across the catalogue."
           : "Inactive: kept for history, not offered for new use.";
@@ -444,7 +444,7 @@ function CommentDialog({
 /** Who did what, from the record itself (everyone with access sees this). */
 function Timeline({ record: r }: { record: CatalogueRecord }) {
   const me = useCurrentMe();
-  const who = (id: string | null | undefined) => (id === me.user_id ? "you" : "another steward");
+  const who = (id: string | null | undefined) => (id === me.user_id ? "you" : "someone else");
   const steps: Array<[string, string, string]> = [["Drafted", r.created_at, who(r.created_by)]];
   if (r.updated_at !== r.created_at && r.updated_by)
     steps.push(["Last changed", r.updated_at, who(r.updated_by)]);
@@ -482,7 +482,9 @@ function DuplicateFlags({
       <h2 id="flags-heading" className="mb-1 flex items-center gap-2 text-xl font-bold">
         <Copy aria-hidden className="size-5" /> Possible duplicates
       </h2>
-      <p className="mb-4 text-sm">An open flag blocks approval until a steward answers it.</p>
+      <p className="mb-4 text-sm">
+        An open flag blocks approval until someone with approval rights answers it.
+      </p>
       <ul className="space-y-4">
         {flags.data.map((f) => (
           <FlagRow key={f.id} flag={f} collection={collection} record={record} />
@@ -574,7 +576,7 @@ function FlagRow({
           </div>
         ) : (
           <p className="mt-2 text-sm font-semibold text-warning">
-            Open: a steward with approval rights answers it.
+            Open: someone with approval rights answers it.
           </p>
         )
       ) : (

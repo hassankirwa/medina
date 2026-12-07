@@ -73,12 +73,8 @@ fn hit(label: &str, tier: &str, matched_on: &str) -> (String, String, String) {
 async fn search_finds_approved_products_best_match_first(pool: PgPool) {
     let w = World::new(pool).await;
     let main = [w.main.id];
-    let maker_user = w
-        .user("maker@example.test", &["catalogue_steward"], &main)
-        .await;
-    let checker_user = w
-        .user("checker@example.test", &["catalogue_steward"], &main)
-        .await;
+    let maker_user = w.user("maker@example.test", CATALOGUE_EDITOR, &[]).await;
+    let checker_user = w.user("checker@example.test", CATALOGUE_EDITOR, &[]).await;
     let agent_user = w
         .user("agent@example.test", &["telesales_agent"], &main)
         .await;

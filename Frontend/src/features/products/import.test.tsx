@@ -26,8 +26,8 @@ async function upload() {
 }
 
 describe("catalogue import (Products → Import)", () => {
-  it("is a tab of Products for stewards, not a workspace module", async () => {
-    signInAs("steward", "/workspace");
+  it("is a tab of Products for catalogue editors, not a workspace module", async () => {
+    signInAs("buyer", "/workspace");
     const grid = await screen.findByRole("list", { name: "Modules" });
     expect(within(grid).queryByRole("link", { name: "Data Import" })).toBeNull();
     await userEvent.click(within(grid).getByRole("link", { name: "Products" }));
@@ -37,7 +37,7 @@ describe("catalogue import (Products → Import)", () => {
   });
 
   it("sends the old Data Import address to Products → Import", async () => {
-    signInAs("steward", "/m/data-import");
+    signInAs("buyer", "/m/data-import");
     expect(await screen.findByRole("heading", { level: 1, name: "Import" })).toBeVisible();
   });
 
@@ -50,7 +50,7 @@ describe("catalogue import (Products → Import)", () => {
   });
 
   it("uploads, reads, and opens the existing run for the same file", async () => {
-    signInAs("steward", "/products/import");
+    signInAs("buyer", "/products/import");
     await upload();
     await userEvent.click(screen.getByRole("button", { name: "Read the rows" }));
     expect(await screen.findByRole("heading", { name: "What reading found" })).toBeVisible();
@@ -64,7 +64,8 @@ describe("catalogue import (Products → Import)", () => {
   });
 
   it("maps a wording with four eyes, then drafts, submits and approves in the background", async () => {
-    signInAs("steward", "/products/import");
+    // The head of main may approve mappings, but not their own.
+    signInAs("headmain", "/products/import");
     await upload();
     await userEvent.click(screen.getByRole("button", { name: "Read the rows" }));
     await userEvent.click(await screen.findByRole("link", { name: "Map it" }));
@@ -73,11 +74,11 @@ describe("catalogue import (Products → Import)", () => {
     await userEvent.selectOptions(screen.getByLabelText("Dosage form"), "capsule");
     await userEvent.click(screen.getByRole("button", { name: "Propose" }));
     const waiting = await screen.findByRole("list", { name: "Waiting for approval" });
-    expect(await within(waiting).findByText("Another steward must approve it.")).toBeVisible();
+    expect(await within(waiting).findByText("Someone else must approve it.")).toBeVisible();
     expect(within(waiting).queryByRole("button", { name: "Approve" })).toBeNull();
 
-    // The second steward approves it.
-    signInAs("steward2", "/products/import/mappings");
+    // Another head of branch approves it.
+    signInAs("head", "/products/import/mappings");
     const list = await screen.findByRole("list", { name: "Waiting for approval" });
     await userEvent.click(within(list).getByRole("button", { name: "Approve" }));
     await waitFor(() =>
@@ -85,7 +86,7 @@ describe("catalogue import (Products → Import)", () => {
     );
 
     // Back to the run: read again, then draft and submit.
-    signInAs("steward", "/products/import");
+    signInAs("headmain", "/products/import");
     await userEvent.click(await screen.findByRole("link", { name: /synthetic\.csv/ }));
     await userEvent.click(await screen.findByRole("button", { name: "Read again" }));
     await waitFor(() =>

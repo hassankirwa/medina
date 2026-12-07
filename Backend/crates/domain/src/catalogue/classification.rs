@@ -1,7 +1,7 @@
 //! Closed vocabularies that describe a formulation or product.
 //!
 //! These are classification words, not medicine facts: choosing the right one for a
-//! product is the catalogue steward's job, checked by a second reviewer.
+//! product is the catalogue editor's job, checked by a second reviewer.
 
 use super::catalogue_enum;
 

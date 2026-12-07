@@ -20,7 +20,7 @@ describe("new product page", () => {
     server.events.on("request:start", ({ request }) => {
       if (request.method !== "GET") writes++;
     });
-    signInAs("steward", "/products/new");
+    signInAs("buyer", "/products/new");
     await userEvent.click(await screen.findByRole("button", { name: "Save as draft" }));
     expect(await screen.findByText("Some fields need attention before saving.")).toBeVisible();
     expect(screen.getByText("Choose the unit stock is counted in.")).toBeVisible();
@@ -29,7 +29,7 @@ describe("new product page", () => {
   });
 
   it("saves a non-medicine as product and SKU drafts, then opens it for editing", async () => {
-    signInAs("steward", "/products/new");
+    signInAs("buyer", "/products/new");
     await userEvent.selectOptions(await screen.findByLabelText("Kind"), "other");
     await userEvent.type(screen.getByLabelText("Product name"), "Synthetic gauze roll");
     await userEvent.type(screen.getByLabelText("Base unit", { exact: true }), "piece");
@@ -57,7 +57,7 @@ describe("new product page", () => {
         ),
       ),
     );
-    signInAs("steward", "/products/new");
+    signInAs("buyer", "/products/new");
     await userEvent.selectOptions(await screen.findByLabelText("Kind"), "other");
     await userEvent.type(screen.getByLabelText("Product name"), "Synthetic gauze roll");
     await userEvent.type(screen.getByLabelText("Base unit", { exact: true }), "piece");
@@ -95,8 +95,8 @@ describe("new product page", () => {
     expect(screen.queryByRole("button", { name: "Submit for review" })).toBeNull();
   });
 
-  it("tells a steward without rule rights who sets reorder levels", async () => {
-    signInAs("steward", "/products/new");
+  it("tells a buyer without rule rights who sets reorder levels", async () => {
+    signInAs("buyer", "/products/new");
     expect(await screen.findByText(/Reorder levels are set by a branch manager/)).toBeVisible();
   });
 });

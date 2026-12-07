@@ -78,7 +78,7 @@ test("a head of branch sets a reorder rule at their branch", async ({ page }) =>
 });
 
 test("sections waiting for later modules say so", async ({ page }) => {
-  await signInAs(page, "Fatma Ali", "/products/categories");
+  await signInAs(page, "Brian Kiptoo", "/products/categories");
   await expect(page.getByRole("heading", { name: "Categories & units" })).toBeVisible();
   await expect(page.getByText("Arrives with catalogue settings")).toBeVisible();
   await expect(

@@ -2,7 +2,7 @@
 //! it, draft catalogue records from its clean rows, then submit and approve those drafts in
 //! batches. Each step after staging is taken by a person, and the drafts keep the
 //! catalogue's four-eyes rule. Drafting and batch review are queued (`202`) and run by the
-//! worker as the steward who asked; the step is polled until done (2d.R7).
+//! worker as the person who asked; the step is polled until done (2d.R7).
 
 use axum::Json;
 use axum::body::Bytes;
@@ -254,7 +254,7 @@ pub async fn draft(
 pub enum BatchStep {
     /// The maker sends the run's drafts for review (`imports.stage`, `catalogue.draft`).
     Submit,
-    /// A second steward approves them (`imports.approve`, `catalogue.approve`).
+    /// A second person approves them (`imports.approve`, `catalogue.approve`).
     Approve,
 }
 
@@ -405,7 +405,7 @@ pub async fn list_mappings(
 }
 
 /// Propose what rows with one dosage-form wording are. Requires `imports.stage` and an
-/// `Idempotency-Key`. A second steward approves it before parsing uses it.
+/// `Idempotency-Key`. A second person approves it before parsing uses it.
 #[utoipa::path(post, path = "/api/v1/imports/form-mappings", tag = "imports", security(("bearer" = [])),
     params(("Idempotency-Key" = String, Header)),
     request_body = FormMappingRequest,
@@ -441,7 +441,7 @@ pub async fn propose_mapping(
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MappingStep {
-    /// Never by the steward who proposed it.
+    /// Never by the person who proposed it.
     Approve,
     /// Takes it out of use; rows parsed later go back to review.
     Retire,

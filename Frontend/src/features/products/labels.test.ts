@@ -39,14 +39,14 @@ describe("formatStrength", () => {
 });
 
 describe("approvalFor (maker–checker)", () => {
-  it("lets another steward approve a record in review", () => {
+  it("lets someone else approve a record in review", () => {
     expect(approvalFor(ingredient(), "checker")).toEqual({ allowed: true });
   });
   it.each(["created_by", "updated_by", "submitted_by"])("refuses when the user is %s", (field) => {
     const r = ingredient({ created_by: "x", updated_by: "x", submitted_by: "x", [field]: "me" });
     const a = approvalFor(r, "me");
     expect(a.allowed).toBe(false);
-    expect(a.reason).toMatch(/Another steward must review it/);
+    expect(a.reason).toMatch(/Someone else must review it/);
   });
   it("only offers approval while in review", () => {
     expect(approvalFor(ingredient({ status: "draft" }), "checker").allowed).toBe(false);

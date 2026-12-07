@@ -1,5 +1,5 @@
 //! Catalogue import calls (backend 2d, ADR 0011): stage a CSV, map dosage-form
-//! wordings (proposed by one steward, approved by another), parse, then draft,
+//! wordings (proposed by one person, approved by another), parse, then draft,
 //! submit and approve in the background, polling each step until it's done.
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

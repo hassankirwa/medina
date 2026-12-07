@@ -31,7 +31,7 @@ pub enum MappedForm {
         release_type: ReleaseType,
     },
     Device,
-    /// Goods that are neither (toothpaste, condoms…), as a steward decides.
+    /// Goods that are neither (toothpaste, condoms…), as a reviewer decides.
     Other,
     /// The wording is too vague to map ("Tablet / Capsule"): every such row needs a person.
     Review,

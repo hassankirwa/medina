@@ -4,7 +4,12 @@
 import { http, HttpResponse, delay } from "msw";
 import type { Me } from "../api/client";
 import { catalogueHandlers, resetCatalogue } from "./catalogue";
-import { customerHandlers, customerImportHandlers, resetCustomers } from "./customers";
+import {
+  customerCreditHandlers,
+  customerHandlers,
+  customerImportHandlers,
+  resetCustomers,
+} from "./customers";
 import { importHandlers, resetImports } from "./imports";
 import { personas } from "./personas";
 import { procurementHandlers, resetProcurement } from "./procurement";
@@ -82,6 +87,9 @@ export const handlers = [
   ...procurementHandlers,
   ...productsModuleHandlers,
   ...transferHandlers,
+  // Credit first: /customers/credit and /customer-imports/:id/limit-requests are more
+  // specific than /customers/:id and the import routes.
+  ...customerCreditHandlers,
   ...customerImportHandlers,
   ...customerHandlers,
 ];

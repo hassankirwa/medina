@@ -1,6 +1,7 @@
 //! One customer (design S2, phone S2p): the header with status, terms and quick actions,
-//! then the tabs. Overview (S2a: contacts by purpose, delivery addresses, notes) and History
-//! (S2f) work now; Orders, Calls & callbacks, Pricing and Credit say what they arrive with.
+//! then the tabs. Overview (S2a: contacts by purpose, delivery addresses, notes), Credit (S2e,
+//! with CR2's detail for finance) and History (S2f) work now; Orders, Calls & callbacks and
+//! Pricing say what they arrive with. The header carries the credit summary.
 //! Hold, release, block and unblock need a reason (design ST states for a stale version).
 
 import { Link } from "@tanstack/react-router";
@@ -22,6 +23,7 @@ import {
   type Customer,
   type CustomerStatus,
 } from "./api";
+import { CreditStrip, CreditTab } from "./CustomerCredit";
 import { CustomerStatusPill } from "./CustomersPage";
 import { CustomersShell } from "./CustomersShell";
 import {
@@ -63,11 +65,35 @@ export function CustomerPage({ id, tab = "overview" }: { id: string; tab?: Custo
       </CustomersShell>
     );
   }
-  const c = customer.data;
+  return (
+    <CustomerView customer={customer.data} tab={tab} onReload={() => void customer.refetch()} />
+  );
+}
+
+type StatusAction = { to: CustomerStatus; label: string };
+
+function CustomerView({
+  customer: c,
+  tab,
+  onReload,
+}: {
+  customer: Customer;
+  tab: CustomerTab;
+  onReload: () => void;
+}) {
+  const me = useCurrentMe();
+  const access = customerAccess(me);
+  const actions = statusActions(c.status, {
+    hold: access.hold(c.home_branch_id ?? null),
+    block: access.block,
+  });
+  const [changing, setChanging] = useState<StatusAction | null>(null);
+  // Design CR2 "Hold / release": the hold actions only; blocking stays in the header.
+  const holds = c.status === "blocked" ? [] : actions.filter((a) => a.to !== "blocked");
   return (
     <CustomersShell tab="customers" crumbs={[{ label: c.name }]}>
       <div className="mx-auto flex max-w-6xl flex-col gap-5">
-        <Header customer={c} onReload={() => void customer.refetch()} />
+        <Header customer={c} actions={actions} onAction={setChanging} />
         <Tabs customer={c} tab={tab} />
         {tab === "overview" && <Overview customer={c} />}
         {tab === "orders" && (
@@ -89,13 +115,35 @@ export function CustomerPage({ id, tab = "overview" }: { id: string; tab?: Custo
           />
         )}
         {tab === "credit" && (
-          <PhasePlaceholder
-            title="Credit"
-            note="Arrives with credit: the credit limit, balance, limit requests and their history will show here."
+          <CreditTab
+            customer={c}
+            statusControls={
+              holds.length > 0
+                ? holds.map((a) => (
+                    <button
+                      key={a.to + a.label}
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => setChanging(a)}
+                    >
+                      {a.label}
+                    </button>
+                  ))
+                : undefined
+            }
           />
         )}
         {tab === "history" && <History customerId={c.id} />}
       </div>
+      {changing && (
+        <StatusDialog
+          customer={c}
+          to={changing.to}
+          label={changing.label}
+          onClose={() => setChanging(null)}
+          onReload={onReload}
+        />
+      )}
     </CustomersShell>
   );
 }
@@ -104,12 +152,18 @@ export function CustomerPage({ id, tab = "overview" }: { id: string; tab?: Custo
 
 const LATER = "Arrives with sales orders";
 
-function Header({ customer: c, onReload }: { customer: Customer; onReload: () => void }) {
+function Header({
+  customer: c,
+  actions,
+  onAction,
+}: {
+  customer: Customer;
+  actions: StatusAction[];
+  onAction: (a: StatusAction) => void;
+}) {
   const me = useCurrentMe();
   const access = customerAccess(me);
   const home = c.home_branch_id ?? null;
-  const actions = statusActions(c.status, { hold: access.hold(home), block: access.block });
-  const [changing, setChanging] = useState<{ to: CustomerStatus; label: string } | null>(null);
 
   return (
     <header className="glass flex flex-col gap-4 px-5 py-5 sm:px-7">
@@ -154,12 +208,15 @@ function Header({ customer: c, onReload }: { customer: Customer; onReload: () =>
               key={a.to + a.label}
               type="button"
               className={a.to === "blocked" ? "btn btn-danger-outline" : "btn btn-outline"}
-              onClick={() => setChanging(a)}
+              onClick={() => onAction(a)}
             >
               {a.label}
             </button>
           ))}
         </div>
+      </div>
+      <div className="border-t border-line pt-3">
+        <CreditStrip customer={c} />
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
         {["New order", "Log call", "Schedule callback"].map((label) => (
@@ -167,19 +224,7 @@ function Header({ customer: c, onReload }: { customer: Customer; onReload: () =>
             {label}
           </button>
         ))}
-        <span className="text-sm text-ink-subtle">
-          Credit limit and balance arrive with credit control.
-        </span>
       </div>
-      {changing && (
-        <StatusDialog
-          customer={c}
-          to={changing.to}
-          label={changing.label}
-          onClose={() => setChanging(null)}
-          onReload={onReload}
-        />
-      )}
     </header>
   );
 }

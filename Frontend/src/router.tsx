@@ -54,6 +54,10 @@ import type { TransfersSearch } from "./features/transfers/TransfersPage";
 import * as CustomersLazy from "./features/customers/lazy";
 import type { CustomersSearch } from "./features/customers/CustomersPage";
 import type { CustomerImportSearch } from "./features/customers/CustomerImportPage";
+import type { CreditControlSearch } from "./features/customers/CreditControlPage";
+import type { LimitRequestsSearch } from "./features/customers/LimitRequestPages";
+import type { BalanceUploadsSearch } from "./features/customers/BalanceUploadsPage";
+import { isRequestStatus } from "./features/customers/credit";
 import {
   isCustomerStatus,
   isCustomerTab,
@@ -752,6 +756,7 @@ const customers = createRoute({
     type: isCustomerType(s.type) ? s.type : undefined,
     route: str(s.route),
     status: isCustomerStatus(s.status) ? s.status : undefined,
+    over: s.over === true || s.over === "true" ? true : undefined,
   }),
   component: function CustomersRoute() {
     return (
@@ -782,6 +787,66 @@ const customerImport = createRoute({
     return (
       <Loading>
         <CustomersLazy.CustomerImportPage {...customerImport.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+// Credit control (sales slice 1 phase 2, designs CR1, S4b): finance and the director.
+const creditControl = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/credit",
+  validateSearch: (s: Record<string, unknown>): CreditControlSearch => ({
+    branch: str(s.branch),
+    status: isCustomerStatus(s.status) ? s.status : undefined,
+    over: s.over === true || s.over === "true" ? true : undefined,
+    overdue: s.overdue === true || s.overdue === "true" ? true : undefined,
+  }),
+  component: function CreditControlRoute() {
+    return (
+      <Loading>
+        <CustomersLazy.CreditControlPage {...creditControl.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const limitRequests = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/credit/requests",
+  validateSearch: (s: Record<string, unknown>): LimitRequestsSearch => ({
+    status: isRequestStatus(s.status) && s.status !== "submitted" ? s.status : undefined,
+  }),
+  component: function LimitRequestsRoute() {
+    return (
+      <Loading>
+        <CustomersLazy.LimitRequestsPage {...limitRequests.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const limitRequest = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/credit/requests/$requestId",
+  component: function LimitRequestRoute() {
+    const { requestId } = limitRequest.useParams();
+    return (
+      <Loading>
+        <CustomersLazy.LimitRequestPage key={requestId} id={requestId} />
+      </Loading>
+    );
+  },
+});
+
+const balanceUploads = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/credit/uploads",
+  validateSearch: (s: Record<string, unknown>): BalanceUploadsSearch => ({ run: str(s.run) }),
+  component: function BalanceUploadsRoute() {
+    return (
+      <Loading>
+        <CustomersLazy.BalanceUploadsPage {...balanceUploads.useSearch()} />
       </Loading>
     );
   },
@@ -883,6 +948,10 @@ const routeTree = root.addChildren([
     newCustomer,
     agreements,
     customerImport,
+    creditControl,
+    limitRequests,
+    limitRequest,
+    balanceUploads,
     customer,
     editCustomer,
   ]),

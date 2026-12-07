@@ -28,6 +28,7 @@ export interface CustomerFilter {
   customer_type?: CustomerType;
   route_id?: string;
   status?: CustomerStatus;
+  over_limit?: boolean;
   limit?: number;
 }
 
@@ -44,6 +45,7 @@ export function useCustomers(filter: CustomerFilter) {
               ...(filter.customer_type ? { customer_type: filter.customer_type } : {}),
               ...(filter.route_id ? { route_id: filter.route_id } : {}),
               ...(filter.status ? { status: filter.status } : {}),
+              ...(filter.over_limit ? { over_limit: true } : {}),
               limit: filter.limit ?? 50,
             },
           },

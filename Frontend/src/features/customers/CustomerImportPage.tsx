@@ -26,6 +26,8 @@ import {
   type RowFilter,
 } from "./customerImport";
 import { CustomersShell } from "./CustomersShell";
+import { creditAccess } from "./credit";
+import { useRaiseImportLimits } from "./creditApi";
 import {
   useApplyCustomerImport,
   useCheckCustomerImport,
@@ -50,6 +52,7 @@ const IMPORT_ERROR: Record<string, string> = {
 export function CustomerImportPage({ run }: CustomerImportSearch) {
   const me = useCurrentMe();
   const access = customerAccess(me);
+  const credit = creditAccess(me);
   const may = access.importStage || access.importApply;
   return (
     <CustomersShell tab="import" crumbs={[{ label: "Import" }]}>
@@ -64,7 +67,7 @@ export function CustomerImportPage({ run }: CustomerImportSearch) {
             </p>
           </header>
           {access.importStage && <Upload />}
-          {run && <Run id={run} canApply={access.importApply} />}
+          {run && <Run id={run} canApply={access.importApply} canRaise={credit.manage} />}
           <Runs current={run} />
         </div>
       ) : (
@@ -135,12 +138,80 @@ function Upload() {
   );
 }
 
-function Run({ id, canApply }: { id: string; canApply: boolean }) {
+function Run({ id, canApply, canRaise }: { id: string; canApply: boolean; canRaise: boolean }) {
   const run = useCustomerImport(id);
   if (run.isPending) return <Loading />;
   if (run.error) return <ErrorNotice error={run.error} friendly={IMPORT_ERROR} />;
   // A new run starts with nothing ticked and no filter.
-  return <RunView key={run.data.id} run={run.data} canApply={canApply} />;
+  return (
+    <>
+      <RunView key={run.data.id} run={run.data} canApply={canApply} />
+      {canRaise && run.data.status === "applied" && withLimits(run.data) > 0 && (
+        <RaiseLimits key={`limits-${run.data.id}`} run={run.data} />
+      )}
+    </>
+  );
+}
+
+/** Customers this run created whose file row carried a credit limit. */
+function withLimits(run: CustomerImport): number {
+  return run.rows.filter((r) => r.outcome?.kind === "created" && r.values.credit_limit?.trim())
+    .length;
+}
+
+/** Phase 2: the opening limits an import kept become requests a director decides. */
+function RaiseLimits({ run }: { run: CustomerImport }) {
+  const raise = useRaiseImportLimits(run.id);
+  const n = withLimits(run);
+  const done = raise.data;
+  return (
+    <section
+      aria-labelledby="limits-heading"
+      className="glass flex flex-col gap-3 px-5 py-5 sm:px-7"
+    >
+      <h2 id="limits-heading" className="text-xl font-bold">
+        Credit limits from this file
+      </h2>
+      <p className="text-sm text-ink-subtle">
+        {n} {n === 1 ? "customer" : "customers"} created by this import had a credit limit in the
+        file. Raise a limit request for each; a director approves them. Limits are never set
+        directly.
+      </p>
+      {done ? (
+        <div role="status" className="space-y-2 text-sm">
+          <p className="font-semibold text-success">
+            {done.raised.length} {done.raised.length === 1 ? "request" : "requests"} raised.
+          </p>
+          {done.raised.length > 0 && (
+            <Link to="/customers/credit/requests" className="link">
+              Open limit requests
+            </Link>
+          )}
+          {done.skipped.length > 0 && (
+            <ul className="list-disc pl-5 text-ink-subtle">
+              {done.skipped.map((s) => (
+                <li key={s.customer_code}>
+                  {s.customer_code}: {s.reason}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-col items-start gap-2">
+          <ErrorNotice error={raise.error} friendly={IMPORT_ERROR} />
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={raise.isPending}
+            onClick={() => raise.mutate()}
+          >
+            {raise.isPending ? <Spinner /> : null} Raise limit requests
+          </button>
+        </div>
+      )}
+    </section>
+  );
 }
 
 function RunView({ run, canApply }: { run: CustomerImport; canApply: boolean }) {

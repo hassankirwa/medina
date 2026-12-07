@@ -9,9 +9,10 @@
 import { http, HttpResponse } from "msw";
 import type { Me, Schemas } from "../api/client";
 import { normalizePhone, validKraPin } from "../features/customers/customerForm";
+import { fromMicro, toMicro } from "../features/products/priceMath";
 import { branches, personas } from "./personas";
 
-/** Credit summary of a customer without a limit or balance (mock credit arrives with the credit screens). */
+/** Stored credit placeholder; reads replace it with `creditOf` (phase 2). */
 const CASH_ONLY: Schemas["CreditSummaryDto"] = {
   credit_limit: null,
   balance: null,
@@ -54,6 +55,7 @@ let db: State | null = null;
 
 export function resetCustomers(): void {
   db = null;
+  creditDb = null;
   seq = 0;
 }
 
@@ -362,7 +364,7 @@ function validate(
 const invalid = (errors: Array<{ field: string; message: string }>) =>
   fail(422, "VALIDATION_FAILED", "Check the highlighted fields.", { fields: errors });
 
-function summary(c: Customer): Schemas["CustomerSummaryDto"] {
+function summary(c: Customer, me: Me | null): Schemas["CustomerSummaryDto"] {
   const def = c.addresses.find((a) => a.is_default);
   const primary =
     c.contacts.find((k) => k.purpose === "orders" && k.is_primary && k.phone) ??
@@ -379,7 +381,7 @@ function summary(c: Customer): Schemas["CustomerSummaryDto"] {
     status: c.status,
     status_reason: c.status_reason ?? null,
     synthetic: c.synthetic,
-    credit: c.credit,
+    credit: creditOf(c, me),
     town: def?.town ?? null,
     route_code: def?.route_code ?? null,
     route_name: def?.route_name ?? null,
@@ -414,8 +416,10 @@ export const customerHandlers = [
     const status = url.searchParams.get("status");
     const limit = Number(url.searchParams.get("limit") ?? 50);
     const digits = phoneSearch(q);
+    const over = url.searchParams.get("over_limit") === "true";
     const items = state()
       .customers.filter((c) => !branch || c.home_branch_id === branch)
+      .filter((c) => !over || creditOf(c, me).over_limit)
       .filter((c) => !type || c.customer_type === type)
       .filter((c) => !route || c.addresses.some((a) => a.route_id === route))
       .filter((c) => !status || c.status === status)
@@ -428,7 +432,7 @@ export const customerHandlers = [
       .sort((a, b) => a.name.localeCompare(b.name));
     const page = items.slice(0, limit);
     return HttpResponse.json({
-      items: page.map(summary),
+      items: page.map((c) => summary(c, me)),
       next_cursor: items.length > limit ? (page[page.length - 1]?.id ?? null) : null,
     });
   }),
@@ -491,7 +495,7 @@ export const customerHandlers = [
       };
       s.customers.push(c);
       s.events.push(event(c.id, "customer.created", me.user_id));
-      return { status: 201, body: c };
+      return { status: 201, body: { ...c, credit: creditOf(c, me) } };
     };
     const res = run();
     if (res.status < 500) s.keys.set(key, res);
@@ -503,7 +507,7 @@ export const customerHandlers = [
     if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
     if (!anywhere(me, "customers.read")) return reply(forbidden());
     const c = state().customers.find((x) => x.id === params.id);
-    return c ? HttpResponse.json(c) : reply(notFound());
+    return c ? HttpResponse.json({ ...c, credit: creditOf(c, me) }) : reply(notFound());
   }),
 
   http.put("*/api/v1/customers/:id", async ({ request, params }) => {
@@ -541,7 +545,7 @@ export const customerHandlers = [
     }
     Object.assign(c, parts, { version: c.version + 1, updated_at: now() });
     s.events.push(event(c.id, "customer.updated", me.user_id));
-    return HttpResponse.json(c);
+    return HttpResponse.json({ ...c, credit: creditOf(c, me) });
   }),
 
   http.post("*/api/v1/customers/:id/status", async ({ request, params }) => {
@@ -579,7 +583,7 @@ export const customerHandlers = [
     c.version += 1;
     c.updated_at = now();
     s.events.push(event(c.id, action, me.user_id, body.reason.trim()));
-    return HttpResponse.json(c);
+    return HttpResponse.json({ ...c, credit: creditOf(c, me) });
   }),
 
   http.get("*/api/v1/customers/:id/history", ({ request, params }) => {
@@ -1085,3 +1089,636 @@ export function touchCustomer(customerCode: string): void {
   const c = state().customers.find((x) => x.code === customerCode);
   if (c) c.version += 1;
 }
+
+// ------------------------------------------------------------------- credit (phase 2)
+//
+// Limits change only through a request a second person approves (SELF_APPROVAL, one open
+// request per customer); balances are typed in or uploaded, the latest by as-of date wins;
+// the credit summary is worked out on every read, and the age bands show only to holders of
+// `customers.credit.manage` or `.approve` (BD-51). Seeds the sales designs' figures.
+
+type LimitRequest = Schemas["CreditLimitRequestDto"];
+type Balance = Schemas["CustomerBalanceDto"];
+type Upload = Schemas["BalanceUploadDto"];
+type UploadRow = Schemas["BalanceUploadRowDto"];
+
+interface Credit {
+  limits: Map<string, string | null>;
+  balances: Balance[];
+  requests: LimitRequest[];
+  nextRequest: number;
+  uploads: Upload[];
+  /** Upload id → the file's content, standing in for its SHA-256. */
+  uploadFiles: Map<string, string>;
+  keys: Map<string, Result>;
+}
+
+let creditDb: Credit | null = null;
+const FINANCE = user("ab");
+const DIRECTOR = user("a2");
+const customerId = (n: number) => `c2000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ZERO_AGEING: Schemas["AgeingDto"] = {
+  not_due: "0.00",
+  days_1_30: "0.00",
+  days_31_60: "0.00",
+  days_61_90: "0.00",
+  days_90_plus: "0.00",
+};
+
+function credit(): Credit {
+  if (creditDb) return creditDb;
+  const s = state();
+  const c: Credit = {
+    limits: new Map(),
+    balances: [],
+    requests: [],
+    nextRequest: 1,
+    uploads: [],
+    uploadFiles: new Map(),
+    keys: new Map(),
+  };
+  creditDb = c;
+  const seed = (n: number, limit: string, ageing: Partial<Schemas["AgeingDto"]>) => {
+    const cust = s.customers.find((x) => x.id === customerId(n))!;
+    const r = newRequest(c, cust, limit, "Account opened", FINANCE, "2026-04-04T09:00:00Z");
+    decide(r, "approved", DIRECTOR, null, "2026-04-04T11:00:00Z");
+    c.limits.set(cust.id, limit);
+    const bands = { ...ZERO_AGEING, ...ageing };
+    c.balances.push(
+      balanceRow(cust.id, "2026-12-01", bands, "manual", null, FINANCE, "2026-12-01T16:00:00Z"),
+    );
+  };
+  seed(118, "100000.00", { not_due: "82400.00", days_31_60: "12400.00" });
+  seed(131, "50000.00", { not_due: "41200.00", days_1_30: "20000.00" });
+  seed(87, "40000.00", { not_due: "7630.00" });
+  seed(142, "20000.00", { days_90_plus: "18900.00" });
+  const coast = s.customers.find((x) => x.id === customerId(118))!;
+  newRequest(
+    c,
+    coast,
+    "130000.00",
+    "Second outlet at Mtwapa opens in January.",
+    FINANCE,
+    "2026-12-07T10:41:00Z",
+  );
+  return c;
+}
+
+const cents = (v: string | null | undefined) => toMicro(v ?? "0") ?? 0n;
+const money = (n: bigint) => fromMicro(n, 2);
+
+function balanceRow(
+  customer: string,
+  asOf: string,
+  ageing: Schemas["AgeingDto"],
+  source: Schemas["BalanceSourceDto"],
+  run: string | null,
+  by: string,
+  at: string,
+  note: string | null = null,
+): Balance {
+  const total = BAND_KEYS.reduce((t, k) => t + cents(ageing[k]), 0n);
+  return {
+    id: nextId(),
+    customer_id: customer,
+    as_of: asOf,
+    balance: money(total),
+    ageing,
+    overdue: money(total - cents(ageing.not_due)),
+    source,
+    upload_run_id: run,
+    note,
+    recorded_by_name: nameOf(by),
+    recorded_at: at,
+  };
+}
+
+const BAND_KEYS = ["not_due", "days_1_30", "days_31_60", "days_61_90", "days_90_plus"] as const;
+
+function newRequest(
+  c: Credit,
+  cust: Customer,
+  limit: string,
+  reason: string,
+  by: string,
+  at: string = now(),
+  importRun: string | null = null,
+): LimitRequest {
+  const current = c.limits.get(cust.id) ?? null;
+  const r: LimitRequest = {
+    id: nextId(),
+    code: `CLR-${String(c.nextRequest++).padStart(5, "0")}`,
+    customer_id: cust.id,
+    customer_code: cust.code,
+    customer_name: cust.name,
+    home_branch_name: cust.home_branch_name ?? null,
+    current_limit: current,
+    requested_limit: limit,
+    change: money(cents(limit) - cents(current)),
+    reason,
+    requested_by_id: by,
+    requested_by_name: nameOf(by),
+    requested_at: at,
+    import_run_id: importRun,
+    status: "submitted",
+    decided_by_name: null,
+    decided_at: null,
+    decision_comment: null,
+    version: 1,
+  };
+  c.requests.push(r);
+  return r;
+}
+
+function decide(
+  r: LimitRequest,
+  status: Schemas["LimitRequestStatusDto"],
+  by: string,
+  comment: string | null,
+  at: string = now(),
+) {
+  r.status = status;
+  r.decided_by_name = nameOf(by);
+  r.decided_at = at;
+  r.decision_comment = comment;
+  r.version += 1;
+}
+
+const creditDetail = (me: Me | null) =>
+  !!me && (anywhere(me, "customers.credit.manage") || anywhere(me, "customers.credit.approve"));
+
+function latestBalance(c: Credit, customer: string): Balance | null {
+  return (
+    [...c.balances]
+      .filter((b) => b.customer_id === customer)
+      .sort((a, b) =>
+        a.as_of === b.as_of
+          ? b.recorded_at.localeCompare(a.recorded_at)
+          : b.as_of.localeCompare(a.as_of),
+      )[0] ?? null
+  );
+}
+
+/** The credit summary of a customer as `me` may see it. */
+export function creditOf(cust: Customer, me: Me | null): Schemas["CreditSummaryDto"] {
+  const c = credit();
+  const limit = c.limits.get(cust.id) ?? null;
+  const bal = latestBalance(c, cust.id);
+  const used = cents(bal?.balance);
+  const pending = c.requests.find((r) => r.customer_id === cust.id && r.status === "submitted");
+  const lim = limit == null ? null : cents(limit);
+  return {
+    credit_limit: limit,
+    balance: bal?.balance ?? null,
+    balance_as_of: bal?.as_of ?? null,
+    open_orders: "0.00",
+    used: money(used),
+    available: lim == null ? null : money(lim - used),
+    overdue: bal?.overdue ?? "0.00",
+    over_limit: lim != null && used > lim,
+    used_percent: lim == null || lim === 0n ? null : (Number((used * 1000n) / lim) / 10).toFixed(1),
+    pending_limit_request: pending
+      ? { id: pending.id, code: pending.code, requested_limit: pending.requested_limit }
+      : null,
+    ageing: creditDetail(me) && bal ? bal.ageing : null,
+  };
+}
+
+const MONEY_RE = /^-?\d{1,12}(\.\d{1,2})?$/;
+const todayIso = () => new Date().toISOString().slice(0, 10);
+
+const UPLOAD_FIELDS = [
+  "customer_code",
+  "balance",
+  "not_due",
+  "days_1_30",
+  "days_31_60",
+  "days_61_90",
+  "days_90_plus",
+  "as_of",
+] as const;
+const UPLOAD_ALIASES: Record<string, string[]> = {
+  customer_code: ["code", "customer", "customerno", "account"],
+  balance: ["total", "totalbalance", "amount"],
+  not_due: ["current", "notyetdue"],
+  days_1_30: ["130", "130days", "days130"],
+  days_31_60: ["3160", "3160days", "days3160"],
+  days_61_90: ["6190", "6190days", "days6190"],
+  days_90_plus: ["90", "90plus", "over90", "90days"],
+  as_of: ["asat", "date", "asofdate"],
+};
+
+function checkUploadRows(
+  rows: Array<{ row: number; values: Record<string, string> }>,
+): UploadRow[] {
+  const s = state();
+  const seen = new Set<string>();
+  return rows.map(({ row, values }) => {
+    const errors: Array<{ field: string; message: string }> = [];
+    const code = values.customer_code?.trim().toUpperCase() ?? "";
+    const cust = code ? s.customers.find((x) => x.code === code) : undefined;
+    if (!code) errors.push({ field: "customer_code", message: "is required" });
+    else if (!cust) errors.push({ field: "customer_code", message: `no customer ${code}` });
+    else if (seen.has(code))
+      errors.push({ field: "customer_code", message: "appears earlier in the file" });
+    if (code) seen.add(code);
+    const bands: Record<string, string> = {};
+    for (const k of BAND_KEYS) {
+      const v = (values[k] ?? "").replace(/[,\s]/g, "");
+      if (v && !MONEY_RE.test(v)) errors.push({ field: k, message: "must be an amount" });
+      bands[k] = v ? money(cents(v)) : "0.00";
+    }
+    const total = BAND_KEYS.reduce((t, k) => t + cents(bands[k]), 0n);
+    const typed = (values.balance ?? "").replace(/[,\s]/g, "");
+    if (typed && !MONEY_RE.test(typed))
+      errors.push({ field: "balance", message: "must be an amount" });
+    else if (typed && cents(typed) !== total)
+      errors.push({
+        field: "balance",
+        message: `the bands add up to ${money(total)}, not ${money(cents(typed))}`,
+      });
+    const asOf = values.as_of?.trim() || todayIso();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(asOf))
+      errors.push({ field: "as_of", message: "must be a date such as 2026-12-01" });
+    else if (asOf > todayIso()) errors.push({ field: "as_of", message: "is in the future" });
+    const ok = errors.length === 0;
+    return {
+      row,
+      values,
+      customer_code: cust?.code ?? (code || null),
+      customer_id: cust?.id ?? null,
+      customer_name: cust?.name ?? null,
+      status: ok ? "ok" : "error",
+      errors,
+      checked: ok ? { as_of: asOf, balance: money(total), ...bands } : null,
+    };
+  });
+}
+
+const canManageCredit = (me: Me) => anywhere(me, "customers.credit.manage");
+const canApproveCredit = (me: Me) => anywhere(me, "customers.credit.approve");
+
+function withKey(request: Request, run: () => Promise<Result> | Result) {
+  return async () => {
+    const key = request.headers.get("Idempotency-Key");
+    if (!key)
+      return reply(fail(400, "IDEMPOTENCY_KEY_REQUIRED", "an Idempotency-Key header is required"));
+    const c = credit();
+    const prior = c.keys.get(key);
+    if (prior) return reply(prior);
+    const res = await run();
+    if (res.status < 500) c.keys.set(key, res);
+    return reply(res);
+  };
+}
+
+export const customerCreditHandlers = [
+  http.get("*/api/v1/customers/credit", ({ request }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!creditDetail(me)) return reply(forbidden());
+    const url = new URL(request.url);
+    const branch = url.searchParams.get("branch_id");
+    const status = url.searchParams.get("status");
+    const over = url.searchParams.get("over_limit") === "true";
+    const overdue30 = url.searchParams.get("overdue_30_plus") === "true";
+    const items = state()
+      .customers.filter((x) => !branch || x.home_branch_id === branch)
+      .filter((x) => !status || x.status === status)
+      .map((x) => ({ x, cr: creditOf(x, me) }))
+      .filter(({ cr }) => !over || cr.over_limit)
+      .filter(
+        ({ cr }) =>
+          !overdue30 ||
+          (!!cr.ageing &&
+            cents(cr.ageing.days_31_60) +
+              cents(cr.ageing.days_61_90) +
+              cents(cr.ageing.days_90_plus) >
+              0n),
+      )
+      .sort((a, b) => a.x.name.localeCompare(b.x.name))
+      .map(({ x, cr }) => ({
+        customer_id: x.id,
+        code: x.code,
+        name: x.name,
+        home_branch_id: x.home_branch_id ?? null,
+        home_branch_name: x.home_branch_name ?? null,
+        status: x.status,
+        status_reason: x.status_reason ?? null,
+        credit: cr,
+      }));
+    return HttpResponse.json({ items, next_cursor: null });
+  }),
+
+  http.post("*/api/v1/customers/:id/credit-limit-requests", async ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    return withKey(request, async () => {
+      if (!canManageCredit(me)) return forbidden();
+      const c = credit();
+      const cust = state().customers.find((x) => x.id === params.id);
+      if (!cust) return notFound();
+      const body = (await request.json()) as Schemas["CreditLimitRequestCreate"];
+      const errors: Array<{ field: string; message: string }> = [];
+      const v = body.requested_limit?.trim() ?? "";
+      if (!MONEY_RE.test(v) || v.startsWith("-"))
+        errors.push({ field: "requested_limit", message: "must be an amount, zero or more" });
+      else if (cents(v) === cents(c.limits.get(cust.id)) && c.limits.get(cust.id) != null)
+        errors.push({ field: "requested_limit", message: "is the current limit" });
+      if (!body.reason?.trim()) errors.push({ field: "reason", message: "must not be empty" });
+      if (errors.length) return invalid(errors);
+      if (c.requests.some((r) => r.customer_id === cust.id && r.status === "submitted"))
+        return fail(409, "LIMIT_REQUEST_OPEN", "this customer already has a limit request waiting");
+      const r = newRequest(c, cust, money(cents(v)), body.reason.trim(), me.user_id);
+      return { status: 201, body: r };
+    })();
+  }),
+
+  http.get("*/api/v1/credit-limit-requests", ({ request }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!creditDetail(me)) return reply(forbidden());
+    const url = new URL(request.url);
+    const status = url.searchParams.get("status");
+    const customer = url.searchParams.get("customer_id");
+    const items = [...credit().requests]
+      .filter((r) => !status || r.status === status)
+      .filter((r) => !customer || r.customer_id === customer)
+      .sort((a, b) => b.requested_at.localeCompare(a.requested_at));
+    return HttpResponse.json({ items, next_cursor: null });
+  }),
+
+  http.get("*/api/v1/credit-limit-requests/:id", ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!creditDetail(me)) return reply(forbidden());
+    const r = credit().requests.find((x) => x.id === params.id);
+    return r ? HttpResponse.json(r) : reply(fail(404, "NOT_FOUND", "limit request not found"));
+  }),
+
+  http.post("*/api/v1/credit-limit-requests/:id/:decision", async ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    const c = credit();
+    const r = c.requests.find((x) => x.id === params.id);
+    if (!r) return reply(fail(404, "NOT_FOUND", "limit request not found"));
+    const decision = params.decision as "approve" | "reject" | "withdraw";
+    const body = (await request.json()) as Schemas["CreditLimitDecisionRequest"];
+    if (decision === "withdraw") {
+      if (r.requested_by_id !== me.user_id) return reply(forbidden());
+    } else {
+      if (!canApproveCredit(me)) return reply(forbidden());
+      if (r.requested_by_id === me.user_id)
+        return reply(fail(403, "SELF_APPROVAL", "you raised this request; another person decides"));
+    }
+    if (body.expected_version !== r.version)
+      return reply(fail(409, "VERSION_CONFLICT", "the request changed since you read it"));
+    if (r.status !== "submitted")
+      return reply(fail(409, "INVALID_STATE", `the request is already ${r.status}`));
+    if (decision === "reject" && !body.comment?.trim())
+      return reply(invalid([{ field: "comment", message: "is required to reject" }]));
+    const status =
+      decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "withdrawn";
+    decide(r, status, me.user_id, body.comment?.trim() || null);
+    if (status === "approved") c.limits.set(r.customer_id, r.requested_limit);
+    return HttpResponse.json(r);
+  }),
+
+  http.get("*/api/v1/customers/:id/balances", ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!creditDetail(me)) return reply(forbidden());
+    const items = credit()
+      .balances.filter((b) => b.customer_id === params.id)
+      .sort((a, b) =>
+        a.as_of === b.as_of
+          ? b.recorded_at.localeCompare(a.recorded_at)
+          : b.as_of.localeCompare(a.as_of),
+      );
+    return HttpResponse.json({ items, next_cursor: null });
+  }),
+
+  http.post("*/api/v1/customers/:id/balances", async ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    return withKey(request, async () => {
+      if (!canManageCredit(me)) return forbidden();
+      const cust = state().customers.find((x) => x.id === params.id);
+      if (!cust) return notFound();
+      const body = (await request.json()) as Schemas["CustomerBalanceRequest"];
+      const ageing = { ...ZERO_AGEING };
+      const errors: Array<{ field: string; message: string }> = [];
+      for (const k of BAND_KEYS) {
+        const v = body[k] ?? "0.00";
+        if (!MONEY_RE.test(v)) errors.push({ field: k, message: "must be an amount" });
+        else ageing[k] = money(cents(v));
+      }
+      const total = BAND_KEYS.reduce((t, k) => t + cents(ageing[k]), 0n);
+      if (cents(body.balance) !== total)
+        errors.push({ field: "balance", message: "must equal the sum of the bands" });
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(body.as_of) || body.as_of > todayIso())
+        errors.push({ field: "as_of", message: "must be today or earlier" });
+      if (errors.length) return invalid(errors);
+      const row = balanceRow(
+        cust.id,
+        body.as_of,
+        ageing,
+        "manual",
+        null,
+        me.user_id,
+        now(),
+        body.note ?? null,
+      );
+      credit().balances.push(row);
+      return { status: 201, body: row };
+    })();
+  }),
+
+  http.get("*/api/v1/balance-uploads/template", ({ request }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!canManageCredit(me)) return reply(forbidden());
+    const text = `${UPLOAD_FIELDS.join(",")}\r\nCUS-00118,94800.00,82400.00,0.00,12400.00,0.00,0.00,2026-12-01\r\n`;
+    return new HttpResponse(text, {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="customer-balances-template.csv"',
+      },
+    });
+  }),
+
+  http.get("*/api/v1/balance-uploads", ({ request }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!creditDetail(me)) return reply(forbidden());
+    const items = [...credit().uploads].reverse().map((u) => ({ ...u, columns: [], rows: [] }));
+    return HttpResponse.json({ items, next_cursor: null });
+  }),
+
+  http.post("*/api/v1/balance-uploads", async ({ request }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!canManageCredit(me)) return reply(forbidden());
+    const name = new URL(request.url).searchParams.get("file_name") ?? "";
+    if (!/\.(csv|xlsx|xls)$/i.test(name))
+      return reply(invalid([{ field: "file_name", message: "must end in .xlsx, .xls or .csv" }]));
+    if (!/\.csv$/i.test(name))
+      return reply(invalid([{ field: "file", message: "mock mode reads CSV files only" }]));
+    const text = await request.text();
+    const cells = parseCsv(text);
+    if (cells.length === 0) return reply(invalid([{ field: "file", message: "is empty" }]));
+    const [header = [], ...data] = cells;
+    const at = new Map<string, number>();
+    for (const f of UPLOAD_FIELDS) {
+      const free = (i: number) => ![...at.values()].includes(i);
+      let i = header.findIndex((h, j) => free(j) && squash(h) === squash(f));
+      if (i < 0)
+        i = header.findIndex((h, j) => free(j) && (UPLOAD_ALIASES[f] ?? []).includes(squash(h)));
+      if (i >= 0) at.set(f, i);
+    }
+    if (!at.has("customer_code"))
+      return reply(
+        invalid([{ field: "columns.customer_code", message: "no column is the customer code" }]),
+      );
+    const c = credit();
+    const rows = checkUploadRows(
+      data.map((r, i) => ({
+        row: i + 2,
+        values: Object.fromEntries(
+          [...at.entries()]
+            .map(([f, j]) => [f, r[j] ?? ""] as const)
+            .filter(([, v]) => v.trim() !== ""),
+        ) as Record<string, string>,
+      })),
+    );
+    const ok = rows.filter((r) => r.status === "ok").length;
+    const run: Upload = {
+      id: nextId(),
+      file_name: name,
+      file_sha256: `mock-${c.uploads.length + 1}`,
+      sheet: null,
+      status: "checked",
+      columns: header.map((h, i) => ({
+        file_column: h,
+        field: [...at.entries()].find(([, j]) => j === i)?.[0] ?? null,
+        sample: data[0]?.[i] ?? "",
+      })),
+      rows,
+      total_rows: rows.length,
+      ok_rows: ok,
+      error_rows: rows.length - ok,
+      checked_by_name: me.display_name,
+      checked_at: now(),
+      applied_by_name: null,
+      applied_at: null,
+      applied_rows: null,
+    };
+    c.uploads.push(run);
+    c.uploadFiles.set(run.id, text);
+    return HttpResponse.json(run, { status: 201 });
+  }),
+
+  http.get("*/api/v1/balance-uploads/:id", ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!creditDetail(me)) return reply(forbidden());
+    const run = credit().uploads.find((u) => u.id === params.id);
+    return run ? HttpResponse.json(run) : reply(fail(404, "NOT_FOUND", "balance upload not found"));
+  }),
+
+  http.post("*/api/v1/balance-uploads/:id/apply", ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    return withKey(request, () => {
+      if (!canManageCredit(me)) return forbidden();
+      const c = credit();
+      const run = c.uploads.find((u) => u.id === params.id);
+      if (!run) return fail(404, "NOT_FOUND", "balance upload not found");
+      if (run.status === "applied") return { status: 200, body: run };
+      const file = c.uploadFiles.get(run.id);
+      const other = c.uploads.find(
+        (u) => u.id !== run.id && u.status === "applied" && c.uploadFiles.get(u.id) === file,
+      );
+      if (other)
+        return fail(
+          409,
+          "FILE_ALREADY_IMPORTED",
+          `this file was already applied (as ${other.file_name}); nothing was recorded`,
+        );
+      run.rows = checkUploadRows(run.rows.map((r) => ({ row: r.row, values: r.values })));
+      let applied = 0;
+      for (const r of run.rows) {
+        if (r.status !== "ok" || !r.checked || !r.customer_id) continue;
+        const ch = r.checked;
+        c.balances.push(
+          balanceRow(
+            r.customer_id,
+            ch.as_of ?? todayIso(),
+            {
+              not_due: ch.not_due ?? "0.00",
+              days_1_30: ch.days_1_30 ?? "0.00",
+              days_31_60: ch.days_31_60 ?? "0.00",
+              days_61_90: ch.days_61_90 ?? "0.00",
+              days_90_plus: ch.days_90_plus ?? "0.00",
+            },
+            "upload",
+            run.id,
+            me.user_id,
+            now(),
+          ),
+        );
+        applied++;
+      }
+      run.status = "applied";
+      run.ok_rows = run.rows.filter((r) => r.status === "ok").length;
+      run.error_rows = run.rows.length - run.ok_rows;
+      run.applied_rows = applied;
+      run.applied_by_name = me.display_name;
+      run.applied_at = now();
+      return { status: 200, body: run };
+    })();
+  }),
+
+  http.post("*/api/v1/customer-imports/:id/limit-requests", ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!canManageCredit(me)) return reply(forbidden());
+    const s = state();
+    const c = credit();
+    const run = s.imports.find((r) => r.id === params.id);
+    if (!run) return reply(fail(404, "NOT_FOUND", "customer import not found"));
+    const raised: LimitRequest[] = [];
+    const skipped: Array<{ customer_code: string; reason: string }> = [];
+    for (const row of run.rows) {
+      const limit = row.values.credit_limit?.replace(/[,\s]/g, "");
+      if (!limit || row.outcome?.kind !== "created" || !row.outcome.customer_id) continue;
+      const cust = s.customers.find((x) => x.id === row.outcome?.customer_id);
+      if (!cust) continue;
+      if (
+        c.requests.some(
+          (r) =>
+            r.customer_id === cust.id && (r.status === "submitted" || r.import_run_id === run.id),
+        )
+      ) {
+        skipped.push({ customer_code: cust.code, reason: "already has a limit request" });
+        continue;
+      }
+      if (c.limits.get(cust.id) != null) {
+        skipped.push({ customer_code: cust.code, reason: "already has a credit limit" });
+        continue;
+      }
+      raised.push(
+        newRequest(
+          c,
+          cust,
+          money(cents(limit)),
+          `Opening limit from import ${run.file_name}`,
+          me.user_id,
+          now(),
+          run.id,
+        ),
+      );
+    }
+    return HttpResponse.json({ raised, skipped }, { status: 201 });
+  }),
+];

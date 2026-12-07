@@ -1,7 +1,7 @@
 //! Customers module frame (sales designs S1–S5): the app shell with the module's section
-//! tabs, and the permission check every screen shares. Price agreements arrive in phase 3
-//! of plan `sales-customers`; their tab says so. The Import tab shows to those who check or
-//! apply customer imports.
+//! tabs, and the permission check every screen shares. Credit control shows to finance and
+//! the director (BD-51). Price agreements arrive in phase 3 of plan `sales-customers`; their
+//! tab says so. The Import tab shows to those who check or apply customer imports.
 
 import { LayoutGrid } from "lucide-react";
 import type { ReactNode } from "react";
@@ -9,9 +9,10 @@ import { AppShell, type Crumb } from "../../layout/AppShell";
 import { ModuleNav, ModuleTab } from "../../layout/ModuleNav";
 import { useCurrentMe } from "../me/MeContext";
 import { NoAccess } from "../products/ProductsShell";
+import { creditAccess } from "./credit";
 import { customerAccess } from "./labels";
 
-export type CustomersTab = "customers" | "agreements" | "import";
+export type CustomersTab = "customers" | "credit" | "agreements" | "import";
 
 export function CustomersShell({
   crumbs,
@@ -24,6 +25,7 @@ export function CustomersShell({
 }) {
   const me = useCurrentMe();
   const access = customerAccess(me);
+  const credit = creditAccess(me);
   const all: Crumb[] = [
     { label: "Workspace", to: "/workspace" },
     { label: "Customers", to: "/customers" },
@@ -38,6 +40,11 @@ export function CustomersShell({
           <ModuleTab to="/customers" active={tab === "customers"}>
             Customers
           </ModuleTab>
+          {credit.detail && (
+            <ModuleTab to="/customers/credit" active={tab === "credit"}>
+              Credit control
+            </ModuleTab>
+          )}
           <ModuleTab to="/customers/agreements" active={tab === "agreements"}>
             Price agreements
           </ModuleTab>

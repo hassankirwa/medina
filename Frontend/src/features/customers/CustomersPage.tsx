@@ -1,7 +1,7 @@
 //! Customer list (design S1, phone S1p): every customer of the organization, by name, for
 //! anyone holding `customers.read` at one branch. Search by name, code or phone; filters
-//! for home branch, type, route and status live in the URL. Credit and last order arrive
-//! with later phases, so their column shows a dash.
+//! for home branch, type, route, status and over-limit live in the URL. Credit shows used
+//! of limit with a bar (phase 2); last order arrives with sales orders, so it shows a dash.
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -20,7 +20,9 @@ import {
   type CustomerSummary,
   type CustomerType,
 } from "./api";
+import { UsedBar } from "./CustomerCredit";
 import { CustomersShell } from "./CustomersShell";
+import { kes, overBy, usedOfLimit } from "./credit";
 import {
   CUSTOMER_ERROR,
   CUSTOMER_STATUSES,
@@ -38,6 +40,8 @@ export interface CustomersSearch {
   type?: CustomerType;
   route?: string;
   status?: CustomerStatus;
+  /** Only customers over their credit limit. */
+  over?: boolean;
 }
 
 const PAGE = 50;
@@ -56,6 +60,7 @@ export function CustomersPage(search: CustomersSearch) {
     customer_type: search.type,
     route_id: search.route,
     status: search.status,
+    over_limit: search.over,
     limit,
   });
   const go = (next: CustomersSearch) => {
@@ -63,7 +68,14 @@ export function CustomersPage(search: CustomersSearch) {
     void navigate({ to: "/customers", search: { ...search, ...next }, replace: true });
   };
   const items = list.data?.items ?? [];
-  const filtered = !!(search.q || search.branch || search.type || search.route || search.status);
+  const filtered = !!(
+    search.q ||
+    search.branch ||
+    search.type ||
+    search.route ||
+    search.status ||
+    search.over
+  );
 
   return (
     <CustomersShell tab="customers">
@@ -132,6 +144,7 @@ const CLEAR: CustomersSearch = {
   type: undefined,
   route: undefined,
   status: undefined,
+  over: undefined,
 };
 
 function Filters({ search, go }: { search: CustomersSearch; go: (s: CustomersSearch) => void }) {
@@ -234,7 +247,34 @@ function Filters({ search, go }: { search: CustomersSearch; go: (s: CustomersSea
           </option>
         ))}
       </select>
+      <label className="flex min-h-11 items-center gap-2 font-semibold">
+        <input
+          type="checkbox"
+          className="size-4 accent-brand-600"
+          checked={!!search.over}
+          onChange={(e) => go({ over: e.target.checked || undefined })}
+        />
+        Over limit
+      </label>
     </form>
+  );
+}
+
+/** Design S1 "Credit used / limit": the figures, a bar, and how far over. */
+function CreditCell({ credit }: { credit: CustomerSummary["credit"] }) {
+  const over = overBy(credit);
+  return (
+    <>
+      <span className={clsx(credit.credit_limit == null && "text-ink-subtle")}>
+        {usedOfLimit(credit)}
+      </span>
+      <UsedBar credit={credit} />
+      {over && (
+        <span className="mt-0.5 block text-xs font-semibold text-danger">
+          Over limit by {kes(over)}
+        </span>
+      )}
+    </>
   );
 }
 
@@ -307,8 +347,8 @@ function CustomerTable({ items }: { items: CustomerSummary[] }) {
               </td>
               <td className="px-3 py-2.5">{c.home_branch_name ?? "All branches"}</td>
               <td className="px-3 py-2.5">{LEVEL_LABEL[c.price_level]}</td>
-              <td className="px-3 py-2.5 text-right text-ink-subtle">
-                {c.customer_type === "walk_in" ? "Cash only" : "—"}
+              <td className="px-3 py-2.5 text-right tabular-nums">
+                <CreditCell credit={c.credit} />
               </td>
               <td className="px-3 py-2.5">
                 <CustomerStatusPill status={c.status} />
@@ -352,6 +392,11 @@ function CustomerCards({ items }: { items: CustomerSummary[] }) {
             </div>
             <CustomerStatusPill status={c.status} />
           </div>
+          {c.credit.credit_limit != null && (
+            <div className="mt-1.5 text-sm tabular-nums">
+              <CreditCell credit={c.credit} />
+            </div>
+          )}
           {c.primary_phone && (
             <a
               href={`tel:${c.primary_phone.replace(/\s/g, "")}`}

@@ -111,8 +111,8 @@ test("the director reads and unblocks but does not edit", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Unblock" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "New order" })).toBeDisabled();
-  await page.getByRole("link", { name: "Credit" }).click();
-  await expect(page.getByText(/Arrives with credit/)).toBeVisible();
+  await page.getByRole("link", { name: "Credit", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Ageing of the balance" })).toBeVisible();
 });
 
 test("the warehouse has no customer access", async ({ page }) => {

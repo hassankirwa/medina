@@ -20,3 +20,15 @@ export const AgreementsPlaceholderPage = lazy(() =>
 export const CustomerImportPage = lazy(() =>
   import("./CustomerImportPage").then((m) => ({ default: m.CustomerImportPage })),
 );
+export const CreditControlPage = lazy(() =>
+  import("./CreditControlPage").then((m) => ({ default: m.CreditControlPage })),
+);
+export const LimitRequestsPage = lazy(() =>
+  import("./LimitRequestPages").then((m) => ({ default: m.LimitRequestsPage })),
+);
+export const LimitRequestPage = lazy(() =>
+  import("./LimitRequestPages").then((m) => ({ default: m.LimitRequestPage })),
+);
+export const BalanceUploadsPage = lazy(() =>
+  import("./BalanceUploadsPage").then((m) => ({ default: m.BalanceUploadsPage })),
+);

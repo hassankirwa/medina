@@ -180,7 +180,7 @@ pub fn customer_fields(input: &CustomerInput) -> AppResult<CustomerFields> {
     }
 }
 
-fn probe(fields: &CustomerFields, exclude: Option<CustomerId>) -> DuplicateProbe {
+pub(crate) fn probe_of(fields: &CustomerFields, exclude: Option<CustomerId>) -> DuplicateProbe {
     let mut phones: Vec<String> = fields
         .contacts
         .iter()
@@ -241,7 +241,7 @@ pub async fn create_customer<S: CustomerStore>(
         Permission::CustomersManage,
         fields.home_branch_id,
     )?;
-    let probe = (!input.confirm_not_duplicate).then(|| probe(&fields, None));
+    let probe = (!input.confirm_not_duplicate).then(|| probe_of(&fields, None));
     match store
         .create_customer(
             &principal.command(request_id, Some(idempotency)),
@@ -284,7 +284,7 @@ pub async fn update_customer<S: CustomerStore>(
     }
     if !input.confirm_not_duplicate {
         let candidates = store
-            .find_duplicates(principal.organization_id(), &probe(&fields, Some(id)))
+            .find_duplicates(principal.organization_id(), &probe_of(&fields, Some(id)))
             .await?;
         if !candidates.is_empty() {
             return Err(possible_duplicates(candidates));
@@ -483,7 +483,7 @@ mod tests {
             [true, false],
             "the first address is the default when none is chosen"
         );
-        assert_eq!(probe(&f, None).phones, ["+254712345678"]);
+        assert_eq!(probe_of(&f, None).phones, ["+254712345678"]);
     }
 
     #[test]

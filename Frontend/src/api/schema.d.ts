@@ -319,6 +319,92 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/customer-imports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Customer imports, newest first. Requires `imports.approve`, or `imports.stage` with
+     *     `customers.manage`.
+     */
+    get: operations["list_customer_imports"];
+    put?: never;
+    /**
+     * Reads a customer list file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000
+     *     rows), checks every row and keeps the check as a run: ok, possible duplicate (of a customer
+     *     in Medina or an earlier row), already imported (legacy code), or error. Nothing is created
+     *     until the run is applied. Requires `imports.stage` and `customers.manage` at one branch.
+     */
+    post: operations["check_customer_import"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customer-imports/template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A CSV with the columns an import reads and one synthetic example row. Requires
+     *     `imports.stage` and `customers.manage` at one branch.
+     */
+    get: operations["customer_import_template"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customer-imports/{import_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One customer import with every row and, once applied, what became of each. */
+    get: operations["get_customer_import"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customer-imports/{import_id}/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Applies a checked import in one transaction: every row is checked again, then the ok rows
+     *     and the possible duplicates named in `confirm_rows` become customers. Errors and rows
+     *     already imported (legacy code) are never applied; a credit limit in the file is not set.
+     *     Applying an applied import returns it unchanged. Requires `imports.approve` and an
+     *     `Idempotency-Key`.
+     */
+    post: operations["apply_customer_import"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/customers": {
     parameters: {
       query?: never;
@@ -1961,6 +2047,10 @@ export interface components {
        */
       source: "staff" | "legacy_import" | "supplier";
     };
+    ApplyCustomerImportRequest: {
+      /** @description Row numbers of possible duplicates the person confirmed as different customers. */
+      confirm_rows?: number[];
+    };
     AuditEventDto: {
       /** @example identity.member.access_changed */
       action: string;
@@ -2536,6 +2626,108 @@ export interface components {
        */
       version: number;
     };
+    CustomerImportColumnDto: {
+      /** @description The field it was read as; null when ignored. */
+      field?: string | null;
+      file_column: string;
+      sample: string;
+    };
+    CustomerImportCountsDto: {
+      /**
+       * Format: int32
+       * @description Once applied.
+       */
+      created?: number | null;
+      /** Format: int32 */
+      duplicate: number;
+      /** Format: int32 */
+      error: number;
+      /** Format: int32 */
+      existing: number;
+      /** Format: int32 */
+      ok: number;
+      /** Format: int32 */
+      skipped?: number | null;
+      /** Format: int32 */
+      total: number;
+    };
+    /** @description A customer list file as checked, with every row; applied or not. */
+    CustomerImportDto: {
+      /** Format: date-time */
+      applied_at?: string | null;
+      applied_by_name?: string | null;
+      /** Format: date-time */
+      checked_at: string;
+      checked_by_name: string;
+      columns: components["schemas"]["CustomerImportColumnDto"][];
+      counts: components["schemas"]["CustomerImportCountsDto"];
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      rows: components["schemas"]["CustomerImportRowDto"][];
+      sheet?: string | null;
+      status: components["schemas"]["CustomerImportStatusDto"];
+    };
+    /** @description What applying did with the row. */
+    CustomerImportOutcomeDto: {
+      customer_code?: string | null;
+      /** Format: uuid */
+      customer_id?: string | null;
+      kind: components["schemas"]["CustomerImportOutcomeKindDto"];
+      /** @description Why it was skipped. */
+      reason?: string | null;
+    };
+    /** @enum {string} */
+    CustomerImportOutcomeKindDto: "created" | "skipped";
+    CustomerImportPage: {
+      items: components["schemas"]["CustomerImportSummaryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    CustomerImportRowDto: {
+      candidates: components["schemas"]["DuplicateCandidateDto"][];
+      errors: components["schemas"]["CustomerImportRowErrorDto"][];
+      existing?: components["schemas"]["ExistingCustomerDto"] | null;
+      notes: string[];
+      outcome?: components["schemas"]["CustomerImportOutcomeDto"] | null;
+      /**
+       * Format: int32
+       * @description The row's number in the file (the header is row 1).
+       */
+      row: number;
+      /**
+       * Format: int32
+       * @description The earlier row of the file it may be.
+       */
+      same_as_row?: number | null;
+      status: components["schemas"]["CustomerImportRowStatusDto"];
+      /** @description The values read, by field, as typed. */
+      values: {
+        [key: string]: string;
+      };
+    };
+    CustomerImportRowErrorDto: {
+      /** @description The column (`kra_pin`, `home_branch_code`, …). */
+      field: string;
+      message: string;
+    };
+    /** @enum {string} */
+    CustomerImportRowStatusDto: "ok" | "duplicate" | "existing" | "error";
+    /** @enum {string} */
+    CustomerImportStatusDto: "checked" | "applied";
+    CustomerImportSummaryDto: {
+      /** Format: date-time */
+      applied_at?: string | null;
+      applied_by_name?: string | null;
+      /** Format: date-time */
+      checked_at: string;
+      checked_by_name: string;
+      counts: components["schemas"]["CustomerImportCountsDto"];
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      status: components["schemas"]["CustomerImportStatusDto"];
+    };
     CustomerPage: {
       /** @description By name. */
       items: components["schemas"]["CustomerSummaryDto"][];
@@ -2784,6 +2976,14 @@ export interface components {
       details: Record<string, never>;
       message: string;
       request_id?: string | null;
+    };
+    ExistingCustomerDto: {
+      /** @example CUS-00118 */
+      code: string;
+      /** Format: uuid */
+      id: string;
+      legacy_code: string;
+      name: string;
     };
     /** @description The version you last read, for a step that changes a run or a mapping. */
     ExpectedVersion: {
@@ -7176,6 +7376,218 @@ export interface operations {
         };
       };
       /** @description A comment is required */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_customer_imports: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerImportPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  check_customer_import: {
+    parameters: {
+      query: {
+        /**
+         * @description The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.
+         * @example customers.xlsx
+         */
+        file_name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 10 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `file_name`, `file` (unreadable, empty, too many rows) or `columns.name` when no column is the name */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  customer_import_template: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template (.csv) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_customer_import: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  apply_customer_import: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ApplyCustomerImportRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description FILE_ALREADY_IMPORTED (another import of the same file was applied) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `confirm_rows` naming a row that is not a possible duplicate */
       422: {
         headers: {
           [name: string]: unknown;

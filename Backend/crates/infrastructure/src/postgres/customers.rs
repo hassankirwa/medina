@@ -229,7 +229,7 @@ async fn write_parts(
     Ok(())
 }
 
-async fn duplicates(
+pub(super) async fn duplicates(
     conn: &mut PgConnection,
     org: OrganizationId,
     probe: &DuplicateProbe,
@@ -305,6 +305,79 @@ fn route_row(r: &PgRow) -> AppResult<DeliveryRoute> {
     })
 }
 
+/// Numbers and writes a new customer with its contacts and addresses, and audits it, in the
+/// caller's transaction.
+pub(super) async fn insert_customer(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    fields: &CustomerFields,
+    synthetic: bool,
+    import_run: Option<Uuid>,
+) -> AppResult<Customer> {
+    let user = actor(meta)?;
+    let org = meta.organization_id;
+    let number: i32 = sqlx::query_scalar(
+        "INSERT INTO customer_numbers (organization_id, last_number) VALUES ($1, 1)
+             ON CONFLICT (organization_id)
+             DO UPDATE SET last_number = customer_numbers.last_number + 1
+             RETURNING last_number",
+    )
+    .bind(org.as_uuid())
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)?;
+    let id = CustomerId::new();
+    sqlx::query(
+        "INSERT INTO customers (id, organization_id, number, name, name_key, customer_type,
+                 kra_pin, ppb_licence, home_branch_id, price_level, payment_terms, notes,
+                 legacy_code, synthetic, created_by, updated_by, import_run_id)
+             VALUES ($1, $2, $3, $4, $5, $6::customer_type, $7, $8, $9, $10::price_level,
+                     $11::customer_payment_terms, $12, $13, $14, $15, $15, $16)",
+    )
+    .bind(id.as_uuid())
+    .bind(org.as_uuid())
+    .bind(number)
+    .bind(&fields.name)
+    .bind(&fields.name_key)
+    .bind(fields.customer_type.as_str())
+    .bind(&fields.kra_pin)
+    .bind(&fields.ppb_licence)
+    .bind(fields.home_branch_id.map(|b| b.as_uuid()))
+    .bind(fields.price_level.as_str())
+    .bind(fields.payment_terms.as_str())
+    .bind(&fields.notes)
+    .bind(&fields.legacy_code)
+    .bind(synthetic)
+    .bind(user.as_uuid())
+    .bind(import_run)
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| match constraint(&e) {
+        Some((_, name)) if name == "customers_legacy_code_unique" => AppError::Duplicate {
+            code: "DUPLICATE_CODE",
+            message: "another customer has this legacy code".into(),
+        },
+        _ => unknown_reference(e, "home_branch_id".into()),
+    })?;
+    write_parts(&mut *conn, org, id.as_uuid(), fields).await?;
+    let customer = load_customer(&mut *conn, org, id, false)
+        .await?
+        .ok_or_else(|| AppError::internal("customer vanished"))?;
+    audit_meta(
+        &mut *conn,
+        meta,
+        AuditEntry {
+            action: "customer.created",
+            object_type: "customer",
+            object_id: Some(id.as_uuid()),
+            reason: None,
+            changes: json!({"after": customer_audit(&customer), "import_run_id": import_run}),
+        },
+    )
+    .await?;
+    Ok(customer)
+}
+
 impl CustomerStore for PgDirectory {
     async fn create_customer(
         &self,
@@ -314,7 +387,6 @@ impl CustomerStore for PgDirectory {
         probe: Option<&DuplicateProbe>,
     ) -> AppResult<CreateOutcome> {
         const SCOPE: &str = "customers.create";
-        let user = actor(meta)?;
         let org = meta.organization_id;
         let mut tx = self.pool.begin().await.map_err(db)?;
         if let Claim::Replay(customer) = claim(&mut tx, meta, SCOPE).await? {
@@ -327,64 +399,7 @@ impl CustomerStore for PgDirectory {
                 return Ok(CreateOutcome::PossibleDuplicates(found));
             }
         }
-        let number: i32 = sqlx::query_scalar(
-            "INSERT INTO customer_numbers (organization_id, last_number) VALUES ($1, 1)
-             ON CONFLICT (organization_id)
-             DO UPDATE SET last_number = customer_numbers.last_number + 1
-             RETURNING last_number",
-        )
-        .bind(org.as_uuid())
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(db)?;
-        let id = CustomerId::new();
-        sqlx::query(
-            "INSERT INTO customers (id, organization_id, number, name, name_key, customer_type,
-                 kra_pin, ppb_licence, home_branch_id, price_level, payment_terms, notes,
-                 legacy_code, synthetic, created_by, updated_by)
-             VALUES ($1, $2, $3, $4, $5, $6::customer_type, $7, $8, $9, $10::price_level,
-                     $11::customer_payment_terms, $12, $13, $14, $15, $15)",
-        )
-        .bind(id.as_uuid())
-        .bind(org.as_uuid())
-        .bind(number)
-        .bind(&fields.name)
-        .bind(&fields.name_key)
-        .bind(fields.customer_type.as_str())
-        .bind(&fields.kra_pin)
-        .bind(&fields.ppb_licence)
-        .bind(fields.home_branch_id.map(|b| b.as_uuid()))
-        .bind(fields.price_level.as_str())
-        .bind(fields.payment_terms.as_str())
-        .bind(&fields.notes)
-        .bind(&fields.legacy_code)
-        .bind(synthetic)
-        .bind(user.as_uuid())
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| match constraint(&e) {
-            Some((_, name)) if name == "customers_legacy_code_unique" => AppError::Duplicate {
-                code: "DUPLICATE_CODE",
-                message: "another customer has this legacy code".into(),
-            },
-            _ => unknown_reference(e, "home_branch_id".into()),
-        })?;
-        write_parts(&mut tx, org, id.as_uuid(), fields).await?;
-        let customer = load_customer(&mut tx, org, id, false)
-            .await?
-            .ok_or_else(|| AppError::internal("customer vanished"))?;
-        audit_meta(
-            &mut tx,
-            meta,
-            AuditEntry {
-                action: "customer.created",
-                object_type: "customer",
-                object_id: Some(id.as_uuid()),
-                reason: None,
-                changes: json!({"after": customer_audit(&customer)}),
-            },
-        )
-        .await?;
+        let customer = insert_customer(&mut tx, meta, fields, synthetic, None).await?;
         complete(&mut tx, meta, SCOPE, &customer).await?;
         tx.commit().await.map_err(db)?;
         Ok(CreateOutcome::Created(Box::new(customer)))

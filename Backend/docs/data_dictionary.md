@@ -795,3 +795,19 @@ Never deleted; number, creator and `synthetic` never change (`guard_customer`). 
 | is_default | boolean | Exactly one when there are addresses (`customer_addresses_one_default`; the first when none is chosen) |
 
 Possible duplicates (`POST /customers/duplicates`, and `POSSIBLE_DUPLICATE` on create and edit until `confirm_not_duplicate`): another customer with the same `name_key`, a contact with the same `phone_normalized`, or the same `kra_pin`.
+
+### customer_import_runs
+Migration `20261211000002_customer_import.sql` (plan `sales-customers`, phase 1b). One customer list file as checked (`POST /customer-imports`, needs `imports.stage` and `customers.manage` at one branch) and, once, as applied (`POST /customer-imports/{id}/apply`, needs `imports.approve`). Written by `postgres/customer_import.rs`; audit events `customers.import_checked` and `customers.import_applied` (object `customer_import_run`), and `customer.created` with `import_run_id` per customer; idempotency scope `customers.import.apply`.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| file_name, file_sha256 | text | The file as uploaded; the SHA-256 of its bytes |
+| sheet | text | The workbook sheet read; null for CSV |
+| status | `customer_import_status` | `checked`, then `applied` once (`guard_customer_import_run`: an applied run never changes) |
+| columns | jsonb | The file's columns and the field each was read as |
+| rows | jsonb | Every data row: number, values read by field, status (`ok`, `duplicate`, `existing`, `error`), errors by column, notes, duplicate candidates, the earlier row it may be, the customer already holding its legacy code, and once applied its outcome (`created` with the customer, or `skipped` with the reason). A `credit_limit` in the file is kept here only (a note on the row), for a limit request once credit control exists |
+| total_rows, ok_rows, duplicate_rows, existing_rows, error_rows | integer | As checked |
+| created_rows, skipped_rows | integer | Set exactly when applied (`customer_import_runs_applied`) |
+| checked_by/at, applied_by/at | | Who checked and who applied; the same person may do both |
+
+A file is applied once per organization (`customer_import_runs_file_once` on the SHA-256 among applied runs; `FILE_ALREADY_IMPORTED`). Applying checks every row again: ok rows and the duplicate rows named in `confirm_rows` are created, each with `customers.import_run_id`; error rows and rows whose `legacy_code` is already a customer's are skipped (updates are not imported). Never deleted.

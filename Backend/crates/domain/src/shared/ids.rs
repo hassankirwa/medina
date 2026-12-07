@@ -215,3 +215,7 @@ typed_id!(
     /// A delivery route of a branch (M2 Nyali), served on set days.
     DeliveryRouteId
 );
+typed_id!(
+    /// One customer list file as checked, and as applied.
+    CustomerImportRunId
+);

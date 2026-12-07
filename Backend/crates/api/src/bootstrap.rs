@@ -30,8 +30,8 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, customers, goods_receipts, imports, me, prices, pricing,
-        products, purchase_orders, search, stock, suppliers, transfers, users,
+        audit, branches, catalogue, customer_imports, customers, goods_receipts, imports, me,
+        prices, pricing, products, purchase_orders, search, stock, suppliers, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -126,6 +126,23 @@ fn api_v1() -> Router<AppState> {
         )
         .route("/customers/{customer_id}/history", get(customers::history))
         .route("/delivery-routes", get(customers::routes))
+        .route(
+            "/customer-imports",
+            get(customer_imports::list)
+                .post(customer_imports::check)
+                .layer(DefaultBodyLimit::max(
+                    medina_application::price_import::MAX_IMPORT_BYTES,
+                )),
+        )
+        .route(
+            "/customer-imports/template",
+            get(customer_imports::template),
+        )
+        .route("/customer-imports/{import_id}", get(customer_imports::get))
+        .route(
+            "/customer-imports/{import_id}/apply",
+            post(customer_imports::apply),
+        )
         .route("/suppliers", get(suppliers::list).post(suppliers::create))
         .route(
             "/suppliers/{supplier_id}",

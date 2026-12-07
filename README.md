@@ -210,6 +210,8 @@ DATABASE_URL=postgres://medina:medina_dev_only@localhost:5433/medina_dev ./scrip
 
 Dev logins, getting a bearer token, and fixes for common errors are in the [local development runbook](Backend/docs/runbooks/local-development.md).
 
+**Testing the app end to end:** demo users and passwords, the seeded data, what changed recently (the catalogue steward role was removed, BD-46) and a click-by-click test for each feature are in [docs/testing/TESTING_GUIDE.md](docs/testing/TESTING_GUIDE.md).
+
 ---
 
 ## 9. How we work

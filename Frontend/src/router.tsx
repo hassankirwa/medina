@@ -53,6 +53,7 @@ import type { NewTransferSearch } from "./features/transfers/NewTransferPage";
 import type { TransfersSearch } from "./features/transfers/TransfersPage";
 import * as CustomersLazy from "./features/customers/lazy";
 import type { CustomersSearch } from "./features/customers/CustomersPage";
+import type { CustomerImportSearch } from "./features/customers/CustomerImportPage";
 import {
   isCustomerStatus,
   isCustomerTab,
@@ -773,6 +774,19 @@ const newCustomer = createRoute({
   },
 });
 
+const customerImport = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/import",
+  validateSearch: (s: Record<string, unknown>): CustomerImportSearch => ({ run: str(s.run) }),
+  component: function CustomerImportRoute() {
+    return (
+      <Loading>
+        <CustomersLazy.CustomerImportPage {...customerImport.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
 const agreements = createRoute({
   getParentRoute: () => app,
   path: "/customers/agreements",
@@ -868,6 +882,7 @@ const routeTree = root.addChildren([
     customers,
     newCustomer,
     agreements,
+    customerImport,
     customer,
     editCustomer,
   ]),

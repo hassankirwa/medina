@@ -4,7 +4,7 @@
 import { http, HttpResponse, delay } from "msw";
 import type { Me } from "../api/client";
 import { catalogueHandlers, resetCatalogue } from "./catalogue";
-import { customerHandlers, resetCustomers } from "./customers";
+import { customerHandlers, customerImportHandlers, resetCustomers } from "./customers";
 import { importHandlers, resetImports } from "./imports";
 import { personas } from "./personas";
 import { procurementHandlers, resetProcurement } from "./procurement";
@@ -82,5 +82,6 @@ export const handlers = [
   ...procurementHandlers,
   ...productsModuleHandlers,
   ...transferHandlers,
+  ...customerImportHandlers,
   ...customerHandlers,
 ];

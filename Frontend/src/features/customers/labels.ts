@@ -68,6 +68,13 @@ export const DAY_LABEL: Record<Weekday, string> = {
 };
 
 /** "Tue · Fri", in week order. */
+/** Why a customer may be a duplicate. */
+export const DUPLICATE_REASON: Record<string, string> = {
+  same_name: "same name",
+  same_phone: "same phone number",
+  same_kra_pin: "same KRA PIN",
+};
+
 export function daysLabel(days: Weekday[]): string {
   return WEEKDAYS.filter((d) => days.includes(d))
     .map((d) => DAY_LABEL[d])
@@ -105,6 +112,10 @@ export interface CustomerAccess {
   edit: (home: string | null | undefined) => boolean;
   hold: (home: string | null | undefined) => boolean;
   block: boolean;
+  /** Checks a customer list file: `imports.stage` and `customers.manage` somewhere. */
+  importStage: boolean;
+  /** Applies a checked file: `imports.approve`. */
+  importApply: boolean;
 }
 
 export function customerAccess(me: Me): CustomerAccess {
@@ -116,6 +127,8 @@ export function customerAccess(me: Me): CustomerAccess {
     edit: (home) => atHome(me, home, "customers.manage"),
     hold: (home) => atHome(me, home, "customers.hold"),
     block: anywhere("customers.block"),
+    importStage: anywhere("imports.stage") && anywhere("customers.manage"),
+    importApply: anywhere("imports.approve"),
   };
 }
 

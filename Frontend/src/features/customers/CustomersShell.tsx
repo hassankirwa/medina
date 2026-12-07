@@ -1,6 +1,7 @@
 //! Customers module frame (sales designs S1–S5): the app shell with the module's section
 //! tabs, and the permission check every screen shares. Price agreements arrive in phase 3
-//! of plan `sales-customers`; their tab says so.
+//! of plan `sales-customers`; their tab says so. The Import tab shows to those who check or
+//! apply customer imports.
 
 import { LayoutGrid } from "lucide-react";
 import type { ReactNode } from "react";
@@ -10,7 +11,7 @@ import { useCurrentMe } from "../me/MeContext";
 import { NoAccess } from "../products/ProductsShell";
 import { customerAccess } from "./labels";
 
-export type CustomersTab = "customers" | "agreements";
+export type CustomersTab = "customers" | "agreements" | "import";
 
 export function CustomersShell({
   crumbs,
@@ -40,6 +41,11 @@ export function CustomersShell({
           <ModuleTab to="/customers/agreements" active={tab === "agreements"}>
             Price agreements
           </ModuleTab>
+          {(access.importStage || access.importApply) && (
+            <ModuleTab to="/customers/import" active={tab === "import"}>
+              Import
+            </ModuleTab>
+          )}
         </ul>
       </nav>
     </ModuleNav>

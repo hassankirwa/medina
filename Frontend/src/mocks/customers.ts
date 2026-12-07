@@ -17,6 +17,8 @@ type Status = Schemas["CustomerStatusDto"];
 type Route = Schemas["DeliveryRouteDto"];
 type AuditEvent = Schemas["AuditEventDto"];
 type Candidate = Schemas["DuplicateCandidateDto"];
+type ImportRun = Schemas["CustomerImportDto"];
+type ImportRow = Schemas["CustomerImportRowDto"];
 
 interface State {
   customers: Customer[];
@@ -24,6 +26,9 @@ interface State {
   events: AuditEvent[];
   next: number;
   keys: Map<string, Result>;
+  imports: ImportRun[];
+  /** Run id → the file's content, standing in for its SHA-256. */
+  hashes: Map<string, string>;
 }
 
 const T0 = "2026-03-04T08:00:00Z";
@@ -157,7 +162,7 @@ function state(): State {
     }),
   ];
   const events: AuditEvent[] = customers.map((c) => event(c.id, "customer.created", user("a5")));
-  db = { customers, routes, events, next: 143, keys: new Map() };
+  db = { customers, routes, events, next: 143, keys: new Map(), imports: [], hashes: new Map() };
   return db;
 }
 
@@ -579,6 +584,482 @@ export const customerHandlers = [
       .routes.filter((r) => !branch || r.branch_id === branch)
       .sort((a, b) => a.code.localeCompare(b.code));
     return HttpResponse.json({ items });
+  }),
+];
+
+// ------------------------------------------------------------------- import (phase 1b)
+
+const IMPORT_FIELDS = [
+  "legacy_code",
+  "name",
+  "customer_type",
+  "home_branch_code",
+  "price_level",
+  "payment_terms",
+  "kra_pin",
+  "ppb_licence",
+  "contact_name",
+  "phone",
+  "email",
+  "address",
+  "town",
+  "route_code",
+  "delivery_days",
+  "credit_limit",
+  "notes",
+] as const;
+
+const ALIASES: Record<string, string[]> = {
+  legacy_code: ["legacycode", "oldcode", "customercode", "accountcode", "code", "custcode"],
+  name: ["name", "customername", "customer", "businessname", "accountname"],
+  customer_type: ["customertype", "type", "category"],
+  home_branch_code: ["homebranchcode", "homebranch", "branch", "branchcode"],
+  price_level: ["pricelevel", "level", "pricelist"],
+  payment_terms: ["paymentterms", "terms", "creditdays", "creditterms"],
+  kra_pin: ["krapin", "pin", "taxpin"],
+  ppb_licence: ["ppblicence", "ppblicense", "ppb", "licence", "license"],
+  contact_name: ["contactname", "contact", "contactperson"],
+  phone: ["phone", "phones", "telephone", "mobile", "tel", "phonenumber"],
+  email: ["email", "emailaddress"],
+  address: ["address", "physicaladdress", "street"],
+  town: ["town", "city", "location"],
+  route_code: ["routecode", "route"],
+  delivery_days: ["deliverydays", "days"],
+  credit_limit: ["creditlimit", "limit"],
+  notes: ["notes", "remarks", "comment", "comments"],
+};
+
+const squash = (h: string) => h.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/** CSV rows as cells (quoted cells, doubled quotes), blank rows dropped. */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  const t = text.replace(/^\uFEFF/, "");
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (quoted) {
+      if (ch === '"' && t[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') quoted = false;
+      else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") {
+      row.push(cell.trim());
+      cell = "";
+    } else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && t[i + 1] === "\n") i++;
+      row.push(cell.trim());
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else cell += ch;
+  }
+  if (cell || row.length) {
+    row.push(cell.trim());
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((c) => c !== ""));
+}
+
+function parseType(raw: string): Schemas["CustomerTypeDto"] | null {
+  const s = squash(raw);
+  if (["pharmacy", "chemist", "retailpharmacy"].includes(s)) return "pharmacy";
+  if (["clinic", "dispensary", "medicalcentre", "medicalcenter", "healthcentre"].includes(s))
+    return "clinic";
+  if (s === "hospital") return "hospital";
+  if (["walkin", "cash", "cashcustomer", "counter"].includes(s)) return "walk_in";
+  return null;
+}
+
+function parseTerms(raw: string): Schemas["PaymentTermsDto"] | null {
+  const s = squash(raw);
+  if (["cash", "cod", "0", "0days", "cashondelivery"].includes(s)) return "cash";
+  const digits = s.replace(/[^0-9]/g, "");
+  const rest = s.replace(/[0-9]/g, "");
+  if (!["", "days", "day", "net", "netdays", "d"].includes(rest)) return null;
+  return (
+    ({ "7": "days7", "14": "days14", "30": "days30", "60": "days60" } as const)[digits as "7"] ??
+    null
+  );
+}
+
+function parseLimit(raw: string): string | null | "bad" {
+  const c = raw.replace(/^KES/i, "").replace(/[,\s]/g, "");
+  if (!c || /^[0.]+$/.test(c)) return null;
+  if (!/^\d+(\.\d{1,2})?$/.test(c)) return "bad";
+  return Number(c).toFixed(2);
+}
+
+const DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+
+/** What a row of values reads as: the request it would send, its errors and notes. */
+function readImportRow(
+  s: State,
+  v: Record<string, string>,
+): { body?: Request_; errors: ImportRow["errors"]; notes: string[]; phones: string[] } {
+  const errors: ImportRow["errors"] = [];
+  const notes: string[] = [];
+  const err = (field: string, message: string) => errors.push({ field, message });
+  const get = (f: string) => (v[f] ?? "").trim();
+  if (!get("name")) err("name", "must not be empty");
+  const type = get("customer_type") ? parseType(get("customer_type")) : null;
+  if (!get("customer_type")) err("customer_type", "choose pharmacy, clinic, hospital or walk-in");
+  else if (!type) err("customer_type", "must be pharmacy, clinic, hospital or walk-in");
+  const code = get("home_branch_code");
+  const home = code
+    ? Object.values(branches).find(
+        (b) =>
+          b.code.toLowerCase() === code.toLowerCase() ||
+          b.name.toLowerCase() === code.toLowerCase(),
+      )
+    : undefined;
+  if (code && !home) err("home_branch_code", "no branch has this code");
+  if (!code && type && type !== "walk_in")
+    err("home_branch_code", "choose the customer's home branch");
+  let level: Schemas["PriceLevelDto"] = "wholesale";
+  if (!get("price_level")) notes.push("no price level: wholesale");
+  else if (squash(get("price_level")) === "retail") level = "retail";
+  else if (squash(get("price_level")) !== "wholesale")
+    err("price_level", "must be wholesale or retail");
+  let terms: Schemas["PaymentTermsDto"] = "cash";
+  if (!get("payment_terms")) notes.push("no payment terms: cash");
+  else {
+    const t = parseTerms(get("payment_terms"));
+    if (t) terms = t;
+    else err("payment_terms", "must be cash, 7, 14, 30 or 60 days");
+  }
+  const route = get("route_code")
+    ? s.routes.find((r) => r.code.toLowerCase() === get("route_code").toLowerCase())
+    : undefined;
+  if (get("route_code") && !route) err("route_code", "no route has this code");
+  else if (route && home && route.branch_id !== home.id)
+    err("route_code", "is a route of another branch");
+  const days = get("delivery_days")
+    ? get("delivery_days")
+        .split(/[,;/ ]+/)
+        .filter(Boolean)
+        .map((d) => d.slice(0, 3).toLowerCase())
+    : [];
+  if (days.some((d) => !DAYS.includes(d as (typeof DAYS)[number])))
+    err("delivery_days", "must be days such as Tue, Fri");
+  const limit = parseLimit(get("credit_limit"));
+  if (limit === "bad") err("credit_limit", "must be an amount such as 100000.00");
+  else if (limit)
+    notes.push(`credit limit ${limit} kept for a limit request once credit control exists`);
+  if (get("kra_pin") && !validKraPin(get("kra_pin")))
+    err("kra_pin", "a KRA PIN is 11 characters: a letter, 9 digits, a letter");
+  const phones = get("phone")
+    .split(/[;/|]/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  for (const p of phones)
+    if (!normalizePhone(p))
+      err("phone", "must be a Kenyan phone number: +254 7XX XXX XXX or 07XX XXX XXX");
+  if (route && !get("address") && !get("town"))
+    err("address", "a route needs an address or a town");
+  if (errors.length > 0 || !type) return { errors, notes, phones };
+  const contactName = get("contact_name") || get("name");
+  const email = get("email") || null;
+  const contacts: Request_["contacts"] = phones.map((p, i) => ({
+    name: contactName,
+    purpose: "orders",
+    phone: p,
+    email: i === 0 ? email : null,
+    is_primary: i === 0,
+  }));
+  if (contacts.length === 0 && email)
+    contacts.push({ name: contactName, purpose: "orders", phone: null, email, is_primary: true });
+  const address = get("address") || get("town");
+  const body: Request_ = {
+    name: get("name"),
+    customer_type: type,
+    home_branch_id: type === "walk_in" ? null : (home?.id ?? null),
+    price_level: level,
+    payment_terms: terms,
+    kra_pin: get("kra_pin") || null,
+    ppb_licence: get("ppb_licence") || null,
+    notes: get("notes") || null,
+    legacy_code: get("legacy_code") || null,
+    contacts,
+    addresses: address
+      ? [
+          {
+            label: "Main",
+            address,
+            town: get("town") || null,
+            route_id: route?.id ?? null,
+            delivery_days: days as Schemas["WeekdayDto"][],
+            is_default: true,
+          },
+        ]
+      : [],
+  };
+  return { body, errors, notes, phones };
+}
+
+function checkImportRows(s: State, rows: Array<{ row: number; values: Record<string, string> }>) {
+  const seenCodes = new Map<string, number>();
+  const seenKeys = new Map<string, number>();
+  return rows.map(({ row, values }) => {
+    const read = readImportRow(s, values);
+    const out: ImportRow = {
+      row,
+      values,
+      status: "ok",
+      errors: read.errors,
+      notes: read.notes,
+      candidates: [],
+      same_as_row: null,
+      existing: null,
+      outcome: null,
+    };
+    const legacy = (values.legacy_code ?? "").trim().toLowerCase();
+    if (legacy) {
+      const first = seenCodes.get(legacy);
+      if (first !== undefined)
+        out.errors.push({ field: "legacy_code", message: `row ${first} has the same legacy code` });
+      else seenCodes.set(legacy, row);
+      const c = s.customers.find((x) => x.legacy_code?.toLowerCase() === legacy);
+      if (c) out.existing = { id: c.id, code: c.code, name: c.name, legacy_code: c.legacy_code! };
+    }
+    if (out.errors.length > 0) out.status = "error";
+    else if (out.existing) out.status = "existing";
+    else if (read.body) {
+      const keys = [
+        `name:${nameKey(read.body.name)}`,
+        ...read.phones.map((p) => `phone:${normalizePhone(p)}`),
+        ...(read.body.kra_pin ? [`pin:${read.body.kra_pin.toUpperCase()}`] : []),
+      ];
+      out.same_as_row = keys.map((k) => seenKeys.get(k)).find((n) => n !== undefined) ?? null;
+      for (const k of keys) if (!seenKeys.has(k)) seenKeys.set(k, row);
+      out.candidates = duplicates(
+        s,
+        { name: read.body.name, kra_pin: read.body.kra_pin, phones: read.phones },
+        null,
+      );
+      if (out.same_as_row !== null || out.candidates.length > 0) out.status = "duplicate";
+    }
+    return { row: out, body: read.body };
+  });
+}
+
+function countsOf(rows: ImportRow[]): ImportRun["counts"] {
+  const n = (st: ImportRow["status"]) => rows.filter((r) => r.status === st).length;
+  return {
+    total: rows.length,
+    ok: n("ok"),
+    duplicate: n("duplicate"),
+    existing: n("existing"),
+    error: n("error"),
+    created: null,
+    skipped: null,
+  };
+}
+
+const canStage = (me: Me) => anywhere(me, "imports.stage") && anywhere(me, "customers.manage");
+const canApply = (me: Me) => anywhere(me, "imports.approve");
+
+function addCustomer(s: State, body: Request_, actor: string): Customer {
+  const { parts } = validate(s, body);
+  const n = s.next++;
+  const c: Customer = {
+    id: nextId(),
+    code: code(n),
+    status: "active",
+    status_reason: null,
+    synthetic: true,
+    created_at: now(),
+    updated_at: now(),
+    version: 1,
+    ...(parts as Omit<
+      Customer,
+      "id" | "code" | "status" | "synthetic" | "created_at" | "updated_at" | "version"
+    >),
+  };
+  s.customers.push(c);
+  s.events.push(event(c.id, "customer.created", actor));
+  return c;
+}
+
+export const customerImportHandlers = [
+  http.get("*/api/v1/customer-imports/template", ({ request }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!canStage(me)) return reply(forbidden());
+    const text = `${IMPORT_FIELDS.join(",")}\r\nC0001,Example Pharmacy,Pharmacy,MSA,Wholesale,30 days,P051234567X,,Jane Example,0700 000 001,orders@example.test,"Links Road, Nyali",Mombasa,M2,"Tue, Fri",100000.00,\r\n`;
+    return new HttpResponse(text, {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="customer-import-template.csv"',
+      },
+    });
+  }),
+
+  http.get("*/api/v1/customer-imports", ({ request }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!canStage(me) && !canApply(me)) return reply(forbidden());
+    const items = [...state().imports].reverse().map((r) => ({
+      id: r.id,
+      file_name: r.file_name,
+      status: r.status,
+      counts: r.counts,
+      checked_by_name: r.checked_by_name,
+      checked_at: r.checked_at,
+      applied_by_name: r.applied_by_name,
+      applied_at: r.applied_at,
+    }));
+    return HttpResponse.json({ items, next_cursor: null });
+  }),
+
+  http.post("*/api/v1/customer-imports", async ({ request }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!canStage(me)) return reply(forbidden());
+    const name = new URL(request.url).searchParams.get("file_name") ?? "";
+    if (!/\.(csv|xlsx|xls)$/i.test(name))
+      return reply(invalid([{ field: "file_name", message: "must end in .xlsx, .xls or .csv" }]));
+    if (!/\.csv$/i.test(name))
+      return reply(invalid([{ field: "file", message: "mock mode reads CSV files only" }]));
+    const text = await request.text();
+    const cells = parseCsv(text);
+    if (cells.length === 0) return reply(invalid([{ field: "file", message: "is empty" }]));
+    const [header = [], ...data] = cells;
+    const at = new Map<string, number>();
+    for (const f of IMPORT_FIELDS) {
+      const free = (i: number) => ![...at.values()].includes(i);
+      let i = header.findIndex((h, j) => free(j) && squash(h) === squash(f));
+      if (i < 0) i = header.findIndex((h, j) => free(j) && (ALIASES[f] ?? []).includes(squash(h)));
+      if (i >= 0) at.set(f, i);
+    }
+    if (!at.has("name"))
+      return reply(
+        invalid([
+          {
+            field: "columns.name",
+            message: `no column of the file is the customer's name; name one "name" (${header.map((h) => `"${h}"`).join(", ")} found)`,
+          },
+        ]),
+      );
+    const s = state();
+    const rows = data.map((r, i) => ({
+      row: i + 2,
+      values: Object.fromEntries(
+        [...at.entries()]
+          .map(([f, j]) => [f, r[j] ?? ""] as const)
+          .filter(([, v]) => v.trim() !== ""),
+      ) as Record<string, string>,
+    }));
+    const checked = checkImportRows(s, rows).map((x) => x.row);
+    const run: ImportRun = {
+      id: nextId(),
+      file_name: name,
+      sheet: null,
+      status: "checked",
+      columns: header.map((h, i) => ({
+        file_column: h,
+        field: [...at.entries()].find(([, j]) => j === i)?.[0] ?? null,
+        sample: data[0]?.[i] ?? "",
+      })),
+      rows: checked,
+      counts: countsOf(checked),
+      checked_by_name: me.display_name,
+      checked_at: now(),
+      applied_by_name: null,
+      applied_at: null,
+    };
+    s.imports.push(run);
+    s.hashes.set(run.id, text);
+    return HttpResponse.json(run, { status: 201 });
+  }),
+
+  http.get("*/api/v1/customer-imports/:id", ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!canStage(me) && !canApply(me)) return reply(forbidden());
+    const run = state().imports.find((r) => r.id === params.id);
+    return run
+      ? HttpResponse.json(run)
+      : reply(fail(404, "NOT_FOUND", "customer import not found"));
+  }),
+
+  http.post("*/api/v1/customer-imports/:id/apply", async ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    const key = request.headers.get("Idempotency-Key");
+    if (!key)
+      return reply(fail(400, "IDEMPOTENCY_KEY_REQUIRED", "an Idempotency-Key header is required"));
+    if (!canApply(me)) return reply(forbidden());
+    const s = state();
+    const prior = s.keys.get(key);
+    if (prior) return reply(prior);
+    const run = s.imports.find((r) => r.id === params.id);
+    if (!run) return reply(fail(404, "NOT_FOUND", "customer import not found"));
+    if (run.status === "applied") return HttpResponse.json(run);
+    const body = (await request.json()) as { confirm_rows?: number[] };
+    const confirm = new Set(body.confirm_rows ?? []);
+    const unknown = [...confirm].filter(
+      (n) => !run.rows.some((r) => r.row === n && r.status === "duplicate"),
+    );
+    if (unknown.length > 0)
+      return reply(
+        invalid([
+          {
+            field: "confirm_rows",
+            message: `rows ${unknown.join(", ")} are not possible duplicates of this run`,
+          },
+        ]),
+      );
+    const hash = s.hashes.get(run.id);
+    const other = s.imports.find(
+      (r) => r.id !== run.id && r.status === "applied" && s.hashes.get(r.id) === hash,
+    );
+    if (other)
+      return reply(
+        fail(
+          409,
+          "FILE_ALREADY_IMPORTED",
+          `this file was already imported (as ${other.file_name}); nothing was created`,
+        ),
+      );
+    const rechecked = checkImportRows(
+      s,
+      run.rows.map((r) => ({ row: r.row, values: r.values })),
+    );
+    let created = 0;
+    run.rows = rechecked.map(({ row, body: request }) => {
+      const create =
+        request && (row.status === "ok" || (row.status === "duplicate" && confirm.has(row.row)));
+      if (create) {
+        const c = addCustomer(s, request, me.user_id);
+        created++;
+        return {
+          ...row,
+          outcome: { kind: "created", customer_id: c.id, customer_code: c.code, reason: null },
+        };
+      }
+      const reason =
+        row.status === "duplicate"
+          ? "possible duplicate, not confirmed as a different customer"
+          : row.status === "existing"
+            ? `already imported as ${row.existing?.code}; changes are not imported`
+            : "has errors: fix the file and import it again";
+      return {
+        ...row,
+        outcome: { kind: "skipped", customer_id: null, customer_code: null, reason },
+      };
+    });
+    run.status = "applied";
+    run.counts = { ...countsOf(run.rows), created, skipped: run.rows.length - created };
+    run.applied_by_name = me.display_name;
+    run.applied_at = now();
+    const res: Result = { status: 200, body: run };
+    s.keys.set(key, res);
+    return reply(res);
   }),
 ];
 

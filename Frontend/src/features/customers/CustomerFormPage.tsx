@@ -47,6 +47,7 @@ import {
   CUSTOMER_TYPES,
   customerAccess,
   DAY_LABEL,
+  DUPLICATE_REASON,
   LEVEL_LABEL,
   PAYMENT_TERMS,
   PRICE_LEVELS,
@@ -197,7 +198,7 @@ function CustomerFormView({
                   {[
                     d.home_branch_name,
                     STATUS_LABEL[d.status],
-                    d.reasons.map((r) => REASON[r]).join(", "),
+                    d.reasons.map((r) => DUPLICATE_REASON[r]).join(", "),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -586,12 +587,6 @@ function CustomerFormView({
     </form>
   );
 }
-
-const REASON: Record<string, string> = {
-  same_name: "same name",
-  same_phone: "same phone number",
-  same_kra_pin: "same KRA PIN",
-};
 
 function Section({
   title,

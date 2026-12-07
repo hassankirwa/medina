@@ -17,3 +17,6 @@ export const EditCustomerPage = lazy(() =>
 export const AgreementsPlaceholderPage = lazy(() =>
   import("./AgreementsPlaceholderPage").then((m) => ({ default: m.AgreementsPlaceholderPage })),
 );
+export const CustomerImportPage = lazy(() =>
+  import("./CustomerImportPage").then((m) => ({ default: m.CustomerImportPage })),
+);

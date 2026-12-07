@@ -209,7 +209,7 @@ export function useStepPriceChange() {
 // ------------------------------------------------------------ import and export
 
 /** The file name from `Content-Disposition`, else the fallback. */
-function fileNameOf(response: Response, fallback: string): string {
+export function fileNameOf(response: Response, fallback: string): string {
   const header = response.headers.get("Content-Disposition") ?? "";
   const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header);
   return m?.[1] ? decodeURIComponent(m[1]) : fallback;

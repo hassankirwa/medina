@@ -129,8 +129,8 @@ pub struct CostBasis {
 }
 
 impl CostBasis {
-    /// From the cost of the unit to the organization. Until a branch keeps its own cost
-    /// (transfers, ADR 0014), its cost is the transfer price of today's average.
+    /// From the cost of the unit to the organization: a branch's cost is the transfer price
+    /// of today's average, unless it keeps its own (`with_branch_cost`, ADR 0014).
     pub fn new(
         seller: Seller,
         unit_cost: Option<Decimal>,
@@ -148,6 +148,21 @@ impl CostBasis {
                 cost: branch_cost,
                 branch_cost,
             },
+        }
+    }
+}
+
+impl CostBasis {
+    /// At a branch that keeps its own cost (ADR 0014): `own`, the branch's moving average of
+    /// what it received for the unit, replaces the default transfer price of today's average.
+    /// The organization list keeps the default: it is checked on the company's cost.
+    pub fn with_branch_cost(self, seller: Seller, own: Option<Decimal>) -> Self {
+        match (seller, own) {
+            (Seller::Branch, Some(own)) => Self {
+                cost: Some(own),
+                branch_cost: Some(own),
+            },
+            _ => self,
         }
     }
 }
@@ -287,6 +302,25 @@ mod tests {
 
     fn branch(average: &str, base: i64, s: Option<&PricingSettings>) -> CostBasis {
         CostBasis::new(Seller::Branch, unit_cost(Some(d(average)), base), s)
+    }
+
+    #[test]
+    fn a_branch_with_its_own_cost_is_checked_on_it_and_the_organization_list_is_not() {
+        // A branch received at 252.96 a box, then more at a higher cost: 260.00 is its cost,
+        // so its minimum is 286.00, not 278.26 from today's company average of 248.
+        let s = settings(MarkupBasis::Markup);
+        let own = Some(d("260.000000"));
+        let b = branch("2.48", 100, Some(&s)).with_branch_cost(Seller::Branch, own);
+        let c = check(d("280.00"), b, Some(&s));
+        assert_eq!(
+            c.minimum_price.map(|m| m.to_string()),
+            Some("286.00".into())
+        );
+        assert_eq!(c.below_minimum, Some(true));
+        let o = org("2.48", 100, Some(&s)).with_branch_cost(Seller::Organization, own);
+        assert_eq!(o, org("2.48", 100, Some(&s)));
+        let none = branch("2.48", 100, Some(&s)).with_branch_cost(Seller::Branch, None);
+        assert_eq!(none, branch("2.48", 100, Some(&s)));
     }
 
     #[test]

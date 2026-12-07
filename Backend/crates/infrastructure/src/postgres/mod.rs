@@ -18,6 +18,7 @@ mod receiving;
 mod search;
 mod settings;
 mod support;
+mod transfers;
 
 use sqlx::migrate::Migrator;
 pub use sqlx::postgres::PgPool;

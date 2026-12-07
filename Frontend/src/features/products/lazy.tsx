@@ -84,3 +84,12 @@ export const PricingSettingsPage = lazy(() =>
 export const PriceImportPage = lazy(() =>
   import("./PriceImportPage").then((m) => ({ default: m.PriceImportPage })),
 );
+export const TransfersPage = lazy(() =>
+  import("../transfers/TransfersPage").then((m) => ({ default: m.TransfersPage })),
+);
+export const TransferPage = lazy(() =>
+  import("../transfers/TransferPage").then((m) => ({ default: m.TransferPage })),
+);
+export const NewTransferPage = lazy(() =>
+  import("../transfers/NewTransferPage").then((m) => ({ default: m.NewTransferPage })),
+);

@@ -381,6 +381,28 @@ async fn approve(
         }
     }
     let average_of = |sku: SkuId| averages.iter().find(|(s, _)| *s == sku).map(|(_, a)| *a);
+    // A branch's own price is checked on its own cost where it keeps one (ADR 0014); a
+    // receipt of a transfer waits for this approval.
+    let mut own: Vec<(SkuId, Decimal)> = Vec::new();
+    if let Some(branch) = change.branch_id {
+        for row in sqlx::query(
+            "SELECT sku_id, average_cost::text AS average_cost FROM branch_sku_costs
+             WHERE organization_id = $1 AND branch_id = $2 AND sku_id = ANY($3)
+             ORDER BY sku_id FOR SHARE",
+        )
+        .bind(org.as_uuid())
+        .bind(branch.as_uuid())
+        .bind(&skus)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?
+        {
+            if let Some(a) = opt_decimal(&row, "average_cost")? {
+                own.push((SkuId::from_uuid(row.try_get("sku_id").map_err(db)?), a));
+            }
+        }
+    }
+    let own_of = |sku: SkuId| own.iter().find(|(s, _)| *s == sku).map(|(_, a)| *a);
     // A one-product request also records its cost on the request, as before.
     let average = change.sku_id.and_then(average_of);
     // A branch's own price earns on the branch cost; an organization price on the company's
@@ -398,6 +420,10 @@ async fn approve(
                 seller,
                 pricing::unit_cost(average_of(l.sku_id), l.base_quantity),
                 Some(&settings),
+            )
+            .with_branch_cost(
+                seller,
+                pricing::unit_cost(own_of(l.sku_id), l.base_quantity),
             );
             pricing::check(l.price, costs, Some(&settings))
         })

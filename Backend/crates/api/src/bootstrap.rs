@@ -31,7 +31,7 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 fn api_v1() -> Router<AppState> {
     use routes::{
         audit, branches, catalogue, goods_receipts, imports, me, prices, pricing, products,
-        purchase_orders, search, stock, suppliers, users,
+        purchase_orders, search, stock, suppliers, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -158,6 +158,21 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/goods-receipts/{receipt_id}/lines/{line_no}/decisions",
             post(goods_receipts::decide),
+        )
+        .route("/transfers", get(transfers::list).post(transfers::create))
+        .route(
+            "/transfers/{transfer_id}",
+            get(transfers::get).patch(transfers::update),
+        )
+        .route("/transfers/{transfer_id}/steps", post(transfers::step))
+        .route(
+            "/transfers/{transfer_id}/dispatch",
+            post(transfers::dispatch),
+        )
+        .route("/transfers/{transfer_id}/receive", post(transfers::receive))
+        .route(
+            "/transfers/{transfer_id}/resolutions",
+            post(transfers::resolve),
         )
         .route("/roles", get(users::roles))
         .route("/users", get(users::list).post(users::invite))

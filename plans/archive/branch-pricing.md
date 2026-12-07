@@ -230,7 +230,10 @@ Checkpoint: PR 3 (backend 3.1–3.3) and PR 4 (web 3.4), or one PR if review siz
 | Transfer lifecycle (Q1) | draft → submitted → approved → dispatched → received; short stays in transit until resolved, damaged goes to the damaged bucket | User, 2026-12-06; matches the PRD and `transfers.approve` (head of MAIN, never the requester) |
 | Branch cost (Q2) | Each branch keeps its own moving average of the transfer prices it received; before its first transfer of a SKU, org average × 1.02 | User, 2026-12-06; branch margins reflect what the branch paid |
 | Direct supplier receipts at a branch | Enter the branch average at landed cost, without the 2% | Assumption: the 2% is charged only on supply from MAIN |
-| Org-list minimum with per-branch costs | The highest branch minimum across branches inheriting the price | Follows from Q2 and rule 4 |
+| Org-list minimum with per-branch costs | Organization cost × 1.02 × 1.10, kept for now (planned: the highest branch minimum across inheriting branches); only a branch's own price is checked on the branch's own average | User, 2026-12-07: keep this for now. Checking every branch's cost would block valid organization prices; the inheritance-aware rule stays a possible follow-up |
+| Branch price checks | A branch's own price uses its own moving average where it keeps one, else org average × 1.02 | Q2: branch margins reflect what the branch paid; applied in reads, change views, import check and approval |
+| Transfer sender | `from_branch_id` optional, defaults to the main warehouse | A branch requester cannot list the main warehouse through `/branches`; MAIN is the only sender |
+| Prices before dispatch | The transfer view quotes today's transfer price and values to cost readers, and flags lines without cost to everyone | Design D shows values and the no-cost block before dispatch; dispatch still fixes the prices |
 | Excel library (Q3) | Add `calamine` (read) and `rust_xlsxwriter` (write), latest versions at install time | User, 2026-12-06 |
 | Import creates (Q5) | One multi-product draft request per import, a line per product, level and unit, approved in one step | User, 2026-12-06; matches B2 ("Create price change request · N lines"); one approval per sheet instead of one per product |
 | Import scope (Q6) | One price list per file: every row's `branch_code` must match the first row's, other rows are errors | User, 2026-12-06; a request still belongs to exactly one list |
@@ -241,6 +244,8 @@ Checkpoint: PR 3 (backend 3.1–3.3) and PR 4 (web 3.4), or one PR if review siz
   No journal entries are written in this plan.
 - Phase 3: branch-to-branch transfers (BR-A → BR-B). This plan builds MAIN → branch only; the
   schema does not forbid the other.
+- Follow-up: organization-list minimum that checks the highest own cost among branches that
+  inherit the organization price (branches without their own price for that level and unit).
 - Fog: reservations and partial dispatch (PRD increment 8). Researched when sales orders reserve
   stock.
 
@@ -259,4 +264,16 @@ Checkpoint: PR 3 (backend 3.1–3.3) and PR 4 (web 3.4), or one PR if review siz
 | 0 Ground work | done (BD-44, BD-45, ADR 0014, designs copied in) |
 | 1 Branch prices | done: backend (6e22e56) and web app; gates `./scripts/check.sh`, `npm run check`, mock e2e green. Added during build: `sites` and `product_id` on `GET /price-lists` (finance may not see every branch through the branch listing; rows link to the product) |
 | 2 Import/export | done on `price-import`: export (77d8b30), multi-product requests (fbb3165), import check and draft (25df836), web screen B2; gates `./scripts/check.sh`, `npm run check`, mock e2e green. Added during build: a missing column's error names the file's columns so the screen can ask for them; mock mode reads and writes CSV only |
-| 3 Transfers | not started |
+| 3 Transfers | done on `transfers`: 3.1 schema, ledger rules and lifecycle (abcfece); 3.2/3.3 store, use cases and API (d89265b); branch own cost in price checks and pre-dispatch prices (c961dec); web 3.4 (transfers list, TR screen, new transfer from a product or Lookup, mocks, e2e). Gates `./scripts/check.sh` (513 tests), `npm run check`, mock e2e `transfers` green. Added during build: losses are written off as a `transit_release` with the reason (no adjustment into transit); the transit location `{BRANCH}.TRANSIT` is made on first dispatch; an expired batch is received as damaged; `from_branch_id` defaults to MAIN |
+
+## Execution record
+- Shipped: branch price lists (phase 1), price list import and export (phase 2, PR #15), stock
+  transfers MAIN → branch with transfer pricing and branch own cost (phase 3).
+- Deviations: the organization-list minimum keeps the default floor rather than the highest
+  inheriting branch's cost (user decision, 2026-12-07); the transfer view quotes prices before dispatch;
+  the sender defaults to MAIN.
+- Verification: backend `./scripts/check.sh` all checks passed (513 tests, including
+  `tests/e2e/tests/transfers.rs`, 4 tests); web `npm run check` (186 tests) and mock-mode
+  Playwright `e2e/transfers.spec.ts` 12/12 on phone, tablet and desktop. In the full mock
+  suite, `products.spec.ts` "two stewards take a record from draft to approved" fails on
+  desktop with or without these changes (checked on a clean worktree of c961dec).

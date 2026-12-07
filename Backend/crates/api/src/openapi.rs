@@ -7,7 +7,7 @@ use utoipa::{Modify, OpenApi};
 use crate::errors::ErrorBody;
 use crate::routes::{
     audit, branches, catalogue, goods_receipts, health, imports, me, prices, pricing, products,
-    purchase_orders, search, stock, suppliers, users,
+    purchase_orders, search, stock, suppliers, transfers, users,
 };
 
 struct BearerAuth;
@@ -62,6 +62,8 @@ impl Modify for BearerAuth {
         goods_receipts::list, goods_receipts::create, goods_receipts::get,
         goods_receipts::update, goods_receipts::post, goods_receipts::decide,
         goods_receipts::decisions,
+        transfers::list, transfers::create, transfers::get, transfers::update,
+        transfers::step, transfers::dispatch, transfers::receive, transfers::resolve,
     ),
     components(schemas(
         ErrorBody, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
@@ -83,6 +85,7 @@ impl Modify for BearerAuth {
         (name = "procurement", description = "Suppliers and what each sells; purchase orders approved by a second person; goods receipts into quarantine, released or held by a verifier"),
         (name = "stock", description = "Stock ledger: balances, postings and reconciliation per site; reasoned adjustments and reversals"),
         (name = "products", description = "Products module (phase 1): categories and product profiles, the catalogue with stock and its overview, reorder rules per SKU and branch, batches with expiry, a SKU's stock by branch and movements. With pricing access, list items carry the wholesale price of each SKU's default unit and, for cost readers, its margin; the overview and batches carry value at weighted-average cost"),
+        (name = "transfers", description = "Stock transfers from the main warehouse to a branch (ADR 0014): requested by the branch, approved by a second person at the main warehouse, dispatched from picked batches into transit at a transfer price (organization average cost plus the transfer markup), received with short and damaged quantities, short quantities settled as found or lost; each branch keeps its own moving-average cost"),
         (name = "pricing", description = "Pricing (phase 2): the governed pricing setting, proposed by finance and approved by a second person (ADR 0007, BD-04, BD-42), each SKU's moving weighted-average landed cost with its history (BD-07), and selling prices per SKU, level and sale unit, effective-dated, changed only by a price change request approved by a second person (BD-42)"),
     )
 )]

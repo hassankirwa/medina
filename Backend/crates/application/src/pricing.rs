@@ -14,7 +14,8 @@
 //!   setting nothing is proposed or approved (`PRICING_SETTINGS_NOT_APPROVED`).
 //! - At approval each price is checked against the weighted-average cost at that moment: a
 //!   price under the branch minimum (branch cost × (1 + branch-selling markup), the branch
-//!   cost being the transfer price; BD-23, BD-44), or with no cost to check, needs
+//!   cost being what the branch paid by transfer where it keeps its own average, else the
+//!   transfer price of today's average; BD-23, BD-44, ADR 0014), or with no cost to check, needs
 //!   `override_below_minimum` and a comment, both recorded. An organization price must meet
 //!   it too, as every branch without its own price inherits it. A margin under the flag is
 //!   shown, never refused.
@@ -44,6 +45,7 @@ use crate::ports::pricing::{
 };
 use crate::ports::settings::{SettingProposal, SettingsStore};
 use crate::ports::store::{Branch, OrganizationStore};
+use crate::ports::transfers::{BranchCost, TransferStore};
 use crate::receiving::day;
 use crate::settings::effective_pricing;
 
@@ -117,16 +119,46 @@ fn seller_at(branch: Option<&Branch>) -> Seller {
     }
 }
 
-/// `price` of `base_quantity` base units checked by `seller`'s costs.
+/// `price` of `base_quantity` base units checked by `seller`'s costs: `average` is the
+/// company's cost per base unit, `own` the branch's own (ADR 0014), where it keeps one.
 fn priced(
     price: Decimal,
     average: Option<Decimal>,
+    own: Option<Decimal>,
     base_quantity: i64,
     seller: Seller,
     settings: Option<&PricingSettings>,
 ) -> PriceCheck {
-    let costs = CostBasis::new(seller, pricing::unit_cost(average, base_quantity), settings);
+    let costs = CostBasis::new(seller, pricing::unit_cost(average, base_quantity), settings)
+        .with_branch_cost(seller, pricing::unit_cost(own, base_quantity));
     pricing::check(price, costs, settings)
+}
+
+/// Each of `branches`' own average costs of `skus`, where it keeps one: what it received by
+/// transfer (ADR 0014). Empty without cost access to check against.
+pub(crate) async fn own_costs<S: TransferStore>(
+    store: &S,
+    organization: OrganizationId,
+    skus: &[SkuId],
+    branches: &[BranchId],
+) -> AppResult<Vec<BranchCost>> {
+    if skus.is_empty() || branches.is_empty() {
+        return Ok(Vec::new());
+    }
+    store.branch_costs(organization, skus, branches).await
+}
+
+/// `branch`'s own average cost of `sku` per base unit, from `own_costs`.
+pub(crate) fn own_of(
+    costs: &[BranchCost],
+    branch: Option<BranchId>,
+    sku: SkuId,
+) -> Option<Decimal> {
+    let branch = branch?;
+    costs
+        .iter()
+        .find(|c| c.branch == branch && c.sku == sku)
+        .map(|c| c.average_cost)
 }
 
 fn page_limit(limit: Option<u32>) -> AppResult<u32> {
@@ -200,7 +232,7 @@ pub async fn sku_prices<S>(
     branch: Option<BranchId>,
 ) -> AppResult<SkuPrices>
 where
-    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore + TransferStore,
 {
     require_prices(store, principal, branch).await?;
     let org = principal.organization_id();
@@ -218,11 +250,25 @@ where
         (None, None)
     };
     let (now, later) = store.prices(org, sku.id, day, branch).await?;
+    let own_at = match (&cost, seller) {
+        (Some(_), Seller::Branch) => {
+            let own = own_costs(
+                store,
+                org,
+                &[sku.id],
+                &branch.into_iter().collect::<Vec<_>>(),
+            )
+            .await?;
+            own_of(&own, branch, sku.id)
+        }
+        _ => None,
+    };
     let with_check = |p: SkuPrice| {
         let check = cost.as_ref().map(|c| {
             priced(
                 p.price,
                 c.average_cost,
+                own_at,
                 p.base_quantity,
                 seller,
                 settings.as_ref().map(|s| &s.1),
@@ -270,7 +316,7 @@ pub async fn branch_prices<S>(
     sku: SkuId,
 ) -> AppResult<(PricedSku, Vec<SitePrices>, Option<SkuCost>)>
 where
-    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore + TransferStore,
 {
     require_prices(store, principal, None).await?;
     let org = principal.organization_id();
@@ -285,8 +331,15 @@ where
         (None, None)
     };
     let average = cost.as_ref().and_then(|c| c.average_cost);
+    let all = sites(store, principal).await?;
+    let own = if cost_access {
+        let ids: Vec<BranchId> = all.iter().map(|b| b.id).collect();
+        own_costs(store, org, &[sku.id], &ids).await?
+    } else {
+        Vec::new()
+    };
     let mut out = Vec::new();
-    for b in sites(store, principal).await? {
+    for b in all {
         let day = store.local_date(org, Some(b.id)).await?;
         let (now, _) = store.prices(org, sku.id, day, Some(b.id)).await?;
         let seller = seller_at(Some(&b));
@@ -297,6 +350,7 @@ where
                     priced(
                         p.price,
                         average,
+                        own_of(&own, Some(b.id), sku.id),
                         p.base_quantity,
                         seller,
                         settings.as_ref().map(|s| &s.1),
@@ -393,7 +447,7 @@ pub async fn price_list<S>(
     q: &PriceListQuery,
 ) -> AppResult<PriceListPage>
 where
-    S: PriceStore + SettingsStore + OrganizationStore,
+    S: PriceStore + SettingsStore + OrganizationStore + TransferStore,
 {
     let limit = page_limit(q.limit)?;
     let offset = q.offset.unwrap_or(0) as usize;
@@ -435,7 +489,7 @@ pub(crate) async fn price_list_rows<S>(
     q: &PriceListQuery,
 ) -> AppResult<PriceListRows>
 where
-    S: PriceStore + SettingsStore + OrganizationStore,
+    S: PriceStore + SettingsStore + OrganizationStore + TransferStore,
 {
     require_prices(store, principal, q.branch).await?;
     let cost_access = can_read_cost(principal);
@@ -483,6 +537,22 @@ where
             *ub,
         ))
     });
+    let own_cost = if cost_access {
+        let skus: Vec<SkuId> = keys
+            .iter()
+            .map(|(k, _)| k.sku_id)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let branches: Vec<BranchId> = sites
+            .iter()
+            .filter(|b| b.kind == BranchKind::Branch)
+            .map(|b| b.id)
+            .collect();
+        own_costs(store, org, &skus, &branches).await?
+    } else {
+        Vec::new()
+    };
     let mut rows = Vec::new();
     for (key, unit) in keys {
         let org_price = organization(key.sku_id, unit);
@@ -503,6 +573,7 @@ where
                 priced(
                     price.price,
                     price.average_cost,
+                    own_of(&own_cost, Some(site.id), key.sku_id),
                     price.base_quantity,
                     seller_at(Some(site)),
                     settings.as_ref().map(|s| &s.1),
@@ -619,7 +690,7 @@ async fn view<S>(
     change: PriceChange,
 ) -> AppResult<PriceChangeView>
 where
-    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore + TransferStore,
 {
     let org = principal.organization_id();
     let branch = pricing_branch(store, principal, change.branch_id).await?;
@@ -637,6 +708,15 @@ where
         let (current, _) = store.prices(org, id, today, change.branch_id).await?;
         skus.push((sku, cost, current));
     }
+    let own = match seller {
+        Seller::Branch => {
+            let ids: Vec<SkuId> = skus.iter().map(|(s, ..)| s.id).collect();
+            let at: Vec<BranchId> = change.branch_id.into_iter().collect();
+            own_costs(store, org, &ids, &at).await?
+        }
+        Seller::Organization => Vec::new(),
+    };
+    let own_at = |sku: SkuId| own_of(&own, change.branch_id, sku);
     let product_count = skus
         .iter()
         .map(|(s, ..)| s.product_id)
@@ -657,8 +737,8 @@ where
             change_percent: pricing::change_percent(l.price, current.as_ref().map(|c| c.price)),
             now: current
                 .as_ref()
-                .map(|c| priced(c.price, average, l.base_quantity, seller, s)),
-            new: priced(l.price, average, l.base_quantity, seller, s),
+                .map(|c| priced(c.price, average, own_at(sku.id), l.base_quantity, seller, s)),
+            new: priced(l.price, average, own_at(sku.id), l.base_quantity, seller, s),
             current,
             sku: sku.clone(),
             average_cost: average,
@@ -695,7 +775,7 @@ pub async fn get_change<S>(
     id: PriceChangeId,
 ) -> AppResult<PriceChangeView>
 where
-    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore + TransferStore,
 {
     require_cost(principal)?;
     let change = store
@@ -935,7 +1015,7 @@ pub async fn create_change<S>(
     input: &PriceChangeInput,
 ) -> AppResult<PriceChangeView>
 where
-    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore + TransferStore,
 {
     principal.require(Permission::PricingManage)?;
     let org = principal.organization_id();
@@ -1027,7 +1107,7 @@ pub async fn create_list_change<S>(
     input: &ListChangeInput,
 ) -> AppResult<PriceChangeView>
 where
-    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore + TransferStore,
 {
     principal.require(Permission::PricingManage)?;
     let org = principal.organization_id();
@@ -1129,7 +1209,7 @@ pub async fn update_change<S>(
     patch: &PriceChangePatch,
 ) -> AppResult<PriceChangeView>
 where
-    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore + TransferStore,
 {
     principal.require(Permission::PricingManage)?;
     let org = principal.organization_id();
@@ -1215,7 +1295,7 @@ pub async fn step_change<S>(
     override_below_minimum: bool,
 ) -> AppResult<PriceChangeView>
 where
-    S: PriceStore + CostStore + SettingsStore + OrganizationStore,
+    S: PriceStore + CostStore + SettingsStore + OrganizationStore + TransferStore,
 {
     principal.require(if action.is_decision() {
         Permission::PricingApprove

@@ -1464,6 +1464,140 @@ export interface paths {
     patch: operations["update_item"];
     trace?: never;
   };
+  "/api/v1/transfers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Transfers to or from the sites the caller reads, newest first. Requires a transfer
+     *     permission or `inventory.stock.read` at a site.
+     */
+    get: operations["list_transfers"];
+    put?: never;
+    /**
+     * Drafts a transfer from the main warehouse to a branch. Requires `transfers.request` at
+     *     the receiving branch and an `Idempotency-Key`.
+     */
+    post: operations["create_transfer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/transfers/{transfer_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One transfer with its lines, batches and resolutions. Readers at either site. */
+    get: operations["get_transfer"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edits a draft's note or lines. Requires `transfers.request` at the receiving branch and
+     *     an `Idempotency-Key`.
+     */
+    patch: operations["update_transfer"];
+    trace?: never;
+  };
+  "/api/v1/transfers/{transfer_id}/dispatch": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Dispatches an approved transfer from the batches picked: one ledger posting moves them
+     *     into the supplying site's transit location, and each line's transfer price is fixed at
+     *     the organization average cost plus the transfer markup. Requires `transfers.dispatch` at
+     *     the supplying site, an approved pricing setting and an `Idempotency-Key`.
+     */
+    post: operations["dispatch_transfer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/transfers/{transfer_id}/receive": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Receives a dispatched transfer: what arrived of each batch, good or damaged. The supplying
+     *     site's transit releases it and the branch receives it (available or damaged) in one
+     *     transaction, and the branch's own average cost of each SKU moves. What is neither
+     *     received nor damaged stays short until resolved. Requires `transfers.receive` at the
+     *     branch and an `Idempotency-Key`.
+     */
+    post: operations["receive_transfer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/transfers/{transfer_id}/resolutions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Settles part of a batch's short quantity: found (received now, at the transfer's
+     *     receiving location, moving the branch cost) or lost (written off from transit at the
+     *     supplying site). Requires `transfers.approve` at the supplying site, a reason and an
+     *     `Idempotency-Key`.
+     */
+    post: operations["resolve_transfer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/transfers/{transfer_id}/steps": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Submits, approves, rejects or cancels. Submitting and cancelling before approval need
+     *     `transfers.request` at the receiving branch; approving, rejecting and cancelling an
+     *     approved transfer need `transfers.approve` at the supplying site, and whoever drafted,
+     *     edited or submitted it may not decide it. Rejecting and cancelling need a comment.
+     */
+    post: operations["step_transfer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/users": {
     parameters: {
       query?: never;
@@ -2201,6 +2335,15 @@ export interface components {
       /** @example Medium */
       size?: string | null;
       sterile?: boolean | null;
+    };
+    DispatchRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /**
+       * @description The batches picked; a line's picks total at most its quantity. A line left out is
+       *     not sent.
+       */
+      picks: components["schemas"]["PickRequest"][];
     };
     /** @description Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`. */
     DraftRequest:
@@ -3046,6 +3189,22 @@ export interface components {
       /** @description Dosage-form wordings with no approved mapping, most rows first: what to map next. */
       unmapped_forms: components["schemas"]["UnmappedFormDto"][];
     };
+    PickRequest: {
+      /** Format: uuid */
+      batch_id: string;
+      /** Format: int32 */
+      line_no: number;
+      /**
+       * Format: uuid
+       * @description A store location of the supplying site.
+       */
+      location_id: string;
+      /**
+       * Format: int64
+       * @description In the line's unit.
+       */
+      quantity: number;
+    };
     /** @description No body is needed to post a receipt. */
     PostReceiptRequest: Record<string, never>;
     PostedLineDto: {
@@ -3120,7 +3279,15 @@ export interface components {
      * @description What a posting did.
      * @enum {string}
      */
-    PostingKindDto: "receipt" | "issue" | "bucket_move" | "adjustment" | "reversal";
+    PostingKindDto:
+      | "receipt"
+      | "issue"
+      | "bucket_move"
+      | "adjustment"
+      | "reversal"
+      | "transfer_dispatch"
+      | "transit_release"
+      | "transfer_receipt";
     PostingPage: {
       /** @description Newest first. */
       items: components["schemas"]["PostingSummaryDto"][];
@@ -3359,7 +3526,8 @@ export interface components {
       /** @description Under `minimum_price`; null when it cannot be checked. */
       below_minimum?: boolean | null;
       /**
-       * @description The branch cost the minimum is applied to: cost × (1 + transfer markup), 6 places;
+       * @description The branch cost the minimum is applied to: the branch's own average where it keeps one,
+       *     else cost × (1 + transfer markup), 6 places;
        *     null without a cost or approved settings.
        * @example 252.960000
        */
@@ -4283,6 +4451,33 @@ export interface components {
     };
     /** @enum {string} */
     ReceiptStatusDto: "draft" | "posted";
+    ReceiveRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /**
+       * Format: uuid
+       * @description Where it is put away; default the branch's first active store location.
+       */
+      location_id?: string | null;
+      /** @description One per dispatched batch. What is neither received nor damaged is short. */
+      picks: components["schemas"]["ReceivedPickRequest"][];
+    };
+    ReceivedPickRequest: {
+      /**
+       * Format: int64
+       * @description Arrived damaged (kept in the `damaged` bucket).
+       */
+      damaged: number;
+      /** Format: int32 */
+      line_no: number;
+      /** Format: int32 */
+      pick_no: number;
+      /**
+       * Format: int64
+       * @description Arrived in good condition, in the line's unit.
+       */
+      received: number;
+    };
     ReconciliationDto: {
       /** @description True when every balance equals the sum of its ledger entries. */
       balanced: boolean;
@@ -4587,6 +4782,8 @@ export interface components {
            */
           source: "staff" | "legacy_import" | "supplier";
         };
+    /** @enum {string} */
+    ResolutionKindDto: "found" | "lost";
     ResolveFlagRequest: {
       /**
        * Format: int32
@@ -4596,6 +4793,22 @@ export interface components {
       /** @example Different pack size; checked against the supplier list */
       note?: string | null;
       resolution: components["schemas"]["FlagAnswer"];
+    };
+    ResolveRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      kind: components["schemas"]["ResolutionKindDto"];
+      /** Format: int32 */
+      line_no: number;
+      /** Format: int32 */
+      pick_no: number;
+      /**
+       * Format: int64
+       * @description At most the batch's open short quantity, in the line's unit.
+       */
+      quantity: number;
+      /** @description 1-500 characters. */
+      reason: string;
     };
     /** @description Reverse a posting. */
     ReversalRequest: {
@@ -5245,6 +5458,324 @@ export interface components {
       payment_terms_days?: number | null;
       /** @description A made-up supplier (all prototype suppliers). Never changes after creation. */
       synthetic: boolean;
+    };
+    TransferDto: {
+      /** @description For a dispatcher of an approved transfer: stock to pick from. */
+      available_stock: components["schemas"]["TransferStockDto"][];
+      cancel_reason?: string | null;
+      /** Format: date-time */
+      cancelled_at?: string | null;
+      /** Format: uuid */
+      cancelled_by?: string | null;
+      cancelled_by_name?: string | null;
+      /** @description Whether average costs, transfer prices and values are shown to this reader. */
+      costs_visible: boolean;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      created_by_name: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      /** Format: uuid */
+      decided_by?: string | null;
+      decided_by_name?: string | null;
+      decision_comment?: string | null;
+      /** Format: uuid */
+      dispatch_posting_id?: string | null;
+      /** Format: date-time */
+      dispatched_at?: string | null;
+      /** Format: uuid */
+      dispatched_by?: string | null;
+      dispatched_by_name?: string | null;
+      from_branch: components["schemas"]["TransferSiteDto"];
+      /** Format: uuid */
+      id: string;
+      lines: components["schemas"]["TransferLineDto"][];
+      note?: string | null;
+      /**
+       * Format: int32
+       * @description Per organization, from 1.
+       */
+      number: number;
+      /**
+       * Format: int64
+       * @description Short and not yet settled, over every batch, in line units.
+       */
+      open_short: number;
+      /** @description False before dispatch: the prices shown are today's, and dispatch fixes them. */
+      prices_fixed: boolean;
+      /** Format: uuid */
+      receipt_posting_id?: string | null;
+      /** Format: date-time */
+      received_at?: string | null;
+      /** Format: uuid */
+      received_by?: string | null;
+      received_by_name?: string | null;
+      receiving_location_code?: string | null;
+      /** Format: uuid */
+      receiving_location_id?: string | null;
+      /** @description For a receiver of a dispatched transfer: where it can be put away. */
+      receiving_locations: components["schemas"]["LocationDto"][];
+      /** @example TR-00042 */
+      reference: string;
+      /** Format: uuid */
+      release_posting_id?: string | null;
+      resolutions: components["schemas"]["TransferResolutionDto"][];
+      /**
+       * Format: uuid
+       * @description The pricing setting the transfer prices were fixed with.
+       */
+      settings_proposal_id?: string | null;
+      status: components["schemas"]["TransferStatusDto"];
+      /** Format: date-time */
+      submitted_at?: string | null;
+      /** Format: uuid */
+      submitted_by?: string | null;
+      submitted_by_name?: string | null;
+      to_branch: components["schemas"]["TransferSiteDto"];
+      /**
+       * @description Cost readers only: the sum of the lines' values at the organization's cost (KES); the
+       *     difference to `total_value` is the internal transfer charge.
+       */
+      total_cost_value?: string | null;
+      /** @description Cost readers only: the sum of the lines' values at transfer price (KES). */
+      total_value?: string | null;
+      /** @description Cost readers only, before dispatch: the transfer markup in force, percent. */
+      transfer_markup?: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      /** Format: uuid */
+      updated_by: string;
+      updated_by_name: string;
+      /**
+       * Format: int32
+       * @description Send back as `expected_version`.
+       */
+      version: number;
+    };
+    TransferLineDto: {
+      /**
+       * @description Cost readers only: the organization's average cost per base unit (6 decimals, KES),
+       *     fixed at dispatch; before dispatch, today's (see `TransferDto.prices_fixed`).
+       */
+      average_cost?: string | null;
+      /**
+       * Format: int64
+       * @description The quantity in the SKU's base unit.
+       */
+      base_quantity: number;
+      /**
+       * @description Before dispatch: the SKU has no cost yet, so the line cannot be dispatched
+       *     (`NO_COST`). Shown to every reader; false once dispatched.
+       */
+      cost_missing: boolean;
+      /**
+       * @description Cost readers only: the same quantity at the organization's average cost, what company
+       *     stock value moves by (2 decimals).
+       */
+      cost_value?: string | null;
+      /**
+       * Format: int64
+       * @description Dispatched, in the unit (0 before dispatch).
+       */
+      dispatched: number;
+      /** Format: int32 */
+      line_no: number;
+      picks: components["schemas"]["TransferPickDto"][];
+      /**
+       * Format: int64
+       * @description Asked for, in the unit.
+       */
+      quantity: number;
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      stock_code: string;
+      /** @description Cost readers only: one of the line's unit at transfer cost (2 decimals). */
+      transfer_price?: string | null;
+      /** @description Cost readers only: per base unit, the average plus the transfer markup. */
+      transfer_unit_cost?: string | null;
+      unit_code: string;
+      /** @description Cost readers only: `transfer_price` × dispatched (× asked for, before dispatch). */
+      value?: string | null;
+    };
+    TransferLineRequest: {
+      /**
+       * Format: int64
+       * @description 1-1,000,000 of the unit.
+       * @example 40
+       */
+      quantity: number;
+      /** Format: uuid */
+      sku_id: string;
+      /**
+       * @description One of the SKU's approved units, or its base unit.
+       * @example BOX
+       */
+      unit_code: string;
+    };
+    TransferPage: {
+      items: components["schemas"]["TransferSummaryDto"][];
+      /**
+       * Format: int32
+       * @description Pass as `before` for the next (older) page; absent on the last.
+       */
+      next_before?: number | null;
+    };
+    TransferPatch: {
+      /** Format: int32 */
+      expected_version: number;
+      /** @description Replaces every line when given. */
+      lines?: components["schemas"]["TransferLineRequest"][] | null;
+      /** @description `null` clears the note; leave it out to keep it. */
+      note?: string | null;
+    };
+    TransferPickDto: {
+      /** Format: uuid */
+      batch_id: string;
+      /** Format: int64 */
+      damaged_quantity?: number | null;
+      expires_on: string;
+      /** @description `day` or `month`. */
+      expiry_precision: string;
+      /**
+       * Format: int64
+       * @description Short quantities settled since: found (received later) and lost (written off).
+       */
+      found_quantity: number;
+      from_location_code: string;
+      /** Format: uuid */
+      from_location_id: string;
+      /** Format: int64 */
+      lost_quantity: number;
+      lot_number: string;
+      /**
+       * Format: int64
+       * @description Short and not yet settled.
+       */
+      open_short: number;
+      /** Format: int32 */
+      pick_no: number;
+      /**
+       * Format: int64
+       * @description Dispatched, in the line's unit.
+       */
+      quantity: number;
+      /**
+       * Format: int64
+       * @description Set at receipt.
+       */
+      received_quantity?: number | null;
+    };
+    TransferRequest: {
+      /**
+       * Format: uuid
+       * @description The supplying site: the main warehouse, which is the default when left out.
+       */
+      from_branch_id?: string | null;
+      /** @description 1-200 lines, one per SKU and unit. */
+      lines: components["schemas"]["TransferLineRequest"][];
+      note?: string | null;
+      /**
+       * Format: uuid
+       * @description The receiving branch.
+       */
+      to_branch_id: string;
+    };
+    TransferResolutionDto: {
+      /** Format: uuid */
+      id: string;
+      kind: components["schemas"]["ResolutionKindDto"];
+      /** Format: int32 */
+      line_no: number;
+      /** Format: int32 */
+      pick_no: number;
+      /** Format: int64 */
+      quantity: number;
+      reason: string;
+      /**
+       * Format: uuid
+       * @description At the branch, when found.
+       */
+      receipt_posting_id?: string | null;
+      /** Format: date-time */
+      resolved_at: string;
+      /** Format: uuid */
+      resolved_by: string;
+      resolved_by_name: string;
+      /**
+       * Format: uuid
+       * @description At the supplying site: out of transit.
+       */
+      sender_posting_id: string;
+    };
+    /** @description A site at either end of a transfer. */
+    TransferSiteDto: {
+      /** @example MSA */
+      code: string;
+      /** Format: uuid */
+      id: string;
+      name: string;
+    };
+    /** @enum {string} */
+    TransferStatusDto:
+      "draft" | "submitted" | "approved" | "rejected" | "cancelled" | "dispatched" | "received";
+    /** @enum {string} */
+    TransferStepDto: "submit" | "approve" | "reject" | "cancel";
+    TransferStepRequest: {
+      /** @description Required to reject or cancel: why. */
+      comment?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+      step: components["schemas"]["TransferStepDto"];
+    };
+    /** @description Available stock of a line's SKU at the supplying site, to pick from (soonest expiry first). */
+    TransferStockDto: {
+      /**
+       * Format: int64
+       * @description Available, in the SKU's base unit.
+       */
+      base_quantity: number;
+      /** Format: uuid */
+      batch_id: string;
+      expires_on: string;
+      expiry_precision: string;
+      location_code: string;
+      /** Format: uuid */
+      location_id: string;
+      lot_number: string;
+      /** Format: uuid */
+      sku_id: string;
+    };
+    TransferSummaryDto: {
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      created_by_name: string;
+      /** Format: date-time */
+      dispatched_at?: string | null;
+      from_branch: components["schemas"]["TransferSiteDto"];
+      /** Format: uuid */
+      id: string;
+      /** Format: int64 */
+      line_count: number;
+      /** Format: int32 */
+      number: number;
+      /**
+       * Format: int64
+       * @description Short and not yet settled, in line units.
+       */
+      open_short: number;
+      /** Format: date-time */
+      received_at?: string | null;
+      /** @example TR-00042 */
+      reference: string;
+      status: components["schemas"]["TransferStatusDto"];
+      to_branch: components["schemas"]["TransferSiteDto"];
+      /** Format: int32 */
+      version: number;
     };
     UnmappedFormDto: {
       /** Format: int64 */
@@ -9696,6 +10227,462 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_transfers: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["TransferStatusDto"];
+        /** @description Sent from or to this site. */
+        branch_id?: string;
+        /** @description `true`: only transfers with a short quantity not yet settled. */
+        open_short?: boolean;
+        /** @description `next_before` from the previous page. */
+        before?: number;
+        /** @description 1-200, default 50. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransferPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description The branch is not one the caller reads */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_transfer: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TransferRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransferDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description A branch is not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: the sites (main warehouse to an active branch), a line's SKU, unit or quantity, the note */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_transfer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        transfer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransferDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_transfer: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        transfer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TransferPatch"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransferDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (no longer a draft) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  dispatch_transfer: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        transfer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DispatchRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransferDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (not approved), INSUFFICIENT_STOCK, NO_COST (a SKU has no average cost yet), PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each pick: line, batch (of the line's SKU, not expired), location (a store location of the supplying site), quantity (a line's picks total at most its quantity) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  receive_transfer: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        transfer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReceiveRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransferDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (not dispatched), NO_RECEIVING_LOCATION, PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: location_id, or a pick (every dispatched batch once; received plus damaged at most what was sent; an expired batch is recorded as damaged) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  resolve_transfer: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        transfer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResolveRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransferDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (not received), BATCH_EXPIRED (found stock that has expired is written off instead) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: line_no, pick_no, quantity (at most what is open), reason */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_transfer: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        transfer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TransferStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TransferDto"];
+        };
+      };
+      /** @description FORBIDDEN, or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: comment */
       422: {
         headers: {
           [name: string]: unknown;

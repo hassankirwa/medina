@@ -162,6 +162,11 @@ const SOURCE_LABEL: Record<string, string> = {
   stock_adjustment: "Stock adjustment",
   quality_decision: "Quality decision",
   posting_reversal: "Reversal",
+  transfer_dispatch: "Transfer dispatched",
+  transfer_release: "Transfer received (released from transit)",
+  transfer_receipt: "Transfer received",
+  transfer_resolution: "Transfer short settled",
+  transfer_resolution_receipt: "Transfer short found",
 };
 
 /** "Goods receipt · batch PN-2411", "Stock adjustment · damaged in handling". */

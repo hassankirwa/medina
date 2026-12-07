@@ -57,6 +57,9 @@ pub enum PostingKindDto {
     BucketMove,
     Adjustment,
     Reversal,
+    TransferDispatch,
+    TransitRelease,
+    TransferReceipt,
 }
 
 impl From<PostingKind> for PostingKindDto {
@@ -67,6 +70,9 @@ impl From<PostingKind> for PostingKindDto {
             PostingKind::BucketMove => Self::BucketMove,
             PostingKind::Adjustment => Self::Adjustment,
             PostingKind::Reversal => Self::Reversal,
+            PostingKind::TransferDispatch => Self::TransferDispatch,
+            PostingKind::TransitRelease => Self::TransitRelease,
+            PostingKind::TransferReceipt => Self::TransferReceipt,
         }
     }
 }
@@ -79,6 +85,9 @@ impl From<PostingKindDto> for PostingKind {
             PostingKindDto::BucketMove => Self::BucketMove,
             PostingKindDto::Adjustment => Self::Adjustment,
             PostingKindDto::Reversal => Self::Reversal,
+            PostingKindDto::TransferDispatch => Self::TransferDispatch,
+            PostingKindDto::TransitRelease => Self::TransitRelease,
+            PostingKindDto::TransferReceipt => Self::TransferReceipt,
         }
     }
 }

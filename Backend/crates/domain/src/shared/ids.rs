@@ -187,3 +187,15 @@ typed_id!(
     /// One price of a SKU at a level and in a unit, in force from its effective date.
     SkuPriceId
 );
+typed_id!(
+    /// A main → branch stock transfer (ADR 0014).
+    TransferId
+);
+typed_id!(
+    /// A resolution of a transfer's short quantity: found or lost.
+    TransferResolutionId
+);
+typed_id!(
+    /// One change of a branch's own average cost of a SKU.
+    BranchCostChangeId
+);

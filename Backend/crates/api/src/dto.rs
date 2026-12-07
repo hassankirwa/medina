@@ -10,6 +10,7 @@ pub mod products;
 pub mod purchase_orders;
 pub mod receiving;
 pub mod search;
+pub mod transfers;
 
 use medina_application::identity::{BranchAccess, Workspace};
 use medina_application::ports::store::{

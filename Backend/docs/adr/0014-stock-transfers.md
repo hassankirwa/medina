@@ -1,6 +1,6 @@
 # ADR 0014: Main → branch stock transfers with transfer pricing
 
-Status: proposed (2026-12-06, Hassan). Implements BD-20, BD-23, BD-44 and BD-45 for main → branch supply. Depends on ADR 0006 (one owner per step: the sender posts dispatch, the receiver posts receipt), ADR 0012 (stock ledger) and ADR 0007 (the `pricing` setting holds the transfer markup). Built in phase 3 of `plans/pending/branch-pricing.md`.
+Status: proposed (2026-12-06, Hassan). Implements BD-20, BD-23, BD-44 and BD-45 for main → branch supply. Depends on ADR 0006 (one owner per step: the sender posts dispatch, the receiver posts receipt), ADR 0012 (stock ledger) and ADR 0007 (the `pricing` setting holds the transfer markup). Built in phase 3 of `plans/archive/branch-pricing.md`.
 
 ## Context
 

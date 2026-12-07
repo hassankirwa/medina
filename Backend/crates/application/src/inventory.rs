@@ -41,6 +41,8 @@ pub fn posting_permission(kind: PostingKind) -> Permission {
         PostingKind::Issue => Permission::IssuePost,
         PostingKind::BucketMove => Permission::QualityRelease,
         PostingKind::Adjustment | PostingKind::Reversal => Permission::AdjustPost,
+        PostingKind::TransferDispatch => Permission::TransferDispatch,
+        PostingKind::TransitRelease | PostingKind::TransferReceipt => Permission::TransferReceive,
     }
 }
 
@@ -91,6 +93,16 @@ pub async fn reverse_posting<S: InventoryStore>(
     check_reason(PostingKind::Reversal, Some(reason)).map_err(|e| posting_field(&e))?;
     let original = visible(store, principal, posting).await?;
     principal.require_at(Permission::AdjustPost, original.site)?;
+    if matches!(
+        original.kind,
+        PostingKind::TransferDispatch | PostingKind::TransitRelease | PostingKind::TransferReceipt
+    ) {
+        return Err(AppError::InvalidState(
+            "a transfer's postings are settled through the transfer (receipt or resolution), \
+             not reversed"
+                .into(),
+        ));
+    }
     store.reverse(meta, posting, reason.trim()).await
 }
 

@@ -9,6 +9,8 @@ use time::{Date, Month};
 
 use crate::catalogue::catalogue_enum;
 
+pub mod transfers;
+
 catalogue_enum!(
     /// Physical state of stock. A unit is in exactly one bucket.
     StockBucket, "bucket" {
@@ -27,6 +29,11 @@ catalogue_enum!(
         BucketMove => "bucket_move",
         Adjustment => "adjustment",
         Reversal => "reversal",
+        // Stock transfers (ADR 0014): into the sender's transit at dispatch, out of it and
+        // into the receiver's stock at receipt, one site's ledger each.
+        TransferDispatch => "transfer_dispatch",
+        TransitRelease => "transit_release",
+        TransferReceipt => "transfer_receipt",
     }
 );
 
@@ -188,6 +195,27 @@ pub fn check_line(
             "kind",
             "a reversal is made from the posting it reverses",
         )),
+        PostingKind::TransferDispatch if bucket != StockBucket::Available => Err(invalid(
+            "bucket",
+            "a dispatch moves available stock into transit",
+        )),
+        PostingKind::TransitRelease if quantity > 0 || bucket != StockBucket::Available => {
+            Err(invalid(
+                "quantity",
+                "a transit release only takes available stock out of transit",
+            ))
+        }
+        PostingKind::TransferReceipt if quantity < 0 => {
+            Err(invalid("quantity", "a transfer receipt only adds stock"))
+        }
+        PostingKind::TransferReceipt
+            if !matches!(bucket, StockBucket::Available | StockBucket::Damaged) =>
+        {
+            Err(invalid(
+                "bucket",
+                "a transfer receipt adds to available or damaged",
+            ))
+        }
         _ => Ok(()),
     }
 }

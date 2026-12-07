@@ -312,7 +312,13 @@ async fn resolve(
             Some((_, _, false)) => {
                 return Err(line_field(i, "location_id", "the location is inactive"));
             }
-            Some((_, kind, _)) if kind == "transit" => {
+            Some((_, kind, _))
+                if kind == "transit"
+                    && !matches!(
+                        posting.kind,
+                        PostingKind::TransferDispatch | PostingKind::TransitRelease
+                    ) =>
+            {
                 return Err(line_field(
                     i,
                     "location_id",

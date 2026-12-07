@@ -7,7 +7,7 @@
 import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import { Package, Pencil, SlidersHorizontal, Tag } from "lucide-react";
+import { Package, Pencil, SlidersHorizontal, Tag, Truck } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { useCatalogueAccess } from "./access";
@@ -286,6 +286,15 @@ function Header({
             className="btn btn-outline"
           >
             <SlidersHorizontal aria-hidden className="size-4" /> Adjust stock
+          </Link>
+        )}
+        {access.transferRequest && skus.length > 0 && p.status === "approved" && (
+          <Link
+            to="/products/transfers/new"
+            search={{ sku: skus[0]!.id }}
+            className="btn btn-outline"
+          >
+            <Truck aria-hidden className="size-4" /> Transfer to branch
           </Link>
         )}
         <ChangePrice product={p} skus={skus} />

@@ -89,21 +89,25 @@ impl Books {
     }
 
     async fn account(&self, code: &str) -> Uuid {
-        sqlx::query_scalar("SELECT id FROM finance_accounts WHERE organization_id = $1 AND code = $2")
-            .bind(self.org)
-            .bind(code)
-            .fetch_one(&self.pool)
-            .await
-            .unwrap_or_else(|_| panic!("account {code}"))
+        sqlx::query_scalar(
+            "SELECT id FROM finance_accounts WHERE organization_id = $1 AND code = $2",
+        )
+        .bind(self.org)
+        .bind(code)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap_or_else(|_| panic!("account {code}"))
     }
 
     async fn journal(&self, code: &str) -> Uuid {
-        sqlx::query_scalar("SELECT id FROM finance_journals WHERE organization_id = $1 AND code = $2")
-            .bind(self.org)
-            .bind(code)
-            .fetch_one(&self.pool)
-            .await
-            .unwrap_or_else(|_| panic!("journal {code}"))
+        sqlx::query_scalar(
+            "SELECT id FROM finance_journals WHERE organization_id = $1 AND code = $2",
+        )
+        .bind(self.org)
+        .bind(code)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap_or_else(|_| panic!("journal {code}"))
     }
 
     /// Inserts the entry and its lines on `conn`, without committing.
@@ -203,7 +207,9 @@ impl Books {
     async fn count(&self, table: &str) -> i64 {
         let sql = match table {
             "finance_entries" => "SELECT count(*) FROM finance_entries WHERE organization_id = $1",
-            "finance_open_items" => "SELECT count(*) FROM finance_open_items WHERE organization_id = $1",
+            "finance_open_items" => {
+                "SELECT count(*) FROM finance_open_items WHERE organization_id = $1"
+            }
             other => panic!("no count for {other}"),
         };
         sqlx::query_scalar(sql)
@@ -226,7 +232,14 @@ async fn user_checker(pool: &PgPool) -> Uuid {
     user(pool, "grace@example.test").await
 }
 
-async fn customer(pool: &PgPool, org: Uuid, branch: Uuid, by: Uuid, number: i32, name: &str) -> Uuid {
+async fn customer(
+    pool: &PgPool,
+    org: Uuid,
+    branch: Uuid,
+    by: Uuid,
+    number: i32,
+    name: &str,
+) -> Uuid {
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO customers (id, organization_id, number, name, name_key, customer_type,
@@ -252,7 +265,9 @@ async fn customer_in(pool: &PgPool, org: Uuid, branch: Uuid, by: Uuid) -> Uuid {
 #[sqlx::test(migrations = "../../migrations")]
 async fn every_organization_and_branch_gets_default_accounts_and_journals(pool: PgPool) {
     let b = Books::new(pool).await;
-    for code in ["1100", "2100", "2200", "1300", "1150", "1010", "1020", "3900", "5100", "6100"] {
+    for code in [
+        "1100", "2100", "2200", "1300", "1150", "1010", "1020", "3900", "5100", "6100",
+    ] {
         b.account(code).await;
     }
     for code in ["SAL", "PUR", "MPESA", "BANK", "ADJ"] {
@@ -266,17 +281,19 @@ async fn every_organization_and_branch_gets_default_accounts_and_journals(pool: 
     .fetch_one(&b.pool)
     .await
     .expect("tills");
-    let branches: i64 = sqlx::query_scalar("SELECT count(*) FROM branches WHERE organization_id = $1")
-        .bind(b.org)
-        .fetch_one(&b.pool)
-        .await
-        .expect("branches");
+    let branches: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM branches WHERE organization_id = $1")
+            .bind(b.org)
+            .fetch_one(&b.pool)
+            .await
+            .expect("branches");
     assert_eq!(tills, branches, "one till per branch");
-    let other: i64 = sqlx::query_scalar("SELECT count(*) FROM finance_accounts WHERE organization_id = $1")
-        .bind(b.other_org)
-        .fetch_one(&b.pool)
-        .await
-        .expect("other org");
+    let other: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM finance_accounts WHERE organization_id = $1")
+            .bind(b.other_org)
+            .fetch_one(&b.pool)
+            .await
+            .expect("other org");
     assert!(other >= 16, "the other organization has its own accounts");
 
     // An account's code and kind never change; its name may.
@@ -305,7 +322,11 @@ async fn a_balanced_entry_posts_numbered_by_its_year_and_opens_a_balance_due(poo
     let next_year = b.post("2027-01-02", &b.invoice()).await.expect("posts");
     assert_eq!(b.number(first).await, (2026, 1));
     assert_eq!(b.number(second).await, (2026, 2));
-    assert_eq!(b.number(next_year).await, (2027, 1), "the count restarts each year");
+    assert_eq!(
+        b.number(next_year).await,
+        (2027, 1),
+        "the count restarts each year"
+    );
 
     let (side, amount, due): (String, String, String) = sqlx::query_as(
         "SELECT o.side, o.amount::text, o.balance_due::text FROM finance_open_items o
@@ -315,7 +336,10 @@ async fn a_balanced_entry_posts_numbered_by_its_year_and_opens_a_balance_due(poo
     .fetch_one(&b.pool)
     .await
     .expect("one open item: the receivable line only");
-    assert_eq!((side.as_str(), amount.as_str(), due.as_str()), ("debit", "11600.00", "11600.00"));
+    assert_eq!(
+        (side.as_str(), amount.as_str(), due.as_str()),
+        ("debit", "11600.00", "11600.00")
+    );
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -324,25 +348,69 @@ async fn an_entry_that_breaks_a_rule_leaves_nothing_and_gives_its_number_back(po
     let c = Partner::Customer(b.customer);
     let s = Partner::Supplier(b.supplier);
     let cases: [(&str, Vec<Line<'_>>); 5] = [
-        ("not balanced", vec![("1100", c, "100.00", "0"), ("4000", Partner::None, "0", "99.99")]),
+        (
+            "not balanced",
+            vec![
+                ("1100", c, "100.00", "0"),
+                ("4000", Partner::None, "0", "99.99"),
+            ],
+        ),
         ("one line", vec![("6900", Partner::None, "0.01", "0")]),
-        ("receivable without customer", vec![("1100", Partner::None, "5.00", "0"), ("4000", Partner::None, "0", "5.00")]),
-        ("receivable with supplier", vec![("1100", s, "5.00", "0"), ("4000", Partner::None, "0", "5.00")]),
-        ("payable without supplier", vec![("5000", Partner::None, "5.00", "0"), ("2100", c, "0", "5.00")]),
+        (
+            "receivable without customer",
+            vec![
+                ("1100", Partner::None, "5.00", "0"),
+                ("4000", Partner::None, "0", "5.00"),
+            ],
+        ),
+        (
+            "receivable with supplier",
+            vec![
+                ("1100", s, "5.00", "0"),
+                ("4000", Partner::None, "0", "5.00"),
+            ],
+        ),
+        (
+            "payable without supplier",
+            vec![
+                ("5000", Partner::None, "5.00", "0"),
+                ("2100", c, "0", "5.00"),
+            ],
+        ),
     ];
     for (what, lines) in cases {
-        assert_eq!(constraint(b.post("2026-12-09", &lines).await), "finance_entries_rules", "{what}");
+        assert_eq!(
+            constraint(b.post("2026-12-09", &lines).await),
+            "finance_entries_rules",
+            "{what}"
+        );
     }
     assert_eq!(b.count("finance_entries").await, 0);
     assert_eq!(b.count("finance_open_items").await, 0);
     let entry = b.post("2026-12-09", &b.invoice()).await.expect("posts");
-    assert_eq!(b.number(entry).await, (2026, 1), "refused entries gave their numbers back");
+    assert_eq!(
+        b.number(entry).await,
+        (2026, 1),
+        "refused entries gave their numbers back"
+    );
 
     // Whole cents, one side per line.
-    let half_cent = vec![("6900", Partner::None, "0.005", "0"), ("1020", Partner::None, "0", "0.005")];
-    assert_eq!(constraint(b.post("2026-12-09", &half_cent).await), "finance_lines_cents");
-    let both = vec![("6900", Partner::None, "1.00", "1.00"), ("1020", Partner::None, "0", "0")];
-    assert_eq!(constraint(b.post("2026-12-09", &both).await), "finance_lines_one_side");
+    let half_cent = vec![
+        ("6900", Partner::None, "0.005", "0"),
+        ("1020", Partner::None, "0", "0.005"),
+    ];
+    assert_eq!(
+        constraint(b.post("2026-12-09", &half_cent).await),
+        "finance_lines_cents"
+    );
+    let both = vec![
+        ("6900", Partner::None, "1.00", "1.00"),
+        ("1020", Partner::None, "0", "0"),
+    ];
+    assert_eq!(
+        constraint(b.post("2026-12-09", &both).await),
+        "finance_lines_one_side"
+    );
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -375,10 +443,12 @@ async fn posted_history_is_fixed_and_balances_change_only_through_the_ledger(poo
     );
     assert_eq!(
         constraint(
-            sqlx::query("UPDATE finance_document_numbers SET last_number = 1 WHERE organization_id = $1")
-                .bind(b.org)
-                .execute(&b.pool)
-                .await
+            sqlx::query(
+                "UPDATE finance_document_numbers SET last_number = 1 WHERE organization_id = $1"
+            )
+            .bind(b.org)
+            .execute(&b.pool)
+            .await
         ),
         "finance_document_numbers_fixed"
     );
@@ -409,8 +479,13 @@ async fn a_closed_month_refuses_postings_dated_in_it(pool: PgPool) {
     .execute(&b.pool)
     .await
     .expect("close November");
-    assert_eq!(constraint(b.post("2026-11-30", &b.invoice()).await), "finance_period_closed");
-    b.post("2026-12-01", &b.invoice()).await.expect("December is open");
+    assert_eq!(
+        constraint(b.post("2026-11-30", &b.invoice()).await),
+        "finance_period_closed"
+    );
+    b.post("2026-12-01", &b.invoice())
+        .await
+        .expect("December is open");
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -423,16 +498,28 @@ async fn a_reversal_mirrors_one_entry_once(pool: PgPool) {
         ("4000", Partner::None, "10000.00", "0"),
         ("2200", Partner::None, "1600.00", "0"),
     ];
-    let wrong: Vec<Line<'_>> = vec![("1100", c, "0", "11600.00"), ("4000", Partner::None, "11600.00", "0")];
-    assert_eq!(constraint(b.reverse("2026-12-10", entry, &wrong).await), "finance_entries_rules");
-    let reversal = b.reverse("2026-12-10", entry, &mirror).await.expect("reverses");
+    let wrong: Vec<Line<'_>> = vec![
+        ("1100", c, "0", "11600.00"),
+        ("4000", Partner::None, "11600.00", "0"),
+    ];
+    assert_eq!(
+        constraint(b.reverse("2026-12-10", entry, &wrong).await),
+        "finance_entries_rules"
+    );
+    let reversal = b
+        .reverse("2026-12-10", entry, &mirror)
+        .await
+        .expect("reverses");
     // The reversal's source is the entry it reverses, so a second one is refused as a repeat.
     assert_eq!(
         constraint(b.reverse("2026-12-11", entry, &mirror).await),
         "finance_entries_source_once"
     );
     let back: Vec<Line<'_>> = b.invoice();
-    assert_eq!(constraint(b.reverse("2026-12-11", reversal, &back).await), "finance_entries_rules");
+    assert_eq!(
+        constraint(b.reverse("2026-12-11", reversal, &back).await),
+        "finance_entries_rules"
+    );
 
     // A reversal names its reason.
     let mut tx = b.pool.begin().await.expect("begin");
@@ -459,8 +546,15 @@ async fn entries_stay_inside_their_organization_and_need_a_second_person_to_appr
         ("1100", Partner::Customer(b.other_customer), "5.00", "0"),
         ("4000", Partner::None, "0", "5.00"),
     ];
-    let refused = b.post("2026-12-09", &foreign).await.expect_err("other organization's customer");
-    assert!(refused.as_database_error().is_some_and(|e| e.is_foreign_key_violation()));
+    let refused = b
+        .post("2026-12-09", &foreign)
+        .await
+        .expect_err("other organization's customer");
+    assert!(
+        refused
+            .as_database_error()
+            .is_some_and(|e| e.is_foreign_key_violation())
+    );
 
     let same_person = sqlx::query(
         "INSERT INTO finance_entries (id, organization_id, branch_id, journal_id, year, number, entry_date,
@@ -494,4 +588,244 @@ async fn concurrent_postings_take_consecutive_numbers(pool: PgPool) {
     }
     numbers.sort_unstable();
     assert_eq!(numbers, (1..=8).collect::<Vec<i64>>());
+}
+
+impl Books {
+    /// The open line of `entry` on account `code`.
+    async fn line(&self, entry: Uuid, code: &str) -> Uuid {
+        sqlx::query_scalar(
+            "SELECT l.id FROM finance_lines l JOIN finance_accounts a ON a.id = l.account_id
+             WHERE l.entry_id = $1 AND a.code = $2",
+        )
+        .bind(entry)
+        .bind(code)
+        .fetch_one(&self.pool)
+        .await
+        .expect("line")
+    }
+
+    async fn matched(&self, debit: Uuid, credit: Uuid, amount: &str) -> Result<Uuid, sqlx::Error> {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO finance_matches (id, organization_id, debit_line_id, credit_line_id, amount, matched_by)
+             VALUES ($1, $2, $3, $4, $5::numeric, $6)",
+        )
+        .bind(id)
+        .bind(self.org)
+        .bind(debit)
+        .bind(credit)
+        .bind(amount)
+        .bind(self.user)
+        .execute(&self.pool)
+        .await?;
+        Ok(id)
+    }
+
+    async fn unmatch(&self, m: Uuid) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "UPDATE finance_matches SET undone_by = $2, undone_at = now(), undo_reason = 'cheque bounced'
+             WHERE id = $1",
+        )
+        .bind(m)
+        .bind(self.checker)
+        .execute(&self.pool)
+        .await
+        .map(|_| ())
+    }
+
+    async fn due(&self, line: Uuid) -> String {
+        sqlx::query_scalar("SELECT balance_due::text FROM finance_open_items WHERE line_id = $1")
+            .bind(line)
+            .fetch_one(&self.pool)
+            .await
+            .expect("open item")
+    }
+
+    /// A customer payment into M-Pesa: debit M-Pesa, credit the customer.
+    fn payment(&self, amount: &'static str) -> Vec<Line<'static>> {
+        vec![
+            ("1010", Partner::None, amount, "0"),
+            ("1100", Partner::Customer(self.customer), "0", amount),
+        ]
+    }
+
+    async fn differences(&self) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM finance_open_item_differences($1)")
+            .bind(self.org)
+            .fetch_one(&self.pool)
+            .await
+            .expect("differences")
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn matching_lowers_both_balances_and_never_past_zero(pool: PgPool) {
+    let b = Books::new(pool).await;
+    let invoice = b.post("2026-12-09", &b.invoice()).await.expect("invoice");
+    let inv = b.line(invoice, "1100").await;
+    let first = b
+        .post("2026-12-10", &b.payment("5000.00"))
+        .await
+        .expect("payment");
+    let pay1 = b.line(first, "1100").await;
+    let second = b
+        .post("2026-12-11", &b.payment("7000.00"))
+        .await
+        .expect("payment");
+    let pay2 = b.line(second, "1100").await;
+
+    b.matched(inv, pay1, "5000.00").await.expect("part paid");
+    assert_eq!(
+        (b.due(inv).await.as_str(), b.due(pay1).await.as_str()),
+        ("6600.00", "0.00")
+    );
+    assert_eq!(
+        constraint(b.matched(inv, pay2, "7000.00").await),
+        "finance_open_items_within",
+        "more than the invoice still owes"
+    );
+    b.matched(inv, pay2, "6600.00").await.expect("paid");
+    assert_eq!(
+        (b.due(inv).await.as_str(), b.due(pay2).await.as_str()),
+        ("0.00", "400.00"),
+        "400 on account"
+    );
+    assert_eq!(
+        constraint(b.matched(inv, pay2, "0.001").await),
+        "finance_matches_amount_check"
+    );
+    assert_eq!(b.differences().await, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_match_pairs_a_debit_and_a_credit_of_one_account_and_partner(pool: PgPool) {
+    let b = Books::new(pool).await;
+    let invoice = b.post("2026-12-09", &b.invoice()).await.expect("invoice");
+    let inv = b.line(invoice, "1100").await;
+    let other = customer(&b.pool, b.org, b.main, b.user, 2, "Lakeview Chemists").await;
+    let theirs = b
+        .post(
+            "2026-12-10",
+            &[
+                ("1010", Partner::None, "100.00", "0"),
+                ("1100", Partner::Customer(other), "0", "100.00"),
+            ],
+        )
+        .await
+        .expect("their payment");
+    let bill = b
+        .post(
+            "2026-12-10",
+            &[
+                ("5000", Partner::None, "100.00", "0"),
+                ("2100", Partner::Supplier(b.supplier), "0", "100.00"),
+            ],
+        )
+        .await
+        .expect("bill");
+    let second_invoice = b.post("2026-12-10", &b.invoice()).await.expect("invoice");
+    assert_eq!(
+        constraint(b.matched(inv, b.line(theirs, "1100").await, "100.00").await),
+        "finance_matches_same_partner"
+    );
+    assert_eq!(
+        constraint(b.matched(inv, b.line(bill, "2100").await, "100.00").await),
+        "finance_matches_same_partner"
+    );
+    assert_eq!(
+        constraint(
+            b.matched(inv, b.line(second_invoice, "1100").await, "100.00")
+                .await
+        ),
+        "finance_matches_sides"
+    );
+    let not_open = b
+        .matched(inv, b.line(invoice, "4000").await, "100.00")
+        .await
+        .expect_err("sales line");
+    assert!(
+        not_open
+            .as_database_error()
+            .is_some_and(|e| e.is_foreign_key_violation())
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn unmatching_restores_the_balances_once_and_keeps_the_history(pool: PgPool) {
+    let b = Books::new(pool).await;
+    let invoice = b.post("2026-12-09", &b.invoice()).await.expect("invoice");
+    let inv = b.line(invoice, "1100").await;
+    let payment = b
+        .post("2026-12-10", &b.payment("11600.00"))
+        .await
+        .expect("payment");
+    let pay = b.line(payment, "1100").await;
+    let m = b.matched(inv, pay, "11600.00").await.expect("paid");
+    b.unmatch(m).await.expect("unmatch");
+    assert_eq!(
+        (b.due(inv).await.as_str(), b.due(pay).await.as_str()),
+        ("11600.00", "11600.00")
+    );
+    assert_eq!(
+        constraint(b.unmatch(m).await),
+        "finance_matches_fixed",
+        "only once"
+    );
+    assert_eq!(
+        constraint(
+            sqlx::query("UPDATE finance_matches SET amount = 1 WHERE id = $1")
+                .bind(m)
+                .execute(&b.pool)
+                .await
+        ),
+        "finance_matches_fixed"
+    );
+    assert_eq!(
+        constraint(
+            sqlx::query("DELETE FROM finance_matches WHERE id = $1")
+                .bind(m)
+                .execute(&b.pool)
+                .await
+        ),
+        "finance_ledger_fixed"
+    );
+    b.matched(inv, pay, "11600.00")
+        .await
+        .expect("matched again");
+    assert_eq!(b.differences().await, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_entry_with_matched_payments_is_unmatched_before_it_is_reversed(pool: PgPool) {
+    let b = Books::new(pool).await;
+    let c = Partner::Customer(b.customer);
+    let invoice = b.post("2026-12-09", &b.invoice()).await.expect("invoice");
+    let inv = b.line(invoice, "1100").await;
+    let payment = b
+        .post("2026-12-10", &b.payment("5000.00"))
+        .await
+        .expect("payment");
+    let m = b
+        .matched(inv, b.line(payment, "1100").await, "5000.00")
+        .await
+        .expect("part paid");
+    let mirror: Vec<Line<'_>> = vec![
+        ("1100", c, "0", "11600.00"),
+        ("4000", Partner::None, "10000.00", "0"),
+        ("2200", Partner::None, "1600.00", "0"),
+    ];
+    assert_eq!(
+        constraint(b.reverse("2026-12-11", invoice, &mirror).await),
+        "finance_entries_reversal_unmatched"
+    );
+    b.unmatch(m).await.expect("unmatch");
+    let reversal = b
+        .reverse("2026-12-11", invoice, &mirror)
+        .await
+        .expect("reverses");
+    b.matched(inv, b.line(reversal, "1100").await, "11600.00")
+        .await
+        .expect("settled by its reversal");
+    assert_eq!(b.due(inv).await, "0.00");
+    assert_eq!(b.differences().await, 0);
 }

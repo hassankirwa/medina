@@ -25,6 +25,8 @@ import {
 } from "./api";
 import * as SalesLazy from "../sales/lazy";
 import { salesAccess } from "../sales/orders";
+import * as TelesalesLazy from "../telesales/lazy";
+import { telesalesAccess } from "../telesales/telesales";
 import { ContactsPanel } from "./ContactsPanel";
 import { LicencePill } from "./CustomerChip";
 import { CreditStrip, CreditTab } from "./CustomerCredit";
@@ -120,6 +122,11 @@ function CustomerView({
             <SalesLazy.CustomerOrders customerId={c.id} />
           </Suspense>
         )}
+        {tab === "calls" && (
+          <Suspense fallback={<Loading />}>
+            <TelesalesLazy.CustomerCalls customer={{ id: c.id, name: c.name }} />
+          </Suspense>
+        )}
         {tab === "pricing" && <CustomerPricing customer={c} />}
         {tab === "credit" && (
           <CreditTab
@@ -159,8 +166,6 @@ function CustomerView({
 }
 
 // ------------------------------------------------------------------- header
-
-const LATER = "Arrives with telesales";
 
 function Header({
   customer: c,
@@ -240,11 +245,21 @@ function Header({
             <Plus aria-hidden className="size-4" /> New order
           </Link>
         )}
-        {["Log call", "Schedule callback"].map((label) => (
-          <button key={label} type="button" className="btn btn-ghost px-3" disabled title={LATER}>
-            {label}
-          </button>
-        ))}
+        {telesalesAccess(me).any && (
+          <>
+            <Link to="/telesales" search={{ customer: c.id }} className="btn btn-ghost px-3">
+              <Phone aria-hidden className="size-4" /> Log call
+            </Link>
+            <Link
+              to="/customers/$customerId"
+              params={{ customerId: c.id }}
+              search={{ tab: "calls" }}
+              className="btn btn-ghost px-3"
+            >
+              Schedule callback
+            </Link>
+          </>
+        )}
       </div>
     </header>
   );

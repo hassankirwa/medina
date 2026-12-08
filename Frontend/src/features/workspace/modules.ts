@@ -81,7 +81,7 @@ export const modules: ModuleDef[] = [
     description: "Your call desk: callbacks, customers and orders taken by phone.",
     permissions: ["sales.callback.manage"],
     keywords: ["calls", "callback", "phone", "desk"],
-    arrivesWith: "Increment 5 (sales orders and telesales)",
+    arrivesWith: "Sales slice 2: call desk, calls, callbacks and call history are built",
     planned: ["My call desk", "Active call order entry", "Call history", "Schedule callback"],
   },
   {
@@ -318,6 +318,7 @@ const BUILT = {
   products: "/products",
   customers: "/customers",
   "sales-orders": "/sales/orders",
+  telesales: "/telesales",
   procurement: "/procurement",
   suppliers: "/procurement/suppliers",
   warehouse: "/procurement/receipts",

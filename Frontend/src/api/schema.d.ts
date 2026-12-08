@@ -246,6 +246,162 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/callbacks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Callbacks at the sites where the caller works calls: open ones earliest due first, then
+     *     closed ones newest first.
+     */
+    get: operations["list_callbacks"];
+    put?: never;
+    /**
+     * Schedules a callback. Requires `sales.callback.manage` at the site and an
+     *     `Idempotency-Key`; the assignee (default the caller) must take callbacks there.
+     */
+    post: operations["create_callback"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/callbacks/{callback_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["get_callback"];
+    /** Reschedules or reassigns an open callback at its version. Requires an `Idempotency-Key`. */
+    put: operations["change_callback"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/callbacks/{callback_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancels an open callback with a reason. Requires an `Idempotency-Key`. */
+    post: operations["cancel_callback"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/callbacks/{callback_id}/complete": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Completes a callback with its outcome, the call that completed it and, if wanted, the next
+     *     callback (scheduled in the same step). Requires an `Idempotency-Key`.
+     */
+    post: operations["complete_callback"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/callbacks/{callback_id}/start": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Marks an open callback as being worked on. Requires an `Idempotency-Key`. */
+    post: operations["start_callback"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/calls": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Calls at the sites where the caller works calls, newest first (a customer's Calls tab with
+     *     `customer_id`; the caller's own with `mine=true`).
+     */
+    get: operations["list_calls"];
+    put?: never;
+    /**
+     * Starts a call record (CALL-00001). Requires `sales.callback.manage` at the site and an
+     *     `Idempotency-Key`. An agent is on one call at a time (`CALL_IN_PROGRESS`). A caller who is
+     *     not yet a customer is created as one first.
+     */
+    post: operations["start_call"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/calls/{call_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations["get_call"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/calls/{call_id}/end": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ends the caller's own call with an outcome, notes and the order taken in it (same
+     *     customer; required with `order_taken`). Requires an `Idempotency-Key`.
+     */
+    post: operations["end_call"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/catalogue/conversions": {
     parameters: {
       query?: never;
@@ -2351,6 +2507,26 @@ export interface paths {
     patch: operations["update_item"];
     trace?: never;
   };
+  "/api/v1/telesales/desk": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The caller's call desk (T1): their open callbacks by when they are due (overdue, due now,
+     *     later today at the site, upcoming), their call in progress and their last 10 calls.
+     */
+    get: operations["get_call_desk"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/transfers": {
     parameters: {
       query?: never;
@@ -3252,6 +3428,141 @@ export interface components {
        */
       usable: number;
     };
+    /**
+     * @description Who rang whom.
+     * @enum {string}
+     */
+    CallDirectionDto: "inbound" | "outbound";
+    CallDto: {
+      /** Format: uuid */
+      agent_id: string;
+      agent_name: string;
+      /** Format: uuid */
+      callback_id?: string | null;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      direction: components["schemas"]["CallDirectionDto"];
+      /** Format: int32 */
+      duration_seconds?: number | null;
+      /** Format: date-time */
+      ended_at?: string | null;
+      /** Format: uuid */
+      id: string;
+      notes?: string | null;
+      /** Format: uuid */
+      order_id?: string | null;
+      /** @description SO-00001 of the linked order. */
+      order_reference?: string | null;
+      outcome?: components["schemas"]["CallOutcomeDto"] | null;
+      phone?: string | null;
+      /** @description CALL-00001. */
+      reference: string;
+      /** Format: uuid */
+      site_id: string;
+      /** Format: date-time */
+      started_at: string;
+      status: components["schemas"]["CallStatusDto"];
+      /** Format: int32 */
+      version: number;
+    };
+    /**
+     * @description How a call ended.
+     * @enum {string}
+     */
+    CallOutcomeDto:
+      | "order_taken"
+      | "callback_scheduled"
+      | "information"
+      | "no_answer"
+      | "not_interested"
+      | "complaint"
+      | "other";
+    CallPage: {
+      items: components["schemas"]["CallDto"][];
+      /**
+       * Format: int32
+       * @description Pass as `before` for the next page; null on the last.
+       */
+      next_before?: number | null;
+    };
+    /**
+     * @description In progress while the agent is on the phone.
+     * @enum {string}
+     */
+    CallStatusDto: "in_progress" | "ended";
+    CallbackDto: {
+      /** Format: uuid */
+      assignee_id: string;
+      assignee_name: string;
+      /** Format: date-time */
+      closed_at?: string | null;
+      closed_by_name?: string | null;
+      /** Format: uuid */
+      completed_call_id?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      created_by_name: string;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** Format: date-time */
+      due_at: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      next_callback_id?: string | null;
+      /** @description What came of it (completed), or why it was cancelled. */
+      outcome?: string | null;
+      reason: string;
+      /** Format: uuid */
+      site_id: string;
+      /** Format: uuid */
+      source_call_id?: string | null;
+      status: components["schemas"]["CallbackStatusDto"];
+      /** Format: int32 */
+      version: number;
+    };
+    CallbackList: {
+      items: components["schemas"]["CallbackDto"][];
+    };
+    CallbackRequest: {
+      /**
+       * Format: uuid
+       * @description The caller when absent; must take callbacks at the site.
+       */
+      assignee_id?: string | null;
+      /**
+       * Format: uuid
+       * @description The call it was promised in.
+       */
+      call_id?: string | null;
+      /** Format: uuid */
+      customer_id: string;
+      /** Format: date-time */
+      due_at: string;
+      reason: string;
+      /** Format: uuid */
+      site_id: string;
+    };
+    /** @enum {string} */
+    CallbackStateDto: "open" | "closed";
+    /**
+     * @description open → in progress → completed, or cancelled.
+     * @enum {string}
+     */
+    CallbackStatusDto: "open" | "in_progress" | "completed" | "cancelled";
+    CallbackVersionRequest: {
+      /** Format: int32 */
+      expected_version: number;
+    };
+    CancelCallbackRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      reason: string;
+    };
     CancelRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -3313,6 +3624,18 @@ export interface components {
       id: string;
       name: string;
     };
+    ChangeCallbackRequest: {
+      /**
+       * Format: uuid
+       * @description Unchanged when absent.
+       */
+      assignee_id?: string | null;
+      /** Format: date-time */
+      due_at: string;
+      /** Format: int32 */
+      expected_version: number;
+      reason: string;
+    };
     /**
      * @description The kind of catalogue record a route works on.
      * @enum {string}
@@ -3327,6 +3650,17 @@ export interface components {
       | "uoms"
       | "barcodes"
       | "aliases";
+    CompleteCallbackRequest: {
+      /**
+       * Format: uuid
+       * @description The call that completed it.
+       */
+      call_id?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+      next?: components["schemas"]["NextCallbackRequest"] | null;
+      outcome: string;
+    };
     ConfirmRequest: {
       /** @description Asks for a credit exception when the order goes over the limit. */
       credit_reason?: string | null;
@@ -4135,6 +4469,23 @@ export interface components {
       name: string;
       ok: boolean;
     };
+    /** @description The agent's call desk (T1). Open orders come from `GET /sales-orders?mine=true`. */
+    DeskDto: {
+      /** @description Due within 15 minutes either side of now. */
+      due_now: components["schemas"]["CallbackDto"][];
+      later_today: components["schemas"]["CallbackDto"][];
+      /** Format: date-time */
+      now: string;
+      open_call?: components["schemas"]["CallDto"] | null;
+      /** @description More than 15 minutes late. */
+      overdue: components["schemas"]["CallbackDto"][];
+      /** @description The caller's last 10 calls. */
+      recent_calls: components["schemas"]["CallDto"][];
+      /** Format: uuid */
+      site_id: string;
+      /** @description The next 20 open callbacks after today. */
+      upcoming: components["schemas"]["CallbackDto"][];
+    };
     /** @description At least one attribute is required for a device. */
     DeviceAttributesDto: {
       capacity?: components["schemas"]["ContentsDto"] | null;
@@ -4321,6 +4672,22 @@ export interface components {
      * @enum {string}
      */
     DuplicateReasonDto: "same_name" | "same_phone" | "same_kra_pin";
+    EndCallRequest: {
+      /**
+       * Format: int32
+       * @description From start to now when absent; 0 to 14400.
+       */
+      duration_seconds?: number | null;
+      /** Format: int32 */
+      expected_version: number;
+      notes?: string | null;
+      /**
+       * Format: uuid
+       * @description Required with `order_taken`; an order of the same customer.
+       */
+      order_id?: string | null;
+      outcome: components["schemas"]["CallOutcomeDto"];
+    };
     ErrorBody: {
       /** @description Stable machine-readable code, e.g. `NOT_FOUND`, `VERSION_CONFLICT`. */
       code: string;
@@ -5111,6 +5478,13 @@ export interface components {
        * @description Pass as `before` for older movements; absent on the last page.
        */
       next_before?: string | null;
+    };
+    NextCallbackRequest: {
+      /** Format: uuid */
+      assignee_id?: string | null;
+      /** Format: date-time */
+      due_at: string;
+      reason: string;
     };
     /**
      * @description How the order came in (recorded by hand).
@@ -7658,6 +8032,25 @@ export interface components {
           kind: "order_exception";
           reason: string;
         };
+    StartCallRequest: {
+      /**
+       * Format: uuid
+       * @description The callback this call works on.
+       */
+      callback_id?: string | null;
+      /** Format: uuid */
+      customer_id: string;
+      direction: components["schemas"]["CallDirectionDto"];
+      /** @description The number rung or ringing. */
+      phone?: string | null;
+      /** Format: uuid */
+      site_id: string;
+      /**
+       * Format: date-time
+       * @description For a call already made (at most 7 days ago); now when absent.
+       */
+      started_at?: string | null;
+    };
     StatusChangeRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -9031,6 +9424,594 @@ export interface operations {
         };
       };
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_callbacks: {
+    parameters: {
+      query?: {
+        customer_id?: string;
+        site_id?: string;
+        /** @description `true`: only callbacks assigned to the caller. */
+        mine?: boolean;
+        /** @description `open` (open and in progress) or `closed` (completed and cancelled); all when absent. */
+        state?: components["schemas"]["CallbackStateDto"];
+        /** @description 1-500, default 100. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallbackList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_callback: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CallbackRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallbackDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_callback: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        callback_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallbackDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  change_callback: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        callback_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChangeCallbackRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallbackDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (closed) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  cancel_callback: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        callback_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CancelCallbackRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallbackDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  complete_callback: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        callback_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CompleteCallbackRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallbackDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  start_callback: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        callback_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CallbackVersionRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallbackDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_calls: {
+    parameters: {
+      query?: {
+        customer_id?: string;
+        site_id?: string;
+        /** @description `true`: only the caller's calls. */
+        mine?: boolean;
+        before?: number;
+        /** @description 1-200, default 50. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description The site or customer is not one the caller reads */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  start_call: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StartCallRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED or CALL_IN_PROGRESS */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_call: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        call_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  end_call: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        call_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EndCallRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CallDto"];
+        };
+      };
+      /** @description Not the caller's own call */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (already ended) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -15227,6 +16208,44 @@ export interface operations {
         };
       };
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_call_desk: {
+    parameters: {
+      query?: {
+        /** @description The first site the caller works at when absent. */
+        site_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeskDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
         headers: {
           [name: string]: unknown;
         };

@@ -787,6 +787,12 @@ function find(id: unknown): Stored | null {
   return state().orders.find((o) => o.id === id) ?? null;
 }
 
+/** An order's reference and customer, for the telesales mock's linked orders. */
+export function orderRef(id: string): { reference: string; customer_id: string } | null {
+  const o = find(id);
+  return o ? { reference: o.reference, customer_id: o.customer_id } : null;
+}
+
 export const salesOrderHandlers = [
   http.get(`${ORDERS}/backorders`, ({ request }) => {
     const me = persona(request);

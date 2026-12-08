@@ -173,7 +173,7 @@ callback that appears on their desk when due; the customer Calls tab lists calls
 | 1 Reservations | done 2026-12-08 (steps 1.1, 1.2; ADR 0015) |
 | 2 Sales orders backend | done 2026-12-08 (steps 2.1, 2.2) |
 | 3 Order screens | done 2026-12-08 (steps 3.1, 3.2) |
-| 4 Telesales | in progress: step 4.1 done 2026-12-08 |
+| 4 Telesales | done 2026-12-08 (4.1 backend, 4.2 screens) |
 
 ### Phase 1 notes (2026-12-08)
 - Choices: one advisory "stock lock" per organization, site and SKU, taken by reserving, consuming and every posting that takes available stock (so the ledger issue path and reservations share it); balance rows locked in key order after it. The database re-checks claims on insert and postings against claims.
@@ -205,3 +205,5 @@ callback that appears on their desk when due; the customer Calls tab lists calls
 - Choices: one call in progress per agent (`CALL_IN_PROGRESS`); only the agent on a call ends it; `order_taken` needs the order, and a linked order must be the same customer's; a call already made is recorded with `started_at` up to 7 days back; duration from start to end unless given. A callback's assignee must take callbacks at its site; completing one may schedule the next in the same transaction. The desk buckets the caller's open callbacks: overdue (more than 15 minutes late), due now (within 15 minutes), later today (the site's time zone), upcoming.
 - The desk does not carry "my open orders": the screens read `GET /sales-orders?mine=true` (no second copy of order figures).
 - Q4 default applies: no prospects; an unknown caller is created as a customer first.
+- 4.2: T1 call desk (`/telesales`: start a call with the customer picker, the open-call banner, today's callbacks with Call now, counters, recent calls, my orders in progress), T1p phone layout, T2 active call (`/telesales/calls/$callId`: timer, customer chip and orders, callbacks for the customer, end call with outcome, linked order and notes), T2s order states by the existing order form and review (opened from the call with `?channel=phone&customer&call`, an "On call" banner leads back), T3 callbacks (`/telesales/callbacks`: open or closed, mine or everyone, schedule, reschedule, complete with the next one, cancel with a reason), T4 call history (`/telesales/history`), the customer Calls tab through the H1 registry, quick actions Log call and Schedule callback. Filters in the URL; MSW mocks in `src/mocks/telesales.ts`.
+- 4.2 limits: the assignee of a new callback is the caller (no picker yet); call history narrows direction, outcome and text over the latest 200 calls the API returns (API filters agent and customer only); incoming stock is not shown (no API).

@@ -17,6 +17,7 @@ import { productsModuleHandlers, resetProductsModule } from "./productsModule";
 import { resetSalesOrders, salesOrderHandlers } from "./salesOrders";
 import { resetStockLedger, stockLedgerHandlers } from "./stockLedger";
 import { taskHandlers } from "./tasks";
+import { resetTelesales, telesalesHandlers } from "./telesales";
 import { resetTransfers, transferHandlers } from "./transfers";
 
 // Working-branch choices made during this browser session, per persona.
@@ -31,6 +32,7 @@ export function resetMockState(): void {
   resetProductsModule();
   resetSalesOrders();
   resetStockLedger();
+  resetTelesales();
   resetTransfers();
 }
 
@@ -96,5 +98,6 @@ export const handlers = [
   ...customerImportHandlers,
   ...customerHandlers,
   ...salesOrderHandlers,
+  ...telesalesHandlers,
   ...taskHandlers,
 ];

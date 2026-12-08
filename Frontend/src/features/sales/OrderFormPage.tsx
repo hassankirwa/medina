@@ -18,6 +18,7 @@ import { CustomerChip } from "../customers/CustomerChip";
 import { CustomerPicker } from "../customers/CustomerPicker";
 import { useCurrentMe } from "../me/MeContext";
 import { SkuSearch } from "../procurement/SkuPicker";
+import { useCall } from "../telesales/api";
 import { formatKes } from "../products/priceMath";
 import { Loading, NoAccess } from "../products/ProductsShell";
 import { localToday } from "../products/stockLabels";
@@ -53,9 +54,11 @@ import { SalesShell } from "./SalesShell";
 export interface NewOrderSearch {
   channel?: OrderChannel;
   customer?: string;
+  /** The telesales call the order is taken in (T2): shown with a way back to it. */
+  call?: string;
 }
 
-export function NewOrderPage({ channel, customer }: NewOrderSearch) {
+export function NewOrderPage({ channel, customer, call }: NewOrderSearch) {
   const me = useCurrentMe();
   const access = salesAccess(me);
   const site = access.createSites[0]?.id ?? "";
@@ -77,6 +80,7 @@ export function NewOrderPage({ channel, customer }: NewOrderSearch) {
   const c = prefill.data;
   return (
     <SalesShell crumbs={[{ label }]}>
+      {call && <OnCall callId={call} />}
       <OrderFormView
         initial={{
           ...emptyForm(site, channel),
@@ -84,6 +88,25 @@ export function NewOrderPage({ channel, customer }: NewOrderSearch) {
         }}
       />
     </SalesShell>
+  );
+}
+
+/** The call this order is taken in, with the way back to it (T2). */
+function OnCall({ callId }: { callId: string }) {
+  const call = useCall(callId);
+  if (!call.data || call.data.status !== "in_progress") return null;
+  return (
+    <div
+      role="status"
+      className="glass mx-auto mb-5 flex max-w-6xl flex-wrap items-center justify-between gap-3 border-l-4 border-brand-500 px-5 py-3"
+    >
+      <p className="font-semibold">
+        On call {call.data.reference} with {call.data.customer_name}
+      </p>
+      <Link to="/telesales/calls/$callId" params={{ callId }} className="btn btn-outline">
+        Back to the call
+      </Link>
+    </div>
   );
 }
 

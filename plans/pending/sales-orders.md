@@ -166,7 +166,15 @@ callback that appears on their desk when due; the customer Calls tab lists calls
 ## Progress
 | Phase | Status |
 | --- | --- |
-| 1 Reservations | pending |
+| 1 Reservations | done 2026-12-08 (steps 1.1, 1.2; ADR 0015) |
 | 2 Sales orders backend | pending |
 | 3 Order screens | pending |
 | 4 Telesales | pending |
+
+### Phase 1 notes (2026-12-08)
+- Choices: one advisory "stock lock" per organization, site and SKU, taken by reserving, consuming and every posting that takes available stock (so the ledger issue path and reservations share it); balance rows locked in key order after it. The database re-checks claims on insert and postings against claims.
+- A claim on a batch that has since expired holds nothing, so the expired stock can be moved out; re-allocating that line is picking's job (slice 3).
+- Expiry: each timed hold enqueues a durable job at its end; the handler expires every due hold (idempotent, audited as the worker).
+- Status figures (out of stock, below reorder) now use available to promise.
+- No reservation API of its own: Phase 2 calls `reserve_in` / `release_in` / `extend_in` inside the order's transaction; slice 3 calls `consume_in` before posting the issue.
+- Found, not changed: stock in a supplying site's transit location still counts as that site's `available` in search (ADR 0014); it is never reserved.

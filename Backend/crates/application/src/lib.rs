@@ -25,6 +25,7 @@ pub mod procurement;
 pub mod products;
 pub mod purchase_orders;
 pub mod receiving;
+pub mod reservations;
 pub mod settings;
 pub mod tasks;
 pub mod transfers;

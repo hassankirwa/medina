@@ -235,3 +235,7 @@ typed_id!(
     /// One customer balance file as checked, and as applied.
     BalanceUploadRunId
 );
+typed_id!(
+    /// A claim on stock of one batch at one location for one document line (ADR 0015).
+    ReservationId
+);

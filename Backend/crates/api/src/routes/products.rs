@@ -297,6 +297,7 @@ pub async fn sku_stock(
             quarantine: t.quarantine + r.quantities.quarantine,
             damaged: t.damaged + r.quantities.damaged,
             expired: t.expired + r.quantities.expired,
+            reserved: t.reserved + r.quantities.reserved,
         });
     Ok(Json(SkuStockByBranch {
         sku_id,

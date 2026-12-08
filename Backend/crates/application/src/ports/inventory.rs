@@ -153,6 +153,8 @@ pub struct StockBalance {
     pub quantity: i64,
     /// The batch has expired at the site's local date: not usable, whatever its bucket.
     pub expired: bool,
+    /// Held by active reservations (available bucket of an unexpired batch only; else 0).
+    pub reserved: i64,
     pub last_posting_id: PostingId,
     pub updated_at: OffsetDateTime,
 }
@@ -175,6 +177,15 @@ pub struct SkuStock {
     pub available: i64,
     /// Everything on hand at the site, in any bucket, expired or not.
     pub on_hand: i64,
+    /// Of `available`, held by active reservations for orders (ADR 0015).
+    pub reserved: i64,
+}
+
+impl SkuStock {
+    /// What can still be promised: `available` less `reserved`.
+    pub fn available_to_promise(&self) -> i64 {
+        (self.available - self.reserved).max(0)
+    }
 }
 
 /// A balance that differs from the sum of its ledger entries. None exist when all is well.

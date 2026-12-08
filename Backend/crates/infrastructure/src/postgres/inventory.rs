@@ -5,7 +5,7 @@
 //! key order and check them, write the entries (the database updates the balances), audit,
 //! and store the result. The migration re-checks every rule.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use medina_application::context::CommandMeta;
 use medina_application::inventory::{
@@ -32,6 +32,7 @@ use uuid::Uuid;
 
 use super::PgDirectory;
 use super::catalogue::approved_uom;
+use super::reservations::{balance_reserved, lock_stock, stock_reserved};
 use super::support::{AuditEntry, Claim, audit_meta, claim, complete, constraint, db};
 
 const POST_SCOPE: &str = "inventory.post";
@@ -67,6 +68,7 @@ fn ledger_error(e: sqlx::Error) -> AppError {
             code: "INSUFFICIENT_STOCK",
             message: "not enough stock for this posting".into(),
         },
+        Some((_, name)) if name == "stock_reserved" => stock_reserved(None),
         _ => db(e),
     }
 }
@@ -217,6 +219,7 @@ fn balance_row(row: &PgRow) -> AppResult<StockBalance> {
         bucket: stored(&bucket)?,
         quantity: row.try_get("quantity").map_err(db)?,
         expired: row.try_get("expired").map_err(db)?,
+        reserved: row.try_get("reserved").map_err(db)?,
         last_posting_id: PostingId::from_uuid(row.try_get("last_posting_id").map_err(db)?),
         updated_at: row.try_get("updated_at").map_err(db)?,
     })
@@ -577,8 +580,10 @@ struct EntryRow {
     denominator: i64,
 }
 
-/// Locks the balances the entries take from, in key order, checks they hold enough, then
-/// writes every entry in key order (the database updates the balances).
+/// Takes the stock lock of every SKU whose available stock the entries take (SKU order), then
+/// locks the balances they take from, in key order, checks they hold enough and leave what is
+/// reserved (ADR 0015), then writes every entry in key order (the database updates the
+/// balances and re-checks both).
 async fn write_entries(
     conn: &mut PgConnection,
     org: OrganizationId,
@@ -587,6 +592,14 @@ async fn write_entries(
     mut entries: Vec<EntryRow>,
 ) -> AppResult<()> {
     entries.sort_by_key(|e| (e.location, e.sku, e.batch, e.bucket));
+    let taking: BTreeSet<SkuId> = entries
+        .iter()
+        .filter(|e| e.quantity < 0 && e.bucket == StockBucket::Available)
+        .map(|e| e.sku)
+        .collect();
+    for sku in &taking {
+        lock_stock(&mut *conn, org, site, *sku).await?;
+    }
     for e in entries.iter().filter(|e| e.quantity < 0) {
         let on_hand: Option<i64> = sqlx::query_scalar(
             "SELECT quantity FROM stock_balances
@@ -603,13 +616,20 @@ async fn write_entries(
         .await
         .map_err(db)?;
         let on_hand = on_hand.unwrap_or(0);
+        let line = usize::try_from(e.line_no - 1).unwrap_or(0);
         if on_hand < -e.quantity {
-            return Err(insufficient_stock(
-                usize::try_from(e.line_no - 1).unwrap_or(0),
-                e.bucket,
-                on_hand,
-                -e.quantity,
-            ));
+            return Err(insufficient_stock(line, e.bucket, on_hand, -e.quantity));
+        }
+        if e.bucket == StockBucket::Available {
+            let reserved = balance_reserved(&mut *conn, org, e.location, e.sku, e.batch).await?;
+            if on_hand + e.quantity < reserved {
+                return Err(stock_reserved(Some(format!(
+                    "line {}: {on_hand} base units available at this location and batch, \
+                     {reserved} of them reserved for orders, {} needed",
+                    line + 1,
+                    -e.quantity
+                ))));
+            }
         }
     }
     for e in &entries {
@@ -940,11 +960,16 @@ impl InventoryStore for PgDirectory {
             "SELECT s.location_id, l.code AS location_code, s.bucket::text AS bucket, s.quantity,
                     s.last_posting_id, s.updated_at,
                     b.expires_on <= (now() AT TIME ZONE br.timezone)::date AS expired,
+                    CASE WHEN s.bucket = 'available' THEN COALESCE(r.reserved, 0) ELSE 0 END
+                        ::bigint AS reserved,
                     {BATCH_COLUMNS}
              FROM stock_balances s
              JOIN locations l ON l.id = s.location_id
              JOIN batches b ON b.id = s.batch_id
              JOIN branches br ON br.id = s.branch_id
+             LEFT JOIN stock_reserved r
+                    ON r.organization_id = s.organization_id AND r.location_id = s.location_id
+                   AND r.sku_id = s.sku_id AND r.batch_id = s.batch_id
              WHERE s.organization_id = $1 AND s.branch_id = $2
                AND ($3::uuid IS NULL OR s.sku_id = $3)
                AND ($4::uuid IS NULL OR s.location_id = $4)
@@ -1024,7 +1049,10 @@ impl InventoryStore for PgDirectory {
                         WHERE s.bucket = 'available'
                           AND b.expires_on > (now() AT TIME ZONE br.timezone)::date), 0)::bigint
                         AS available,
-                    sum(s.quantity)::bigint AS on_hand
+                    sum(s.quantity)::bigint AS on_hand,
+                    COALESCE((SELECT sum(r.reserved) FROM stock_reserved r
+                              WHERE r.organization_id = $1 AND r.branch_id = $2
+                                AND r.sku_id = s.sku_id), 0)::bigint AS reserved
              FROM stock_balances s
              JOIN batches b ON b.id = s.batch_id
              JOIN branches br ON br.id = s.branch_id
@@ -1044,6 +1072,7 @@ impl InventoryStore for PgDirectory {
                 SkuStock {
                     available: r.try_get("available").map_err(db)?,
                     on_hand: r.try_get("on_hand").map_err(db)?,
+                    reserved: r.try_get("reserved").map_err(db)?,
                 },
             ))
         })

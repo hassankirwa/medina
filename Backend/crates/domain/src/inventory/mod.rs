@@ -9,6 +9,7 @@ use time::{Date, Month};
 
 use crate::catalogue::catalogue_enum;
 
+pub mod reservations;
 pub mod transfers;
 
 catalogue_enum!(

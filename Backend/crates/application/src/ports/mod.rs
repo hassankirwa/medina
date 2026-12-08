@@ -17,6 +17,7 @@ pub mod procurement;
 pub mod products;
 pub mod readiness;
 pub mod receiving;
+pub mod reservations;
 pub mod search;
 pub mod settings;
 pub mod store;

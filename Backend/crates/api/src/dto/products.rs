@@ -308,12 +308,18 @@ pub struct BucketQuantitiesDto {
     pub expired: i64,
     /// Every bucket.
     pub on_hand: i64,
+    /// Of `usable`, held by reservations for orders (ADR 0015).
+    pub reserved: i64,
+    /// What can still be promised: `usable - reserved` ("Available to sell").
+    pub available_to_promise: i64,
 }
 
 impl From<BucketQuantities> for BucketQuantitiesDto {
     fn from(q: BucketQuantities) -> Self {
         Self {
             on_hand: q.on_hand(),
+            available_to_promise: q.available_to_promise(),
+            reserved: q.reserved,
             usable: q.usable,
             available: q.available,
             quarantine: q.quarantine,
@@ -332,7 +338,7 @@ pub struct BranchStockDto {
     pub branch_name: String,
     pub quantities: BucketQuantitiesDto,
     pub reorder_rule: Option<ReorderRuleDto>,
-    /// `usable` against the rule.
+    /// `available_to_promise` against the rule.
     pub status: StockStatusDto,
     /// The caller holds `inventory.rules.manage` here.
     pub can_manage_rule: bool,
@@ -414,6 +420,10 @@ pub struct ProductSkuDto {
     /// Sellable over the branches read; null without stock access.
     pub usable: Option<i64>,
     pub on_hand: Option<i64>,
+    /// Of `usable`, reserved for orders; null without stock access.
+    pub reserved: Option<i64>,
+    /// `usable - reserved`; the stock status is judged on it.
+    pub available_to_promise: Option<i64>,
     pub stock_status: Option<StockStatusDto>,
     /// Weighted-average cost per base unit, 6 places; null without `pricing.manage` or
     /// `pricing.approve`, or before a costed receipt.
@@ -434,6 +444,8 @@ impl From<SkuSummary> for ProductSkuDto {
             presentation: s.presentation,
             usable: s.usable,
             on_hand: s.on_hand,
+            reserved: s.reserved,
+            available_to_promise: s.available_to_promise,
             stock_status: s.status.map(Into::into),
         }
     }
@@ -464,6 +476,10 @@ pub struct ProductListItemDto {
     /// unit); null without stock access.
     pub usable: Option<i64>,
     pub on_hand: Option<i64>,
+    /// Of `usable`, reserved for orders; null without stock access.
+    pub reserved: Option<i64>,
+    /// `usable - reserved`; the stock status is judged on it.
+    pub available_to_promise: Option<i64>,
     pub stock_status: Option<ProductStockStatusDto>,
     /// Earliest expiry of sellable stock, at branches where the caller reads batches.
     pub nearest_expiry: Option<String>,
@@ -492,6 +508,8 @@ impl From<ProductRow> for ProductListItemDto {
             skus: p.skus.into_iter().map(Into::into).collect(),
             usable: p.usable,
             on_hand: p.on_hand,
+            reserved: p.reserved,
+            available_to_promise: p.available_to_promise,
             stock_status: p.stock_status.map(Into::into),
             nearest_expiry: p.nearest_expiry.map(date),
         }

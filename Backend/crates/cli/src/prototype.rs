@@ -791,7 +791,11 @@ mod tests {
         let (branch_a, _) = location(&store, &org, "BR-A", "BR-A.STORE")
             .await
             .expect("BR-A");
-        let available = |available, on_hand| SkuStock { available, on_hand };
+        let available = |available, on_hand| SkuStock {
+            available,
+            on_hand,
+            reserved: 0,
+        };
 
         // Branch A's telesales agent finds what was released there, in base units.
         let agent = act_as(&store, &org, &members, "agent.a@medina.test")

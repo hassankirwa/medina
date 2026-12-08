@@ -597,7 +597,7 @@ Read with `inventory.stock.read` at the branch; set and removed with `inventory.
 
 ### Derived stock figures (no table)
 - **SKU status at a branch**: `out_of_stock` with no sellable stock; `below_reorder` at or below the rule; otherwise `in_stock`.
-- **Product stock status** over the branches read (approved SKUs only): `no_sku` without an approved SKU; `out_of_stock` when their sellable stock sums to zero; `below_reorder` when any SKU is at or below its rule at a branch; otherwise `in_stock`.
+- **Product stock status** over the branches read (approved SKUs only): `no_sku` without an approved SKU; `out_of_stock` when their sellable stock sums to zero; `below_reorder` when any SKU is at or below its rule at a branch; otherwise `in_stock`. Since sales slice 2 (ADR 0015) both statuses are judged on available to promise (sellable less reserved), not on sellable stock.
 - **Days left** of a batch: its `expires_on` minus the branch's local date; 0 or less is expired. Windows: expired, 1-30 days, 31-90 days.
 
 ## Pricing phase 2: receipt costs and weighted-average cost (BD-07, 2026-12-06)
@@ -895,3 +895,34 @@ Append-only (never updated or deleted). The one in force is the latest by `as_of
 
 #### balance_upload_runs
 One balance file as checked (`POST /balance-uploads`) and, once, as applied (`POST /balance-uploads/{id}/apply`), both with `customers.credit.manage`. Columns as `customer_import_runs`: file name and SHA-256, sheet, columns read (`customer_code`, `balance`, `not_due`, `days_1_30`, `days_31_60`, `days_61_90`, `days_90_plus`, `as_of`, `note`, matched by name and common spellings such as "Account Code", "Current", "1-30", "Over 90", "As at"), rows (values, status `ok` or `error`, errors by column, the customer found by code or legacy code, the checked amounts), counts, checked and applied by and at. A blank `as_of` is the day of the check; a customer twice in a file is an error on the later row. A file is applied once per organization (`balance_upload_runs_file_once`; `FILE_ALREADY_IMPORTED`); an applied run never changes (`guard_balance_upload_run`).
+
+## Stock reservations (sales slice 2, step 1; ADR 0015, 2026-12-08)
+
+### stock_reservations
+Migration `20261212000001_stock_reservations.sql`. A claim on available stock of one batch at one location for one document line; not a movement (the ledger is unchanged). Written only by `postgres/reservations.rs` under the stock lock (`stock_sku:{organization}:{site}:{sku}`), which every posting that takes available stock also takes. Never deleted; a closed row is never changed (`stock_reservations_fixed`). Audit events on the source document (object type = `source_kind`, object id = `source_id`): `inventory.reservation.reserved` (per line: requested, reserved, short, batches), `inventory.reservation.released` (reason), `inventory.reservation.extended`, `inventory.reservation.consumed`, and `inventory.reservation.expired` (actor type `service`, label `medina-worker: reservation expiry`). Idempotency scopes `inventory.reserve`, `inventory.reservation.release`, `inventory.reservation.extend`, `inventory.reservation.consume`.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| branch_id | uuid | The selling site |
+| location_id | uuid | An active, non-transit location of the site (checked on insert) |
+| sku_id, batch_id | uuid | The batch is the SKU's and not expired at the site's local date on insert |
+| base_quantity | bigint | Base units claimed, above zero |
+| consumed_quantity | bigint | Taken by picking (slice 3), 0 to `base_quantity`, only grows |
+| source_kind, source_id, source_line | text, uuid, integer | The document line: `sales_order` now; line 1-10000 |
+| status | `reservation_status` | `active` (holds `base_quantity - consumed_quantity`), `consumed` (all taken), `released` (with a reason), `expired` (by the job) |
+| expires_at | timestamptz | End of a timed hold (an order awaiting approval: 4 hours, extendable, at most 14 days ahead, BD-08); null holds until released |
+| created_by, created_at | | Who reserved |
+| released_by, released_at, release_reason | | Who closed it (null for the job), when and why; set exactly when the status is not `active` |
+| version | integer | Bumped on every change |
+
+Rules held by the database: a new claim never makes the balance's active claims exceed its `available` quantity (`stock_reservations_within_available`); an entry that takes `available` stock never leaves less than is claimed (`stock_reserved`, trigger `inventory_entries_reserved`). A claim on a batch that has since expired holds nothing.
+
+### stock_reserved (view) and balance_reserved (function)
+Open quantity held per balance (organization, site, location, SKU, batch) by active reservations of batches not expired at the site's local date. Read by search, stock by branch, batches, balances, the products list and the transfer pick list.
+
+### Derived: available to promise
+`available_to_promise = sellable - reserved` (sellable: the `available` bucket of batches not expired at the branch's local date), shown as "Available to sell" on the screens. Search, `GET /skus/{id}/stock`, `GET /stock/batches`, `GET /branches/{id}/stock/balances` and `GET /products` return `reserved` and `available_to_promise` beside the existing figures; a transfer's pick list shows only free stock (`base_quantity`) with its `reserved`.
+
+### jobs.run_after (use)
+A timed hold enqueues `inventory.reservations.expire` with `run_after` at the hold's end (dedupe key `reservation_expiry:{source_kind}:{source_id}:{epoch ms}`). The worker registers its handler beside the import step handler.

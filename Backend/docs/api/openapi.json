@@ -11895,10 +11895,17 @@
           "quantity",
           "expired",
           "usable",
+          "reserved",
+          "available_to_promise",
           "last_posting_id",
           "updated_at"
         ],
         "properties": {
+          "available_to_promise": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What a usable balance can still promise: `quantity - reserved` (0 when not usable)."
+          },
           "batch": {
             "oneOf": [
               {
@@ -11936,6 +11943,11 @@
             "type": "integer",
             "format": "int64",
             "description": "On hand, in the SKU's base unit."
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of a usable balance, held by reservations for orders (0 otherwise; ADR 0015)."
           },
           "sku_id": {
             "type": "string",
@@ -12700,7 +12712,7 @@
           },
           "status": {
             "$ref": "#/components/schemas/StockStatusDto",
-            "description": "`usable` against the rule."
+            "description": "`available_to_promise` against the rule."
           }
         }
       },
@@ -12764,13 +12776,20 @@
           "quarantine",
           "damaged",
           "expired",
-          "on_hand"
+          "on_hand",
+          "reserved",
+          "available_to_promise"
         ],
         "properties": {
           "available": {
             "type": "integer",
             "format": "int64",
             "description": "The `available` bucket, expired batches included (they are not sellable)."
+          },
+          "available_to_promise": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What can still be promised: `usable - reserved` (\"Available to sell\")."
           },
           "damaged": {
             "type": "integer",
@@ -12788,6 +12807,11 @@
           "quarantine": {
             "type": "integer",
             "format": "int64"
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of `usable`, held by reservations for orders (ADR 0015)."
           },
           "usable": {
             "type": "integer",
@@ -19754,6 +19778,14 @@
               "null"
             ]
           },
+          "available_to_promise": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`usable - reserved`; the stock status is judged on it."
+          },
           "brand_name": {
             "type": [
               "string",
@@ -19846,6 +19878,14 @@
               "string",
               "null"
             ]
+          },
+          "reserved": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Of `usable`, reserved for orders; null without stock access."
           },
           "schedule": {
             "oneOf": [
@@ -20147,6 +20187,14 @@
           "presentation"
         ],
         "properties": {
+          "available_to_promise": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`usable - reserved`; the stock status is judged on it."
+          },
           "average_cost": {
             "type": [
               "string",
@@ -20175,6 +20223,14 @@
           "presentation": {
             "type": "string",
             "example": "box of 100"
+          },
+          "reserved": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Of `usable`, reserved for orders; null without stock access."
           },
           "stock_code": {
             "type": "string",
@@ -22008,6 +22064,14 @@
             "format": "int64",
             "description": "Sum of the SKUs' `available` at the branch searched for; null without a branch."
           },
+          "available_to_promise": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Sum of the SKUs' `available_to_promise`; null without a branch."
+          },
           "brand_name": {
             "type": [
               "string",
@@ -22692,7 +22756,9 @@
         "description": "One SKU's stock at the branch searched for, in its base unit.",
         "required": [
           "available",
-          "on_hand"
+          "on_hand",
+          "reserved",
+          "available_to_promise"
         ],
         "properties": {
           "available": {
@@ -22700,10 +22766,20 @@
             "format": "int64",
             "description": "Can be sold now: `available` stock of batches not expired at the branch's date."
           },
+          "available_to_promise": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What can still be promised: `available - reserved` (\"Available to sell\")."
+          },
           "on_hand": {
             "type": "integer",
             "format": "int64",
             "description": "Everything on hand, in any bucket (quarantine, damaged, expired included)."
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of `available`, held by reservations for orders (ADR 0015)."
           }
         }
       },
@@ -24492,13 +24568,14 @@
           "lot_number",
           "expires_on",
           "expiry_precision",
-          "base_quantity"
+          "base_quantity",
+          "reserved"
         ],
         "properties": {
           "base_quantity": {
             "type": "integer",
             "format": "int64",
-            "description": "Available, in the SKU's base unit."
+            "description": "Free to pick, in the SKU's base unit: available less what is reserved for orders."
           },
           "batch_id": {
             "type": "string",
@@ -24519,6 +24596,11 @@
           },
           "lot_number": {
             "type": "string"
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Held there by reservations for customer orders (ADR 0015); not picked."
           },
           "sku_id": {
             "type": "string",

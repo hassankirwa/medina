@@ -10,7 +10,7 @@ import { useCurrentMe } from "../me/MeContext";
 import { NoAccess } from "../products/ProductsShell";
 import { financeAccess } from "./finance";
 
-export type FinanceTab = "overview" | "journals";
+export type FinanceTab = "overview" | "journals" | "settings";
 
 export function FinanceShell({
   crumbs,
@@ -38,6 +38,9 @@ export function FinanceShell({
           </ModuleTab>
           <ModuleTab to="/finance/journals" active={tab === "journals"}>
             Journals
+          </ModuleTab>
+          <ModuleTab to="/finance/settings/accounts" active={tab === "settings"}>
+            Settings
           </ModuleTab>
         </ul>
       </nav>

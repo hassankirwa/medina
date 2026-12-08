@@ -11,6 +11,7 @@ import {
   resetCustomers,
 } from "./customers";
 import { financeHandlers, resetFinance } from "./finance";
+import { financeSettingsHandlers, resetFinanceSettings } from "./financeSettings";
 import { importHandlers, resetImports } from "./imports";
 import { personas } from "./personas";
 import { procurementHandlers, resetProcurement } from "./procurement";
@@ -27,6 +28,7 @@ export function resetMockState(): void {
   resetCatalogue();
   resetCustomers();
   resetFinance();
+  resetFinanceSettings();
   resetImports();
   resetProcurement();
   resetProductsModule();
@@ -97,4 +99,5 @@ export const handlers = [
   ...customerHandlers,
   ...taskHandlers,
   ...financeHandlers,
+  ...financeSettingsHandlers,
 ];

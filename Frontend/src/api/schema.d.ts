@@ -1731,6 +1731,203 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/settings/finance-accounts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The account mapping in force (`null` until one is approved) and the proposal under way.
+     *     Requires `finance.read`, `finance.manage` or `finance.approve`.
+     */
+    get: operations["get_account_mapping"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-accounts/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Every account mapping proposal, newest first. Same permissions as reading it. */
+    get: operations["list_account_mapping_history"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-accounts/proposals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Drafts a change to the account mapping, with a comment. Every account must be on Medina's
+     *     chart. Requires `finance.manage` and an `Idempotency-Key`; one change at a time.
+     */
+    post: operations["propose_account_mapping"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-accounts/proposals/{proposal_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One account mapping proposal. Same permissions as reading the setting. */
+    get: operations["get_account_mapping_proposal"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer
+     *     decide it.
+     */
+    patch: operations["update_account_mapping_proposal"];
+    trace?: never;
+  };
+  "/api/v1/settings/finance-accounts/proposals/{proposal_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Submits, approves, rejects or withdraws an account mapping proposal. Submit and withdraw
+     *     need `finance.manage`; approve and reject `finance.approve`, never by a maker; a reject
+     *     needs a `comment`. Requires an `Idempotency-Key`. An approved proposal is in force at once.
+     */
+    post: operations["step_account_mapping_proposal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-tax": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The tax codes in force (`null` until approved) and the proposal under way. Requires
+     *     `finance.read`, `finance.manage` or `finance.approve`.
+     */
+    get: operations["get_tax_settings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-tax/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Every tax proposal, newest first. Same permissions as reading the setting. */
+    get: operations["list_tax_settings_history"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-tax/proposals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Drafts a change to the tax codes, with a comment. Accounts must be Medina's tax accounts.
+     *     Requires `finance.manage` and an `Idempotency-Key`; one change at a time.
+     */
+    post: operations["propose_tax_settings"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-tax/proposals/{proposal_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One tax proposal. Same permissions as reading the setting. */
+    get: operations["get_tax_proposal"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer
+     *     decide it.
+     */
+    patch: operations["update_tax_proposal"];
+    trace?: never;
+  };
+  "/api/v1/settings/finance-tax/proposals/{proposal_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Submits, approves, rejects or withdraws a tax proposal, with the same rules as the account
+     *     mapping. An approved proposal is in force at once; each rate applies from its own date.
+     */
+    post: operations["step_tax_proposal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/settings/pricing": {
     parameters: {
       query?: never;
@@ -2436,6 +2633,42 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** @description Medina's accounts mapped to the package's codes; an account left out has no code yet. */
+    AccountMappingDto: {
+      /** @description 1-500 rows, one per account; sorted by account code when stored. */
+      accounts: components["schemas"]["MappedAccountDto"][];
+    };
+    AccountMappingProposalDto: components["schemas"]["ProposalFieldsDto"] & {
+      value: components["schemas"]["AccountMappingDto"];
+    };
+    AccountMappingProposalPage: {
+      /** @description Newest first. */
+      items: components["schemas"]["AccountMappingProposalDto"][];
+      /** Format: uuid */
+      next_before?: string | null;
+    };
+    AccountMappingProposalPatch: {
+      comment?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      value?: components["schemas"]["AccountMappingDto"] | null;
+    };
+    AccountMappingProposalRequest: {
+      /**
+       * @description Why, 1-1000 characters (required).
+       * @example Codes agreed with the accountant
+       */
+      comment: string;
+      value: components["schemas"]["AccountMappingDto"];
+    };
+    AccountMappingSettingsDto: {
+      effective?: components["schemas"]["AccountMappingProposalDto"] | null;
+      /** @description The draft or submitted proposal, if any (at most one at a time). */
+      pending: components["schemas"]["AccountMappingProposalDto"][];
+    };
     /** @description One line of an adjustment. */
     AdjustmentLineRequest: {
       /**
@@ -4634,6 +4867,18 @@ export interface components {
       /** @example Cosmos Ltd */
       name: string;
     };
+    MappedAccountDto: {
+      /**
+       * @description A Medina account code from `GET /finance/accounts`.
+       * @example 1100
+       */
+      account_code: string;
+      /**
+       * @description The accounting package's code for it.
+       * @example 1100
+       */
+      package_code: string;
+    };
     /**
      * @description A review step on a mapping.
      * @enum {string}
@@ -5820,6 +6065,58 @@ export interface components {
       prescription_products: number;
       stock?: components["schemas"]["StockOverviewDto"] | null;
       stock_branch_ids: string[];
+    };
+    /** @description What every proposal carries, whatever its key. */
+    ProposalFieldsDto: {
+      /** @description Why the change was proposed. */
+      comment: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      created_by_name: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      /**
+       * Format: uuid
+       * @description Who approved, rejected or withdrew it.
+       */
+      decided_by?: string | null;
+      decided_by_name?: string | null;
+      decision_comment?: string | null;
+      /**
+       * Format: date-time
+       * @description Approved: in force from this moment until a later approval.
+       */
+      effective_from?: string | null;
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: int32
+       * @description Per organization and key, from 1.
+       */
+      number: number;
+      /**
+       * Format: uuid
+       * @description The version in force when this one was approved.
+       */
+      replaces_id?: string | null;
+      status: components["schemas"]["ProposalStatusDto"];
+      /** Format: date-time */
+      submitted_at?: string | null;
+      /** Format: uuid */
+      submitted_by?: string | null;
+      submitted_by_name?: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      /** Format: uuid */
+      updated_by: string;
+      updated_by_name: string;
+      /**
+       * Format: int32
+       * @description Send back as `expected_version` when editing a draft.
+       */
+      version: number;
     };
     /** @enum {string} */
     ProposalStatusDto: "draft" | "submitted" | "approved" | "rejected" | "withdrawn";
@@ -7366,6 +7663,86 @@ export interface components {
       | "quality_release";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
+    TaxCodeDto: {
+      /**
+       * @description The tax account it posts to (VAT output; VAT withheld by customers). Required except
+       *     for an exempt code.
+       * @example 2200
+       */
+      account_code?: string | null;
+      /** @example S16 */
+      code: string;
+      /**
+       * @description VAT input on purchases; standard-rated codes only.
+       * @example 1300
+       */
+      input_account_code?: string | null;
+      /**
+       * @description `vat_standard`, `vat_zero`, `vat_exempt` or `withholding_vat`.
+       * @example vat_standard
+       */
+      kind: string;
+      /** @example VAT standard */
+      name: string;
+      /**
+       * @description Oldest first, each later than the one before; none for an exempt code. Standard and
+       *     withholding rates are above 0; a zero-rated code's rate is 0.
+       */
+      rates: components["schemas"]["TaxRateDto"][];
+    };
+    TaxProposalDto: components["schemas"]["ProposalFieldsDto"] & {
+      value: components["schemas"]["TaxSettingsValueDto"];
+    };
+    TaxProposalPage: {
+      /** @description Newest first. */
+      items: components["schemas"]["TaxProposalDto"][];
+      /** Format: uuid */
+      next_before?: string | null;
+    };
+    TaxProposalPatch: {
+      comment?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      value?: components["schemas"]["TaxSettingsValueDto"] | null;
+    };
+    TaxProposalRequest: {
+      /**
+       * @description Why, 1-1000 characters (required).
+       * @example Sample rates, to be confirmed by the accountant (BD-05)
+       */
+      comment: string;
+      value: components["schemas"]["TaxSettingsValueDto"];
+    };
+    TaxRateDto: {
+      /**
+       * @description Percent, 0-100, at most 2 places.
+       * @example 16
+       */
+      rate: string;
+      /**
+       * @description Documents dated from this day use this rate.
+       * @example 2021-01-01
+       */
+      valid_from: string;
+    };
+    TaxSettingsDto: {
+      effective?: components["schemas"]["TaxProposalDto"] | null;
+      /** @description The draft or submitted proposal, if any (at most one at a time). */
+      pending: components["schemas"]["TaxProposalDto"][];
+    };
+    TaxSettingsValueDto: {
+      /** @description 1-500 codes, unique. */
+      codes: components["schemas"]["TaxCodeDto"][];
+      /**
+       * @description A letter, 9 digits and a letter.
+       * @example P051234567X
+       */
+      kra_pin?: string | null;
+      registered_name?: string | null;
+    };
     TransferDto: {
       /** @description For a dispatcher of an approved transfer: stock to pick from. */
       available_stock: components["schemas"]["TransferStockDto"][];
@@ -12663,6 +13040,556 @@ export interface operations {
         };
       };
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_account_mapping: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountMappingSettingsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_account_mapping_history: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_before` from the previous page. */
+        before?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountMappingProposalPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  propose_account_mapping: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccountMappingProposalRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountMappingProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description PROPOSAL_PENDING or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each row field (`value.accounts[0].package_code`), or a missing comment */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_account_mapping_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountMappingProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_account_mapping_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccountMappingProposalPatch"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountMappingProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_account_mapping_proposal: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        proposal_id: string;
+        step: components["schemas"]["ProposalStepPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProposalStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountMappingProposalDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_tax_settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaxSettingsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_tax_settings_history: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_before` from the previous page. */
+        before?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaxProposalPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  propose_tax_settings: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TaxProposalRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaxProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description PROPOSAL_PENDING or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each field (`value.codes[0].rates[1].valid_from`), or a missing comment */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_tax_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaxProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_tax_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TaxProposalPatch"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaxProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_tax_proposal: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        proposal_id: string;
+        step: components["schemas"]["ProposalStepPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProposalStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaxProposalDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
         headers: {
           [name: string]: unknown;
         };

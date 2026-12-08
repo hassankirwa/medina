@@ -9,3 +9,9 @@ export const JournalsPage = lazy(() =>
   import("./JournalsPage").then((m) => ({ default: m.JournalsPage })),
 );
 export const EntryPage = lazy(() => import("./EntryPage").then((m) => ({ default: m.EntryPage })));
+export const AccountMappingPage = lazy(() =>
+  import("./settings/AccountMappingPage").then((m) => ({ default: m.AccountMappingPage })),
+);
+export const TaxSettingsPage = lazy(() =>
+  import("./settings/TaxSettingsPage").then((m) => ({ default: m.TaxSettingsPage })),
+);

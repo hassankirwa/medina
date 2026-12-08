@@ -6,9 +6,9 @@ use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
 use crate::routes::{
-    audit, branches, catalogue, credit, customer_imports, customers, finance, goods_receipts,
-    health, imports, me, price_agreements, prices, pricing, products, purchase_orders, search,
-    stock, suppliers, tasks, transfers, users,
+    audit, branches, catalogue, credit, customer_imports, customers, finance, finance_settings,
+    goods_receipts, health, imports, me, price_agreements, prices, pricing, products,
+    purchase_orders, search, stock, suppliers, tasks, transfers, users,
 };
 
 struct BearerAuth;
@@ -79,6 +79,12 @@ impl Modify for BearerAuth {
         tasks::list,
         finance::list_entries, finance::get_entry, finance::reverse_entry,
         finance::list_accounts, finance::list_journals,
+        finance_settings::get_accounts, finance_settings::accounts_history,
+        finance_settings::propose_accounts, finance_settings::get_accounts_proposal,
+        finance_settings::update_accounts_proposal, finance_settings::step_accounts,
+        finance_settings::get_tax, finance_settings::tax_history, finance_settings::propose_tax,
+        finance_settings::get_tax_proposal, finance_settings::update_tax_proposal,
+        finance_settings::step_tax,
     ),
     components(schemas(
         ErrorBody, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,

@@ -1,0 +1,313 @@
+//! Finance's governed settings shapes (plan `finance` phase 3; ADR 0007): the account mapping
+//! (A3) and tax codes (A4). Rates are percent strings such as "16"; dates are `YYYY-MM-DD`.
+
+use medina_application::ports::names::Names;
+use medina_application::ports::settings::SettingProposal;
+use medina_domain::finance::settings::{
+    AccountMapping, AccountMappingInput, MappedAccountInput, TaxCodeInput, TaxRateInput,
+    TaxSettings, TaxSettingsInput,
+};
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::dto::pricing::ProposalStatusDto;
+
+/// What every proposal carries, whatever its key.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ProposalFieldsDto {
+    pub id: Uuid,
+    /// Per organization and key, from 1.
+    pub number: i32,
+    pub status: ProposalStatusDto,
+    /// Why the change was proposed.
+    pub comment: String,
+    pub created_by: Uuid,
+    pub created_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    pub updated_by: Uuid,
+    pub updated_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+    pub submitted_by: Option<Uuid>,
+    pub submitted_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub submitted_at: Option<OffsetDateTime>,
+    /// Who approved, rejected or withdrew it.
+    pub decided_by: Option<Uuid>,
+    pub decided_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub decided_at: Option<OffsetDateTime>,
+    pub decision_comment: Option<String>,
+    /// Approved: in force from this moment until a later approval.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub effective_from: Option<OffsetDateTime>,
+    /// The version in force when this one was approved.
+    pub replaces_id: Option<Uuid>,
+    /// Send back as `expected_version` when editing a draft.
+    pub version: i32,
+}
+
+impl ProposalFieldsDto {
+    pub fn named(p: SettingProposal, names: &Names) -> Self {
+        Self {
+            id: p.id.as_uuid(),
+            number: p.number,
+            status: p.status.into(),
+            comment: p.comment,
+            created_by: p.created_by.as_uuid(),
+            created_by_name: names.user(p.created_by),
+            created_at: p.created_at,
+            updated_by: p.updated_by.as_uuid(),
+            updated_by_name: names.user(p.updated_by),
+            updated_at: p.updated_at,
+            submitted_by: p.submitted_by.map(|u| u.as_uuid()),
+            submitted_by_name: names.user_opt(p.submitted_by),
+            submitted_at: p.submitted_at,
+            decided_by: p.decided_by.map(|u| u.as_uuid()),
+            decided_by_name: names.user_opt(p.decided_by),
+            decided_at: p.decided_at,
+            decision_comment: p.decision_comment,
+            effective_from: p.effective_from,
+            replaces_id: p.replaces_id.map(|r| r.as_uuid()),
+            version: p.version,
+        }
+    }
+}
+
+// ---------- A3 ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MappedAccountDto {
+    /// A Medina account code from `GET /finance/accounts`.
+    #[schema(example = "1100")]
+    pub account_code: String,
+    /// The accounting package's code for it.
+    #[schema(example = "1100")]
+    pub package_code: String,
+}
+
+/// Medina's accounts mapped to the package's codes; an account left out has no code yet.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AccountMappingDto {
+    /// 1-500 rows, one per account; sorted by account code when stored.
+    pub accounts: Vec<MappedAccountDto>,
+}
+
+impl From<&AccountMappingDto> for AccountMappingInput {
+    fn from(d: &AccountMappingDto) -> Self {
+        Self {
+            accounts: d
+                .accounts
+                .iter()
+                .map(|a| MappedAccountInput {
+                    account_code: a.account_code.clone(),
+                    package_code: a.package_code.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<AccountMapping> for AccountMappingDto {
+    fn from(m: AccountMapping) -> Self {
+        Self {
+            accounts: m
+                .accounts
+                .into_iter()
+                .map(|a| MappedAccountDto {
+                    account_code: a.account_code,
+                    package_code: a.package_code,
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AccountMappingProposalDto {
+    #[serde(flatten)]
+    pub proposal: ProposalFieldsDto,
+    pub value: AccountMappingDto,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AccountMappingSettingsDto {
+    /// The approved version in force; `null` until one is approved.
+    pub effective: Option<AccountMappingProposalDto>,
+    /// The draft or submitted proposal, if any (at most one at a time).
+    pub pending: Vec<AccountMappingProposalDto>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct AccountMappingProposalPage {
+    /// Newest first.
+    pub items: Vec<AccountMappingProposalDto>,
+    pub next_before: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AccountMappingProposalRequest {
+    pub value: AccountMappingDto,
+    /// Why, 1-1000 characters (required).
+    #[schema(example = "Codes agreed with the accountant")]
+    pub comment: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct AccountMappingProposalPatch {
+    /// The `version` you last read.
+    pub expected_version: i32,
+    pub value: Option<AccountMappingDto>,
+    pub comment: Option<String>,
+}
+
+// ---------- A4 ----------
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaxRateDto {
+    /// Percent, 0-100, at most 2 places.
+    #[schema(example = "16")]
+    pub rate: String,
+    /// Documents dated from this day use this rate.
+    #[schema(example = "2021-01-01")]
+    pub valid_from: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaxCodeDto {
+    #[schema(example = "S16")]
+    pub code: String,
+    #[schema(example = "VAT standard")]
+    pub name: String,
+    /// `vat_standard`, `vat_zero`, `vat_exempt` or `withholding_vat`.
+    #[schema(example = "vat_standard")]
+    pub kind: String,
+    /// Oldest first, each later than the one before; none for an exempt code. Standard and
+    /// withholding rates are above 0; a zero-rated code's rate is 0.
+    pub rates: Vec<TaxRateDto>,
+    /// The tax account it posts to (VAT output; VAT withheld by customers). Required except
+    /// for an exempt code.
+    #[schema(example = "2200")]
+    pub account_code: Option<String>,
+    /// VAT input on purchases; standard-rated codes only.
+    #[schema(example = "1300")]
+    pub input_account_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaxSettingsValueDto {
+    /// 1-500 codes, unique.
+    pub codes: Vec<TaxCodeDto>,
+    /// A letter, 9 digits and a letter.
+    #[schema(example = "P051234567X")]
+    pub kra_pin: Option<String>,
+    pub registered_name: Option<String>,
+}
+
+impl From<&TaxSettingsValueDto> for TaxSettingsInput {
+    fn from(d: &TaxSettingsValueDto) -> Self {
+        Self {
+            codes: d
+                .codes
+                .iter()
+                .map(|c| TaxCodeInput {
+                    code: c.code.clone(),
+                    name: c.name.clone(),
+                    kind: c.kind.clone(),
+                    rates: c
+                        .rates
+                        .iter()
+                        .map(|r| TaxRateInput {
+                            rate: r.rate.clone(),
+                            valid_from: r.valid_from.clone(),
+                        })
+                        .collect(),
+                    account_code: c.account_code.clone(),
+                    input_account_code: c.input_account_code.clone(),
+                })
+                .collect(),
+            kra_pin: d.kra_pin.clone(),
+            registered_name: d.registered_name.clone(),
+        }
+    }
+}
+
+impl From<TaxSettings> for TaxSettingsValueDto {
+    fn from(t: TaxSettings) -> Self {
+        let i = t.to_input();
+        Self {
+            codes: i
+                .codes
+                .into_iter()
+                .map(|c| TaxCodeDto {
+                    code: c.code,
+                    name: c.name,
+                    kind: c.kind,
+                    rates: c
+                        .rates
+                        .into_iter()
+                        .map(|r| TaxRateDto {
+                            rate: r.rate,
+                            valid_from: r.valid_from,
+                        })
+                        .collect(),
+                    account_code: c.account_code,
+                    input_account_code: c.input_account_code,
+                })
+                .collect(),
+            kra_pin: i.kra_pin,
+            registered_name: i.registered_name,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TaxProposalDto {
+    #[serde(flatten)]
+    pub proposal: ProposalFieldsDto,
+    pub value: TaxSettingsValueDto,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TaxSettingsDto {
+    /// The approved version in force; `null` until one is approved, and documents that need
+    /// tax refuse until then (`TAX_SETTINGS_NOT_APPROVED`).
+    pub effective: Option<TaxProposalDto>,
+    /// The draft or submitted proposal, if any (at most one at a time).
+    pub pending: Vec<TaxProposalDto>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TaxProposalPage {
+    /// Newest first.
+    pub items: Vec<TaxProposalDto>,
+    pub next_before: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaxProposalRequest {
+    pub value: TaxSettingsValueDto,
+    /// Why, 1-1000 characters (required).
+    #[schema(example = "Sample rates, to be confirmed by the accountant (BD-05)")]
+    pub comment: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct TaxProposalPatch {
+    /// The `version` you last read.
+    pub expected_version: i32,
+    pub value: Option<TaxSettingsValueDto>,
+    pub comment: Option<String>,
+}

@@ -24,6 +24,22 @@ export function financeAccess(me: Me): FinanceAccess {
   return { read: manage || p.has("finance.read"), manage };
 }
 
+export interface FinanceSettingsAccess {
+  /** The account mapping and tax codes: finance, the director, the auditor. */
+  read: boolean;
+  /** Draft, edit, submit and withdraw a proposal: finance. */
+  manage: boolean;
+  /** Approve or reject someone else's proposal: the director. */
+  approve: boolean;
+}
+
+export function financeSettingsAccess(me: Me): FinanceSettingsAccess {
+  const p = effectivePermissions(me);
+  const manage = p.has("finance.manage");
+  const approve = p.has("finance.approve");
+  return { read: manage || approve || p.has("finance.read"), manage, approve };
+}
+
 export const ENTRY_STATUSES: EntryStatus[] = ["posted", "reversed"];
 
 export function isEntryStatus(v: unknown): v is EntryStatus {
@@ -113,4 +129,10 @@ export const FINANCE_ERROR: Record<string, string> = {
   PERIOD_CLOSED: "That month is closed. Choose a date in an open month.",
   ENTRY_RULES: "A reversal can't be reversed. Post a new entry instead.",
   FORBIDDEN: "Your roles don't allow this.",
+  PROPOSAL_PENDING: "A proposal is already under way. Decide or withdraw it first.",
+  SELF_APPROVAL:
+    "You drafted, edited or submitted this. Someone else with finance approval must decide it.",
+  VERSION_CONFLICT: "This changed since you opened it. Reload to see the latest.",
+  TAX_SETTINGS_NOT_APPROVED:
+    "No tax codes are approved yet. Finance proposes them and the director approves them.",
 };

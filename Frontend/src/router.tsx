@@ -1002,6 +1002,39 @@ const journalEntry = createRoute({
   },
 });
 
+// Finance settings (plan `finance` phase 3, designs A3, A4).
+const financeSettings = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/settings",
+  beforeLoad: () => {
+    throw redirect({ to: "/finance/settings/accounts" });
+  },
+});
+
+const financeAccountMapping = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/settings/accounts",
+  component: function FinanceAccountMappingRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.AccountMappingPage />
+      </Loading>
+    );
+  },
+});
+
+const financeTax = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/settings/tax",
+  component: function FinanceTaxRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.TaxSettingsPage />
+      </Loading>
+    );
+  },
+});
+
 const tasks = createRoute({
   getParentRoute: () => app,
   path: "/tasks",
@@ -1085,6 +1118,9 @@ const routeTree = root.addChildren([
     financeOverview,
     journals,
     journalEntry,
+    financeSettings,
+    financeAccountMapping,
+    financeTax,
     tasks,
   ]),
 ]);

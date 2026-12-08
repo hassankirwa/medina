@@ -30,9 +30,9 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, credit, customer_imports, customers, finance, goods_receipts,
-        imports, me, price_agreements, prices, pricing, products, purchase_orders, search, stock,
-        suppliers, tasks, transfers, users,
+        audit, branches, catalogue, credit, customer_imports, customers, finance, finance_settings,
+        goods_receipts, imports, me, price_agreements, prices, pricing, products, purchase_orders,
+        search, stock, suppliers, tasks, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -125,6 +125,44 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/settings/pricing/proposals/{proposal_id}/{step}",
             post(pricing::step),
+        )
+        .route(
+            "/settings/finance-accounts",
+            get(finance_settings::get_accounts),
+        )
+        .route(
+            "/settings/finance-accounts/history",
+            get(finance_settings::accounts_history),
+        )
+        .route(
+            "/settings/finance-accounts/proposals",
+            post(finance_settings::propose_accounts),
+        )
+        .route(
+            "/settings/finance-accounts/proposals/{proposal_id}",
+            get(finance_settings::get_accounts_proposal)
+                .patch(finance_settings::update_accounts_proposal),
+        )
+        .route(
+            "/settings/finance-accounts/proposals/{proposal_id}/{step}",
+            post(finance_settings::step_accounts),
+        )
+        .route("/settings/finance-tax", get(finance_settings::get_tax))
+        .route(
+            "/settings/finance-tax/history",
+            get(finance_settings::tax_history),
+        )
+        .route(
+            "/settings/finance-tax/proposals",
+            post(finance_settings::propose_tax),
+        )
+        .route(
+            "/settings/finance-tax/proposals/{proposal_id}",
+            get(finance_settings::get_tax_proposal).patch(finance_settings::update_tax_proposal),
+        )
+        .route(
+            "/settings/finance-tax/proposals/{proposal_id}/{step}",
+            post(finance_settings::step_tax),
         )
         .route("/skus/{sku_id}/movements", get(products::movements))
         .route(

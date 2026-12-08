@@ -16,11 +16,13 @@ type Journal = Schemas["FinanceJournalDto"];
 const ORG_PREFIX = "00000000-0000-4000-8000-0000000f";
 const uid = (n: number) => `${ORG_PREFIX}${n.toString(16).padStart(4, "0")}`;
 
-const ACCOUNTS: Account[] = [
+export const ACCOUNTS: Account[] = [
   ["1010", "M-Pesa", "mpesa"],
   ["1020", "Bank: KCB", "bank"],
   ["1030-MSA", "Cash: Mombasa", "cash"],
   ["1100", "Receivables control", "receivable"],
+  ["1150", "VAT withheld by customers", "tax"],
+  ["1300", "VAT input", "tax"],
   ["2100", "Payables control", "payable"],
   ["2200", "VAT output", "tax"],
   ["4000", "Sales, standard-rated", "revenue"],

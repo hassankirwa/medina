@@ -20,7 +20,7 @@ use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
 
 /// `YYYY-MM-DD`, a real day.
-fn iso_date(ctx: &RequestContext, field: &str, raw: &str) -> Result<Date, ApiError> {
+pub(crate) fn iso_date(ctx: &RequestContext, field: &str, raw: &str) -> Result<Date, ApiError> {
     let bad = || ApiError::validation(ctx, field, "must be a date, YYYY-MM-DD");
     let mut parts = raw.split('-');
     let (Some(y), Some(m), Some(d), None) =

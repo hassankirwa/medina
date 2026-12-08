@@ -15,3 +15,12 @@ export const AccountMappingPage = lazy(() =>
 export const TaxSettingsPage = lazy(() =>
   import("./settings/TaxSettingsPage").then((m) => ({ default: m.TaxSettingsPage })),
 );
+export const BillsPage = lazy(() =>
+  import("./payables/BillsPage").then((m) => ({ default: m.BillsPage })),
+);
+export const NewBillPage = lazy(() =>
+  import("./payables/NewBillPage").then((m) => ({ default: m.NewBillPage })),
+);
+export const BillPage = lazy(() =>
+  import("./payables/BillPage").then((m) => ({ default: m.BillPage })),
+);

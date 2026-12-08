@@ -78,6 +78,48 @@ export function resetFinanceSettings(): void {
     effective_from: "2026-12-02T11:30:00Z",
     replaces_id: null,
   });
+  // Sample tax codes, approved so a supplier bill can be entered in the demo (plan `finance`
+  // phase 4.2). Every rate is made up until the accountant confirms them.
+  state.proposals.tax.push({
+    id: nextId(),
+    number: 1,
+    status: "approved",
+    value: {
+      codes: [
+        {
+          code: "S16",
+          name: "VAT standard",
+          kind: "vat_standard",
+          rates: [{ rate: "16", valid_from: "2021-01-01" }],
+          account_code: "2200",
+          input_account_code: "1300",
+        },
+        {
+          code: "Z0",
+          name: "Zero-rated",
+          kind: "vat_zero",
+          rates: [{ rate: "0", valid_from: "2021-01-01" }],
+          account_code: "2200",
+        },
+        { code: "EX", name: "Exempt", kind: "vat_exempt", rates: [] },
+      ],
+      kra_pin: null,
+      registered_name: null,
+    },
+    comment: "Sample rates, to be confirmed by the accountant",
+    version: 3,
+    created_by: finance,
+    created_at: "2026-12-02T08:10:00Z",
+    updated_by: finance,
+    updated_at: "2026-12-02T08:10:00Z",
+    submitted_by: finance,
+    submitted_at: "2026-12-02T08:15:00Z",
+    decided_by: director,
+    decided_at: "2026-12-02T11:35:00Z",
+    decision_comment: null,
+    effective_from: "2026-12-02T11:35:00Z",
+    replaces_id: null,
+  });
 }
 
 function nextId(): string {
@@ -131,6 +173,11 @@ function dto(p: Proposal) {
     submitted_by_name: nameOf(p.submitted_by),
     decided_by_name: nameOf(p.decided_by),
   };
+}
+
+/** The tax codes in force, for the supplier bills mock; null until some are approved. */
+export function effectiveTax(): Tax | null {
+  return (effective("tax")?.value as Tax | undefined) ?? null;
 }
 
 const effective = (kind: Kind) =>

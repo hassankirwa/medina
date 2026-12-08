@@ -11,6 +11,7 @@ import {
   resetCustomers,
 } from "./customers";
 import { financeHandlers, resetFinance } from "./finance";
+import { financeBillsHandlers, resetFinanceBills } from "./financeBills";
 import { financeSettingsHandlers, resetFinanceSettings } from "./financeSettings";
 import { importHandlers, resetImports } from "./imports";
 import { personas } from "./personas";
@@ -34,6 +35,8 @@ export function resetMockState(): void {
   resetProductsModule();
   resetStockLedger();
   resetTransfers();
+  // Last: the bills seed reads the suppliers and posts entries into the finance mock.
+  resetFinanceBills();
 }
 
 function err(status: number, code: string, message: string) {
@@ -100,4 +103,5 @@ export const handlers = [
   ...taskHandlers,
   ...financeHandlers,
   ...financeSettingsHandlers,
+  ...financeBillsHandlers,
 ];

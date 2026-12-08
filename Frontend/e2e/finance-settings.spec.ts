@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, signInAs } from "./helpers";
 
 // Finance → Settings (designs A3, A4; plan `finance` phase 3), in mock mode. Seeded: an approved
-// sample account mapping (version 1, approved by Grace Wanjiku); no tax codes approved. Every
+// sample account mapping and sample tax codes (S16, Z0, EX), both approved by Grace Wanjiku. Every
 // sign-in reloads the mock data, so each persona's side is its own test; the four-eyes refusal
 // itself is proven against the API (Backend `finance_settings.rs`).
 
@@ -23,9 +23,7 @@ test("finance proposes tax codes and submits them for the director", async ({ pa
     .getByRole("link", { name: "Tax codes" })
     .click();
   await expect(page.getByRole("heading", { level: 1, name: "Tax codes" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "In force" })).toContainText(
-    "No tax settings approved yet",
-  );
+  await expect(page.getByRole("region", { name: "In force" })).toContainText("S16");
   await expect(page.getByRole("region", { name: "KRA eTIMS" })).toContainText("Not decided");
 
   const form = page.getByRole("region", { name: "Propose a change" });

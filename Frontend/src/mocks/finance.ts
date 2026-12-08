@@ -27,6 +27,7 @@ export const ACCOUNTS: Account[] = [
   ["2200", "VAT output", "tax"],
   ["4000", "Sales, standard-rated", "revenue"],
   ["5000", "Purchases (goods received)", "expense"],
+  ["5100", "Purchase price variance", "expense"],
 ].map(([code, name, kind], i) => ({
   id: uid(0x100 + i),
   code: code!,
@@ -60,6 +61,16 @@ const CUSTOMERS = {
   lakeview: { id: uid(0x302), name: "Lakeview Chemists" },
 };
 const SUPPLIER = { id: uid(0x401), name: "Cosmos Pharma (synthetic)" };
+
+/** JE-2026-00001, the seeded supplier bill's entry: the bills mock shows the bill behind it. */
+export const SEEDED_BILL_ENTRY = {
+  id: uid(1),
+  code: "JE-2026-00001",
+  supplier: { ...SUPPLIER, code: "SUP-COSMOS" },
+  date: "2026-12-01",
+  due: "2026-12-31",
+  receipt: 41,
+};
 
 let entries: Entry[] = [];
 let lineSeq = 0;
@@ -268,6 +279,55 @@ export function resetFinance(): void {
   mirror(cheque, 6, "2026-12-09", "Bounced cheque, returned unpaid by KCB. Customer put on hold.");
 }
 resetFinance();
+
+/** A line of an entry another mock posts (a supplier bill): amounts are `0.00` strings. */
+export interface PostedLine {
+  account_code: string;
+  side: "debit" | "credit";
+  amount: string;
+  tax_code?: string | null;
+  supplier?: { id: string; name: string };
+  due?: string;
+  text?: string;
+}
+
+/** Posts an entry for another mock, as the API's posting service does; returns its id and code. */
+export function postMockEntry(p: {
+  date: string;
+  journal: string;
+  branch: { id: string; name: string };
+  source: string;
+  sourceId: string;
+  by: Me;
+  lines: PostedLine[];
+}): { id: string; code: string } {
+  const n = entries.length + 1;
+  const e = entry(
+    n,
+    p.date,
+    p.journal,
+    p.branch,
+    p.source,
+    p.lines.map((l) => ({
+      ...line(l.account_code, l.side, l.amount, {
+        partner: l.supplier,
+        supplier: !!l.supplier,
+        due: l.due,
+        text: l.text,
+      }),
+      tax_code: l.tax_code ?? null,
+    })),
+  );
+  e.source = { kind: p.source, id: p.sourceId };
+  e.posted_by = p.by.user_id;
+  e.posted_by_name = p.by.display_name;
+  e.posted_at = new Date().toISOString();
+  e.total = money(
+    e.lines.filter((l) => l.side === "debit").reduce((t, l) => t + cents(l.amount), 0n),
+  );
+  entries.push(e);
+  return { id: e.id, code: e.code };
+}
 
 function who(request: Request): Me | null {
   const id = request.headers.get("Authorization")?.replace(/^Bearer mock:/, "");

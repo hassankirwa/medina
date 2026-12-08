@@ -3685,6 +3685,484 @@
         ]
       }
     },
+    "/api/v1/finance/bills": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Supplier bills, newest first, filtered by supplier, status, due date or open exceptions,\nor searched by invoice number, BILL number or supplier. Requires `finance.read`.",
+        "operationId": "list_supplier_bills",
+        "parameters": [
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/BillStatusDto"
+            }
+          },
+          {
+            "name": "due_by",
+            "in": "query",
+            "description": "Posted bills with something owed, due on or before this day (`YYYY-MM-DD`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "exceptions",
+            "in": "query",
+            "description": "Only bills with a line undecided, held or disputed.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of the supplier's invoice number, the BILL number or the supplier's name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `due_by`, `q` or `limit`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Enters a draft bill from posted receipts of one supplier at one site: each line not yet\nbilled is prefilled with what was received at the received price, under `tax_code`. The\ndue date defaults to the supplier's terms. Requires `finance.manage`, approved tax codes and\nan `Idempotency-Key`.",
+        "operationId": "create_supplier_bill",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such supplier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DUPLICATE_SUPPLIER_INVOICE, BILLED_ALREADY, TAX_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `receipt_ids` (not posted, not this supplier's, nothing left to bill, more than one site), `tax_code`, `supplier_invoice`, dates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/bills/unbilled-receipts": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The supplier's posted receipts with lines not yet billed, oldest first, each line with what\nwas ordered and received and at what price. Requires `finance.manage`.",
+        "operationId": "list_unbilled_receipts",
+        "parameters": [
+          {
+            "name": "supplier_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UnbilledReceiptDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/bills/{bill_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One bill with its lines, the match of each, and while it has not posted the entry it\nwould post. Requires `finance.read`.",
+        "operationId": "get_supplier_bill",
+        "parameters": [
+          {
+            "name": "bill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Edits a draft: the header, and lines' billed quantity, price, tax code and decision. A\ndecision on a line that no longer differs is cleared; hold and dispute need a note.\nRequires `finance.manage`.",
+        "operationId": "update_supplier_bill",
+        "parameters": [
+          {
+            "name": "bill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (not a draft), DUPLICATE_SUPPLIER_INVOICE or TAX_SETTINGS_NOT_APPROVED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `lines[i].…`, `supplier_invoice`, dates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/bills/{bill_id}/{step}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Moves a bill on:\n- `submit` a draft with accepted differences for approval (`finance.manage`);\n- `approve` it, or `reject` it back to draft with a `comment` (`finance.approve`, never by\n  whoever drafted, last edited or submitted it);\n- `post` a draft with nothing to approve, or an approved bill (`finance.manage`, not its\n  approver): the Purchases entry is posted on the bill date and the bill is numbered;\n- `cancel` any bill that has not posted, with a `comment` as the reason (`finance.manage`);\n  its receipt lines can then be billed again.",
+        "description": "Requires an `Idempotency-Key`.",
+        "operationId": "step_supplier_bill",
+        "parameters": [
+          {
+            "name": "bill_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BillStepDto"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE, BILL_EXCEPTIONS (a line undecided), BILL_ON_HOLD (held or disputed), BILL_NEEDS_APPROVAL, NO_APPROVAL_NEEDED, BILL_LINE_UNPRICED, BILL_ACCOUNTS, TAX_SETTINGS_NOT_APPROVED, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `comment`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/entries": {
       "get": {
         "tags": [
@@ -13196,6 +13674,606 @@
           }
         }
       },
+      "BillDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "supplier_id",
+          "supplier_code",
+          "supplier_name",
+          "branch_id",
+          "branch_name",
+          "supplier_invoice",
+          "bill_date",
+          "due_date",
+          "status",
+          "match_status",
+          "exception_count",
+          "goods_total",
+          "tax_total",
+          "total",
+          "needs_approval",
+          "created_by",
+          "created_by_name",
+          "created_at",
+          "updated_by",
+          "updated_by_name",
+          "updated_at",
+          "version",
+          "lines"
+        ],
+        "properties": {
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "approved_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "approved_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "balance_due": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Still owed on a posted bill."
+          },
+          "bill_date": {
+            "type": "string",
+            "example": "2026-12-08"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "cancel_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cancelled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelled_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "BILL-2026-00054 once posted; null before."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "decision_comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The approver's comment, or why it was sent back."
+          },
+          "due_date": {
+            "type": "string",
+            "example": "2026-12-08"
+          },
+          "entry_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "exception_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lines that differ from their receipt."
+          },
+          "goods_total": {
+            "type": "string",
+            "description": "Before VAT.",
+            "example": "2625.00"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillLineDto"
+            }
+          },
+          "match_status": {
+            "$ref": "#/components/schemas/BillMatchDto"
+          },
+          "needs_approval": {
+            "type": "boolean",
+            "description": "Whether an accepted difference needs a second person before posting."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "posted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "posted_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "preview": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PreviewLineDto"
+            },
+            "description": "The entry it would post today, while it has not posted; null when tax codes are not\napproved or there is nothing to post."
+          },
+          "status": {
+            "$ref": "#/components/schemas/BillStatusDto"
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "submitted_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "submitted_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplier_code": {
+            "type": "string"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier_invoice": {
+            "type": "string",
+            "example": "GSK-INV-77812"
+          },
+          "supplier_name": {
+            "type": "string"
+          },
+          "tax_total": {
+            "type": "string",
+            "example": "420.00"
+          },
+          "total": {
+            "type": "string",
+            "example": "3045.00"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "updated_by_name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send back as `expected_version`."
+          }
+        }
+      },
+      "BillLineDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BillReceiptLineDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "line_no",
+              "goods_receipt_id",
+              "receipt_number",
+              "purchase_order_id",
+              "order_number",
+              "quantity",
+              "unit_price",
+              "tax_code",
+              "quantity_differs",
+              "price_differs",
+              "amount"
+            ],
+            "properties": {
+              "amount": {
+                "type": "string",
+                "description": "What this line pays before VAT, after its decision, in whole cents.",
+                "example": "2625.00"
+              },
+              "decision": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/LineDecisionDto"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "decision_note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "goods_receipt_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "line_no": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "order_number": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "price_differs": {
+                "type": "boolean"
+              },
+              "purchase_order_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "quantity": {
+                "type": "integer",
+                "format": "int64",
+                "description": "As billed."
+              },
+              "quantity_differs": {
+                "type": "boolean"
+              },
+              "receipt_number": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "tax_code": {
+                "type": "string",
+                "example": "S16"
+              },
+              "unit_price": {
+                "type": "string",
+                "description": "As billed, VAT-exclusive per unit, up to 4 places.",
+                "example": "262.50"
+              }
+            }
+          }
+        ],
+        "description": "One bill line: the receipt line it bills, the supplier's figures and the match."
+      },
+      "BillLineEdit": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "quantity",
+          "unit_price",
+          "tax_code"
+        ],
+        "properties": {
+          "decision": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LineDecisionDto",
+                "description": "For a line that differs from its receipt; cleared when it no longer differs."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decision_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to hold or dispute."
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "tax_code": {
+            "type": "string"
+          },
+          "unit_price": {
+            "type": "string",
+            "description": "VAT-exclusive per unit, up to 4 places.",
+            "example": "262.50"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BillMatchDto": {
+        "type": "string",
+        "description": "How the lines match, worst first.",
+        "enum": [
+          "disputed",
+          "held",
+          "undecided",
+          "resolved",
+          "matched"
+        ]
+      },
+      "BillPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillSummaryDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "BillReceiptLineDto": {
+        "type": "object",
+        "description": "A posted receipt line not yet billed.",
+        "required": [
+          "receipt_line_no",
+          "order_line_no",
+          "sku_id",
+          "sku_name",
+          "unit_code",
+          "ordered_quantity",
+          "received_quantity",
+          "bonus_quantity"
+        ],
+        "properties": {
+          "bonus_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Free goods: shown at zero, never billed."
+          },
+          "order_line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "order_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "250.00"
+          },
+          "ordered_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "receipt_line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "receipt_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The price the goods were received at (the receipt's, else the order's)."
+          },
+          "received_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_name": {
+            "type": "string"
+          },
+          "unit_code": {
+            "type": "string",
+            "example": "box"
+          }
+        }
+      },
+      "BillStatusDto": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "awaiting_approval",
+          "approved",
+          "posted",
+          "cancelled"
+        ]
+      },
+      "BillStepDto": {
+        "type": "string",
+        "description": "A step on a bill.",
+        "enum": [
+          "submit",
+          "approve",
+          "reject",
+          "post",
+          "cancel"
+        ]
+      },
+      "BillStepRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Approving: optional. Sending back (`reject`) or cancelling: required, the reason."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          }
+        },
+        "additionalProperties": false
+      },
+      "BillSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "supplier_id",
+          "supplier_name",
+          "supplier_invoice",
+          "branch_name",
+          "receipt_numbers",
+          "order_numbers",
+          "bill_date",
+          "due_date",
+          "total",
+          "status",
+          "match_status",
+          "exception_count"
+        ],
+        "properties": {
+          "balance_due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bill_date": {
+            "type": "string",
+            "example": "2026-12-08"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_date": {
+            "type": "string",
+            "example": "2026-12-08"
+          },
+          "exception_count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "match_status": {
+            "$ref": "#/components/schemas/BillMatchDto"
+          },
+          "order_numbers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "receipt_numbers": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/BillStatusDto"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier_invoice": {
+            "type": "string"
+          },
+          "supplier_name": {
+            "type": "string"
+          },
+          "total": {
+            "type": "string"
+          }
+        }
+      },
       "BranchAccessDto": {
         "type": "object",
         "required": [
@@ -13947,6 +15025,57 @@
             "format": "uuid"
           }
         }
+      },
+      "CreateBillRequest": {
+        "type": "object",
+        "required": [
+          "supplier_id",
+          "receipt_ids",
+          "tax_code",
+          "supplier_invoice",
+          "bill_date"
+        ],
+        "properties": {
+          "bill_date": {
+            "type": "string",
+            "example": "2026-12-08"
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Left out: the bill date plus the supplier's payment terms."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "receipt_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "1-50 posted receipts of the supplier, all at one site; every line not yet billed is\nprefilled with what was received at the received price."
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier_invoice": {
+            "type": "string",
+            "example": "GSK-INV-77812"
+          },
+          "tax_code": {
+            "type": "string",
+            "description": "The tax code every line starts with (an approved VAT code).",
+            "example": "S16"
+          }
+        },
+        "additionalProperties": false
       },
       "CreateBranchRequest": {
         "type": "object",
@@ -17703,6 +18832,15 @@
           "withdrawn"
         ]
       },
+      "LineDecisionDto": {
+        "type": "string",
+        "enum": [
+          "accept",
+          "pay_received",
+          "hold",
+          "dispute"
+        ]
+      },
       "LineMatchDto": {
         "type": "object",
         "description": "A match seen from one line.",
@@ -18702,6 +19840,38 @@
           },
           "source_type": {
             "type": "string"
+          }
+        }
+      },
+      "PreviewLineDto": {
+        "type": "object",
+        "description": "One line of the entry the bill would post (the Accounting panel).",
+        "required": [
+          "account_code",
+          "account_name",
+          "side",
+          "amount"
+        ],
+        "properties": {
+          "account_code": {
+            "type": "string",
+            "example": "5000"
+          },
+          "account_name": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string",
+            "example": "2500.00"
+          },
+          "side": {
+            "$ref": "#/components/schemas/SideDto"
+          },
+          "tax_code": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -25820,6 +26990,60 @@
           }
         }
       },
+      "UnbilledReceiptDto": {
+        "type": "object",
+        "description": "A posted receipt of the supplier with lines left to bill.",
+        "required": [
+          "goods_receipt_id",
+          "receipt_number",
+          "received_on",
+          "supplier_document",
+          "branch_id",
+          "branch_name",
+          "purchase_order_id",
+          "order_number",
+          "lines"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "goods_receipt_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillReceiptLineDto"
+            }
+          },
+          "order_number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "purchase_order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "received_on": {
+            "type": "string",
+            "example": "2026-12-08"
+          },
+          "supplier_document": {
+            "type": "string",
+            "description": "The supplier's delivery note or invoice number on the receipt."
+          }
+        }
+      },
       "UnmappedFormDto": {
         "type": "object",
         "required": [
@@ -25836,6 +27060,51 @@
             "description": "As first seen in the file."
           }
         }
+      },
+      "UpdateBillRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "bill_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillLineEdit"
+            },
+            "description": "Lines to change; others keep their figures."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplier_invoice": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "UpdateBranchRequest": {
         "type": "object",

@@ -17,6 +17,7 @@ pub mod products;
 pub mod purchase_orders;
 pub mod search;
 pub mod stock;
+pub mod supplier_bills;
 pub mod suppliers;
 pub mod tasks;
 pub mod transfers;

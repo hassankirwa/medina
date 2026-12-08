@@ -8,7 +8,7 @@ use crate::errors::ErrorBody;
 use crate::routes::{
     audit, branches, catalogue, credit, customer_imports, customers, finance, finance_settings,
     goods_receipts, health, imports, me, price_agreements, prices, pricing, products,
-    purchase_orders, search, stock, suppliers, tasks, transfers, users,
+    purchase_orders, search, stock, supplier_bills, suppliers, tasks, transfers, users,
 };
 
 struct BearerAuth;
@@ -85,9 +85,12 @@ impl Modify for BearerAuth {
         finance_settings::get_tax, finance_settings::tax_history, finance_settings::propose_tax,
         finance_settings::get_tax_proposal, finance_settings::update_tax_proposal,
         finance_settings::step_tax,
+        supplier_bills::list_bills, supplier_bills::unbilled_receipts,
+        supplier_bills::create_bill, supplier_bills::get_bill, supplier_bills::update_bill,
+        supplier_bills::step_bill,
     ),
     components(schemas(
-        ErrorBody, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
+        ErrorBody, crate::dto::supplier_bills::BillStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
         imports::MappingStep, crate::dto::purchase_orders::OrderStepPath,
         crate::dto::products::ExpiryWindowDto, crate::dto::products::ProductStockStatusDto,
         crate::dto::products::ScheduleDto, crate::dto::pricing::ProposalStepPath,

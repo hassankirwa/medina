@@ -835,6 +835,104 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/bills": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Supplier bills, newest first, filtered by supplier, status, due date or open exceptions,
+     *     or searched by invoice number, BILL number or supplier. Requires `finance.read`.
+     */
+    get: operations["list_supplier_bills"];
+    put?: never;
+    /**
+     * Enters a draft bill from posted receipts of one supplier at one site: each line not yet
+     *     billed is prefilled with what was received at the received price, under `tax_code`. The
+     *     due date defaults to the supplier's terms. Requires `finance.manage`, approved tax codes and
+     *     an `Idempotency-Key`.
+     */
+    post: operations["create_supplier_bill"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/bills/unbilled-receipts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The supplier's posted receipts with lines not yet billed, oldest first, each line with what
+     *     was ordered and received and at what price. Requires `finance.manage`.
+     */
+    get: operations["list_unbilled_receipts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/bills/{bill_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One bill with its lines, the match of each, and while it has not posted the entry it
+     *     would post. Requires `finance.read`.
+     */
+    get: operations["get_supplier_bill"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edits a draft: the header, and lines' billed quantity, price, tax code and decision. A
+     *     decision on a line that no longer differs is cleared; hold and dispute need a note.
+     *     Requires `finance.manage`.
+     */
+    patch: operations["update_supplier_bill"];
+    trace?: never;
+  };
+  "/api/v1/finance/bills/{bill_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Moves a bill on:
+     *     - `submit` a draft with accepted differences for approval (`finance.manage`);
+     *     - `approve` it, or `reject` it back to draft with a `comment` (`finance.approve`, never by
+     *       whoever drafted, last edited or submitted it);
+     *     - `post` a draft with nothing to approve, or an approved bill (`finance.manage`, not its
+     *       approver): the Purchases entry is posted on the bill date and the bill is numbered;
+     *     - `cancel` any bill that has not posted, with a `comment` as the reason (`finance.manage`);
+     *       its receipt lines can then be billed again.
+     * @description Requires an `Idempotency-Key`.
+     */
+    post: operations["step_supplier_bill"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/entries": {
     parameters: {
       query?: never;
@@ -3123,6 +3221,211 @@ export interface components {
       items: components["schemas"]["BatchStockDto"][];
       next_cursor?: string | null;
     };
+    BillDto: {
+      /** Format: date-time */
+      approved_at?: string | null;
+      /** Format: uuid */
+      approved_by?: string | null;
+      approved_by_name?: string | null;
+      /** @description Still owed on a posted bill. */
+      balance_due?: string | null;
+      /** @example 2026-12-08 */
+      bill_date: string;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      cancel_reason?: string | null;
+      /** Format: date-time */
+      cancelled_at?: string | null;
+      cancelled_by_name?: string | null;
+      /** @description BILL-2026-00054 once posted; null before. */
+      code?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      created_by_name: string;
+      /** @description The approver's comment, or why it was sent back. */
+      decision_comment?: string | null;
+      /** @example 2026-12-08 */
+      due_date: string;
+      entry_code?: string | null;
+      /** Format: uuid */
+      entry_id?: string | null;
+      /**
+       * Format: int32
+       * @description Lines that differ from their receipt.
+       */
+      exception_count: number;
+      /**
+       * @description Before VAT.
+       * @example 2625.00
+       */
+      goods_total: string;
+      /** Format: uuid */
+      id: string;
+      lines: components["schemas"]["BillLineDto"][];
+      match_status: components["schemas"]["BillMatchDto"];
+      /** @description Whether an accepted difference needs a second person before posting. */
+      needs_approval: boolean;
+      notes?: string | null;
+      /** Format: date-time */
+      posted_at?: string | null;
+      posted_by_name?: string | null;
+      /**
+       * @description The entry it would post today, while it has not posted; null when tax codes are not
+       *     approved or there is nothing to post.
+       */
+      preview?: components["schemas"]["PreviewLineDto"][] | null;
+      status: components["schemas"]["BillStatusDto"];
+      /** Format: date-time */
+      submitted_at?: string | null;
+      /** Format: uuid */
+      submitted_by?: string | null;
+      submitted_by_name?: string | null;
+      supplier_code: string;
+      /** Format: uuid */
+      supplier_id: string;
+      /** @example GSK-INV-77812 */
+      supplier_invoice: string;
+      supplier_name: string;
+      /** @example 420.00 */
+      tax_total: string;
+      /** @example 3045.00 */
+      total: string;
+      /** Format: date-time */
+      updated_at: string;
+      /** Format: uuid */
+      updated_by: string;
+      updated_by_name: string;
+      /**
+       * Format: int32
+       * @description Send back as `expected_version`.
+       */
+      version: number;
+    };
+    /** @description One bill line: the receipt line it bills, the supplier's figures and the match. */
+    BillLineDto: components["schemas"]["BillReceiptLineDto"] & {
+      /**
+       * @description What this line pays before VAT, after its decision, in whole cents.
+       * @example 2625.00
+       */
+      amount: string;
+      decision?: components["schemas"]["LineDecisionDto"] | null;
+      decision_note?: string | null;
+      /** Format: uuid */
+      goods_receipt_id: string;
+      /** Format: int32 */
+      line_no: number;
+      /** Format: int64 */
+      order_number: number;
+      price_differs: boolean;
+      /** Format: uuid */
+      purchase_order_id: string;
+      /**
+       * Format: int64
+       * @description As billed.
+       */
+      quantity: number;
+      quantity_differs: boolean;
+      /** Format: int64 */
+      receipt_number: number;
+      /** @example S16 */
+      tax_code: string;
+      /**
+       * @description As billed, VAT-exclusive per unit, up to 4 places.
+       * @example 262.50
+       */
+      unit_price: string;
+    };
+    BillLineEdit: {
+      decision?: components["schemas"]["LineDecisionDto"] | null;
+      /** @description Required to hold or dispute. */
+      decision_note?: string | null;
+      /** Format: int32 */
+      line_no: number;
+      /** Format: int64 */
+      quantity: number;
+      tax_code: string;
+      /**
+       * @description VAT-exclusive per unit, up to 4 places.
+       * @example 262.50
+       */
+      unit_price: string;
+    };
+    /**
+     * @description How the lines match, worst first.
+     * @enum {string}
+     */
+    BillMatchDto: "disputed" | "held" | "undecided" | "resolved" | "matched";
+    BillPage: {
+      items: components["schemas"]["BillSummaryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @description A posted receipt line not yet billed. */
+    BillReceiptLineDto: {
+      /**
+       * Format: int64
+       * @description Free goods: shown at zero, never billed.
+       */
+      bonus_quantity: number;
+      /** Format: int32 */
+      order_line_no: number;
+      /** @example 250.00 */
+      order_price?: string | null;
+      /** Format: int64 */
+      ordered_quantity: number;
+      /** Format: int32 */
+      receipt_line_no: number;
+      /** @description The price the goods were received at (the receipt's, else the order's). */
+      receipt_price?: string | null;
+      /** Format: int64 */
+      received_quantity: number;
+      /** Format: uuid */
+      sku_id: string;
+      sku_name: string;
+      /** @example box */
+      unit_code: string;
+    };
+    /** @enum {string} */
+    BillStatusDto: "draft" | "awaiting_approval" | "approved" | "posted" | "cancelled";
+    /**
+     * @description A step on a bill.
+     * @enum {string}
+     */
+    BillStepDto: "submit" | "approve" | "reject" | "post" | "cancel";
+    BillStepRequest: {
+      /** @description Approving: optional. Sending back (`reject`) or cancelling: required, the reason. */
+      comment?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+    };
+    BillSummaryDto: {
+      balance_due?: string | null;
+      /** @example 2026-12-08 */
+      bill_date: string;
+      branch_name: string;
+      code?: string | null;
+      /** @example 2026-12-08 */
+      due_date: string;
+      /** Format: int32 */
+      exception_count: number;
+      /** Format: uuid */
+      id: string;
+      match_status: components["schemas"]["BillMatchDto"];
+      order_numbers: number[];
+      receipt_numbers: number[];
+      status: components["schemas"]["BillStatusDto"];
+      /** Format: uuid */
+      supplier_id: string;
+      supplier_invoice: string;
+      supplier_name: string;
+      total: string;
+    };
     BranchAccessDto: {
       branch: components["schemas"]["BranchDto"];
       /**
@@ -3395,6 +3698,27 @@ export interface components {
       items: components["schemas"]["CostChangeDto"][];
       /** Format: uuid */
       next_before?: string | null;
+    };
+    CreateBillRequest: {
+      /** @example 2026-12-08 */
+      bill_date: string;
+      /** @description Left out: the bill date plus the supplier's payment terms. */
+      due_date?: string | null;
+      notes?: string | null;
+      /**
+       * @description 1-50 posted receipts of the supplier, all at one site; every line not yet billed is
+       *     prefilled with what was received at the received price.
+       */
+      receipt_ids: string[];
+      /** Format: uuid */
+      supplier_id: string;
+      /** @example GSK-INV-77812 */
+      supplier_invoice: string;
+      /**
+       * @description The tax code every line starts with (an approved VAT code).
+       * @example S16
+       */
+      tax_code: string;
     };
     CreateBranchRequest: {
       /**
@@ -4808,6 +5132,8 @@ export interface components {
     };
     /** @enum {string} */
     LimitRequestStatusDto: "submitted" | "approved" | "rejected" | "withdrawn";
+    /** @enum {string} */
+    LineDecisionDto: "accept" | "pay_received" | "hold" | "dispute";
     /** @description A match seen from one line. */
     LineMatchDto: {
       /** @example 9500.00 */
@@ -5208,6 +5534,16 @@ export interface components {
       /** Format: uuid */
       source_id: string;
       source_type: string;
+    };
+    /** @description One line of the entry the bill would post (the Accounting panel). */
+    PreviewLineDto: {
+      /** @example 5000 */
+      account_code: string;
+      account_name: string;
+      /** @example 2500.00 */
+      amount: string;
+      side: components["schemas"]["SideDto"];
+      tax_code?: string | null;
     };
     PriceAgreementAmendment: {
       /** @description `YYYY-MM-DD`, today or later and within the agreement's period. */
@@ -8061,11 +8397,43 @@ export interface components {
       /** Format: int32 */
       version: number;
     };
+    /** @description A posted receipt of the supplier with lines left to bill. */
+    UnbilledReceiptDto: {
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** Format: uuid */
+      goods_receipt_id: string;
+      lines: components["schemas"]["BillReceiptLineDto"][];
+      /** Format: int64 */
+      order_number: number;
+      /** Format: uuid */
+      purchase_order_id: string;
+      /** Format: int64 */
+      receipt_number: number;
+      /** @example 2026-12-08 */
+      received_on: string;
+      /** @description The supplier's delivery note or invoice number on the receipt. */
+      supplier_document: string;
+    };
     UnmappedFormDto: {
       /** Format: int64 */
       rows: number;
       /** @description As first seen in the file. */
       wording: string;
+    };
+    UpdateBillRequest: {
+      bill_date?: string | null;
+      due_date?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      /** @description Lines to change; others keep their figures. */
+      lines?: components["schemas"]["BillLineEdit"][];
+      notes?: string | null;
+      supplier_invoice?: string | null;
     };
     UpdateBranchRequest: {
       /** @description Deactivating hides the branch from workspaces; history is kept. */
@@ -10420,6 +10788,302 @@ export interface operations {
         };
       };
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_supplier_bills: {
+    parameters: {
+      query?: {
+        supplier_id?: string;
+        status?: components["schemas"]["BillStatusDto"];
+        /** @description Posted bills with something owed, due on or before this day (`YYYY-MM-DD`). */
+        due_by?: string;
+        /** @description Only bills with a line undecided, held or disputed. */
+        exceptions?: boolean;
+        /** @description Part of the supplier's invoice number, the BILL number or the supplier's name. */
+        q?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BillPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `due_by`, `q` or `limit` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_supplier_bill: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateBillRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BillDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description No such supplier */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description DUPLICATE_SUPPLIER_INVOICE, BILLED_ALREADY, TAX_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `receipt_ids` (not posted, not this supplier's, nothing left to bill, more than one site), `tax_code`, `supplier_invoice`, dates */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_unbilled_receipts: {
+    parameters: {
+      query: {
+        supplier_id: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UnbilledReceiptDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_supplier_bill: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        bill_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BillDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_supplier_bill: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        bill_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateBillRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BillDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (not a draft), DUPLICATE_SUPPLIER_INVOICE or TAX_SETTINGS_NOT_APPROVED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `lines[i].…`, `supplier_invoice`, dates */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_supplier_bill: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        bill_id: string;
+        step: components["schemas"]["BillStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BillStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BillDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, BILL_EXCEPTIONS (a line undecided), BILL_ON_HOLD (held or disputed), BILL_NEEDS_APPROVAL, NO_APPROVAL_NEEDED, BILL_LINE_UNPRICED, BILL_ACCOUNTS, TAX_SETTINGS_NOT_APPROVED, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment` */
+      422: {
         headers: {
           [name: string]: unknown;
         };

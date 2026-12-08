@@ -32,7 +32,7 @@ fn api_v1() -> Router<AppState> {
     use routes::{
         audit, branches, catalogue, credit, customer_imports, customers, finance, finance_settings,
         goods_receipts, imports, me, price_agreements, prices, pricing, products, purchase_orders,
-        search, stock, suppliers, tasks, transfers, users,
+        search, stock, supplier_bills, suppliers, tasks, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -163,6 +163,22 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/settings/finance-tax/proposals/{proposal_id}/{step}",
             post(finance_settings::step_tax),
+        )
+        .route(
+            "/finance/bills",
+            get(supplier_bills::list_bills).post(supplier_bills::create_bill),
+        )
+        .route(
+            "/finance/bills/unbilled-receipts",
+            get(supplier_bills::unbilled_receipts),
+        )
+        .route(
+            "/finance/bills/{bill_id}",
+            get(supplier_bills::get_bill).patch(supplier_bills::update_bill),
+        )
+        .route(
+            "/finance/bills/{bill_id}/{step}",
+            post(supplier_bills::step_bill),
         )
         .route("/skus/{sku_id}/movements", get(products::movements))
         .route(

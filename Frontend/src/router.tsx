@@ -55,6 +55,8 @@ import * as CustomersLazy from "./features/customers/lazy";
 import * as FinanceLazy from "./features/finance/lazy";
 import type { JournalsSearch } from "./features/finance/JournalsPage";
 import { isEntryStatus } from "./features/finance/finance";
+import type { BillsSearch } from "./features/finance/payables/BillsPage";
+import { isBillStatus } from "./features/finance/payables/bills";
 import type { CustomersSearch } from "./features/customers/CustomersPage";
 import type { CustomerImportSearch } from "./features/customers/CustomerImportPage";
 import type { CreditControlSearch } from "./features/customers/CreditControlPage";
@@ -1035,6 +1037,52 @@ const financeTax = createRoute({
   },
 });
 
+// Supplier bills (plan `finance` phase 4.2, designs P1, P2).
+const bills = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/bills",
+  validateSearch: (s: Record<string, unknown>): BillsSearch => ({
+    q: str(s.q),
+    supplier: str(s.supplier),
+    status: isBillStatus(s.status) ? s.status : undefined,
+    due: s.due === "week" ? "week" : undefined,
+    exceptions: s.exceptions === true || s.exceptions === "true" ? true : undefined,
+    after: str(s.after),
+  }),
+  component: function BillsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.BillsPage {...bills.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newBill = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/bills/new",
+  component: function NewBillRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.NewBillPage />
+      </Loading>
+    );
+  },
+});
+
+const bill = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/bills/$billId",
+  component: function BillRoute() {
+    const { billId } = bill.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.BillPage key={billId} billId={billId} />
+      </Loading>
+    );
+  },
+});
+
 const tasks = createRoute({
   getParentRoute: () => app,
   path: "/tasks",
@@ -1121,6 +1169,9 @@ const routeTree = root.addChildren([
     financeSettings,
     financeAccountMapping,
     financeTax,
+    bills,
+    newBill,
+    bill,
     tasks,
   ]),
 ]);

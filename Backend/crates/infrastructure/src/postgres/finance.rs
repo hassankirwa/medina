@@ -29,7 +29,7 @@ use super::support::{AuditEntry, Claim, audit_meta, claim, complete, constraint,
 
 const FOREIGN_KEY: &str = "23503";
 
-fn user(meta: &CommandMeta) -> AppResult<UserId> {
+pub(crate) fn user(meta: &CommandMeta) -> AppResult<UserId> {
     meta.actor
         .user_id()
         .ok_or_else(|| AppError::Forbidden("finance entries are posted by signed-in staff".into()))
@@ -50,7 +50,7 @@ fn money(row: &PgRow, column: &str) -> AppResult<Money> {
 
 /// The database's refusals, as business errors. `what` names the missing record for a foreign
 /// key failure (an account, a journal, a line…).
-fn refused(e: sqlx::Error, what: &'static str) -> AppError {
+pub(crate) fn refused(e: sqlx::Error, what: &'static str) -> AppError {
     let message = e
         .as_database_error()
         .map(|d| d.message().to_owned())
@@ -390,7 +390,7 @@ fn line_row(r: &PgRow) -> AppResult<PostedLine> {
     })
 }
 
-fn parse_money(text: &str) -> AppResult<Money> {
+pub(crate) fn parse_money(text: &str) -> AppResult<Money> {
     let value = Decimal::from_str_exact(text).map_err(AppError::internal)?;
     Money::from_decimal("amount", value).map_err(AppError::internal)
 }

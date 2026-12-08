@@ -362,6 +362,7 @@ export const personas: Persona[] = [
         "finance.read",
         "pricing.approve",
         "pricing.manage",
+        "procurement.po.read",
       ],
       [
         [branches.main, financeBranch],

@@ -251,3 +251,7 @@ typed_id!(
     /// A match of a debit line against a credit line (a payment settling an invoice).
     FinanceMatchId
 );
+typed_id!(
+    /// A supplier bill: the supplier's invoice matched to its receipts (BILL-2026-00054).
+    SupplierBillId
+);

@@ -948,3 +948,47 @@ One per receivable or payable line with a partner: account, partner, `side`, `am
 | matched_by/at | | |
 | undone_by/at, undo_reason | | Set once, together, to undo; never deleted (`finance_matches_fixed`) |
 | session_id, request_id | text | |
+
+## Supplier bills (plan `finance` phase 4.1, design P2, ADR 0015, 2026-12-08)
+
+Migration `20261220000005_supplier_bills.sql`. Written by `postgres/supplier_bills.rs`; audit events `finance.bill_created`, `.bill_updated` (before and after), `.bill_submitted`, `.bill_approved`, `.bill_rejected` (the comment as the reason), `.bill_cancelled` (the reason) and `.bill_posted` (the number and the entry), object `supplier_bill`; idempotency scopes `finance.bill.create` and `finance.bill.{submit,approve,reject,cancel,post}`. Nothing is deleted.
+
+### supplier_bills
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| supplier_id | uuid | The supplier billing |
+| branch_id | uuid | The site of every receipt on the bill; the Purchases entry is posted there |
+| supplier_invoice | text | The supplier's invoice number as printed, 1-100; once per supplier among bills not cancelled (`supplier_bills_invoice_once`, case and spaces ignored) |
+| bill_date, due_date | date | The invoice date; due on or after it (`supplier_bills_due`), by default the bill date plus the supplier's payment terms |
+| notes | text | Optional, 1-1000 |
+| status | supplier_bill_status | `draft`, `awaiting_approval`, `approved`, `posted`, `cancelled` |
+| match_status | supplier_bill_match | Worked on every save: `matched` (no line differs), `resolved` (every difference decided), `undecided`, `held`, `disputed` |
+| exception_count | smallint | Lines that differ from their receipt on quantity or price |
+| goods_total, tax_total, total | numeric | VAT-exclusive amount, VAT, and their sum; whole cents, never negative (`supplier_bills_cents`) |
+| year, number | | Given on posting: `BILL-<year>-<number>`, gapless per organization and year (BD-54) |
+| entry_id | uuid | The Purchases entry posted (`supplier_bills_posted`: set exactly when posted) |
+| created_by/at, updated_by/at | | Makers |
+| submitted_by/at, approved_by/at | | Approval; the approver is neither the creator nor the submitter (`supplier_bills_four_eyes`; the application also refuses the last editor) |
+| decision_comment | text | The approver's comment, or why the bill went back to draft |
+| posted_by/at | | Whoever posted; never the approver (application) |
+| cancelled_by/at, cancel_reason | | Set together on cancelling (`supplier_bills_cancelled`) |
+| version | integer | Optimistic concurrency |
+
+A posted or cancelled bill never changes, and the supplier, site and maker never change (`supplier_bills_fixed`); delete is refused.
+
+### supplier_bill_lines
+| Column | Type | Meaning |
+| --- | --- | --- |
+| bill_id, line_no | | Key; 1-500 lines |
+| goods_receipt_id, receipt_line_no | | The posted receipt line billed; on one live bill at most (`supplier_bill_lines_billed_once`, among lines not released) |
+| purchase_order_id, order_line_no, sku_id | | Its order line and SKU |
+| ordered_quantity, received_quantity, bonus_quantity | bigint | As matched, in the order line's unit: ordered, received (ordered goods) and free goods, which are never billed |
+| order_price, receipt_price | numeric(14,2) | As matched; the receipt price is the receipt line's, else the order line's |
+| quantity, unit_price | | As billed: quantity in the order unit, VAT-exclusive price per unit (numeric(18,4), as suppliers print it) |
+| tax_code | text | One of the approved tax codes (never withholding VAT) |
+| decision | supplier_bill_decision | On a line that differs: `accept` (the supplier's figures; the bill then needs approval), `pay_received` (received quantity at the receipt price), `hold`, `dispute`; cleared when the line no longer differs |
+| decision_note | text | Required to hold or dispute, 1-500 |
+| released | boolean | Set when the bill is cancelled, so the receipt line can be billed again |
+
+Lines change only while their bill is a draft; cancelling only releases them (`supplier_bill_lines_fixed`). Posting a bill debits Purchases (5000) with the goods at the receipt price, debits or credits Purchase price variance (5100) with the difference to what is paid, debits each tax code's VAT input account, and credits Payables (2100) with the total, for the supplier, due on the due date.

@@ -1011,6 +1011,150 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/payables/ageing": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What Medina owes each supplier on Payables, by days past due on `as_of`: not due, 1-30,
+     *     31-60, 61-90, over 90; less payments not yet matched. Requires `finance.read`.
+     */
+    get: operations["supplier_ageing"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payables/suppliers/{supplier_id}/statement-check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A supplier's open items on Payables and, given the balance on their statement, the
+     *     difference from Medina's. Requires `finance.read`.
+     */
+    get: operations["supplier_statement_check"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payment-runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Payment runs, newest first. Requires `finance.read`. */
+    get: operations["list_payment_runs"];
+    put?: never;
+    /**
+     * Proposes a payment run: the bills picked (or every bill due by `due_by`), each for its whole
+     *     balance due, paid from a bank or M-Pesa journal on `pay_date`. Numbered PR-<year>-<n>; the
+     *     director approves it. Requires `finance.manage` and an `Idempotency-Key`.
+     */
+    post: operations["create_payment_run"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payment-runs/payable-bills": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Posted bills still owed and on no open run, oldest due first: what a run can pay.
+     *     Requires `finance.manage`.
+     */
+    get: operations["list_payable_bills"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payment-runs/{run_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One payment run with its suppliers and bills. Requires `finance.read`. */
+    get: operations["get_payment_run"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payment-runs/{run_id}/suppliers/{supplier_id}/remittance": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The remittance advice of one supplier of a paid run, as a PDF to download or send.
+     *     Requires `finance.read`.
+     */
+    get: operations["payment_run_remittance"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payment-runs/{run_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Moves a run on:
+     *     - `approve` it, or `reject` it (send it back) with a `comment` (`finance.approve`, never its
+     *       proposer); a run sent back frees its bills;
+     *     - `cancel` a run not yet paid, with a `comment` as the reason (`finance.manage`);
+     *     - `pay` an approved run (`finance.manage`, not its approver): one payment entry per supplier
+     *       on the pay date, matched to each bill.
+     * @description Requires an `Idempotency-Key`.
+     */
+    post: operations["step_payment_run"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/goods-receipts": {
     parameters: {
       query?: never;
@@ -3748,6 +3892,23 @@ export interface components {
        */
       parent_location_id?: string | null;
     };
+    CreateRunRequest: {
+      /**
+       * @description The bills to pay, each for its whole balance due; every bill due by `due_by` when left
+       *     out.
+       */
+      bill_ids?: string[] | null;
+      /** @description `YYYY-MM-DD`: bills due on or before this day. */
+      due_by: string;
+      /**
+       * Format: uuid
+       * @description An active bank or M-Pesa journal; its money account pays.
+       */
+      journal_id: string;
+      note?: string | null;
+      /** @description `YYYY-MM-DD`: the day the payments are dated. */
+      pay_date: string;
+    };
     CreditControlPage: {
       /** @description By name. */
       items: components["schemas"]["CreditControlRowDto"][];
@@ -5389,6 +5550,66 @@ export interface components {
       };
       /** @description Dosage-form wordings with no approved mapping, most rows first: what to map next. */
       unmapped_forms: components["schemas"]["UnmappedFormDto"][];
+    };
+    /** @description A posted bill still owed that a run can pay. */
+    PayableBillDto: {
+      /** @example 3161.00 */
+      balance_due: string;
+      bill_date: string;
+      /** Format: uuid */
+      bill_id: string;
+      /** @example BILL-2026-00054 */
+      code: string;
+      due_date: string;
+      supplier_code: string;
+      /** Format: uuid */
+      supplier_id: string;
+      supplier_invoice: string;
+      supplier_name: string;
+    };
+    PaymentReferenceDto: {
+      /** @description 1-100 characters, as the bank or M-Pesa gave it. */
+      reference: string;
+      /** Format: uuid */
+      supplier_id: string;
+    };
+    PaymentRunDto: {
+      /** Format: date-time */
+      approved_at?: string | null;
+      /** Format: uuid */
+      approved_by?: string | null;
+      approved_by_name?: string | null;
+      cancel_reason?: string | null;
+      /** Format: date-time */
+      cancelled_at?: string | null;
+      cancelled_by_name?: string | null;
+      /** @example PR-2026-00003 */
+      code: string;
+      /** @description The approver's comment, or why the run was sent back. */
+      decision_comment?: string | null;
+      due_by: string;
+      /** Format: uuid */
+      id: string;
+      journal_code: string;
+      /** Format: uuid */
+      journal_id: string;
+      journal_name: string;
+      note?: string | null;
+      organization_name: string;
+      /** Format: date-time */
+      paid_at?: string | null;
+      paid_by_name?: string | null;
+      pay_date: string;
+      /** Format: date-time */
+      proposed_at: string;
+      /** Format: uuid */
+      proposed_by: string;
+      proposed_by_name: string;
+      status: components["schemas"]["RunStatusDto"];
+      suppliers: components["schemas"]["RunSupplierDto"][];
+      total: string;
+      /** Format: int32 */
+      version: number;
     };
     /**
      * @description How long the customer has to pay: cash, or 7, 14, 30 or 60 days.
@@ -7269,6 +7490,71 @@ export interface components {
       name: string;
       permissions: string[];
     };
+    RunBillDto: {
+      /** @description What the run pays on the bill. */
+      amount: string;
+      /** @description What the bill still owes now. */
+      balance_due: string;
+      bill_code: string;
+      bill_date: string;
+      /** Format: uuid */
+      bill_id: string;
+      due_date: string;
+      supplier_invoice: string;
+    };
+    RunPage: {
+      items: components["schemas"]["RunSummaryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @enum {string} */
+    RunStatusDto: "awaiting_approval" | "approved" | "paid" | "rejected" | "cancelled";
+    /**
+     * @description A step on a payment run.
+     * @enum {string}
+     */
+    RunStepDto: "approve" | "reject" | "cancel" | "pay";
+    RunStepRequest: {
+      /** @description Approving: optional. Sending back (`reject`) or cancelling: required, the reason. */
+      comment?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+      /** @description Paying: the bank's or M-Pesa's reference per supplier, where there is one. */
+      references?: components["schemas"]["PaymentReferenceDto"][] | null;
+    };
+    RunSummaryDto: {
+      /** Format: int64 */
+      bill_count: number;
+      code: string;
+      due_by: string;
+      /** Format: uuid */
+      id: string;
+      journal_name: string;
+      pay_date: string;
+      /** Format: date-time */
+      proposed_at: string;
+      proposed_by_name: string;
+      status: components["schemas"]["RunStatusDto"];
+      /** Format: int64 */
+      supplier_count: number;
+      total: string;
+    };
+    RunSupplierDto: {
+      amount: string;
+      bills: components["schemas"]["RunBillDto"][];
+      entry_code?: string | null;
+      /**
+       * Format: uuid
+       * @description The payment entry, once the run is paid.
+       */
+      entry_id?: string | null;
+      /** @description The transfer's reference, typed when the run was paid. */
+      reference?: string | null;
+      supplier_code: string;
+      /** Format: uuid */
+      supplier_id: string;
+      supplier_name: string;
+    };
     /** @description A unit the SKU is sold in (approved, `can_sell`). */
     SaleUnitDto: {
       /** Format: int64 */
@@ -7801,6 +8087,26 @@ export interface components {
        */
       unit: "mcg" | "mg" | "g" | "ml" | "iu" | "mmol" | "percent";
     };
+    SupplierAgeingDto: {
+      as_of: string;
+      rows: components["schemas"]["SupplierAgeingRowDto"][];
+    };
+    SupplierAgeingRowDto: {
+      /** @description Bills owed less unallocated payments. */
+      balance: string;
+      days_1_30: string;
+      days_31_60: string;
+      days_61_90: string;
+      /** @example 12000.00 */
+      not_due: string;
+      over_90: string;
+      supplier_code: string;
+      /** Format: uuid */
+      supplier_id: string;
+      supplier_name: string;
+      /** @description Payments not yet matched to a bill. */
+      unallocated: string;
+    };
     SupplierDto: {
       active: boolean;
       blocked: boolean;
@@ -7880,6 +8186,20 @@ export interface components {
        */
       unit_code: string;
     };
+    SupplierOpenItemDto: {
+      amount: string;
+      balance_due: string;
+      due_date?: string | null;
+      entry_code: string;
+      entry_date: string;
+      /** Format: uuid */
+      entry_id: string;
+      /** @description `bill` (owed to the supplier) or `payment` (paid, not yet matched to a bill). */
+      kind: string;
+      /** @description The bill's number, or the payment's description. */
+      reference?: string | null;
+      supplier_invoice?: string | null;
+    };
     SupplierPage: {
       /** @description By code. */
       items: components["schemas"]["SupplierDto"][];
@@ -7921,6 +8241,17 @@ export interface components {
       payment_terms_days?: number | null;
       /** @description A made-up supplier (all prototype suppliers). Never changes after creation. */
       synthetic: boolean;
+    };
+    SupplierStatementCheckDto: {
+      /** @description Statement less ours: above zero, the supplier claims more than Medina has recorded. */
+      difference?: string | null;
+      items: components["schemas"]["SupplierOpenItemDto"][];
+      our_balance: string;
+      statement_balance?: string | null;
+      supplier_code: string;
+      /** Format: uuid */
+      supplier_id: string;
+      supplier_name: string;
     };
     TaskBranchDto: {
       /** Format: uuid */
@@ -7996,7 +8327,9 @@ export interface components {
       | "transfer"
       | "purchase_order"
       | "catalogue"
-      | "quality_release";
+      | "quality_release"
+      | "supplier_bill"
+      | "payment_run";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
     TaxCodeDto: {
@@ -11259,6 +11592,367 @@ export interface operations {
         };
       };
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  supplier_ageing: {
+    parameters: {
+      query?: {
+        /** @description `YYYY-MM-DD`; today (Nairobi) when left out. */
+        as_of?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierAgeingDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `as_of` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  supplier_statement_check: {
+    parameters: {
+      query?: {
+        /**
+         * @description The balance on the supplier's statement, such as `12500.00` (negative when they owe
+         *     Medina).
+         */
+        statement_balance?: string;
+      };
+      header?: never;
+      path: {
+        supplier_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierStatementCheckDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `statement_balance` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_payment_runs: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["RunStatusDto"];
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_payment_run: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateRunRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaymentRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description NOTHING_DUE, ON_ANOTHER_RUN, RUN_BALANCE_CHANGED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `journal_id`, `bill_ids` (not posted, owes nothing, due later, on another run), dates, `note` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_payable_bills: {
+    parameters: {
+      query?: {
+        /** @description Bills due on or before this day (`YYYY-MM-DD`); every bill owed when left out. */
+        due_by?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PayableBillDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `due_by` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_payment_run: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaymentRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  payment_run_remittance: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+        supplier_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The remittance advice (.pdf) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/pdf": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description RUN_NOT_PAID */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_payment_run: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        run_id: string;
+        step: components["schemas"]["RunStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RunStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaymentRunDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, RUN_NEEDS_APPROVAL, RUN_BALANCE_CHANGED, RUN_ACCOUNTS, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment` */
+      422: {
         headers: {
           [name: string]: unknown;
         };

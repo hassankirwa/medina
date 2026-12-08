@@ -24,3 +24,18 @@ export const NewBillPage = lazy(() =>
 export const BillPage = lazy(() =>
   import("./payables/BillPage").then((m) => ({ default: m.BillPage })),
 );
+export const PaymentRunsPage = lazy(() =>
+  import("./payables/PaymentRunsPage").then((m) => ({ default: m.PaymentRunsPage })),
+);
+export const NewPaymentRunPage = lazy(() =>
+  import("./payables/NewPaymentRunPage").then((m) => ({ default: m.NewPaymentRunPage })),
+);
+export const PaymentRunPage = lazy(() =>
+  import("./payables/PaymentRunPage").then((m) => ({ default: m.PaymentRunPage })),
+);
+export const RemittancePage = lazy(() =>
+  import("./payables/RemittancePage").then((m) => ({ default: m.RemittancePage })),
+);
+export const SupplierAgeingPage = lazy(() =>
+  import("./payables/SupplierAgeingPage").then((m) => ({ default: m.SupplierAgeingPage })),
+);

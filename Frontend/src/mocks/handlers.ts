@@ -12,6 +12,7 @@ import {
 } from "./customers";
 import { financeHandlers, resetFinance } from "./finance";
 import { financeBillsHandlers, resetFinanceBills } from "./financeBills";
+import { financeRunsHandlers, resetFinanceRuns } from "./financeRuns";
 import { financeSettingsHandlers, resetFinanceSettings } from "./financeSettings";
 import { importHandlers, resetImports } from "./imports";
 import { personas } from "./personas";
@@ -37,6 +38,8 @@ export function resetMockState(): void {
   resetTransfers();
   // Last: the bills seed reads the suppliers and posts entries into the finance mock.
   resetFinanceBills();
+  // After the bills: the seeded runs pay its posted bills.
+  resetFinanceRuns();
 }
 
 function err(status: number, code: string, message: string) {
@@ -104,4 +107,5 @@ export const handlers = [
   ...financeHandlers,
   ...financeSettingsHandlers,
   ...financeBillsHandlers,
+  ...financeRunsHandlers,
 ];

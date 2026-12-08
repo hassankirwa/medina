@@ -187,6 +187,58 @@ mod tests {
         assert!(repeated.is_empty(), "repeated operation IDs: {repeated:#?}");
     }
 
+    /// Schema names must be unique across the crate. utoipa keys schemas by type name, so a
+    /// second `ToSchema` type with a name already taken (`AgeingDto` in two modules) silently
+    /// replaces the first in the document, and the first one's clients get the wrong shape.
+    #[test]
+    fn schema_names_are_unique() {
+        fn walk(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).expect("reads src").flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, files);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    files.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")),
+            &mut files,
+        );
+        let mut seen = std::collections::BTreeMap::<String, String>::new();
+        let mut repeated = Vec::new();
+        for f in files {
+            let text = std::fs::read_to_string(&f).expect("reads file");
+            let mut derives_schema = false;
+            for line in text.lines().map(str::trim) {
+                if line.starts_with("#[derive(") {
+                    derives_schema = line.contains("ToSchema");
+                    continue;
+                }
+                if line.starts_with("#[") || line.starts_with("///") {
+                    continue;
+                }
+                let item = line
+                    .strip_prefix("pub struct ")
+                    .or_else(|| line.strip_prefix("pub enum "));
+                if let (true, Some(rest)) = (derives_schema, item) {
+                    let name: String = rest
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect();
+                    let at = f.display().to_string();
+                    if let Some(first) = seen.insert(name.clone(), at.clone()) {
+                        repeated.push(format!("{name}: {first} and {at}"));
+                    }
+                }
+                derives_schema = false;
+            }
+        }
+        assert!(repeated.is_empty(), "repeated schema names: {repeated:#?}");
+    }
+
     /// A path parameter must appear in the URL template. An `IntoParams` struct without
     /// `#[into_params(parameter_in = Query)]` is documented as path parameters, and clients
     /// then drop the filters.

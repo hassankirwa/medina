@@ -21,6 +21,8 @@ export const TASK_TYPES: TaskType[] = [
   "transfer",
   "catalogue",
   "quality_release",
+  "supplier_bill",
+  "payment_run",
 ];
 
 export const TASK_TYPE_LABEL: Record<TaskType, string> = {
@@ -31,6 +33,8 @@ export const TASK_TYPE_LABEL: Record<TaskType, string> = {
   purchase_order: "Purchase order",
   catalogue: "Catalogue review",
   quality_release: "Quality release",
+  supplier_bill: "Supplier bill",
+  payment_run: "Payment run",
 };
 
 export function isTaskType(v: unknown): v is TaskType {
@@ -60,6 +64,8 @@ export function documentLabel(t: Task): string {
     case "quality_release":
       return n == null ? t.title : `${receiptNumber(n)} line ${t.line_no ?? 1}`;
     case "catalogue":
+    case "supplier_bill":
+    case "payment_run":
       return t.title;
   }
 }
@@ -135,7 +141,9 @@ export type TaskLink =
       to: "/products/catalogue/$collection/$recordId";
       params: { collection: Schemas["Collection"]; recordId: string };
     }
-  | { to: "/procurement/quarantine" };
+  | { to: "/procurement/quarantine" }
+  | { to: "/finance/bills/$billId"; params: { billId: string } }
+  | { to: "/finance/payment-runs/$runId"; params: { runId: string } };
 
 export function taskLink(t: Task): TaskLink {
   switch (t.type) {
@@ -169,6 +177,10 @@ export function taskLink(t: Task): TaskLink {
           };
     case "quality_release":
       return { to: "/procurement/quarantine" };
+    case "supplier_bill":
+      return { to: "/finance/bills/$billId", params: { billId: t.document_id } };
+    case "payment_run":
+      return { to: "/finance/payment-runs/$runId", params: { runId: t.document_id } };
   }
 }
 

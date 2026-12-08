@@ -49,6 +49,12 @@ describe("documentLabel", () => {
     expect(documentLabel(task({ type: "catalogue", number: null, title: "Synthamol" }))).toBe(
       "Synthamol",
     );
+    expect(
+      documentLabel(task({ type: "supplier_bill", title: "Sample Supplies, invoice SS-1197" })),
+    ).toBe("Sample Supplies, invoice SS-1197");
+    expect(documentLabel(task({ type: "payment_run", number: 3, title: "PR-2026-00003" }))).toBe(
+      "PR-2026-00003",
+    );
   });
 
   it("adds the request number under a credit limit", () => {
@@ -136,6 +142,14 @@ describe("taskLink", () => {
       params: { collection: "uoms", recordId: "doc-1" },
     });
     expect(taskLink(task({ type: "quality_release" }))).toEqual({ to: "/procurement/quarantine" });
+    expect(taskLink(task({ type: "supplier_bill" }))).toEqual({
+      to: "/finance/bills/$billId",
+      params: { billId: "doc-1" },
+    });
+    expect(taskLink(task({ type: "payment_run" }))).toEqual({
+      to: "/finance/payment-runs/$runId",
+      params: { runId: "doc-1" },
+    });
   });
 });
 

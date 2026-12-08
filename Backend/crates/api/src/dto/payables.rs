@@ -8,7 +8,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct AgeingRowDto {
+pub struct SupplierAgeingRowDto {
     pub supplier_id: Uuid,
     pub supplier_code: String,
     pub supplier_name: String,
@@ -24,7 +24,7 @@ pub struct AgeingRowDto {
     pub balance: String,
 }
 
-impl From<AgeingRow> for AgeingRowDto {
+impl From<AgeingRow> for SupplierAgeingRowDto {
     fn from(r: AgeingRow) -> Self {
         Self {
             supplier_id: r.supplier_id.as_uuid(),
@@ -42,20 +42,20 @@ impl From<AgeingRow> for AgeingRowDto {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct AgeingDto {
+pub struct SupplierAgeingDto {
     pub as_of: String,
-    pub rows: Vec<AgeingRowDto>,
+    pub rows: Vec<SupplierAgeingRowDto>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
-pub struct AgeingQuery {
+pub struct SupplierAgeingQuery {
     /// `YYYY-MM-DD`; today (Nairobi) when left out.
     pub as_of: Option<String>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct OpenItemDto {
+pub struct SupplierOpenItemDto {
     pub entry_id: Uuid,
     pub entry_code: String,
     pub entry_date: String,
@@ -69,7 +69,7 @@ pub struct OpenItemDto {
     pub balance_due: String,
 }
 
-impl From<OpenItem> for OpenItemDto {
+impl From<OpenItem> for SupplierOpenItemDto {
     fn from(i: OpenItem) -> Self {
         Self {
             entry_id: i.entry_id.as_uuid(),
@@ -86,7 +86,7 @@ impl From<OpenItem> for OpenItemDto {
 }
 
 #[derive(Debug, Serialize, ToSchema)]
-pub struct StatementCheckDto {
+pub struct SupplierStatementCheckDto {
     pub supplier_id: Uuid,
     pub supplier_code: String,
     pub supplier_name: String,
@@ -94,10 +94,10 @@ pub struct StatementCheckDto {
     pub statement_balance: Option<String>,
     /// Statement less ours: above zero, the supplier claims more than Medina has recorded.
     pub difference: Option<String>,
-    pub items: Vec<OpenItemDto>,
+    pub items: Vec<SupplierOpenItemDto>,
 }
 
-impl From<StatementCheck> for StatementCheckDto {
+impl From<StatementCheck> for SupplierStatementCheckDto {
     fn from(c: StatementCheck) -> Self {
         Self {
             supplier_id: c.supplier_id.as_uuid(),
@@ -113,7 +113,7 @@ impl From<StatementCheck> for StatementCheckDto {
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
-pub struct StatementQuery {
+pub struct SupplierStatementQuery {
     /// The balance on the supplier's statement, such as `12500.00` (negative when they owe
     /// Medina).
     pub statement_balance: Option<String>,

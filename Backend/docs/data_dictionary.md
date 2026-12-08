@@ -1030,3 +1030,9 @@ One row per supplier a run pays, and the source (`supplier_payment`) of that sup
 | released | boolean | Set when the run is paid, sent back or cancelled; a bill is on one open run at most (`payment_run_bills_once`) |
 
 Paying posts, per supplier, on the pay date in the run's journal: Payables (2100) debited for the supplier (line 1) and the journal's money account credited, approved by the run's approver; line 1 is matched to each bill's payables line for the run's amount.
+
+## Supplier ageing and statement check (plan `finance` phase 4.4, design P4, ADR 0015, 2026-12-08)
+
+Reads only, from `finance_open_items` on accounts of kind `payable` (`postgres/payables.rs`); no table, no audit. Ageing per supplier on a date: `not_due`, `days_1_30`, `days_31_60`, `days_61_90`, `over_90` (bills' balance due by days past due), `unallocated` (payments not yet matched to a bill) and `balance` (bills less unallocated; negative when the supplier owes Medina). The statement check lists one supplier's open items (`bill` with its BILL code and supplier invoice, or `payment`) and compares the supplier's typed balance with Medina's: `difference` = statement − Medina.
+
+My Tasks (`postgres/tasks.rs`) also lists `supplier_bills` awaiting approval (type `supplier_bill`) and `payment_runs` awaiting approval (type `payment_run`, title the run's code), both decided with `finance.approve` organization-wide.

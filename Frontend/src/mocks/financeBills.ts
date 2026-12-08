@@ -13,6 +13,7 @@ import { ACCOUNTS, SEEDED_BILL_ENTRY, postMockEntry, type PostedLine } from "./f
 import { effectiveTax } from "./financeSettings";
 import { branches, personas } from "./personas";
 import { mockBillingSource } from "./procurement";
+import type { TaskSource } from "./taskSource";
 
 type Bill = Schemas["BillDto"];
 type Line = Schemas["BillLineDto"];
@@ -235,7 +236,8 @@ function seedBill(p: {
   const b: Bill = {
     id: nextId(),
     code: null,
-    status: p.status,
+    // A bill posted already is worked out as a draft first: posted bills keep their totals.
+    status: p.entry ? "draft" : p.status,
     supplier_id: sup.id,
     supplier_code: sup.code,
     supplier_name: sup.name,
@@ -302,6 +304,7 @@ function seedBill(p: {
       entry_code: p.entry.code,
       posted_by_name: p.maker.display_name,
       posted_at: `${p.date}T12:10:00Z`,
+      balance_due: null,
       version: 2,
     });
     work(b);
@@ -358,6 +361,29 @@ export function resetFinanceBills(): void {
         },
       ],
     }),
+    postSeeded(
+      seedBill({
+        status: "draft",
+        invoice: "SS-INV-1188",
+        date: ago(40).slice(0, 10),
+        due: ago(10).slice(0, 10),
+        order: 31,
+        receipt: 27,
+        maker: finance,
+        lines: [
+          {
+            sku: "Paracetamol 500 mg tablets (synthetic)",
+            unit: "box",
+            ordered: 40,
+            received: 40,
+            price: "450.00",
+            quantity: 40,
+            billed: "450.00",
+          },
+        ],
+      }),
+      finance,
+    ),
     seedBill({
       status: "draft",
       invoice: "SS-INV-1203",
@@ -389,7 +415,81 @@ export function resetFinanceBills(): void {
     }),
   );
 }
+/** Posts a seeded bill as finance did: its Purchases entry, numbered after the earlier ones. */
+function postSeeded(b: Bill, by: Me): Bill {
+  const tax = effectiveTax();
+  const lines = tax ? entryLines(b, tax) : null;
+  if (!lines || typeof lines === "string") return b;
+  state.number += 1;
+  const e = postMockEntry({
+    date: b.bill_date,
+    journal: "PUR",
+    branch: { id: b.branch_id, name: b.branch_name },
+    source: "supplier_bill",
+    sourceId: b.id,
+    by,
+    lines,
+  });
+  Object.assign(b, {
+    status: "posted",
+    code: `BILL-${b.bill_date.slice(0, 4)}-${String(state.number).padStart(5, "0")}`,
+    entry_id: e.id,
+    entry_code: e.code,
+    posted_by_name: by.display_name,
+    posted_at: `${b.bill_date}T12:10:00Z`,
+    balance_due: b.total,
+    version: b.version + 1,
+  });
+  return b;
+}
+
 resetFinanceBills();
+
+/** Posted bills still owed, oldest due first: what the payment runs mock can pay. */
+export function owedMockBills(): Bill[] {
+  return state.bills
+    .filter((b) => b.status === "posted" && cents(b.balance_due ?? "0") > 0n)
+    .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id.localeCompare(b.id));
+}
+
+/** Lowers a posted bill's balance by a payment matched to it. */
+export function settleMockBill(id: string, paid: string): void {
+  const b = state.bills.find((x) => x.id === id);
+  if (b?.balance_due != null) b.balance_due = text(cents(b.balance_due) - cents(paid));
+}
+
+/** My Tasks: bills sent to the director, as the API lists them (organization-wide). */
+export function billTaskSources(): TaskSource[] {
+  return state.bills
+    .filter((b) => !!b.submitted_at)
+    .map((b) => ({
+      task: {
+        type: "supplier_bill" as const,
+        document_id: b.id,
+        number: null,
+        title: `${b.supplier_name}, invoice ${b.supplier_invoice}`,
+        collection: null,
+        agreement_id: null,
+        agreement_new: false,
+        line_no: null,
+        requested_by: b.submitted_by_name ?? null,
+        requested_at: b.submitted_at!,
+        branch: { id: b.branch_id, name: b.branch_name },
+        stake: [
+          { kind: "total" as const, amount: b.total },
+          { kind: "party" as const, name: b.supplier_name },
+          { kind: "lines" as const, count: b.exception_count },
+        ],
+      },
+      waiting: b.status === "awaiting_approval",
+      makers: [b.created_by, b.updated_by, b.submitted_by].filter((x): x is string => !!x),
+      permission: "finance.approve",
+      checkedAt: null,
+      decidedBy: b.approved_by ?? null,
+      decision: b.approved_by ? ("approved" as const) : null,
+      decidedAt: b.approved_at ?? null,
+    }));
+}
 
 // ---- HTTP ----
 

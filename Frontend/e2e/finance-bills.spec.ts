@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, signInAs } from "./helpers";
 
 // Finance → Bills (designs P1, P2; plan `finance` phase 4.2), in mock mode. Seeded, all made
-// up: BILL-2026-00001 (Cosmos Pharma, posted as JE-2026-00001); a Synthetic Supplies draft
+// up: BILL-2026-00001 (Cosmos Pharma, posted as JE-2026-00001); BILL-2026-00002 (Synthetic
+// Supplies, SS-INV-1188, posted as JE-2026-00007); a Synthetic Supplies draft
 // SS-INV-1203 billing cetirizine at 365.00 against 350.00 received; SS-INV-1197 billing 12
 // cartons of ORS against 10 received, accepted and awaiting the director; and Synthetic
 // Supplies' posted receipt GRN-00001 (4 at 1,250.00) still to bill. Sample tax S16 is 16%.
@@ -84,9 +85,9 @@ test("finance pays for what was received and posts the bill", async ({ page }) =
   await expect(preview(page)).toContainText("18,908.00");
   await nextStep(page).getByRole("button", { name: "Post bill" }).click();
 
-  await expect(page.getByRole("heading", { level: 1, name: "BILL-2026-00002" })).toBeVisible();
-  await page.getByRole("link", { name: "JE-2026-00007" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /JE-2026-00007/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "BILL-2026-00003" })).toBeVisible();
+  await page.getByRole("link", { name: "JE-2026-00008" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /JE-2026-00008/ })).toBeVisible();
   await expect(main(page)).toContainText("Synthetic Supplies Ltd");
   await expect(main(page)).toContainText("18,908.00");
   await expectNoHorizontalScroll(page);

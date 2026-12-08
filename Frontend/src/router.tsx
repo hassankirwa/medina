@@ -57,6 +57,9 @@ import type { JournalsSearch } from "./features/finance/JournalsPage";
 import { isEntryStatus } from "./features/finance/finance";
 import type { BillsSearch } from "./features/finance/payables/BillsPage";
 import { isBillStatus } from "./features/finance/payables/bills";
+import type { RunsSearch } from "./features/finance/payables/PaymentRunsPage";
+import { isRunStatus } from "./features/finance/payables/runs";
+import type { AgeingSearch } from "./features/finance/payables/SupplierAgeingPage";
 import type { CustomersSearch } from "./features/customers/CustomersPage";
 import type { CustomerImportSearch } from "./features/customers/CustomerImportPage";
 import type { CreditControlSearch } from "./features/customers/CreditControlPage";
@@ -1083,6 +1086,77 @@ const bill = createRoute({
   },
 });
 
+// Payment runs and supplier ageing (plan `finance` phase 4.4, designs P3, P3p, P4).
+const paymentRuns = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payment-runs",
+  validateSearch: (s: Record<string, unknown>): RunsSearch => ({
+    status: isRunStatus(s.status) ? s.status : undefined,
+    after: str(s.after),
+  }),
+  component: function PaymentRunsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.PaymentRunsPage {...paymentRuns.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newPaymentRun = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payment-runs/new",
+  component: function NewPaymentRunRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.NewPaymentRunPage />
+      </Loading>
+    );
+  },
+});
+
+const paymentRun = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payment-runs/$runId",
+  component: function PaymentRunRoute() {
+    const { runId } = paymentRun.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.PaymentRunPage key={runId} runId={runId} />
+      </Loading>
+    );
+  },
+});
+
+const remittance = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payment-runs/$runId/remittance/$supplierId",
+  component: function RemittanceRoute() {
+    const { runId, supplierId } = remittance.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.RemittancePage runId={runId} supplierId={supplierId} />
+      </Loading>
+    );
+  },
+});
+
+const supplierAgeing = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payables/ageing",
+  validateSearch: (s: Record<string, unknown>): AgeingSearch => ({
+    as_of: str(s.as_of),
+    supplier: str(s.supplier),
+  }),
+  component: function SupplierAgeingRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.SupplierAgeingPage {...supplierAgeing.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
 const tasks = createRoute({
   getParentRoute: () => app,
   path: "/tasks",
@@ -1172,6 +1246,11 @@ const routeTree = root.addChildren([
     bills,
     newBill,
     bill,
+    paymentRuns,
+    newPaymentRun,
+    paymentRun,
+    remittance,
+    supplierAgeing,
     tasks,
   ]),
 ]);

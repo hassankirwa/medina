@@ -2,10 +2,10 @@
 //! strings; prices are VAT-exclusive KES per order unit; dates are `YYYY-MM-DD`. Receipt and
 //! order numbers are bare numbers the client formats (GRN-00211, PO-00318).
 
+use crate::dto::finance::SideDto;
 use medina_application::ports::supplier_bills::{Bill, BillLine, BillSummary, ReceiptLineFacts};
 use medina_application::supplier_bills::PreviewLine;
 use medina_domain::finance::bill::{self, BillStatus, LineDecision, MatchLine, MatchStatus};
-use medina_domain::finance::entry::Side;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
@@ -247,13 +247,6 @@ fn bill_line(l: &BillLine) -> BillLineDto {
     }
 }
 
-#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum SideDto {
-    Debit,
-    Credit,
-}
-
 /// One line of the entry the bill would post (the Accounting panel).
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PreviewLineDto {
@@ -271,10 +264,7 @@ impl From<PreviewLine> for PreviewLineDto {
         Self {
             account_code: l.account_code,
             account_name: l.account_name,
-            side: match l.side {
-                Side::Debit => SideDto::Debit,
-                Side::Credit => SideDto::Credit,
-            },
+            side: l.side.into(),
             amount: l.amount.to_string(),
             tax_code: l.tax_code,
         }

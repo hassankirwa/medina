@@ -5,6 +5,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import { FilePlus2, ReceiptText, Search } from "lucide-react";
+import { PayablesNav } from "./PayablesNav";
 import { Pill } from "./Pill";
 import { ErrorNotice } from "../../../components/ErrorNotice";
 import { inputClass } from "../../../components/Form";
@@ -75,6 +76,7 @@ export function BillsPage(search: BillsSearch) {
   return (
     <FinanceShell tab="bills" crumbs={[{ label: "Bills" }]}>
       <div className="mx-auto flex max-w-6xl flex-col gap-5">
+        <PayablesNav current="bills" />
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Supplier bills</h1>

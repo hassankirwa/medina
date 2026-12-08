@@ -8,6 +8,8 @@ import { http, HttpResponse } from "msw";
 import type { Me, Schemas } from "../api/client";
 import { catalogueTaskSources } from "./catalogue";
 import { creditTaskSources } from "./customers";
+import { billTaskSources } from "./financeBills";
+import { runTaskSources } from "./financeRuns";
 import { personas } from "./personas";
 import { priceTaskSources } from "./pricing";
 import { procurementTaskSources } from "./procurement";
@@ -44,6 +46,8 @@ function sources(): TaskSource[] {
     ...transferTaskSources(),
     ...procurementTaskSources(),
     ...catalogueTaskSources(),
+    ...billTaskSources(),
+    ...runTaskSources(),
   ];
 }
 

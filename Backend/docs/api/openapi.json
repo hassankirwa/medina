@@ -4490,7 +4490,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AgeingDto"
+                  "$ref": "#/components/schemas/SupplierAgeingDto"
                 }
               }
             }
@@ -4554,7 +4554,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/StatementCheckDto"
+                  "$ref": "#/components/schemas/SupplierStatementCheckDto"
                 }
               }
             }
@@ -13113,41 +13113,15 @@
       },
       "AgeingDto": {
         "type": "object",
+        "description": "A balance split by age, as finance recorded it.",
         "required": [
-          "as_of",
-          "rows"
-        ],
-        "properties": {
-          "as_of": {
-            "type": "string"
-          },
-          "rows": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/AgeingRowDto"
-            }
-          }
-        }
-      },
-      "AgeingRowDto": {
-        "type": "object",
-        "required": [
-          "supplier_id",
-          "supplier_code",
-          "supplier_name",
           "not_due",
           "days_1_30",
           "days_31_60",
           "days_61_90",
-          "over_90",
-          "unallocated",
-          "balance"
+          "days_90_plus"
         ],
         "properties": {
-          "balance": {
-            "type": "string",
-            "description": "Bills owed less unallocated payments."
-          },
           "days_1_30": {
             "type": "string"
           },
@@ -13157,26 +13131,13 @@
           "days_61_90": {
             "type": "string"
           },
+          "days_90_plus": {
+            "type": "string"
+          },
           "not_due": {
             "type": "string",
-            "example": "12000.00"
-          },
-          "over_90": {
-            "type": "string"
-          },
-          "supplier_code": {
-            "type": "string"
-          },
-          "supplier_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "supplier_name": {
-            "type": "string"
-          },
-          "unallocated": {
-            "type": "string",
-            "description": "Payments not yet matched to a bill."
+            "description": "Not yet due; negative when the customer is in credit.",
+            "example": "82400.00"
           }
         }
       },
@@ -20012,58 +19973,6 @@
           }
         }
       },
-      "OpenItemDto": {
-        "type": "object",
-        "required": [
-          "entry_id",
-          "entry_code",
-          "entry_date",
-          "kind",
-          "amount",
-          "balance_due"
-        ],
-        "properties": {
-          "amount": {
-            "type": "string"
-          },
-          "balance_due": {
-            "type": "string"
-          },
-          "due_date": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "entry_code": {
-            "type": "string"
-          },
-          "entry_date": {
-            "type": "string"
-          },
-          "entry_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "kind": {
-            "type": "string",
-            "description": "`bill` (owed to the supplier) or `payment` (paid, not yet matched to a bill)."
-          },
-          "reference": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "The bill's number, or the payment's description."
-          },
-          "supplier_invoice": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        }
-      },
       "OrderLineRequest": {
         "type": "object",
         "required": [
@@ -26319,50 +26228,6 @@
         ],
         "description": "One part of what is at stake; the screen words it. Amounts are exact decimal strings."
       },
-      "StatementCheckDto": {
-        "type": "object",
-        "required": [
-          "supplier_id",
-          "supplier_code",
-          "supplier_name",
-          "our_balance",
-          "items"
-        ],
-        "properties": {
-          "difference": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Statement less ours: above zero, the supplier claims more than Medina has recorded."
-          },
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OpenItemDto"
-            }
-          },
-          "our_balance": {
-            "type": "string"
-          },
-          "statement_balance": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "supplier_code": {
-            "type": "string"
-          },
-          "supplier_id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "supplier_name": {
-            "type": "string"
-          }
-        }
-      },
       "StatusChangeRequest": {
         "type": "object",
         "required": [
@@ -26569,6 +26434,75 @@
           }
         },
         "additionalProperties": false
+      },
+      "SupplierAgeingDto": {
+        "type": "object",
+        "required": [
+          "as_of",
+          "rows"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplierAgeingRowDto"
+            }
+          }
+        }
+      },
+      "SupplierAgeingRowDto": {
+        "type": "object",
+        "required": [
+          "supplier_id",
+          "supplier_code",
+          "supplier_name",
+          "not_due",
+          "days_1_30",
+          "days_31_60",
+          "days_61_90",
+          "over_90",
+          "unallocated",
+          "balance"
+        ],
+        "properties": {
+          "balance": {
+            "type": "string",
+            "description": "Bills owed less unallocated payments."
+          },
+          "days_1_30": {
+            "type": "string"
+          },
+          "days_31_60": {
+            "type": "string"
+          },
+          "days_61_90": {
+            "type": "string"
+          },
+          "not_due": {
+            "type": "string",
+            "example": "12000.00"
+          },
+          "over_90": {
+            "type": "string"
+          },
+          "supplier_code": {
+            "type": "string"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier_name": {
+            "type": "string"
+          },
+          "unallocated": {
+            "type": "string",
+            "description": "Payments not yet matched to a bill."
+          }
+        }
       },
       "SupplierDto": {
         "type": "object",
@@ -26794,6 +26728,58 @@
         },
         "additionalProperties": false
       },
+      "SupplierOpenItemDto": {
+        "type": "object",
+        "required": [
+          "entry_id",
+          "entry_code",
+          "entry_date",
+          "kind",
+          "amount",
+          "balance_due"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "balance_due": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_code": {
+            "type": "string"
+          },
+          "entry_date": {
+            "type": "string"
+          },
+          "entry_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`bill` (owed to the supplier) or `payment` (paid, not yet matched to a bill)."
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The bill's number, or the payment's description."
+          },
+          "supplier_invoice": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "SupplierPage": {
         "type": "object",
         "required": [
@@ -26912,6 +26898,50 @@
           }
         },
         "additionalProperties": false
+      },
+      "SupplierStatementCheckDto": {
+        "type": "object",
+        "required": [
+          "supplier_id",
+          "supplier_code",
+          "supplier_name",
+          "our_balance",
+          "items"
+        ],
+        "properties": {
+          "difference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Statement less ours: above zero, the supplier claims more than Medina has recorded."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SupplierOpenItemDto"
+            }
+          },
+          "our_balance": {
+            "type": "string"
+          },
+          "statement_balance": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplier_code": {
+            "type": "string"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier_name": {
+            "type": "string"
+          }
+        }
       },
       "TaskBranchDto": {
         "type": "object",

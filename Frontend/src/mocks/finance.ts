@@ -52,6 +52,11 @@ const JOURNALS: Journal[] = [
   active: true,
 }));
 
+/** The mock journals, for other mocks (a payment run's journal). */
+export function mockJournals(): Journal[] {
+  return JOURNALS;
+}
+
 const account = (code: string) => ACCOUNTS.find((a) => a.code === code)!;
 const journal = (code: string) => JOURNALS.find((j) => j.code === code)!;
 

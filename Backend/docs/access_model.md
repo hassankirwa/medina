@@ -85,6 +85,10 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `customers.block` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `customers.credit.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `customers.credit.manage` | organization |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
+| `finance.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `finance.collections` | organization |  |  |  | ✓ |  | ✓ |  | ✓ |  |  |  |  |  |  |  | ✓ |
+| `finance.manage` | organization |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
+| `finance.read` | organization |  | ✓ |  |  |  |  |  | ✓ |  |  |  |  |  |  | ✓ | ✓ |
 | `identity.session.revoke` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `identity.user.manage` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `identity.user.read` | organization | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ | ✓ |
@@ -103,6 +107,7 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `customers.hold` | branch |  |  | ✓ |  |  | ✓ |  | ✓ |  |  |  |  |  |  |  | ✓ |
 | `customers.manage` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
 | `customers.read` | branch |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |  |  |  | ✓ | ✓ |
+| `finance.counter` | branch |  |  | ✓ |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `inventory.adjust.post` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `inventory.batch.read` | branch |  | ✓ | ✓ |  |  | ✓ |  |  | ✓ |  | ✓ | ✓ | ✓ |  | ✓ | ✓ |
 | `inventory.count.approve` | branch |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |

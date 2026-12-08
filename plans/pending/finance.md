@@ -274,7 +274,7 @@ manual adjustment with approval.
 | Groundwork (designs, BD-33, BD-53, BD-54) | done (edf58ab) |
 | Plan | approved 2026-12-08 |
 | 0 Separate environment | done 2026-12-08 (Postgres `medina-finance-postgres` on 5434; gate 572 passed) |
-| 1 Ledger core | 1.1 + 1.2 done 2026-12-08 (one migration `finance_ledger`; posted-only entries, drafts live on documents; balance due in `finance_open_items`; 8 schema tests); 1.3, 1.4 pending |
+| 1 Ledger core | Done 2026-12-08. 1.1 + 1.2: migration `finance_ledger` (posted-only entries, drafts live on documents; balance due in `finance_open_items`). 1.3: migration `finance_matching`, domain `finance::{money, entry}`, port, services, store `postgres/finance.rs` (a reversal settles the original's open lines; matching a non-open line is `NOT_FOUND`). 1.4: migration `finance_permissions`, access model regenerated, ADR 0015, data dictionary. 12 schema tests, 4 store tests, 9 unit tests. Permission tests through HTTP (`finance_access.rs`) move to phase 2, where the first routes land |
 | 2 Journals screens | pending |
 | 3 Settings | pending |
 | 4 Payables | pending |

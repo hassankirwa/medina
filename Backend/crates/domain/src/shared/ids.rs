@@ -231,3 +231,23 @@ typed_id!(
     /// One customer balance file as checked, and as applied.
     BalanceUploadRunId
 );
+typed_id!(
+    /// An account of the finance sub-ledger (receivables control, M-Pesa, VAT output…).
+    FinanceAccountId
+);
+typed_id!(
+    /// A journal entries are posted in (Sales, Purchases, M-Pesa, Bank, a branch's cash).
+    FinanceJournalId
+);
+typed_id!(
+    /// A posted accounting entry (JE-2026-01390).
+    FinanceEntryId
+);
+typed_id!(
+    /// One debit or credit line of a posted entry.
+    FinanceLineId
+);
+typed_id!(
+    /// A match of a debit line against a credit line (a payment settling an invoice).
+    FinanceMatchId
+);

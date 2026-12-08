@@ -2,6 +2,7 @@
 
 pub mod catalogue;
 pub mod costing;
+pub mod finance;
 pub mod identity;
 pub mod inventory;
 pub mod organization;

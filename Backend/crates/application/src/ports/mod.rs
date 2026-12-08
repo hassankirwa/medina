@@ -6,6 +6,7 @@ pub mod credit;
 pub mod customer_import;
 pub mod customers;
 pub mod decimal_text;
+pub mod finance;
 pub mod identity;
 pub mod imports;
 pub mod inventory;

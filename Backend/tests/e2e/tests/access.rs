@@ -45,7 +45,11 @@ async fn me_shows_roles_permissions_and_only_granted_branches(pool: PgPool) {
         !perms.contains(&"pricing.override"),
         "agents cannot override prices"
     );
-    assert_eq!(me["organization_permissions"], json!(["catalogue.read"]));
+    assert_eq!(
+        me["organization_permissions"],
+        json!(["catalogue.read", "finance.collections"]),
+        "agents follow up what customers owe"
+    );
     assert!(me["working_branch_id"].is_null());
 
     let (status, branches) = Call::get("/api/v1/me/branches")

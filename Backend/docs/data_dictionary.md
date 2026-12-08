@@ -877,3 +877,74 @@ Append-only (never updated or deleted). The one in force is the latest by `as_of
 
 #### balance_upload_runs
 One balance file as checked (`POST /balance-uploads`) and, once, as applied (`POST /balance-uploads/{id}/apply`), both with `customers.credit.manage`. Columns as `customer_import_runs`: file name and SHA-256, sheet, columns read (`customer_code`, `balance`, `not_due`, `days_1_30`, `days_31_60`, `days_61_90`, `days_90_plus`, `as_of`, `note`, matched by name and common spellings such as "Account Code", "Current", "1-30", "Over 90", "As at"), rows (values, status `ok` or `error`, errors by column, the customer found by code or legacy code, the checked amounts), counts, checked and applied by and at. A blank `as_of` is the day of the check; a customer twice in a file is an error on the later row. A file is applied once per organization (`balance_upload_runs_file_once`; `FILE_ALREADY_IMPORTED`); an applied run never changes (`guard_balance_upload_run`).
+
+## Finance sub-ledger (BD-33, BD-53, BD-54, ADR 0015, plan `finance` phase 1, 2026-12-08)
+Migrations `20261220000001_finance_ledger.sql`, `20261220000002_finance_matching.sql`. Written by `postgres/finance.rs`; audit events `finance.entry_posted`, `finance.entry_reversed` (object `finance_entry`), `finance.lines_matched`, `finance.lines_unmatched` (object `finance_match`); idempotency scopes `finance.entry.{post,reverse}`, `finance.lines.{match,unmatch}`. Amounts are KES in whole cents: plain `numeric` with `scale <= 2` and below 10^12, never a float, strings in JSON.
+
+### finance_accounts
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| code | text | Unique per organization, upper case and digits (`1100`, `1030-MAIN`) |
+| name | text | 1-120 characters |
+| kind | `finance_account_kind` | `receivable`, `payable`, `bank`, `cash`, `mpesa`, `revenue`, `tax`, `expense`, `equity`, `other`. Receivable lines name a customer and payable lines a supplier |
+| branch_id | uuid | Set exactly for `cash`: the branch's till (`finance_accounts_cash_branch`) |
+| active | boolean | An inactive account takes no new lines |
+
+Code, kind and branch never change. Seeded per organization by `seed_finance_defaults` (1010 M-Pesa, 1020 bank, 1100 receivables control, 1150 VAT withheld by customers, 1300 VAT input, 2100 payables control, 2200 VAT output, 3900 opening balances, 4000/4010/4020 sales standard-rated, zero-rated and exempt, 5000 purchases, 5100 purchase price variance, 6100 bad debts, 6200 bank charges, 6900 rounding) and per branch by `seed_finance_cash` (`1030-<branch code>`).
+
+### finance_journals
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| code, name | text | `SAL`, `PUR`, `MPESA`, `BANK`, `ADJ`, `CASH-<branch code>` |
+| kind | `finance_journal_kind` | `sale`, `purchase`, `bank`, `cash`, `mpesa`, `adjustment` |
+| default_account_id | uuid | Required exactly for bank, cash and M-Pesa journals: the money account |
+| branch_id | uuid | Required exactly for cash journals |
+
+### finance_periods
+| Column | Type | Meaning |
+| --- | --- | --- |
+| organization_id, month | | The first day of a calendar month |
+| status | `finance_period_status` | `open`, `closing`, `closed`; no row means open. A closed month refuses postings (`PERIOD_CLOSED`) |
+| changed_by/at, reason | | Who last changed it and why |
+
+### finance_document_numbers
+Last number per organization, document type (`JE`, `INV`, `CN`, `RCP`, `BILL`, `PR`, `WO`) and year; written only by `next_finance_number`, under a row lock, so numbers have no gaps (BD-54). Shown as `JE-2026-01390`.
+
+### finance_entries (never updated or deleted)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, branch_id, journal_id | uuid | |
+| year, number | smallint, bigint | Assigned by the database from the entry date (`JE-<year>-<number>`) |
+| entry_date | date | In an open month |
+| source_type, source_id | text, uuid | The document that posted it; unique (`finance_entries_source_once`). A reversal's source is `entry_reversal` and the entry it reverses |
+| description | text | Optional, 1-500 characters |
+| reverses_entry_id, reason | | Set together on a reversal; an entry is reversed once (`finance_entries_reversed_once`) |
+| posted_by, approved_by | uuid | The approver, when a document needed one, is never the poster (`finance_entries_second_person`) |
+| session_id, request_id, posted_at | | |
+
+At commit (`finance_entries_rules`): two lines at least, debits equal credits, active accounts, receivable lines with a customer and payable lines with a supplier, a reversal the exact mirror of an entry that is not itself a reversal, and no live match on a reversed entry's lines other than with its reversal (`finance_entries_reversal_unmatched`).
+
+### finance_lines (never updated or deleted)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, entry_id, line_no | | 1-1000 lines; added only in the entry's own transaction |
+| account_id | uuid | |
+| customer_id, supplier_id | uuid | At most one |
+| description, tax_code | text | Tax code is a label until tax is decided (BD-05) |
+| due_date | date | When a receivable or payable falls due (ageing) |
+| debit, credit | numeric | Exactly one above zero, whole cents (`finance_lines_one_side`, `finance_lines_cents`) |
+
+### finance_open_items (written only by the database)
+One per receivable or payable line with a partner: account, partner, `side`, `amount`, `balance_due` (0 to amount, `finance_open_items_within`), entry and due dates. Matches lower and undoing them restores `balance_due`; nothing else writes it.
+
+### finance_matches
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| debit_line_id, credit_line_id | uuid | Open items on the debit and credit side (`finance_matches_sides`) of the same account and partner (`finance_matches_same_partner`) |
+| amount | numeric | Above zero, whole cents, never more than either still has due |
+| matched_by/at | | |
+| undone_by/at, undo_reason | | Set once, together, to undo; never deleted (`finance_matches_fixed`) |
+| session_id, request_id | text | |

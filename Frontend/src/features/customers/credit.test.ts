@@ -64,6 +64,9 @@ describe("credit figures", () => {
     expect(limitChange("100000.00", "130000.00")).toBe("+30,000.00 (+30%)");
     expect(limitChange("40000.00", "30000")).toBe("−10,000.00 (−25%)");
     expect(limitChange(null, "20000")).toBe("+20,000.00");
+    // Rounded half up in exact integers: 0.35% is 0.4%, not a float's 0.3%; 0.1497% is 0.1%.
+    expect(limitChange("100000.00", "100350.00")).toBe("+350.00 (+0.4%)");
+    expect(limitChange("300000.00", "300449.00")).toBe("+449.00 (+0.1%)");
   });
 });
 

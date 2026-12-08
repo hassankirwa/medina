@@ -581,3 +581,163 @@ impl World {
         .await
     }
 }
+
+// Review 2026-12-08: the overlap guard ran only when an agreement was made, so an agreement
+// whose first request was withdrawn could be revived by an amendment over a newer one.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_withdrawn_agreement_is_not_revived_over_a_newer_one(pool: PgPool) {
+    let w = world(pool).await;
+    let price = (w.minimum().await * Decimal::from(2)).round_dp(0);
+    let old = w
+        .agreement("old", w.lakeview, w.branch_b, 0, 30, price)
+        .await
+        .expect("old");
+    w.step(
+        "old.withdraw",
+        &w.finance,
+        &old,
+        ProposalAction::Withdraw,
+        false,
+    )
+    .await
+    .expect("withdraw");
+    let new = w
+        .agreement("new", w.lakeview, w.branch_b, 0, 30, price)
+        .await
+        .expect("new over the withdrawn one");
+    w.approve("new", &new, false).await.expect("approve new");
+    let old_id = old.change.agreement.as_ref().expect("an agreement").id;
+    let revived = price_agreements::amend_agreement(
+        &w.store,
+        &w.finance,
+        None,
+        key("old.amend"),
+        old_id,
+        &AmendmentInput {
+            effective_from: w.day(0),
+            reason: Some("Revive".into()),
+            lines: vec![AgreementLineInput {
+                sku: w.sku,
+                unit_code: w.unit.clone(),
+                price: (price + Decimal::ONE).to_string(),
+            }],
+        },
+    )
+    .await;
+    assert!(
+        matches!(
+            &revived,
+            Err(AppError::Precondition {
+                code: "AGREEMENT_OVERLAPS",
+                ..
+            })
+        ),
+        "{revived:?}"
+    );
+}
+
+// Review 2026-12-08: two amendments made at the same moment both stayed open. The store
+// refuses a second open request under the agreement's lock, and the database does too.
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_agreement_has_one_request_open_at_a_time(pool: PgPool) {
+    use medina_application::ports::pricing::{NewPriceChange, NewPriceLine};
+    let w = world(pool).await;
+    let price = (w.minimum().await * Decimal::from(2)).round_dp(0);
+    let open = w
+        .agreement("open", w.lakeview, w.branch_a, 0, 30, price)
+        .await
+        .expect("agreement");
+    let a = open.change.agreement.clone().expect("an agreement");
+    // What a racing amendment does once the application's check has passed.
+    let second = w
+        .store
+        .create_change(
+            &w.finance.command(None, Some(key("second"))),
+            &NewPriceChange {
+                sku: None,
+                branch: None,
+                agreement: Some(a.id),
+                effective_from: a.valid_from,
+                reason: "Second".into(),
+                lines: open
+                    .change
+                    .lines
+                    .iter()
+                    .map(|l| NewPriceLine {
+                        sku: l.sku_id,
+                        level: l.level,
+                        unit_code: l.unit_code.clone(),
+                        sku_uom_id: l.sku_uom_id,
+                        base_quantity: l.base_quantity,
+                        requested_price: l.requested_price,
+                        price: l.price + Decimal::ONE,
+                    })
+                    .collect(),
+            },
+        )
+        .await;
+    assert!(
+        matches!(
+            &second,
+            Err(AppError::Precondition {
+                code: "AGREEMENT_CHANGE_OPEN",
+                ..
+            })
+        ),
+        "{second:?}"
+    );
+    // The database's own guard: a copy of the open request is refused.
+    let refused = sqlx::query(
+        "INSERT INTO price_changes
+         SELECT (jsonb_populate_record(NULL::price_changes,
+                     to_jsonb(c) || jsonb_build_object('id', gen_random_uuid(),
+                                                       'number', c.number + 1000))).*
+         FROM price_changes c WHERE c.id = $1",
+    )
+    .bind(open.change.id.as_uuid())
+    .execute(&w.pool)
+    .await;
+    let code = refused
+        .expect_err("a second open request")
+        .as_database_error()
+        .and_then(|e| e.code().map(|c| c.into_owned()));
+    assert_eq!(code.as_deref(), Some("23P01"));
+}
+
+// Review 2026-12-08: a draft's date could be moved out of the agreement's period.
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_agreement_request_keeps_to_the_agreement_period(pool: PgPool) {
+    let w = world(pool).await;
+    let price = (w.minimum().await * Decimal::from(2)).round_dp(0);
+    let v = w
+        .agreement("period", w.coast_care, w.branch_b, 5, 30, price)
+        .await
+        .expect("agreement");
+    let edit = |step: &'static str, offset: i64| {
+        let w = &w;
+        let v = &v;
+        async move {
+            pricing::update_change(
+                &w.store,
+                &w.finance,
+                Some(step.into()),
+                v.change.id,
+                v.change.version,
+                &pricing::PriceChangePatch {
+                    effective_from: Some(w.day(offset)),
+                    reason: None,
+                    lines: None,
+                },
+            )
+            .await
+        }
+    };
+    // The first request starts the agreement: later inside the period, or after it, is refused.
+    for (step, offset) in [("later", 12), ("after", 31)] {
+        let refused = edit(step, offset).await;
+        assert!(
+            matches!(&refused, Err(AppError::Validation(f)) if f[0].field == "effective_from"),
+            "{step}: {refused:?}"
+        );
+    }
+}

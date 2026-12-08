@@ -164,7 +164,7 @@ pub async fn create(
         (status = 201, body = PriceChangeDto),
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody, description = "INVALID_STATE (a request is open, or the agreement ended), PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT"),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE (a request is open, or the agreement ended), AGREEMENT_CHANGE_OPEN (another request was opened at the same time), AGREEMENT_OVERLAPS (a newer agreement now covers part of the period), PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT"),
         (status = 422, body = ErrorBody, description = "VALIDATION_FAILED: `effective_from` (outside the period), `reason`, `lines[i]...` (a price already in force)"),
     ))]
 pub async fn amend(

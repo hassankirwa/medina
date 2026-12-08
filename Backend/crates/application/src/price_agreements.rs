@@ -178,12 +178,28 @@ where
     }
     let org = principal.organization_id();
     let branches = store.list_branches(org).await?;
+    // Narrowed in the query (review 2026-12-08: filtering after a bounded read dropped older
+    // matches). Each site's today is no later than the latest local date, so these bounds
+    // keep every match; the exact status is checked per site below.
+    let latest = store.latest_local_date(org).await?;
+    let sites = (!can_read_cost(principal)).then(|| {
+        branches
+            .iter()
+            .filter(|b| reads_at(principal, b.id))
+            .map(|b| b.id)
+            .collect::<Vec<_>>()
+    });
     let found = store
         .list_agreements(
             org,
             &AgreementFilter {
                 customer: query.customer,
                 branch: query.branch,
+                sites,
+                ends_by: query
+                    .ending_within_days
+                    .map(|days| latest + time::Duration::days(days)),
+                ended_before: (query.status == Some(AgreementStatus::Expired)).then_some(latest),
             },
         )
         .await?;

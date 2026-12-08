@@ -217,6 +217,12 @@ pub struct Agreement {
 pub struct AgreementFilter {
     pub customer: Option<CustomerId>,
     pub branch: Option<BranchId>,
+    /// Only agreements selling at these sites (`None`: every site).
+    pub sites: Option<Vec<BranchId>>,
+    /// Only agreements ending on or before this day.
+    pub ends_by: Option<Date>,
+    /// Only agreements that ended before this day.
+    pub ended_before: Option<Date>,
 }
 
 /// Where a customer's price comes from.

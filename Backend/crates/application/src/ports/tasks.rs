@@ -123,10 +123,14 @@ pub struct TaskRow {
 pub trait TaskStore: Send + Sync {
     /// Every document of these types waiting for a decision in the organization, oldest
     /// first within each type. Bounded per type (the inbox is a work queue, not an archive).
+    /// Documents decided at a site (transfers, quality releases) are limited to `sites`
+    /// before the bound (`None`: every site), so a branch approver's queue is not crowded
+    /// out by other sites' documents.
     fn waiting_tasks(
         &self,
         organization: OrganizationId,
         types: &[TaskType],
+        sites: Option<&[BranchId]>,
     ) -> impl Future<Output = AppResult<Vec<TaskRow>>> + Send;
 
     /// The decisions `user` took since `since`, of these types.

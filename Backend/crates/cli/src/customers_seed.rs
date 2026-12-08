@@ -403,6 +403,7 @@ async fn seed_agreement(
             &AgreementFilter {
                 customer: Some(customer),
                 branch: Some(mombasa),
+                ..AgreementFilter::default()
             },
         )
         .await?;

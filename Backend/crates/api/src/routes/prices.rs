@@ -362,7 +362,7 @@ pub async fn update(
         (status = 200, body = PriceChangeDto),
         (status = 403, body = ErrorBody, description = "FORBIDDEN, or SELF_APPROVAL: the approver drafted, edited or submitted it"),
         (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody, description = "INVALID_STATE, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, PRICING_SETTINGS_NOT_APPROVED, BELOW_MINIMUM_MARKUP (approve without the override), EFFECTIVE_DATE_PASSED or UNIT_CHANGED"),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, PRICING_SETTINGS_NOT_APPROVED, BELOW_MINIMUM_MARKUP (approve without the override), EFFECTIVE_DATE_PASSED, UNIT_CHANGED, AGREEMENT_ENDED, AGREEMENT_OVERLAPS or AGREEMENT_CHANGE_OPEN"),
         (status = 422, body = ErrorBody, description = "A reject or override without a comment"),
     ))]
 pub async fn step(

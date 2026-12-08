@@ -442,7 +442,23 @@ pub async fn raise_import_limits<S: CreditStore + CustomerStore + CustomerImport
                     |f| format!("{}: {}", f.field, f.message),
                 ),
             )),
-            Err(e) => return Err(e),
+            // Each request commits on its own: a refusal for one customer (a request opened
+            // meanwhile, a status change …) is reported with it and the rest go on (review
+            // 2026-12-08: returning here hid the requests already raised).
+            Err(
+                AppError::Precondition { message, .. }
+                | AppError::InvalidState(message)
+                | AppError::Duplicate { message, .. },
+            ) => out.skipped.push((code, message)),
+            Err(AppError::VersionConflict) => out
+                .skipped
+                .push((code, "changed meanwhile; raise it from the customer".into())),
+            Err(e) if out.raised.is_empty() => return Err(e),
+            Err(_) => {
+                out.skipped
+                    .push((code, "not raised: the request failed; try again".into()));
+                break;
+            }
         }
     }
     Ok(out)

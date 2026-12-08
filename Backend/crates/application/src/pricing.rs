@@ -1289,6 +1289,34 @@ where
         .effective_from
         .as_deref()
         .and_then(|raw| effective_date(raw, today, &mut errors));
+    // An agreement request stays inside the agreement's period; its first request starts it
+    // (review 2026-12-08: a moved first date left the customer on list prices).
+    if let (Some(day), Some(a)) = (effective_from, &before.agreement) {
+        let priced = store
+            .get_agreement(org, a.id)
+            .await?
+            .is_some_and(|g| g.priced_lines > 0);
+        let start = a.valid_from.max(today);
+        if !priced && day != start && start <= a.valid_to {
+            push(
+                &mut errors,
+                "effective_from",
+                format!(
+                    "the first request of agreement AG-{:04} takes effect when it starts, {start}",
+                    a.number
+                ),
+            );
+        } else if day < a.valid_from || day > a.valid_to {
+            push(
+                &mut errors,
+                "effective_from",
+                format!(
+                    "must be within the agreement's period, {} to {}",
+                    a.valid_from, a.valid_to
+                ),
+            );
+        }
+    }
     let reason = patch.reason.as_deref().and_then(|r| {
         comment("reason", Some(r))
             .map_err(|e| push(&mut errors, e.field, e.message))

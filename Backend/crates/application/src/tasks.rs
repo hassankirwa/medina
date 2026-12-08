@@ -11,7 +11,7 @@
 //!   approve button disabled instead of hiding the work.
 //! - Waiting: oldest first. Done: newest decision first.
 
-use medina_domain::identity::Permission;
+use medina_domain::identity::{BranchScope, Permission};
 use medina_domain::shared::ids::{BranchId, PriceChangeId};
 use time::{Duration, OffsetDateTime};
 
@@ -158,8 +158,13 @@ where
             if types.is_empty() {
                 Vec::new()
             } else {
+                // A membership's branch-scoped permissions hold at every branch of its scope.
+                let sites: Option<Vec<BranchId>> = match p.access.branch_scope() {
+                    BranchScope::All => None,
+                    BranchScope::Only(set) => Some(set.iter().copied().collect()),
+                };
                 store
-                    .waiting_tasks(org, &types)
+                    .waiting_tasks(org, &types, sites.as_deref())
                     .await?
                     .into_iter()
                     .filter(|r| may_decide(p, r))

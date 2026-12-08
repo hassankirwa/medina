@@ -231,6 +231,31 @@ async fn transfers_wait_at_the_supplying_site(pool: PgPool) {
     .await
     .expect("filtered");
     assert!(filtered.items.is_empty(), "decided at MAIN, not at BR-A");
+
+    // Review 2026-12-08: the read is limited to the caller's sites before its bound, so
+    // other sites' transfers never crowd a branch approver's queue out.
+    use medina_application::ports::tasks::TaskStore;
+    let at_a = w
+        .store
+        .waiting_tasks(w.org.id, &[TaskType::Transfer], Some(&[w.branch_a]))
+        .await
+        .expect("BR-A's sites");
+    assert!(
+        at_a.is_empty(),
+        "MAIN-supplied transfers are not read for BR-A"
+    );
+    let at_main = w
+        .store
+        .waiting_tasks(w.org.id, &[TaskType::Transfer], Some(&[w.main]))
+        .await
+        .expect("MAIN's sites");
+    assert_eq!(at_main.len(), 1);
+    let everywhere = w
+        .store
+        .waiting_tasks(w.org.id, &[TaskType::Transfer], None)
+        .await
+        .expect("every site");
+    assert_eq!(everywhere.len(), 1);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

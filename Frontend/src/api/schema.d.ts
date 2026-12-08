@@ -11049,7 +11049,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description INVALID_STATE (a request is open, or the agreement ended), PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT */
+      /** @description INVALID_STATE (a request is open, or the agreement ended), AGREEMENT_CHANGE_OPEN (another request was opened at the same time), AGREEMENT_OVERLAPS (a newer agreement now covers part of the period), PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;
@@ -11363,7 +11363,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description INVALID_STATE, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, PRICING_SETTINGS_NOT_APPROVED, BELOW_MINIMUM_MARKUP (approve without the override), EFFECTIVE_DATE_PASSED or UNIT_CHANGED */
+      /** @description INVALID_STATE, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, PRICING_SETTINGS_NOT_APPROVED, BELOW_MINIMUM_MARKUP (approve without the override), EFFECTIVE_DATE_PASSED, UNIT_CHANGED, AGREEMENT_ENDED, AGREEMENT_OVERLAPS or AGREEMENT_CHANGE_OPEN */
       409: {
         headers: {
           [name: string]: unknown;

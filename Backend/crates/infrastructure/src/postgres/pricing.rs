@@ -283,6 +283,78 @@ async fn agreement_ref(
     .transpose()
 }
 
+/// Serializes the requests on one customer's agreements at one site (the lock the agreement
+/// insert takes), then refuses a second open request on this agreement and any overlap with
+/// another live agreement. Run when a request is made on, or approved for, an agreement
+/// (review 2026-12-08: a rejected agreement amended later could overlap a newer one, and two
+/// amendments made at once both stayed open). `this` is the request being approved, if any.
+async fn guard_agreement(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    a: &AgreementRef,
+    this: Option<PriceChangeId>,
+) -> AppResult<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!(
+            "{}/{}",
+            a.customer_id.as_uuid(),
+            a.branch_id.as_uuid()
+        ))
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?;
+    let open: Option<i32> = sqlx::query_scalar(
+        "SELECT number FROM price_changes
+         WHERE organization_id = $1 AND price_list_id = $2
+           AND status IN ('draft', 'submitted') AND ($3::uuid IS NULL OR id <> $3)
+         ORDER BY number LIMIT 1",
+    )
+    .bind(org.as_uuid())
+    .bind(a.id.as_uuid())
+    .bind(this.map(|c| c.as_uuid()))
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    if let Some(n) = open {
+        return Err(precondition(
+            "AGREEMENT_CHANGE_OPEN",
+            format!(
+                "agreement AG-{:04} already has request {n} open; decide or withdraw it first",
+                a.number
+            ),
+        ));
+    }
+    let overlapping: Option<i32> = sqlx::query_scalar(
+        "SELECT agreement_number FROM price_lists l
+         WHERE organization_id = $1 AND kind = 'customer' AND id <> $2 AND customer_id = $3
+           AND selling_branch_id = $4 AND valid_from <= $6 AND $5 <= valid_to
+           AND (EXISTS (SELECT 1 FROM sku_prices p WHERE p.price_list_id = l.id)
+                OR EXISTS (SELECT 1 FROM price_changes c WHERE c.price_list_id = l.id
+                             AND c.status IN ('draft', 'submitted')))
+         ORDER BY agreement_number LIMIT 1",
+    )
+    .bind(org.as_uuid())
+    .bind(a.id.as_uuid())
+    .bind(a.customer_id.as_uuid())
+    .bind(a.branch_id.as_uuid())
+    .bind(a.valid_from)
+    .bind(a.valid_to)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    if let Some(n) = overlapping {
+        return Err(precondition(
+            "AGREEMENT_OVERLAPS",
+            format!(
+                "the customer now has agreement AG-{n:04} at this site for part of AG-{:04}'s \
+                 period; amend AG-{n:04} instead",
+                a.number
+            ),
+        ));
+    }
+    Ok(())
+}
+
 async fn insert_lines(
     conn: &mut PgConnection,
     org: OrganizationId,
@@ -410,6 +482,9 @@ async fn approve(
                 change.number, change.effective_from
             ),
         ));
+    }
+    if let Some(a) = &change.agreement {
+        guard_agreement(conn, org, a, Some(change.id)).await?;
     }
     if let Some(a) = &change.agreement
         && change.effective_from > a.valid_to
@@ -1057,6 +1132,12 @@ impl PriceStore for PgDirectory {
                 .ok_or(AppError::NotFound("branch"))?
             }
         };
+        if new.agreement.is_some() {
+            let a = agreement_ref(&mut tx, org, PriceListId::from_uuid(list))
+                .await?
+                .ok_or(AppError::NotFound("price agreement"))?;
+            guard_agreement(&mut tx, org, &a, None).await?;
+        }
         let c = write_change(&mut tx, meta, user, list, new).await?;
         complete(&mut tx, meta, SCOPE, &c).await?;
         tx.commit().await.map_err(db)?;
@@ -1353,11 +1434,22 @@ impl PriceStore for PgDirectory {
              WHERE l.organization_id = $1 AND l.kind = 'customer'
                AND ($2::uuid IS NULL OR l.customer_id = $2)
                AND ($3::uuid IS NULL OR l.selling_branch_id = $3)
+               AND ($4::uuid[] IS NULL OR l.selling_branch_id = ANY($4))
+               AND ($5::date IS NULL OR l.valid_to <= $5)
+               AND ($6::date IS NULL OR l.valid_to < $6)
              ORDER BY l.agreement_number DESC LIMIT 500"
         )))
         .bind(organization.as_uuid())
         .bind(filter.customer.map(|c| c.as_uuid()))
         .bind(filter.branch.map(|b| b.as_uuid()))
+        .bind(
+            filter
+                .sites
+                .as_ref()
+                .map(|s| s.iter().map(|b| b.as_uuid()).collect::<Vec<_>>()),
+        )
+        .bind(filter.ends_by)
+        .bind(filter.ended_before)
         .fetch_all(&self.pool)
         .await
         .map_err(db)?

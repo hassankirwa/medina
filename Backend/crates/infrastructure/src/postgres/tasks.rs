@@ -15,6 +15,10 @@ use super::support::db;
 
 /// At most this many waiting documents of one kind are read: the inbox is a work queue.
 const WAITING_CAP: i64 = 500;
+
+fn site_ids(sites: Option<&[BranchId]>) -> Option<Vec<Uuid>> {
+    sites.map(|s| s.iter().map(|b| b.as_uuid()).collect())
+}
 /// At most this many decisions of one kind are read for the Done view.
 const DONE_CAP: i64 = 500;
 
@@ -286,18 +290,24 @@ fn transfer_row(row: &PgRow) -> AppResult<TaskRow> {
     Ok(t)
 }
 
+/// `sites` limits waiting transfers to the supplying sites the caller decides at (`None`:
+/// every site), before the bound.
 async fn transfers(
     store: &PgDirectory,
     org: OrganizationId,
     decided: Option<(UserId, OffsetDateTime)>,
+    sites: Option<&[BranchId]>,
 ) -> AppResult<Vec<TaskRow>> {
     let rows = match decided {
         None => {
             sqlx::query(sqlx::AssertSqlSafe(format!(
-                "{TRANSFERS} AND t.status = 'submitted' ORDER BY t.submitted_at, t.id LIMIT $2"
+                "{TRANSFERS} AND t.status = 'submitted'
+                   AND ($3::uuid[] IS NULL OR t.from_branch_id = ANY($3))
+                 ORDER BY t.submitted_at, t.id LIMIT $2"
             )))
             .bind(org.as_uuid())
             .bind(WAITING_CAP)
+            .bind(site_ids(sites))
             .fetch_all(&store.pool)
             .await
         }
@@ -573,7 +583,13 @@ async fn catalogue_rejections(
 // Quality release
 // ---------------------------------------------------------------------------------------
 
-async fn quality_waiting(store: &PgDirectory, org: OrganizationId) -> AppResult<Vec<TaskRow>> {
+/// `sites` limits the receipts to the sites the caller releases at (`None`: every site),
+/// before the bound.
+async fn quality_waiting(
+    store: &PgDirectory,
+    org: OrganizationId,
+    sites: Option<&[BranchId]>,
+) -> AppResult<Vec<TaskRow>> {
     let rows = sqlx::query(
         "SELECT * FROM (
              SELECT g.id, r.line_no::int AS line_no, g.number::bigint AS number,
@@ -594,12 +610,14 @@ async fn quality_waiting(store: &PgDirectory, org: OrganizationId) -> AppResult<
              JOIN branches b ON b.organization_id = g.organization_id AND b.id = g.branch_id
              LEFT JOIN users u ON u.id = g.posted_by
              WHERE g.organization_id = $1 AND g.status = 'posted'
+               AND ($3::uuid[] IS NULL OR g.branch_id = ANY($3))
          ) q
          WHERE remaining > 0
          ORDER BY requested_at, id, line_no LIMIT $2",
     )
     .bind(org.as_uuid())
     .bind(WAITING_CAP)
+    .bind(site_ids(sites))
     .fetch_all(&store.pool)
     .await
     .map_err(db)?;
@@ -689,6 +707,7 @@ impl TaskStore for PgDirectory {
         &self,
         organization: OrganizationId,
         types: &[TaskType],
+        sites: Option<&[BranchId]>,
     ) -> AppResult<Vec<TaskRow>> {
         let wants = |t: TaskType| types.contains(&t);
         let mut out = Vec::new();
@@ -704,7 +723,7 @@ impl TaskStore for PgDirectory {
             out.extend(credit_requests(self, organization, None).await?);
         }
         if wants(TaskType::Transfer) {
-            out.extend(transfers(self, organization, None).await?);
+            out.extend(transfers(self, organization, None, sites).await?);
         }
         if wants(TaskType::PurchaseOrder) {
             out.extend(orders(self, organization, None).await?);
@@ -713,7 +732,7 @@ impl TaskStore for PgDirectory {
             out.extend(catalogue(self, organization, None).await?);
         }
         if wants(TaskType::QualityRelease) {
-            out.extend(quality_waiting(self, organization).await?);
+            out.extend(quality_waiting(self, organization, sites).await?);
         }
         Ok(out)
     }
@@ -740,7 +759,7 @@ impl TaskStore for PgDirectory {
             out.extend(credit_requests(self, organization, by).await?);
         }
         if wants(TaskType::Transfer) {
-            out.extend(transfers(self, organization, by).await?);
+            out.extend(transfers(self, organization, by, None).await?);
         }
         if wants(TaskType::PurchaseOrder) {
             out.extend(orders(self, organization, by).await?);

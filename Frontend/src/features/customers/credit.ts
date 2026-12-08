@@ -122,8 +122,11 @@ export function limitChange(current: string | null | undefined, requested: strin
   const abs = d < 0n ? -d : d;
   const amount = `${sign}${plain(fromMicro(abs, 2))}`;
   if (c === 0n) return amount;
-  const pct = Math.abs(Number((d * 10000n) / c) / 100);
-  return `${amount} (${sign}${pct.toFixed(Number.isInteger(pct) ? 0 : 1)}%)`;
+  // Tenths of a percent, rounded half up in exact integers (never through a float).
+  const tenths = (abs * 2000n + c) / (2n * c);
+  const whole = tenths / 10n;
+  const pct = tenths % 10n === 0n ? `${whole}` : `${whole}.${tenths % 10n}`;
+  return `${amount} (${sign}${pct}%)`;
 }
 
 // ------------------------------------------------------------------- forms

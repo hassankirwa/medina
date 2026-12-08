@@ -151,6 +151,10 @@ callback that appears on their desk when due; the customer Calls tab lists calls
 | Credit exception approver | Head of selling branch or director | User at gate (BD-06) |
 | Backorders | Staff allocate from the Backorders list | User at gate |
 | Order PDF | Printable page + WhatsApp text, no server PDF | Smallest thing that meets O4; finance PDFs (F3p) may bring server PDFs later |
+| Hand-typed prices | Every hand-typed price needs `pricing.override` approval, not only below the minimum | Product owner 2026-12-08: a lower hand price is a discount (BD-47) |
+| Exception reasons | Credit and licence exceptions need a reason at confirm (422 without) | Product owner 2026-12-08 |
+| Reject and hold expiry | Rejection returns the order to draft and releases stock; an expired 4 h hold refuses approval (409 `HOLD_EXPIRED`) and the order is confirmed again | Product owner 2026-12-08 |
+| Credit and backorders | Backordered quantities count against credit (quantity minus cancelled, at frozen prices) | Product owner 2026-12-08 |
 
 ## Not yet specified
 - Slice 3 (picking, packing, dispatch, delivery recorded by warehouse per BD-49): fog until its pickup.

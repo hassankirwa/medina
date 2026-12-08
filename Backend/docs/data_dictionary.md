@@ -926,3 +926,66 @@ Open quantity held per balance (organization, site, location, SKU, batch) by act
 
 ### jobs.run_after (use)
 A timed hold enqueues `inventory.reservations.expire` with `run_after` at the hold's end (dedupe key `reservation_expiry:{source_kind}:{source_id}:{epoch ms}`). The worker registers its handler beside the import step handler.
+
+## Sales orders (sales slice 2, step 2; plan `sales-orders` phase 2, 2026-12-08)
+
+Migration `20261212000002_sales_orders.sql`. Written only by `postgres/sales_orders.rs`. Nothing is deleted. Stock is held through `stock_reservations` (`source_kind = 'sales_order'`, `source_line` = the line number) inside the order's own transaction. Lock order: the order row, then the customer's credit lock (`customer_credit:{organization}:{customer}`), then the stock locks in SKU order. Audit events (object type `sales_order`):
+- `sales.order.created`, `sales.order.updated`, `sales.order.confirmed`;
+- `sales.order.exception_approved`, `sales.order.exception_rejected`, `sales.order.approved`;
+- `sales.order.line_cancelled`, `sales.order.cancelled`;
+- `sales.order.hold_extended`, `sales.order.backorder_allocated`.
+
+Idempotency scopes: `sales.orders.create`, `.update`, `.confirm`, `.decide`, `.cancel`, `.extend_hold`, `.allocate`.
+
+### sales_order_numbers
+The last SO number per organization (SO-00001 onwards).
+
+### sales_orders
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, number | uuid, uuid, integer | Shown as SO-00001 |
+| customer_id | uuid | Never changes after creation |
+| site_id | uuid | The selling site (main warehouse or a branch), where stock is reserved and prices resolved |
+| channel, source_reference | `sales_order_channel` (phone, whatsapp, email, walk_in, other), text | How the order came in and the caller's number or message reference |
+| fulfilment | `sales_order_fulfilment` (delivery, collect) | Delivery needs the address snapshot below; collect is at the selling site |
+| delivery_label, delivery_address, delivery_town, delivery_route_id | | A copy of the customer address chosen by label (or the default) when the draft was saved |
+| requested_delivery_on, note | date, text | |
+| status | `sales_order_status` | draft, awaiting_approval, confirmed, cancelled; the guard allows only the documented moves (a rejection or a run-out hold returns to draft) |
+| makers | uuid[] | Everyone who created, edited or confirmed it; none of them may decide its exceptions (four eyes) |
+| created_by/at, updated_by/at | | |
+| confirmed_by, confirmed_at | | Who last confirmed it |
+| customer_code, customer_name, price_level | | Snapshot at confirmation |
+| hold_expires_at | timestamptz | Set exactly while awaiting approval: the end of the 4-hour stock hold (BD-08), extendable |
+| approved_at | timestamptz | When the last exception was approved |
+| cancelled_by, cancelled_at, cancel_reason | | Set exactly when cancelled |
+| version | integer | Bumped on every change; whole-draft PUT and every action send `expected_version` |
+
+### sales_order_lines
+| Column | Type | Meaning |
+| --- | --- | --- |
+| order_id, organization_id, line_no | | Lines 1–200 |
+| sku_id, unit_code, sku_uom_id, per_unit | | A sellable unit of the SKU and its size in base units |
+| quantity | bigint | In the line's unit, 1 to 1,000,000 |
+| if_short | `sales_order_short_action` | backorder (default) or cancel the short part at confirmation |
+| override_price, override_reason | numeric, text | A price typed by the seller, with its reason; always needs a `pricing.override` approval |
+| unit_price, price_source, list_price, below_minimum | | Frozen at confirmation (source agreement, branch, organization or override; BD-55: no retail fallback) |
+| reserved_quantity, backordered_quantity, cancelled_quantity | bigint | The split of the quantity, in the line's unit; never more than the quantity together |
+| cancel_reason, backordered_at | | |
+
+Lines are replaced whole while the order is a draft; after that only the split and price columns change.
+
+### sales_order_exceptions
+One request for a second person's decision.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, order_id, number | | Numbered within the order |
+| kind | `sales_order_exception_kind` | price (an override or a price under the minimum, per line), credit (over the limit), licence (expired PPB licence, BD-56) |
+| line_no | integer | For price exceptions. There is no foreign key, because a rejected draft may renumber its lines |
+| reason | text | Given by the maker: the override reason, `credit_reason` or `licence_reason` at confirmation, or an automatic note for a price in force under the minimum |
+| detail | jsonb | The figures shown to the approver (prices and minimum; limit, balance, open orders, this order, over by; licence expiry) |
+| status | `sales_order_exception_status` | pending, approved, rejected, or void (set aside when the order goes back to draft or is confirmed again) |
+| requested_by/at, decided_by/at, comment | | A comment is required to reject and to approve credit or licence. The guard refuses a decider who is one of the order's makers (`sales_order_exceptions_four_eyes`) |
+
+### customer_open_orders(organization, customer) (function)
+The sum of (quantity − cancelled) × unit price over the customer's orders awaiting approval or confirmed. It feeds `open_orders` in the credit summary, the credit-control over-limit filter, and the credit check at confirmation.

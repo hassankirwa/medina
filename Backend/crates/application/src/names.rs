@@ -144,6 +144,38 @@ pub async fn for_cost_changes<S: NameStore>(
     fetch(store, principal, &request).await
 }
 
+/// The people and SKUs of sales orders.
+pub async fn for_sales_orders<S: NameStore>(
+    store: &S,
+    principal: &Principal,
+    orders: &[&crate::ports::sales_orders::SalesOrder],
+) -> AppResult<Names> {
+    let mut request = NameRequest::default();
+    for o in orders {
+        request.users.extend([o.created_by, o.updated_by]);
+        request
+            .users
+            .extend([o.confirmed_by, o.cancelled_by].into_iter().flatten());
+        for e in &o.exceptions {
+            request.users.insert(e.requested_by);
+            request.users.extend(e.decided_by);
+        }
+        request.skus.extend(o.lines.iter().map(|l| l.sku_id));
+    }
+    fetch(store, principal, &request).await
+}
+
+/// The SKUs named by IDs the caller already read through a checked use case.
+pub async fn for_skus<S: NameStore>(
+    store: &S,
+    principal: &Principal,
+    skus: impl IntoIterator<Item = medina_domain::shared::ids::SkuId>,
+) -> AppResult<Names> {
+    let mut request = NameRequest::default();
+    request.skus.extend(skus);
+    fetch(store, principal, &request).await
+}
+
 /// The people named by IDs the caller already read through a checked use case.
 pub async fn for_users<S: NameStore>(
     store: &S,

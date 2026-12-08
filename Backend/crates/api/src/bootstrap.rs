@@ -32,7 +32,7 @@ fn api_v1() -> Router<AppState> {
     use routes::{
         audit, branches, catalogue, credit, customer_hub, customer_imports, customers,
         goods_receipts, imports, me, price_agreements, prices, pricing, products, purchase_orders,
-        search, stock, suppliers, tasks, transfers, users,
+        sales_orders, search, stock, suppliers, tasks, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -277,6 +277,35 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/goods-receipts/{receipt_id}/lines/{line_no}/decisions",
             post(goods_receipts::decide),
+        )
+        .route(
+            "/sales-orders",
+            get(sales_orders::list).post(sales_orders::create),
+        )
+        .route("/sales-orders/backorders", get(sales_orders::backorders))
+        .route(
+            "/sales-orders/{order_id}",
+            get(sales_orders::get).put(sales_orders::replace),
+        )
+        .route(
+            "/sales-orders/{order_id}/confirm",
+            post(sales_orders::confirm),
+        )
+        .route(
+            "/sales-orders/{order_id}/exceptions/{exception_id}/decision",
+            post(sales_orders::decide),
+        )
+        .route(
+            "/sales-orders/{order_id}/cancel",
+            post(sales_orders::cancel),
+        )
+        .route(
+            "/sales-orders/{order_id}/extend-hold",
+            post(sales_orders::extend_hold),
+        )
+        .route(
+            "/sales-orders/{order_id}/lines/{line_no}/allocate",
+            post(sales_orders::allocate),
         )
         .route("/transfers", get(transfers::list).post(transfers::create))
         .route(

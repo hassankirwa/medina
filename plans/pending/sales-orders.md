@@ -167,7 +167,7 @@ callback that appears on their desk when due; the customer Calls tab lists calls
 | Phase | Status |
 | --- | --- |
 | 1 Reservations | done 2026-12-08 (steps 1.1, 1.2; ADR 0015) |
-| 2 Sales orders backend | pending |
+| 2 Sales orders backend | done 2026-12-08 (steps 2.1, 2.2) |
 | 3 Order screens | pending |
 | 4 Telesales | pending |
 
@@ -178,3 +178,13 @@ callback that appears on their desk when due; the customer Calls tab lists calls
 - Status figures (out of stock, below reorder) now use available to promise.
 - No reservation API of its own: Phase 2 calls `reserve_in` / `release_in` / `extend_in` inside the order's transaction; slice 3 calls `consume_in` before posting the issue.
 - Found, not changed: stock in a supplying site's transit location still counts as that site's `available` in search (ADR 0014); it is never reserved.
+
+### Phase 2 notes (2026-12-08)
+- One commit for 2.1 and 2.2: confirmation, approval and cancellation share the same migration, store and DTO files as the draft.
+- Choices: one assessment (price, minimum, availability, credit, customer and licence status) serves both the draft preview (quotation, BD-57) and confirmation. Lock order: order row, then the customer credit lock, then the stock locks in SKU order. Credit is checked on (quantity − cancelled) × frozen price; a backordered line counts.
+- Exceptions: credit and licence need a reason at confirm (`credit_reason`, `licence_reason`; without one, 422 with the figures). Price: every hand-typed price needs a `pricing.override` approval (the plan said only those below the minimum), and a price in force below the minimum creates one with an automatic reason. Credit: head of the selling branch (`sales.order.approve_exception`) or the director (`customers.credit.approve`); licence: head of branch. The migration removes `sales.order.approve_exception` from the sales supervisor (BD-06). No new permission keys.
+- A rejection returns the order to draft and releases its stock. When the 4-hour hold runs out, approval is refused (`HOLD_EXPIRED`) and the order is confirmed again: pending exceptions are voided and new ones are asked for.
+- Rule 7 is held by branch grants (`sales.order.create` at the site), not by a role check.
+- Backorders are never allocated on their own: the list is oldest first, with the free stock now; "allocate now" reserves what is free.
+- My Tasks links an order exception to `/tasks` until the phase 3 screens exist.
+- Not done (awaiting the product owner): Plain document style, Retail outlet customer type, General sale product flag.

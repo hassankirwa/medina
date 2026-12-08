@@ -1755,6 +1755,182 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/sales-orders": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Orders sold from the sites the caller reads, newest first. Readers: `sales.order.create`,
+     *     `sales.order.confirm`, `sales.order.approve_exception` or `pricing.override` at the site;
+     *     `customers.credit.approve` everywhere.
+     */
+    get: operations["list_sales_orders"];
+    put?: never;
+    /**
+     * Writes a draft order. Requires `sales.order.create` at the selling site, `customers.read`
+     *     and an `Idempotency-Key`. A blocked customer gets no new orders.
+     */
+    post: operations["create_sales_order"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/backorders": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Backordered lines of confirmed orders at the sites where the caller confirms orders, oldest
+     *     first, with the whole units free to reserve now.
+     */
+    get: operations["list_backorders"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One order with its lines, exceptions and, for a draft, what confirming would do now
+     *     (prices, stock, credit, licence; the quotation view).
+     */
+    get: operations["get_sales_order"];
+    /**
+     * Replaces a draft whole at its version (`expected_version`; a stale one is 409). Requires
+     *     `sales.order.create` at the site and an `Idempotency-Key`. A confirmed order is never edited.
+     */
+    put: operations["replace_sales_order"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancels a draft or an order, or what is left of one line, with a reason; its reservations
+     *     are released exactly. A draft needs `sales.order.create`, a confirmed or waiting order
+     *     `sales.order.confirm` at the site.
+     */
+    post: operations["cancel_sales_order"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirms a draft, or an order whose approval hold ran out: prices are frozen, stock is
+     *     reserved earliest expiry first (short lines backordered or cancelled as each line says), and
+     *     the order is confirmed or, with an exception, waits for approval holding its stock 4 hours.
+     *     Requires `sales.order.confirm` at the site and an `Idempotency-Key`; a retry with the same
+     *     key returns the same order.
+     */
+    post: operations["confirm_sales_order"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}/exceptions/{exception_id}/decision": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approves or rejects one exception. Price: `pricing.override` at the site. Credit:
+     *     `sales.order.approve_exception` at the site or `customers.credit.approve`. Licence:
+     *     `sales.order.approve_exception` at the site. Never by whoever wrote, edited or confirmed the
+     *     order. The last approval confirms the order; a rejection returns it to draft and releases
+     *     its stock. Rejecting, and approving credit or licence, need a comment.
+     */
+    post: operations["decide_sales_order_exception"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}/extend-hold": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Holds the stock of an order awaiting approval for 4 more hours from now (BD-08). Requires
+     *     `sales.order.confirm` at the site; refused once the hold has run out (confirm again).
+     */
+    post: operations["extend_sales_order_hold"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}/lines/{line_no}/allocate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reserves stock for a backordered line now, in whole units, up to what is free (BD-57: staff
+     *     allocate, oldest first suggested). Requires `sales.order.confirm` at the site.
+     */
+    post: operations["allocate_sales_order_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/settings/pricing": {
     parameters: {
       query?: never;
@@ -2654,6 +2830,15 @@ export interface components {
        */
       source: "staff" | "legacy_import" | "supplier";
     };
+    AllocateRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /**
+       * Format: int64
+       * @description Units to reserve; default all backordered. What is free in whole units is reserved.
+       */
+      quantity?: number | null;
+    };
     ApplyCustomerImportRequest: {
       /** @description Row numbers of possible duplicates the person confirmed as different customers. */
       confirm_rows?: number[];
@@ -2682,6 +2867,36 @@ export interface components {
       items: components["schemas"]["AuditEventDto"][];
       /** Format: uuid */
       next_cursor?: string | null;
+    };
+    /** @description One backordered line, oldest first (allocate the oldest first, BD-57). */
+    BackorderDto: {
+      /**
+       * Format: int64
+       * @description Whole units free to reserve at the site now.
+       */
+      available_units: number;
+      /** Format: date-time */
+      backordered_at: string;
+      /** Format: int64 */
+      backordered_quantity: number;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** Format: int32 */
+      line_no: number;
+      /** Format: uuid */
+      order_id: string;
+      order_reference: string;
+      /** Format: int32 */
+      order_version: number;
+      /** Format: uuid */
+      site_id: string;
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      stock_code: string;
+      unit_code: string;
     };
     BalanceDto: {
       /**
@@ -3037,6 +3252,16 @@ export interface components {
        */
       usable: number;
     };
+    CancelRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /**
+       * Format: int32
+       * @description Cancel only what is left of this line; leave out to cancel the order.
+       */
+      line_no?: number | null;
+      reason: string;
+    };
     CataloguePage: {
       items: components["schemas"]["CatalogueRecordDto"][];
       /**
@@ -3102,6 +3327,14 @@ export interface components {
       | "uoms"
       | "barcodes"
       | "aliases";
+    ConfirmRequest: {
+      /** @description Asks for a credit exception when the order goes over the limit. */
+      credit_reason?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+      /** @description Asks a head of branch to let the order go ahead with an expired PPB licence. */
+      licence_reason?: string | null;
+    };
     /** @description One contact added or edited on its own; the customer's other contacts stay as they are. */
     ContactChangeRequest: {
       email?: string | null;
@@ -3354,9 +3587,20 @@ export interface components {
       /** Format: uuid */
       next_cursor?: string | null;
     };
+    CreditPreviewDto: {
+      /** @description Negative when over. */
+      available_after: string;
+      balance?: string | null;
+      limit: string;
+      /** @description The customer's other open orders. */
+      open_orders: string;
+      over_limit: boolean;
+      this_order: string;
+      used_after: string;
+    };
     /**
-     * @description A customer's credit position. Used = latest balance + open orders (always "0.00" until
-     *     sales orders exist); available = limit − used. Without a limit the customer buys for cash
+     * @description A customer's credit position. Used = latest balance + open orders (confirmed and awaiting-
+     *     approval sales orders at their frozen prices); available = limit − used. Without a limit the customer buys for cash
      *     only: `credit_limit`, `available` and `used_percent` are null.
      */
     CreditSummaryDto: {
@@ -3857,6 +4101,20 @@ export interface components {
       unit_code: string;
       unit_name: string;
     };
+    DecisionRequest: {
+      /** @description Required to reject, and to approve a credit or licence exception. */
+      comment?: string | null;
+      decision: components["schemas"]["ExceptionDecisionDto"];
+      /** Format: int32 */
+      expected_version: number;
+    };
+    DeliveryDto: {
+      address: string;
+      label: string;
+      /** Format: uuid */
+      route_id?: string | null;
+      town?: string | null;
+    };
     DeliveryRouteDto: {
       active: boolean;
       /** Format: uuid */
@@ -3904,6 +4162,56 @@ export interface components {
      * @enum {string}
      */
     DocumentKindDto: "licence" | "agreement_scan" | "other";
+    DraftLineRequest: {
+      if_short?: components["schemas"]["ShortActionDto"] | null;
+      /**
+       * @description A price typed by hand (needs approval by `pricing.override`); with a reason.
+       * @example 320.00
+       */
+      override_price?: string | null;
+      override_reason?: string | null;
+      /**
+       * Format: int64
+       * @description Whole units, 1-1000000.
+       */
+      quantity: number;
+      /** Format: uuid */
+      sku_id: string;
+      /**
+       * @description One of the SKU's sale units (`BOX`, `STRIP` …).
+       * @example BOX
+       */
+      unit_code: string;
+    };
+    /**
+     * @description A whole draft order. On replace, `expected_version` is required and the customer never
+     *     changes.
+     */
+    DraftOrderRequest: {
+      channel: components["schemas"]["OrderChannelDto"];
+      /** Format: uuid */
+      customer_id: string;
+      /** @description The label of one of the customer's addresses; default its default address. */
+      delivery_label?: string | null;
+      /**
+       * Format: int32
+       * @description Required on replace.
+       */
+      expected_version?: number | null;
+      fulfilment: components["schemas"]["FulfilmentDto"];
+      /** @description Up to 200; may be empty while drafting. */
+      lines?: components["schemas"]["DraftLineRequest"][];
+      note?: string | null;
+      /** @description YYYY-MM-DD. */
+      requested_delivery_on?: string | null;
+      /**
+       * Format: uuid
+       * @description The selling site (an active branch or the main warehouse).
+       */
+      site_id: string;
+      /** @description The caller's phone, the email subject, the WhatsApp message … */
+      source_reference?: string | null;
+    };
     /** @description Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`. */
     DraftRequest:
       | components["schemas"]["IngredientRequest"]
@@ -4021,6 +4329,15 @@ export interface components {
       message: string;
       request_id?: string | null;
     };
+    /** @enum {string} */
+    ExceptionDecisionDto: "approve" | "reject";
+    /**
+     * @description Why an order waits for a second person.
+     * @enum {string}
+     */
+    ExceptionKindDto: "price" | "credit" | "licence";
+    /** @enum {string} */
+    ExceptionStatusDto: "pending" | "approved" | "rejected" | "void";
     ExistingCustomerDto: {
       /** @example CUS-00118 */
       code: string;
@@ -4218,6 +4535,11 @@ export interface components {
         | "rectal"
         | "vaginal";
     };
+    /**
+     * @description Delivered to the customer, or collected at the selling site.
+     * @enum {string}
+     */
+    FulfilmentDto: "delivery" | "collect";
     GoodsReceiptDto: {
       /**
        * Format: uuid
@@ -4604,6 +4926,29 @@ export interface components {
     LicenceStatusDto: "none" | "ok" | "expiring" | "expired";
     /** @enum {string} */
     LimitRequestStatusDto: "submitted" | "approved" | "rejected" | "withdrawn";
+    LinePreviewDto: {
+      /**
+       * Format: int64
+       * @description Whole units free to reserve at the site now (lines of one SKU share them in order).
+       */
+      available_units: number;
+      below_minimum?: boolean | null;
+      /** Format: int32 */
+      line_no: number;
+      line_total?: string | null;
+      /** @description The price in force at the customer's level or agreement; null: no price (BD-55). */
+      list_price?: string | null;
+      /** @description The site's minimum for the unit: cost readers only (BD-43). */
+      minimum_price?: string | null;
+      /** @description `agreement`, `branch` or `organization`. */
+      source?: string | null;
+      /** @description What the line would sell at (the override, else the price in force). */
+      unit_price?: string | null;
+      /** Format: int64 */
+      would_reserve: number;
+      /** Format: int64 */
+      would_short: number;
+    };
     LiveResponse: {
       /** @description Always `ok` when the process can answer. */
       status: string;
@@ -4767,6 +5112,77 @@ export interface components {
        */
       next_before?: string | null;
     };
+    /**
+     * @description How the order came in (recorded by hand).
+     * @enum {string}
+     */
+    OrderChannelDto: "phone" | "whatsapp" | "email" | "walk_in" | "other";
+    OrderExceptionDto: {
+      /** @description The caller may decide it now. */
+      can_decide: boolean;
+      comment?: string | null;
+      /** Format: date-time */
+      decided_at?: string | null;
+      /** Format: uuid */
+      decided_by?: string | null;
+      decided_by_name?: string | null;
+      /**
+       * @description The figures at the time (prices; limit, balance, open orders, used after, over by;
+       *     licence expiry), as exact decimal strings.
+       */
+      detail: Record<string, never>;
+      /** Format: uuid */
+      id: string;
+      kind: components["schemas"]["ExceptionKindDto"];
+      /** Format: int32 */
+      line_no?: number | null;
+      /** Format: int32 */
+      number: number;
+      reason: string;
+      /** Format: date-time */
+      requested_at: string;
+      /** Format: uuid */
+      requested_by: string;
+      requested_by_name: string;
+      status: components["schemas"]["ExceptionStatusDto"];
+    };
+    OrderLineDto: {
+      /** Format: date-time */
+      backordered_at?: string | null;
+      /** Format: int64 */
+      backordered_quantity: number;
+      below_minimum?: boolean | null;
+      cancel_reason?: string | null;
+      /** Format: int64 */
+      cancelled_quantity: number;
+      if_short: components["schemas"]["ShortActionDto"];
+      /** Format: int32 */
+      line_no: number;
+      /** @description Frozen price × units not cancelled. */
+      line_total?: string | null;
+      list_price?: string | null;
+      override_price?: string | null;
+      override_reason?: string | null;
+      /**
+       * Format: int64
+       * @description Base units in one unit.
+       */
+      per_unit: number;
+      /** @description `agreement`, `branch`, `organization` or `override`. */
+      price_source?: string | null;
+      /** Format: int64 */
+      quantity: number;
+      /** Format: int64 */
+      reserved_quantity: number;
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      /** @example SKU-000004 */
+      stock_code: string;
+      unit_code: string;
+      /** @description Frozen at confirmation. */
+      unit_price?: string | null;
+    };
     OrderLineRequest: {
       /**
        * Format: int64
@@ -4790,6 +5206,30 @@ export interface components {
        */
       unit_price?: string | null;
     };
+    /** @description What confirming now would do (design O3). */
+    OrderPreviewDto: {
+      /** @description What stops confirmation: `NO_PRICE`, `CUSTOMER_ON_HOLD`, `CUSTOMER_BLOCKED`. */
+      blockers: string[];
+      credit?: components["schemas"]["CreditPreviewDto"] | null;
+      /** @description `active`, `on_hold`, `blocked`. */
+      customer_status: string;
+      /** @description Exceptions confirming would raise (approval needed). */
+      exceptions: components["schemas"]["ExceptionKindDto"][];
+      /** @description `ok`, `expiring`, `expired`, `none`. */
+      licence_status: string;
+      lines: components["schemas"]["LinePreviewDto"][];
+      /**
+       * @description Today at the selling site (prices are read for it).
+       *     YYYY-MM-DD.
+       */
+      today: string;
+      total: string;
+    };
+    /**
+     * @description Draft → awaiting approval → confirmed; or cancelled.
+     * @enum {string}
+     */
+    OrderStatusDto: "draft" | "awaiting_approval" | "confirmed" | "cancelled";
     /**
      * @description A step on an order.
      * @enum {string}
@@ -6661,6 +7101,98 @@ export interface components {
       unit_name: string;
     };
     /**
+     * @description A sales order. A draft prints or shares as a quotation at today's prices (`preview`);
+     *     prices are frozen when it is confirmed.
+     */
+    SalesOrderDto: {
+      /** Format: date-time */
+      approved_at?: string | null;
+      cancel_reason?: string | null;
+      /** Format: date-time */
+      cancelled_at?: string | null;
+      cancelled_by_name?: string | null;
+      channel: components["schemas"]["OrderChannelDto"];
+      /** Format: date-time */
+      confirmed_at?: string | null;
+      confirmed_by_name?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      created_by_name: string;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      delivery?: components["schemas"]["DeliveryDto"] | null;
+      exceptions: components["schemas"]["OrderExceptionDto"][];
+      fulfilment: components["schemas"]["FulfilmentDto"];
+      /** @description Awaiting approval and the hold ran out: confirm it again. */
+      hold_expired: boolean;
+      /** Format: date-time */
+      hold_expires_at?: string | null;
+      /** Format: uuid */
+      id: string;
+      lines: components["schemas"]["OrderLineDto"][];
+      note?: string | null;
+      /** Format: int32 */
+      number: number;
+      preview?: components["schemas"]["OrderPreviewDto"] | null;
+      price_level?: string | null;
+      /** @example SO-00001 */
+      reference: string;
+      requested_delivery_on?: string | null;
+      site: components["schemas"]["SiteDto"];
+      source_reference?: string | null;
+      status: components["schemas"]["OrderStatusDto"];
+      /** @description Frozen prices × units not cancelled; for a draft, at today's prices. */
+      total: string;
+      /** Format: date-time */
+      updated_at: string;
+      updated_by_name: string;
+      /** Format: int32 */
+      version: number;
+    };
+    SalesOrderPage: {
+      items: components["schemas"]["SalesOrderSummaryDto"][];
+      /**
+       * Format: int32
+       * @description Pass as `before` for the next page; null on the last.
+       */
+      next_before?: number | null;
+    };
+    SalesOrderSummaryDto: {
+      /** Format: int64 */
+      backordered_lines: number;
+      channel: components["schemas"]["OrderChannelDto"];
+      /** Format: date-time */
+      created_at: string;
+      created_by_name: string;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** Format: date-time */
+      hold_expires_at?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: int64 */
+      line_count: number;
+      /** Format: int32 */
+      number: number;
+      /** Format: int64 */
+      pending_exceptions: number;
+      reference: string;
+      requested_delivery_on?: string | null;
+      /** Format: uuid */
+      site_id: string;
+      site_name: string;
+      source_reference?: string | null;
+      status: components["schemas"]["OrderStatusDto"];
+      /** @description Null for a draft. */
+      total?: string | null;
+    };
+    /**
      * @description Over the counter or prescription only.
      * @enum {string}
      */
@@ -6789,6 +7321,17 @@ export interface components {
       /** Format: int32 */
       expected_version: number;
       roles: string[];
+    };
+    /**
+     * @description What happens to the part of a line not in stock at confirmation.
+     * @enum {string}
+     */
+    ShortActionDto: "backorder" | "cancel";
+    SiteDto: {
+      code: string;
+      /** Format: uuid */
+      id: string;
+      name: string;
     };
     /** @description What one site sells a SKU at today. */
     SitePricesDto: {
@@ -7099,6 +7642,12 @@ export interface components {
           /** @enum {string} */
           kind: "record";
           record_type: string;
+        }
+      | {
+          exception_kind: string;
+          /** @enum {string} */
+          kind: "order_exception";
+          reason: string;
         };
     StatusChangeRequest: {
       /** Format: int32 */
@@ -7391,7 +7940,8 @@ export interface components {
       | "transfer"
       | "purchase_order"
       | "catalogue"
-      | "quality_release";
+      | "quality_release"
+      | "sales_order";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
     TransferDto: {
@@ -7736,6 +8286,10 @@ export interface components {
     };
     /** @enum {string} */
     UserStatusDto: "invited" | "active" | "disabled";
+    VersionRequest: {
+      /** Format: int32 */
+      expected_version: number;
+    };
     /** @enum {string} */
     WeekdayDto: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
     /**
@@ -12889,6 +13443,570 @@ export interface operations {
         };
       };
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_sales_orders: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["OrderStatusDto"];
+        channel?: components["schemas"]["OrderChannelDto"];
+        site_id?: string;
+        customer_id?: string;
+        /** @description `true`: only orders the caller wrote. */
+        mine?: boolean;
+        /** @description Created on or after (YYYY-MM-DD, UTC). */
+        from?: string;
+        /** @description Created on or before (YYYY-MM-DD, UTC). */
+        to?: string;
+        /** @description `true`: only orders with backordered lines. */
+        backordered?: boolean;
+        before?: number;
+        /** @description 1-200, default 50. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SalesOrderPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description The site is not one the caller reads */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_sales_order: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DraftOrderRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SalesOrderDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description The customer or site is not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description CUSTOMER_BLOCKED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED (site, delivery address, a line's SKU, unit, quantity or price) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_backorders: {
+    parameters: {
+      query?: {
+        site_id?: string;
+        sku_id?: string;
+        /** @description 1-500, default 200. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BackorderDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_sales_order: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SalesOrderDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  replace_sales_order: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DraftOrderRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SalesOrderDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (no longer a draft) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  cancel_sales_order: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CancelRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SalesOrderDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: reason, line_no */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  confirm_sales_order: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SalesOrderDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description NO_PRICE, CUSTOMER_ON_HOLD, CUSTOMER_BLOCKED, VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED (credit_reason: over the limit; licence_reason: licence expired) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  decide_sales_order_exception: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        order_id: string;
+        exception_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DecisionRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SalesOrderDto"];
+        };
+      };
+      /** @description FORBIDDEN, or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description HOLD_EXPIRED, CUSTOMER_ON_HOLD, CUSTOMER_BLOCKED, VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED (comment) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  extend_sales_order_hold: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["VersionRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SalesOrderDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description HOLD_EXPIRED, VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  allocate_sales_order_line: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        order_id: string;
+        line_no: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AllocateRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SalesOrderDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INSUFFICIENT_STOCK, VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED (quantity) */
+      422: {
         headers: {
           [name: string]: unknown;
         };

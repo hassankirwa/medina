@@ -24,10 +24,13 @@ pub enum TaskType {
     Catalogue,
     /// Stock in quarantine from a posted goods receipt line, waiting for release or hold.
     QualityRelease,
+    /// One exception of a sales order awaiting approval (a price, the credit limit, an expired
+    /// licence): `line_no` is the exception's number in the order, `collection` its kind.
+    SalesOrder,
 }
 
 impl TaskType {
-    pub const ALL: [TaskType; 7] = [
+    pub const ALL: [TaskType; 8] = [
         TaskType::PriceChange,
         TaskType::PriceAgreement,
         TaskType::CreditLimit,
@@ -35,6 +38,7 @@ impl TaskType {
         TaskType::PurchaseOrder,
         TaskType::Catalogue,
         TaskType::QualityRelease,
+        TaskType::SalesOrder,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -46,6 +50,7 @@ impl TaskType {
             Self::PurchaseOrder => "purchase_order",
             Self::Catalogue => "catalogue",
             Self::QualityRelease => "quality_release",
+            Self::SalesOrder => "sales_order",
         }
     }
 }
@@ -72,6 +77,11 @@ pub enum StakePart {
     Batch { lot: String },
     /// A catalogue record: its kind (product, SKU …).
     Record { record_type: String },
+    /// Why a sales order waits: `price`, `credit` or `licence`, with the maker's reason.
+    OrderException {
+        exception_kind: String,
+        reason: String,
+    },
 }
 
 /// How a decision went (the Done view).
@@ -98,7 +108,8 @@ pub struct TaskRow {
     pub number: Option<i64>,
     /// What it is about: the customer and agreement, the list, the record's name …
     pub title: String,
-    /// The catalogue collection (`products`, `skus`, `uoms` …), for the link.
+    /// The catalogue collection (`products`, `skus`, `uoms` …), for the link; for a sales
+    /// order, the exception's kind (`price`, `credit`, `licence`).
     pub collection: Option<String>,
     /// The agreement a price agreement request belongs to, for the link.
     pub agreement_id: Option<Uuid>,

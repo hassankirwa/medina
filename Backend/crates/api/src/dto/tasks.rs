@@ -26,6 +26,10 @@ pub enum TaskTypeDto {
     /// Stock in quarantine from a goods receipt line (GRN number), released or held at the
     /// receipt's site.
     QualityRelease,
+    /// One exception of a sales order awaiting approval (SO number); `line_no` is the
+    /// exception's number in the order and `collection` its kind (`price`, `credit`,
+    /// `licence`), decided at the selling site.
+    SalesOrder,
 }
 
 impl From<TaskType> for TaskTypeDto {
@@ -38,6 +42,7 @@ impl From<TaskType> for TaskTypeDto {
             TaskType::PurchaseOrder => Self::PurchaseOrder,
             TaskType::Catalogue => Self::Catalogue,
             TaskType::QualityRelease => Self::QualityRelease,
+            TaskType::SalesOrder => Self::SalesOrder,
         }
     }
 }
@@ -52,6 +57,7 @@ impl From<TaskTypeDto> for TaskType {
             TaskTypeDto::PurchaseOrder => Self::PurchaseOrder,
             TaskTypeDto::Catalogue => Self::Catalogue,
             TaskTypeDto::QualityRelease => Self::QualityRelease,
+            TaskTypeDto::SalesOrder => Self::SalesOrder,
         }
     }
 }
@@ -86,6 +92,11 @@ pub enum StakePartDto {
     Batch { lot: String },
     /// A catalogue record's kind: product, SKU, formulation …
     Record { record_type: String },
+    /// Why a sales order waits (`price`, `credit`, `licence`) and the maker's reason.
+    OrderException {
+        exception_kind: String,
+        reason: String,
+    },
 }
 
 impl From<StakePart> for StakePartDto {
@@ -100,6 +111,13 @@ impl From<StakePart> for StakePartDto {
             StakePart::Quantity { quantity, unit } => Self::Quantity { quantity, unit },
             StakePart::Batch { lot } => Self::Batch { lot },
             StakePart::Record { record_type } => Self::Record { record_type },
+            StakePart::OrderException {
+                exception_kind,
+                reason,
+            } => Self::OrderException {
+                exception_kind,
+                reason,
+            },
         }
     }
 }

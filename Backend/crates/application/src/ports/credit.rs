@@ -152,6 +152,9 @@ pub struct CreditFigures {
     pub credit_limit: Option<Decimal>,
     pub balance: Option<LatestBalance>,
     pub pending: Option<PendingLimit>,
+    /// Confirmed and awaiting-approval sales orders not yet invoiced, at their frozen prices
+    /// (sales orders rule 9; every order until invoices exist).
+    pub open_orders: Decimal,
 }
 
 /// One row of credit control.

@@ -202,6 +202,24 @@ async fn candidates(
     .collect()
 }
 
+/// Takes the stock lock of `sku` at the site and returns the base units free to reserve there
+/// now (sellable balances less what is claimed). The caller keeps the lock until it commits, so
+/// a reservation made next in the same transaction gets exactly this.
+pub(crate) async fn lock_and_free(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    site: BranchId,
+    sku: SkuId,
+) -> AppResult<i64> {
+    lock_stock(&mut *conn, org, site, sku).await?;
+    let mut free = 0;
+    for c in candidates(&mut *conn, org, site, sku).await? {
+        let reserved = balance_reserved(&mut *conn, org, c.location, sku, c.batch).await?;
+        free += (c.available - reserved).max(0);
+    }
+    Ok(free)
+}
+
 /// Schedules the expiry job for a hold that ends at `at` (once per source and time).
 async fn schedule_expiry(
     conn: &mut PgConnection,

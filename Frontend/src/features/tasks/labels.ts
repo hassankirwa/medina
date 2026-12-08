@@ -31,6 +31,7 @@ export const TASK_TYPE_LABEL: Record<TaskType, string> = {
   purchase_order: "Purchase order",
   catalogue: "Catalogue review",
   quality_release: "Quality release",
+  sales_order: "Sales order exception",
 };
 
 export function isTaskType(v: unknown): v is TaskType {
@@ -61,6 +62,8 @@ export function documentLabel(t: Task): string {
       return n == null ? t.title : `${receiptNumber(n)} line ${t.line_no ?? 1}`;
     case "catalogue":
       return t.title;
+    case "sales_order":
+      return n == null ? t.title : `SO-${pad(n, 5)}`;
   }
 }
 
@@ -102,6 +105,8 @@ function stakePart(p: StakePart): string {
       return `batch ${p.lot}`;
     case "record":
       return p.record_type;
+    case "order_exception":
+      return `${p.exception_kind} exception: ${p.reason}`;
   }
 }
 
@@ -135,7 +140,8 @@ export type TaskLink =
       to: "/products/catalogue/$collection/$recordId";
       params: { collection: Schemas["Collection"]; recordId: string };
     }
-  | { to: "/procurement/quarantine" };
+  | { to: "/procurement/quarantine" }
+  | { to: "/tasks" };
 
 export function taskLink(t: Task): TaskLink {
   switch (t.type) {
@@ -169,6 +175,9 @@ export function taskLink(t: Task): TaskLink {
           };
     case "quality_release":
       return { to: "/procurement/quarantine" };
+    // The order screens come in plan `sales-orders` phase 3.
+    case "sales_order":
+      return { to: "/tasks" };
   }
 }
 

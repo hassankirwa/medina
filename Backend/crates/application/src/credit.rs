@@ -12,8 +12,8 @@
 //!   credit control and balance files need `customers.credit.manage` or
 //!   `customers.credit.approve` (BD-51).
 //!
-//! Credit used = latest balance + confirmed orders not yet invoiced, which are none until
-//! sales orders exist.
+//! Credit used = latest balance + confirmed and awaiting-approval sales orders not yet invoiced
+//! (`CreditFigures::open_orders`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,13 +39,6 @@ use crate::ports::customer_import::{CustomerImportStore, ImportRunStatus, RowOut
 use crate::ports::customers::CustomerStore;
 use crate::ports::pricing::PriceStore;
 use crate::price_import::{MAX_IMPORT_BYTES, format_of, read_cells, squash};
-
-/// Confirmed orders not yet invoiced: none until sales orders exist.
-pub fn open_orders() -> Decimal {
-    let mut zero = Decimal::ZERO;
-    zero.rescale(2);
-    zero
-}
 
 fn credit_error(e: CreditError) -> AppError {
     AppError::field(e.field, e.message)

@@ -702,6 +702,94 @@ async fn quality_decided(
         .collect()
 }
 
+// ---------------------------------------------------------------------------------------
+// Sales order exceptions
+// ---------------------------------------------------------------------------------------
+
+const ORDER_EXCEPTIONS: &str = "
+    SELECT o.id, e.number AS exception_number, e.kind::text AS kind, e.reason,
+           e.status::text AS status, e.decided_at, o.number::bigint AS number, o.makers,
+           e.requested_by, u.display_name AS requested_by_name, e.requested_at,
+           o.site_id AS branch_id, b.name AS branch_name,
+           COALESCE(o.customer_name, c.name) AS customer_name,
+           COALESCE(o.customer_code, c.code) AS customer_code,
+           (SELECT COALESCE(sum((l.quantity - l.cancelled_quantity) * l.unit_price), 0)
+            FROM sales_order_lines l WHERE l.order_id = o.id)::numeric(16,2)::text AS total
+    FROM sales_order_exceptions e
+    JOIN sales_orders o ON o.id = e.order_id
+    JOIN customers c ON c.id = o.customer_id
+    JOIN branches b ON b.organization_id = o.organization_id AND b.id = o.site_id
+    LEFT JOIN users u ON u.id = e.requested_by
+    WHERE e.organization_id = $1";
+
+fn order_exception_row(row: &PgRow) -> AppResult<TaskRow> {
+    let code: String = row.try_get("customer_code").map_err(db)?;
+    let name: String = row.try_get("customer_name").map_err(db)?;
+    let kind: String = row.try_get("kind").map_err(db)?;
+    let mut t = base(row, TaskType::SalesOrder, format!("{code} {name}"))?;
+    t.number = row.try_get("number").map_err(db)?;
+    t.line_no = Some(row.try_get("exception_number").map_err(db)?);
+    t.collection = Some(kind.clone());
+    let makers: Vec<Uuid> = row.try_get("makers").map_err(db)?;
+    t.makers = makers.into_iter().map(UserId::from_uuid).collect();
+    t.stake.push(StakePart::OrderException {
+        exception_kind: kind,
+        reason: row.try_get("reason").map_err(db)?,
+    });
+    t.stake.push(StakePart::Party { name });
+    t.stake.push(StakePart::Total {
+        amount: row.try_get("total").map_err(db)?,
+    });
+    let status: String = row.try_get("status").map_err(db)?;
+    t.decision = match status.as_str() {
+        "approved" => Some(TaskDecision::Approved),
+        "rejected" => Some(TaskDecision::Rejected),
+        _ => None,
+    };
+    if t.decision.is_some() {
+        t.decided_at = decided_at(row)?;
+    }
+    Ok(t)
+}
+
+/// `sites` limits waiting price and licence exceptions to the selling sites the caller decides
+/// at; credit exceptions are listed everywhere (the director decides them without a branch).
+async fn order_exceptions(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+    sites: Option<&[BranchId]>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = match decided {
+        None => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{ORDER_EXCEPTIONS} AND e.status = 'pending' AND o.status = 'awaiting_approval'
+                   AND ($3::uuid[] IS NULL OR o.site_id = ANY($3) OR e.kind = 'credit')
+                 ORDER BY e.requested_at, e.id LIMIT $2"
+            )))
+            .bind(org.as_uuid())
+            .bind(WAITING_CAP)
+            .bind(site_ids(sites))
+            .fetch_all(&store.pool)
+            .await
+        }
+        Some((by, since)) => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{ORDER_EXCEPTIONS} AND e.decided_by = $2 AND e.decided_at >= $3
+                 ORDER BY e.decided_at DESC, e.id LIMIT $4"
+            )))
+            .bind(org.as_uuid())
+            .bind(by.as_uuid())
+            .bind(since)
+            .bind(DONE_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+    }
+    .map_err(db)?;
+    rows.iter().map(order_exception_row).collect()
+}
+
 impl TaskStore for PgDirectory {
     async fn waiting_tasks(
         &self,
@@ -733,6 +821,9 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::QualityRelease) {
             out.extend(quality_waiting(self, organization, sites).await?);
+        }
+        if wants(TaskType::SalesOrder) {
+            out.extend(order_exceptions(self, organization, None, sites).await?);
         }
         Ok(out)
     }
@@ -769,6 +860,9 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::QualityRelease) {
             out.extend(quality_decided(self, organization, user, since).await?);
+        }
+        if wants(TaskType::SalesOrder) {
+            out.extend(order_exceptions(self, organization, by, None).await?);
         }
         Ok(out)
     }

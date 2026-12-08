@@ -20,6 +20,7 @@ mod purchase_orders;
 pub mod readiness;
 mod receiving;
 mod reservations;
+mod sales_orders;
 mod search;
 mod settings;
 mod support;

@@ -239,3 +239,11 @@ typed_id!(
     /// A claim on stock of one batch at one location for one document line (ADR 0015).
     ReservationId
 );
+typed_id!(
+    /// A customer's sales order (SO-00001), from any channel.
+    SalesOrderId
+);
+typed_id!(
+    /// A reason an order waits for a second person: a price, the credit limit, the licence.
+    OrderExceptionId
+);

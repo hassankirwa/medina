@@ -17,7 +17,9 @@ import { usePriceList } from "../products/pricingApi";
 import { formatMoney } from "../products/pricingMath";
 import { Loading, NoAccess } from "../products/ProductsShell";
 import { formatDate, localToday } from "../products/stockLabels";
-import { useCustomer, useCustomers } from "./api";
+import { useCustomer, type CustomerSummary } from "./api";
+import { CustomerChip } from "./CustomerChip";
+import { CustomerPicker } from "./CustomerPicker";
 import { CustomersShell } from "./CustomersShell";
 import {
   AGREEMENT_ERROR,
@@ -218,33 +220,17 @@ function CustomerChoice({
   error?: string;
   onChange: (id: string, homeBranch: string | null) => void;
 }) {
-  const [q, setQ] = useState("");
-  const list = useCustomers({ q: q.trim() || undefined, limit: 20 });
+  const [picked, setPicked] = useState<CustomerSummary | null>(null);
   if (locked) return <PresetCustomer id={value} onHome={(home) => onChange(value, home)} />;
-  const items = list.data?.items ?? [];
   return (
-    <div className="flex flex-col gap-2">
-      <Field label="Find the customer">
-        {(p) => (
-          <input
-            {...p}
-            type="search"
-            className={inputClass}
-            placeholder="Name or customer code"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-        )}
-      </Field>
-      <SelectField
-        label="Customer"
-        value={value}
-        placeholder="Choose…"
-        error={error}
-        options={items.map((c) => ({ value: c.id, label: `${c.name} (${c.code})` }))}
-        onChange={(id) => onChange(id, items.find((c) => c.id === id)?.home_branch_id ?? null)}
-      />
-    </div>
+    <CustomerPicker
+      value={picked && picked.id === value ? picked : null}
+      error={error}
+      onChange={(c) => {
+        setPicked(c);
+        onChange(c?.id ?? "", c?.home_branch_id ?? null);
+      }}
+    />
   );
 }
 
@@ -263,9 +249,8 @@ function PresetCustomer({ id, onHome }: { id: string; onHome: (home: string | nu
     <div className="flex flex-col gap-1.5">
       <span className="text-sm font-semibold text-ink">Customer</span>
       {customer.data ? (
-        <p className="min-h-11 content-center font-semibold">
-          {customer.data.name}{" "}
-          <span className="font-normal text-ink-subtle">({customer.data.code})</span>
+        <p className="min-h-11 content-center">
+          <CustomerChip customer={customer.data} link={false} />
         </p>
       ) : customer.error ? (
         <ErrorNotice error={customer.error} />

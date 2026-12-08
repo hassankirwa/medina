@@ -28,8 +28,8 @@ test("finance drafts a new agreement and submits it", async ({ page }) => {
   await expect(page.getByText("Choose the customer.")).toBeVisible();
   await expect(page.getByText("Add at least one price.")).toBeVisible();
 
-  await page.getByLabel("Find the customer").fill("Lakeview");
-  await page.getByLabel("Customer", { exact: true }).selectOption({ index: 1 });
+  await page.getByRole("combobox", { name: "Customer" }).fill("Lakeview");
+  await page.getByRole("option", { name: /Lakeview Chemists/ }).click();
   await page.getByLabel("Selling site").selectOption({ label: "Nairobi HQ" });
   await page.getByLabel("Last day").fill(isoDaysFromToday(60));
   await page.getByLabel("Reason (required)").fill("Second outlet opened; buys by the box");

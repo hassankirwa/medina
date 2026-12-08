@@ -52,12 +52,12 @@ import {
 // ------------------------------------------------------------------- header strip
 
 /** Design S2 header: limit, used, available and overdue in one row. */
-export function CreditStrip({ customer: c }: { customer: Customer }) {
-  const credit = c.credit;
+/** The header's credit figures: from the summary, or the customer record until it loads. */
+export function CreditStrip({ credit, walkIn }: { credit: CreditSummary; walkIn: boolean }) {
   if (credit.credit_limit == null && credit.balance == null) {
     return (
       <p className="text-sm text-ink-subtle">
-        {c.customer_type === "walk_in" ? "Cash only." : "No credit limit: cash only."}
+        {walkIn ? "Cash only." : "No credit limit: cash only."}
         {credit.pending_limit_request && (
           <> A limit of {kes(credit.pending_limit_request.requested_limit)} is awaiting approval.</>
         )}

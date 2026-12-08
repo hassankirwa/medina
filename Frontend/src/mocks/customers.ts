@@ -5,12 +5,16 @@
 //! block and unblock `customers.block`; a reason for every status change; `expected_version`
 //! on edits; and POSSIBLE_DUPLICATE (same name without legal words, same phone, same KRA PIN)
 //! until `confirm_not_duplicate`. Seeds CUS-00001 to CUS-00142; new ones start at CUS-00143.
+//! The hub (plan `customer-hub` H1): the summary, licence expiry (Coast Care's expires in 20
+//! days), contacts one at a time with their ids kept, and documents (PDF, JPEG or PNG by their
+//! first bytes, 10 MiB, removed by the uploader or a super administrator).
 
 import { http, HttpResponse } from "msw";
 import type { Me, Schemas } from "../api/client";
 import { normalizePhone, validKraPin } from "../features/customers/customerForm";
 import { fromMicro, toMicro } from "../features/products/priceMath";
 import { branches, personas } from "./personas";
+import { activeAgreementCount } from "./pricing";
 import type { TaskSource } from "./taskSource";
 
 /** Stored credit placeholder; reads replace it with `creditOf` (phase 2). */
@@ -37,8 +41,11 @@ type Candidate = Schemas["DuplicateCandidateDto"];
 type ImportRun = Schemas["CustomerImportDto"];
 type ImportRow = Schemas["CustomerImportRowDto"];
 
+type Doc = Schemas["CustomerDocumentDto"] & { customer_id: string; bytes: Uint8Array };
+
 interface State {
   customers: Customer[];
+  documents: Doc[];
   routes: Route[];
   events: AuditEvent[];
   next: number;
@@ -107,6 +114,9 @@ function state(): State {
     is_primary: boolean,
     email: string | null = null,
   ): Schemas["CustomerContactDto"] => ({
+    id: nextId(),
+    receives_statements: purpose === "accounts" && is_primary,
+    receives_invoices: purpose === "accounts" && is_primary,
     name,
     purpose,
     phone,
@@ -135,6 +145,7 @@ function state(): State {
     status_reason: null,
     kra_pin: null,
     ppb_licence: null,
+    ppb_licence_expires_on: null,
     notes: null,
     legacy_code: null,
     contacts: [],
@@ -155,6 +166,7 @@ function state(): State {
     base(118, "Coast Care Pharmacy", "pharmacy", branches.mombasa, "wholesale", "days30", {
       kra_pin: "P051234567X",
       ppb_licence: "PPB/RP/0118",
+      ppb_licence_expires_on: addDays(todayIso(), 20),
       notes: "Prefers deliveries before 11:00. Ask for Juma at the back door.",
       contacts: [
         contact("Amina Hassan", "orders", "0712 000 412", true, "orders@coastcare.example"),
@@ -181,7 +193,16 @@ function state(): State {
     }),
   ];
   const events: AuditEvent[] = customers.map((c) => event(c.id, "customer.created", user("a5")));
-  db = { customers, routes, events, next: 143, keys: new Map(), imports: [], hashes: new Map() };
+  db = {
+    customers,
+    documents: [],
+    routes,
+    events,
+    next: 143,
+    keys: new Map(),
+    imports: [],
+    hashes: new Map(),
+  };
   return db;
 }
 
@@ -209,6 +230,23 @@ export function customerForPricing(id: string): {
 
 const code = (n: number) => `CUS-${String(n).padStart(5, "0")}`;
 const now = () => new Date().toISOString();
+function addDays(date: string, n: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+const daysBetween = (from: string, to: string) =>
+  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/** As the API: none, ok, expiring (within 30 days, the expiry day included) or expired. */
+export function licenceStatus(
+  expires: string | null | undefined,
+  today: string,
+): Schemas["LicenceStatusDto"] {
+  if (!expires) return "none";
+  const left = daysBetween(today, expires);
+  return left < 0 ? "expired" : left <= 30 ? "expiring" : "ok";
+}
 
 function event(
   objectId: string,
@@ -312,6 +350,7 @@ function duplicates(
 function validate(
   s: State,
   body: Request_,
+  before: Customer | null = null,
 ): { errors: Array<{ field: string; message: string }>; parts?: Partial<Customer> } {
   const errors: Array<{ field: string; message: string }> = [];
   const err = (field: string, message: string) => errors.push({ field, message });
@@ -320,7 +359,12 @@ function validate(
     err("kra_pin", "a KRA PIN is 11 characters: a letter, 9 digits, a letter");
   if (body.customer_type !== "walk_in" && !body.home_branch_id)
     err("home_branch_id", "a customer other than walk-in needs a home branch");
+  const expires = body.ppb_licence_expires_on?.trim() || null;
+  if (expires && !/^\d{4}-\d{2}-\d{2}$/.test(expires))
+    err("ppb_licence_expires_on", "must be a date such as 2027-06-30");
+  if ((body.contacts ?? []).length > 200) err("contacts", "a customer has at most 200 contacts");
   const seen = new Set<string>();
+  const kept = new Set<string>();
   const contacts = (body.contacts ?? []).map((k, i) => {
     if (!k.name?.trim()) err(`contacts[${i}].name`, "must not be empty");
     const normalized = k.phone?.trim() ? normalizePhone(k.phone) : null;
@@ -334,13 +378,19 @@ function validate(
         err(`contacts[${i}].is_primary`, "another contact is already primary for this purpose");
       seen.add(k.purpose);
     }
+    // A stored contact keeps its id; anything else is a new contact.
+    const known = !!k.id && !kept.has(k.id) && !!before?.contacts.some((x) => x.id === k.id);
+    if (known) kept.add(k.id!);
     return {
+      id: known ? k.id! : nextId(),
       name: k.name?.trim() ?? "",
       purpose: k.purpose,
       phone: k.phone?.trim() || null,
       phone_normalized: normalized,
       email: k.email?.trim() || null,
       is_primary: !!k.is_primary,
+      receives_statements: !!k.receives_statements,
+      receives_invoices: !!k.receives_invoices,
     };
   });
   const list = body.addresses ?? [];
@@ -370,6 +420,7 @@ function validate(
       customer_type: body.customer_type,
       kra_pin: body.kra_pin?.trim().toUpperCase() || null,
       ppb_licence: body.ppb_licence?.trim() || null,
+      ppb_licence_expires_on: expires,
       home_branch_id: body.customer_type === "walk_in" ? null : (home?.id ?? null),
       home_branch_name: body.customer_type === "walk_in" ? null : (home?.name ?? null),
       price_level: body.price_level,
@@ -408,7 +459,108 @@ function summary(c: Customer, me: Me | null): Schemas["CustomerSummaryDto"] {
     route_name: def?.route_name ?? null,
     primary_phone: primary?.phone ?? null,
     contacts_count: c.contacts.length,
+    ppb_licence_expires_on: c.ppb_licence_expires_on ?? null,
     last_order_at: null,
+  };
+}
+
+// ------------------------------------------------------------------- hub helpers
+
+type ContactIn = Schemas["ContactChangeRequest"] & { id: string | null };
+
+/** Adds, edits or removes one contact through the whole-customer rules, as the API does:
+ * `customers.manage` at the home branch, the current version, field errors without the
+ * `contacts[i].` prefix, no duplicate check. */
+function changeContact(
+  request: Request,
+  id: string,
+  version: number,
+  change: (list: ContactIn[]) => number | null | "missing",
+): Result {
+  const me = persona(request);
+  if (!me) return fail(401, "UNAUTHENTICATED", "Sign in again.");
+  const s = state();
+  const c = s.customers.find((x) => x.id === id);
+  if (!c) return notFound();
+  if (!atHome(me, c.home_branch_id, "customers.manage")) return forbidden();
+  if (version !== c.version)
+    return fail(409, "VERSION_CONFLICT", "the customer changed since you read it");
+  const list: ContactIn[] = c.contacts.map((k) => ({
+    expected_version: version,
+    id: k.id,
+    name: k.name,
+    purpose: k.purpose,
+    phone: k.phone ?? null,
+    email: k.email ?? null,
+    is_primary: k.is_primary,
+    receives_statements: k.receives_statements,
+    receives_invoices: k.receives_invoices,
+  }));
+  const at = change(list);
+  if (at === "missing") return fail(404, "NOT_FOUND", "contact not found");
+  if (list.length > 200)
+    return invalid([{ field: "contacts", message: "a customer has at most 200 contacts" }]);
+  const body: Request_ = {
+    name: c.name,
+    customer_type: c.customer_type,
+    kra_pin: c.kra_pin ?? null,
+    ppb_licence: c.ppb_licence ?? null,
+    ppb_licence_expires_on: c.ppb_licence_expires_on ?? null,
+    home_branch_id: c.home_branch_id ?? null,
+    price_level: c.price_level,
+    payment_terms: c.payment_terms,
+    notes: c.notes ?? null,
+    legacy_code: c.legacy_code ?? null,
+    contacts: list.map(({ expected_version: _v, ...k }) => k),
+    addresses: c.addresses.map((a) => ({
+      label: a.label,
+      address: a.address,
+      town: a.town ?? null,
+      route_id: a.route_id ?? null,
+      delivery_days: a.delivery_days,
+      is_default: a.is_default,
+    })),
+  };
+  const { errors, parts } = validate(s, body, c);
+  if (!parts) {
+    const prefix = at == null ? null : `contacts[${at}].`;
+    return invalid(
+      errors.map((e) =>
+        prefix && e.field.startsWith(prefix) ? { ...e, field: e.field.slice(prefix.length) } : e,
+      ),
+    );
+  }
+  c.contacts = parts.contacts!;
+  c.version += 1;
+  c.updated_at = now();
+  s.events.push(event(c.id, "customer.updated", me.user_id));
+  return { status: 200, body: { ...c, credit: creditOf(c, me) } };
+}
+
+/** PDF, JPEG or PNG from the first bytes, as the API reads them. */
+function contentTypeOf(b: Uint8Array): string | null {
+  const starts = (sig: number[]) => sig.every((x, i) => b[i] === x);
+  if (starts([0x25, 0x50, 0x44, 0x46, 0x2d])) return "application/pdf";
+  if (starts([0xff, 0xd8, 0xff])) return "image/jpeg";
+  if (starts([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
+  return null;
+}
+
+const mayRemove = (me: Me, d: Doc) =>
+  d.uploaded_by === me.user_id || (me.roles ?? []).some((r) => r === "super_admin");
+
+function documentDto(d: Doc, me: Me): Schemas["CustomerDocumentDto"] {
+  return {
+    id: d.id,
+    kind: d.kind,
+    file_name: d.file_name,
+    content_type: d.content_type,
+    size_bytes: d.size_bytes,
+    note: d.note ?? null,
+    uploaded_by: d.uploaded_by,
+    uploaded_by_name: d.uploaded_by_name ?? null,
+    uploaded_at: d.uploaded_at,
+    can_remove: mayRemove(me, d),
   };
 }
 
@@ -438,16 +590,20 @@ export const customerHandlers = [
     const limit = Number(url.searchParams.get("limit") ?? 50);
     const digits = phoneSearch(q);
     const over = url.searchParams.get("over_limit") === "true";
+    const licence = url.searchParams.get("licence");
+    const t = todayIso();
     const items = state()
       .customers.filter((c) => !branch || c.home_branch_id === branch)
       .filter((c) => !over || creditOf(c, me).over_limit)
       .filter((c) => !type || c.customer_type === type)
       .filter((c) => !route || c.addresses.some((a) => a.route_id === route))
       .filter((c) => !status || c.status === status)
+      .filter((c) => !licence || licenceStatus(c.ppb_licence_expires_on, t) === licence)
       .filter(
         (c) =>
           !q ||
           `${c.code} ${c.name}`.toLowerCase().includes(q) ||
+          c.contacts.some((k) => k.name.toLowerCase().includes(q)) ||
           (!!digits && c.contacts.some((k) => k.phone_normalized?.includes(digits))),
       )
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -545,7 +701,7 @@ export const customerHandlers = [
       return reply(invalid([{ field: "expected_version", message: "required on an edit" }]));
     if (body.expected_version !== c.version)
       return reply(fail(409, "VERSION_CONFLICT", "the customer changed since you read it"));
-    const { errors, parts } = validate(s, body);
+    const { errors, parts } = validate(s, body, c);
     if (!parts) return reply(invalid(errors));
     if (!body.confirm_not_duplicate) {
       const found = duplicates(
@@ -626,6 +782,173 @@ export const customerHandlers = [
       .routes.filter((r) => !branch || r.branch_id === branch)
       .sort((a, b) => a.code.localeCompare(b.code));
     return HttpResponse.json({ items });
+  }),
+
+  // ----------------------------------------------------------------- hub (customer-hub H1)
+
+  http.get("*/api/v1/customers/:id/summary", ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!anywhere(me, "customers.read")) return reply(forbidden());
+    const s = state();
+    const c = s.customers.find((x) => x.id === params.id);
+    if (!c) return reply(notFound());
+    const t = todayIso();
+    const expires = c.ppb_licence_expires_on ?? null;
+    const credit = creditOf(c, me);
+    return HttpResponse.json({
+      id: c.id,
+      code: c.code,
+      name: c.name,
+      customer_type: c.customer_type,
+      status: c.status,
+      status_reason: c.status_reason ?? null,
+      home_branch_id: c.home_branch_id ?? null,
+      home_branch_name: c.home_branch_name ?? null,
+      price_level: c.price_level,
+      payment_terms: c.payment_terms,
+      synthetic: c.synthetic,
+      version: c.version,
+      today: t,
+      ppb_licence: c.ppb_licence ?? null,
+      ppb_licence_expires_on: expires,
+      licence_status: licenceStatus(expires, t),
+      licence_days_left: expires ? daysBetween(t, expires) : null,
+      balance_source: "recorded",
+      credit,
+      counts: {
+        contacts: c.contacts.length,
+        addresses: c.addresses.length,
+        documents: s.documents.filter((d) => d.customer_id === c.id).length,
+        active_agreements: activeAgreementCount(me, c.id),
+        open_limit_request: !!credit.pending_limit_request,
+      },
+    } satisfies Schemas["CustomerHubSummaryDto"]);
+  }),
+
+  http.post("*/api/v1/customers/:id/contacts", async ({ request, params }) => {
+    const body = (await request.json()) as Schemas["ContactChangeRequest"];
+    return reply(
+      changeContact(request, String(params.id), body.expected_version, (list) => {
+        list.push({ ...body, id: null });
+        return list.length - 1;
+      }),
+    );
+  }),
+
+  http.put("*/api/v1/customers/:id/contacts/:contact", async ({ request, params }) => {
+    const body = (await request.json()) as Schemas["ContactChangeRequest"];
+    return reply(
+      changeContact(request, String(params.id), body.expected_version, (list) => {
+        const i = list.findIndex((k) => k.id === params.contact);
+        if (i < 0) return "missing";
+        list[i] = { ...body, id: String(params.contact) };
+        return i;
+      }),
+    );
+  }),
+
+  http.delete("*/api/v1/customers/:id/contacts/:contact", ({ request, params }) => {
+    const version = Number(new URL(request.url).searchParams.get("expected_version"));
+    return reply(
+      changeContact(request, String(params.id), version, (list) => {
+        const i = list.findIndex((k) => k.id === params.contact);
+        if (i < 0) return "missing";
+        list.splice(i, 1);
+        return null;
+      }),
+    );
+  }),
+
+  http.get("*/api/v1/customers/:id/documents", ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!anywhere(me, "customers.read")) return reply(forbidden());
+    const s = state();
+    if (!s.customers.some((x) => x.id === params.id)) return reply(notFound());
+    const items = s.documents
+      .filter((d) => d.customer_id === params.id)
+      .map((d) => documentDto(d, me))
+      .reverse();
+    return HttpResponse.json({ items } satisfies Schemas["CustomerDocumentList"]);
+  }),
+
+  http.post("*/api/v1/customers/:id/documents", async ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    const s = state();
+    const c = s.customers.find((x) => x.id === params.id);
+    if (!c) return reply(notFound());
+    if (!atHome(me, c.home_branch_id, "customers.manage")) return reply(forbidden());
+    const url = new URL(request.url);
+    const kind = (url.searchParams.get("kind") ?? "other") as Schemas["DocumentKindDto"];
+    const rawName = url.searchParams.get("file_name") ?? "";
+    const name = rawName.split(/[\\/]/).pop()?.trim() ?? "";
+    const note = url.searchParams.get("note")?.trim() || null;
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.length > 10 * 1024 * 1024)
+      return reply(fail(413, "PAYLOAD_TOO_LARGE", "the file is over 10 MiB, or could not be read"));
+    const type = contentTypeOf(bytes);
+    const errors: Array<{ field: string; message: string }> = [];
+    if (bytes.length === 0) errors.push({ field: "file", message: "the file is empty" });
+    else if (!type) errors.push({ field: "file", message: "must be a PDF, JPEG or PNG file" });
+    if (!name || name.length > 200)
+      errors.push({ field: "file_name", message: "must be 1-200 characters" });
+    if (errors.length > 0) return reply(invalid(errors));
+    const same = s.documents.some(
+      (d) =>
+        d.customer_id === c.id &&
+        d.bytes.length === bytes.length &&
+        d.bytes.every((b, i) => b === bytes[i]),
+    );
+    if (same) return reply(fail(409, "DUPLICATE_DOCUMENT", "this customer already has this file"));
+    const doc: Doc = {
+      id: nextId(),
+      customer_id: c.id,
+      kind,
+      file_name: name,
+      content_type: type!,
+      size_bytes: bytes.length,
+      note,
+      uploaded_by: me.user_id,
+      uploaded_by_name: me.display_name,
+      uploaded_at: now(),
+      can_remove: true,
+      bytes,
+    };
+    s.documents.push(doc);
+    s.events.push(event(c.id, "customer.document_added", me.user_id));
+    return HttpResponse.json(documentDto(doc, me), { status: 201 });
+  }),
+
+  http.get("*/api/v1/customers/:id/documents/:doc/content", ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!anywhere(me, "customers.read")) return reply(forbidden());
+    const d = state().documents.find((x) => x.customer_id === params.id && x.id === params.doc);
+    if (!d) return reply(fail(404, "NOT_FOUND", "document not found"));
+    return new HttpResponse(d.bytes, {
+      headers: {
+        "Content-Type": d.content_type,
+        "Content-Disposition": `attachment; filename="${d.file_name.replace(/[^\w. -]/g, "_")}"`,
+      },
+    });
+  }),
+
+  http.delete("*/api/v1/customers/:id/documents/:doc", ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!anywhere(me, "customers.read")) return reply(forbidden());
+    const s = state();
+    const i = s.documents.findIndex((x) => x.customer_id === params.id && x.id === params.doc);
+    if (i < 0) return reply(fail(404, "NOT_FOUND", "document not found"));
+    if (!mayRemove(me, s.documents[i]!))
+      return reply(
+        fail(403, "FORBIDDEN", "only the uploader or a super administrator removes a document"),
+      );
+    s.documents.splice(i, 1);
+    s.events.push(event(String(params.id), "customer.document_removed", me.user_id));
+    return new HttpResponse(null, { status: 204 });
   }),
 ];
 

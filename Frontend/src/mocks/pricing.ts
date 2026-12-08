@@ -1691,6 +1691,20 @@ function agreementLines(
   return out;
 }
 
+/** Agreements active today for a customer that `me` reads (the hub summary's count); null
+ * when they read no agreements. */
+export function activeAgreementCount(me: Me, customerId: string): number | null {
+  if (!costReader(me) && !can(me, "pricing.quote")) return null;
+  const s = state();
+  const t = today();
+  return s.agreements.filter(
+    (a) =>
+      a.customer_id === customerId &&
+      readsAgreement(me, a) &&
+      agreementStatus(s, a, t) === "active",
+  ).length;
+}
+
 const agreementHandlers = [
   http.get("*/api/v1/price-agreements", ({ request }) => {
     const me = who(request);

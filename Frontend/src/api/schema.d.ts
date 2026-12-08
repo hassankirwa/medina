@@ -721,6 +721,48 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/customers/{customer_id}/contacts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Adds one contact (up to 200), leaving the others as they are. Requires `customers.manage`
+     *     at the home branch and the customer's `expected_version`. Field errors name the contact's
+     *     fields (`phone`, `is_primary`). Returns the customer; its version goes up.
+     */
+    post: operations["add_customer_contact"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/contacts/{contact_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Edits one contact; it keeps its id. As adding one. */
+    put: operations["update_customer_contact"];
+    post?: never;
+    /**
+     * Removes one contact. Requires `customers.manage` at the home branch and the customer's
+     *     `expected_version`.
+     */
+    delete: operations["remove_customer_contact"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/customers/{customer_id}/credit-limit-requests": {
     parameters: {
       query?: never;
@@ -736,6 +778,62 @@ export interface paths {
      *     `Idempotency-Key`.
      */
     post: operations["request_credit_limit"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/documents": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A customer's documents, newest first. Requires `customers.read`. */
+    get: operations["list_customer_documents"];
+    put?: never;
+    /**
+     * Keeps a document with a customer: the body is the file (PDF, JPEG or PNG, read from its
+     *     bytes; up to 10 MiB). Requires `customers.manage` at the home branch. Audited on the
+     *     customer.
+     */
+    post: operations["upload_customer_document"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/documents/{document_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Removes a document: only its uploader or a super administrator. Audited on the customer. */
+    delete: operations["remove_customer_document"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/documents/{document_id}/content": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Downloads a document's file. Requires `customers.read`. */
+    get: operations["download_customer_document"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -795,6 +893,27 @@ export interface paths {
      *     or unblocks them (`customers.block`), with a reason.
      */
     post: operations["set_customer_status"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The customer page's header in one call: who the customer is, their credit position (limit,
+     *     balance as of, open orders, used, available, overdue), their licence status and how much
+     *     each tab holds. Requires `customers.read`; the age bands only for credit roles (BD-51).
+     */
+    get: operations["get_customer_summary"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2341,6 +2460,12 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /**
+     * @description Where the balance and age bands come from: `recorded` (finance's recorded balances, BD-48)
+     *     until the finance ledger takes over.
+     * @enum {string}
+     */
+    AccountSourceDto: "recorded";
     /** @description One line of an adjustment. */
     AdjustmentLineRequest: {
       /**
@@ -2957,6 +3082,23 @@ export interface components {
       | "uoms"
       | "barcodes"
       | "aliases";
+    /** @description One contact added or edited on its own; the customer's other contacts stay as they are. */
+    ContactChangeRequest: {
+      email?: string | null;
+      /**
+       * Format: int32
+       * @description The customer's `version` you last read.
+       */
+      expected_version: number;
+      is_primary?: boolean;
+      /** @example Amina Hassan */
+      name: string;
+      /** @example 0712 345 678 */
+      phone?: string | null;
+      purpose: components["schemas"]["ContactPurposeDto"];
+      receives_invoices?: boolean;
+      receives_statements?: boolean;
+    };
     ContactDto: {
       /** @example orders@example.test */
       email?: string | null;
@@ -3308,6 +3450,11 @@ export interface components {
     };
     CustomerContactDto: {
       email?: string | null;
+      /**
+       * Format: uuid
+       * @description Stays the same while the contact is edited.
+       */
+      id: string;
       is_primary: boolean;
       name: string;
       /** @description As typed. */
@@ -3318,9 +3465,16 @@ export interface components {
        */
       phone_normalized?: string | null;
       purpose: components["schemas"]["ContactPurposeDto"];
+      receives_invoices: boolean;
+      receives_statements: boolean;
     };
     CustomerContactRequest: {
       email?: string | null;
+      /**
+       * Format: uuid
+       * @description On an edit, the contact's `id` as read: it keeps the same id. Absent for a new one.
+       */
+      id?: string | null;
       /** @description The one to call first for this purpose. */
       is_primary?: boolean;
       /** @example Amina Hassan */
@@ -3331,6 +3485,33 @@ export interface components {
        */
       phone?: string | null;
       purpose: components["schemas"]["ContactPurposeDto"];
+      /** @description Invoices go to this contact. */
+      receives_invoices?: boolean;
+      /** @description Customer statements go to this contact. */
+      receives_statements?: boolean;
+    };
+    CustomerDocumentDto: {
+      /** @description The caller may remove it: they uploaded it, or they are a super administrator. */
+      can_remove: boolean;
+      /** @example application/pdf */
+      content_type: string;
+      /** @example ppb-licence-2027.pdf */
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      kind: components["schemas"]["DocumentKindDto"];
+      note?: string | null;
+      /** Format: int64 */
+      size_bytes: number;
+      /** Format: date-time */
+      uploaded_at: string;
+      /** Format: uuid */
+      uploaded_by: string;
+      uploaded_by_name?: string | null;
+    };
+    CustomerDocumentList: {
+      /** @description Newest first. */
+      items: components["schemas"]["CustomerDocumentDto"][];
     };
     CustomerDto: {
       addresses: components["schemas"]["CustomerAddressDto"][];
@@ -3359,6 +3540,8 @@ export interface components {
       notes?: string | null;
       payment_terms: components["schemas"]["PaymentTermsDto"];
       ppb_licence?: string | null;
+      /** @description `YYYY-MM-DD`: the licence is valid through this day. */
+      ppb_licence_expires_on?: string | null;
       price_level: components["schemas"]["PriceLevelDto"];
       status: components["schemas"]["CustomerStatusDto"];
       /** @description Why it is on hold or blocked. */
@@ -3371,6 +3554,42 @@ export interface components {
        * Format: int32
        * @description Send back as `expected_version` when editing or changing the status.
        */
+      version: number;
+    };
+    /** @description The customer page's header and tab counts, in one call. */
+    CustomerHubSummaryDto: {
+      balance_source: components["schemas"]["AccountSourceDto"];
+      /** @example CUS-00118 */
+      code: string;
+      counts: components["schemas"]["HubCountsDto"];
+      /**
+       * @description Limit, balance (as of), open orders, used, available, overdue; the age bands only for
+       *     `customers.credit.manage` or `customers.credit.approve` holders (BD-51).
+       */
+      credit: components["schemas"]["CreditSummaryDto"];
+      customer_type: components["schemas"]["CustomerTypeDto"];
+      /** Format: uuid */
+      home_branch_id?: string | null;
+      home_branch_name?: string | null;
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: int64
+       * @description Days until the licence expires, negative once expired; null without a date.
+       */
+      licence_days_left?: number | null;
+      licence_status: components["schemas"]["LicenceStatusDto"];
+      name: string;
+      payment_terms: components["schemas"]["PaymentTermsDto"];
+      ppb_licence?: string | null;
+      ppb_licence_expires_on?: string | null;
+      price_level: components["schemas"]["PriceLevelDto"];
+      status: components["schemas"]["CustomerStatusDto"];
+      status_reason?: string | null;
+      synthetic: boolean;
+      /** @description Today at the home branch (`YYYY-MM-DD`). */
+      today: string;
+      /** Format: int32 */
       version: number;
     };
     CustomerImportColumnDto: {
@@ -3504,7 +3723,7 @@ export interface components {
       addresses?: components["schemas"]["CustomerAddressRequest"][];
       /** @description You saw the `POSSIBLE_DUPLICATE` candidates and this is a different customer. */
       confirm_not_duplicate?: boolean;
-      /** @description Up to 20, in order. */
+      /** @description Up to 200, in order. */
       contacts?: components["schemas"]["CustomerContactRequest"][];
       customer_type: components["schemas"]["CustomerTypeDto"];
       /**
@@ -3530,6 +3749,12 @@ export interface components {
       notes?: string | null;
       payment_terms: components["schemas"]["PaymentTermsDto"];
       ppb_licence?: string | null;
+      /**
+       * @description `YYYY-MM-DD`: the licence is valid through this day. The customer page warns 30 days
+       *     ahead.
+       * @example 2027-06-30
+       */
+      ppb_licence_expires_on?: string | null;
       price_level: components["schemas"]["PriceLevelDto"];
     };
     /**
@@ -3571,6 +3796,8 @@ export interface components {
       last_order_at?: string | null;
       name: string;
       payment_terms: components["schemas"]["PaymentTermsDto"];
+      /** @description `YYYY-MM-DD`: the licence is valid through this day. */
+      ppb_licence_expires_on?: string | null;
       price_level: components["schemas"]["PriceLevelDto"];
       /** @description The primary orders contact's number, else the first contact's. */
       primary_phone?: string | null;
@@ -3652,6 +3879,11 @@ export interface components {
        */
       picks: components["schemas"]["PickRequest"][];
     };
+    /**
+     * @description What a document kept with a customer is.
+     * @enum {string}
+     */
+    DocumentKindDto: "licence" | "agreement_scan" | "other";
     /** @description Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`. */
     DraftRequest:
       | components["schemas"]["IngredientRequest"]
@@ -4079,6 +4311,21 @@ export interface components {
        */
       supplier_document: string;
     };
+    /** @description How much each tab of the customer page holds. */
+    HubCountsDto: {
+      /**
+       * Format: int64
+       * @description Agreements active today; null when the caller may not read agreements.
+       */
+      active_agreements?: number | null;
+      /** Format: int64 */
+      addresses: number;
+      /** Format: int64 */
+      contacts: number;
+      /** Format: int64 */
+      documents: number;
+      open_limit_request: boolean;
+    };
     /**
      * @description What a file holds.
      * @enum {string}
@@ -4325,6 +4572,16 @@ export interface components {
       /** Format: uuid */
       record_id: string;
     };
+    /**
+     * @description Customers by licence expiry.
+     * @enum {string}
+     */
+    LicenceFilterDto: "expiring" | "expired";
+    /**
+     * @description Where a customer's pharmacy board licence stands today.
+     * @enum {string}
+     */
+    LicenceStatusDto: "none" | "ok" | "expiring" | "expired";
     /** @enum {string} */
     LimitRequestStatusDto: "submitted" | "approved" | "rejected" | "withdrawn";
     LiveResponse: {
@@ -9141,8 +9398,9 @@ export interface operations {
     parameters: {
       query?: {
         /**
-         * @description Typed text: a word of the code or name starts with it (`coast`, `00118`), or, with 4
-         *     digits or more, a contact's phone number holds them (`0712 345`).
+         * @description Typed text: a word of the code, the name or any contact's name starts with it
+         *     (`coast`, `00118`, `amina`), or, with 4 digits or more, a contact's phone number holds
+         *     them (`0712 345`).
          */
         q?: string;
         /** @description Home branch. */
@@ -9153,6 +9411,8 @@ export interface operations {
         status?: components["schemas"]["CustomerStatusDto"];
         /** @description Only customers whose latest balance is above their credit limit. */
         over_limit?: boolean;
+        /** @description Only customers whose licence expires within 30 days (`expiring`) or has expired. */
+        licence?: components["schemas"]["LicenceFilterDto"];
         /** @description 1-200, default 50. */
         limit?: number;
         /** @description `next_cursor` from the previous page. */
@@ -9499,6 +9759,175 @@ export interface operations {
       };
     };
   };
+  add_customer_contact: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ContactChangeRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_customer_contact: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+        contact_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ContactChangeRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description The customer, or the contact on it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  remove_customer_contact: {
+    parameters: {
+      query: {
+        /** @description The customer's `version` you last read. */
+        expected_version: number;
+      };
+      header?: never;
+      path: {
+        customer_id: string;
+        contact_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description The customer, or the contact on it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   request_credit_limit: {
     parameters: {
       query?: never;
@@ -9551,6 +9980,192 @@ export interface operations {
       };
       /** @description VALIDATION_FAILED: `requested_limit` (not an amount, or the current limit) or `reason` */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_customer_documents: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerDocumentList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  upload_customer_document: {
+    parameters: {
+      query: {
+        kind: components["schemas"]["DocumentKindDto"];
+        /** @description The file's name as picked (folders are dropped). */
+        file_name: string;
+        /** @description What it is (1-500 characters). */
+        note?: string;
+      };
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerDocumentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description DUPLICATE_DOCUMENT: the customer already has this file */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 10 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `file` (empty, or not PDF, JPEG or PNG), `file_name`, `note` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  remove_customer_document: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  download_customer_document: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+        document_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file, as `application/pdf`, `image/jpeg` or `image/png` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -9703,6 +10318,43 @@ export interface operations {
       };
       /** @description VALIDATION_FAILED: `status` unchanged or `reason` missing */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_customer_summary: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerHubSummaryDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
         headers: {
           [name: string]: unknown;
         };

@@ -236,10 +236,19 @@ manual adjustment with approval.
 | Accounting boundary | Sub-ledger until go-live, full GL later | BD-33, user 2026-12-07 |
 | Stock entries | None; A2 totals from stock records | BD-53 |
 | Numbering | Per org, type and year, gapless, on posting | BD-54 |
-| Money | Never floats. Postgres `numeric(14,2)` with `CHECK (scale(x) <= 2)` for every posted amount (whole cents); unit prices and costs stay `numeric(20,6)`; Rust `rust_decimal::Decimal` inside domain types; JSON strings; web app sums with the BigInt helpers in `features/products/priceMath.ts` (moved to a shared `lib/decimal.ts`), never `Number` | Every document, M-Pesa and bank line is in whole cents, so the ledger is too: a 4-decimal ledger can balance in the database yet differ by a cent on the printed invoice or the export. Extra precision lives on unit prices and costs, and rounding to cents happens at one defined point (the line amount; BD-05 decides line vs invoice VAT rounding). Same as credit limits and price columns today |
+| Money | Never floats. Postgres plain `numeric` with a whole-cents check (`scale(x) <= 2`, below 1e12) for every ledger amount: a `numeric(14,2)` column silently rounds 0.005 to 0.01 before any check runs, so the ledger refuses sub-cent amounts instead (found by the schema tests, 2026-12-08); unit prices and costs stay `numeric(20,6)`; Rust `rust_decimal::Decimal` inside domain types; JSON strings; web app sums with the BigInt helpers in `features/products/priceMath.ts` (moved to a shared `lib/decimal.ts`), never `Number` | Every document, M-Pesa and bank line is in whole cents, so the ledger is too: a 4-decimal ledger can balance in the database yet differ by a cent on the printed invoice or the export. Extra precision lives on unit prices and costs, and rounding to cents happens at one defined point (the line amount; BD-05 decides line vs invoice VAT rounding). Same as credit limits and price columns today |
 | Concurrency | Row-locked counters, not SERIALIZABLE | Same as stock postings and PO numbers; no retry loops |
 | Immutability | Trigger on posted rows; reversal only | Same as the stock ledger (ADR 0012) |
 | Unmatch | History kept, not deleted | Audit |
+| Opening balances | Each old open invoice imported (BD-55) | User 2026-12-08: ageing and statements right from day one |
+| Working beside sales | Phases 0–6 and 9 now in this worktree; 7–8 wait for sales dispatch and calls | User 2026-12-08 |
+| Test isolation | Second Postgres on port 5434 for this worktree | User 2026-12-08: shared `medina_dev` and parallel sqlx tests collide |
+| Bill vs receipt price | Bill prefilled from posted receipts; a price difference posts to a purchase price variance account; stock cost is not recalculated | User 2026-12-08 (accountant may confirm) |
+| Permissions | As in the brief's role table; super admin all | User 2026-12-08 |
+| Sending statements | PDF download plus WhatsApp link; email later | User 2026-12-08 |
+| Assumed, not objected | KES 2 decimals, calendar-month periods, unmatch kept as history, bills without differences post without approval, PR- prefix for payment runs | Listed at the gate 2026-12-08 |
+| Where drafts live | The ledger holds posted entries only; drafts and approvals live on the documents (bills, credit notes, adjustments); J1's Draft and Awaiting approval rows come from those documents | Same shape as the stock ledger; a posted row never changes, so no update path to guard |
+| Balance due | A projection table `finance_open_items`, written only by ledger triggers | Lines stay fully immutable |
 | Order of phases | Ledger core, payables, receipts, matching; invoicing waits for dispatch | Payables and opening-invoice receipts need nothing from sales |
 
 ## Not yet specified
@@ -262,14 +271,15 @@ manual adjustment with approval.
 ## Progress
 | Phase | Status |
 | --- | --- |
-| Groundwork (designs, BD-33, BD-53, BD-54) | done (fd18b0b) |
-| 0 Separate environment | pending approval |
-| 1 Ledger core | pending approval |
-| 2 Journals screens | pending approval |
-| 3 Settings | pending approval |
-| 4 Payables | pending approval |
-| 5 Receipts on opening invoices | pending approval |
-| 6 Matching | pending approval |
+| Groundwork (designs, BD-33, BD-53, BD-54) | done (edf58ab) |
+| Plan | approved 2026-12-08 |
+| 0 Separate environment | done 2026-12-08 (Postgres `medina-finance-postgres` on 5434; gate 572 passed) |
+| 1 Ledger core | 1.1 + 1.2 done 2026-12-08 (one migration `finance_ledger`; posted-only entries, drafts live on documents; balance due in `finance_open_items`; 8 schema tests); 1.3, 1.4 pending |
+| 2 Journals screens | pending |
+| 3 Settings | pending |
+| 4 Payables | pending |
+| 5 Receipts on opening invoices | pending |
+| 6 Matching | pending |
 | 7 Invoicing, credit notes | blocked by sales slice 3 |
 | 8 Credit control | blocked by phase 7 and sales slice 2 |
-| 9 Close and export | pending approval |
+| 9 Close and export | pending |

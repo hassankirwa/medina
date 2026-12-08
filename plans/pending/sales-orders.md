@@ -1,0 +1,172 @@
+# Sales module, slice 2: sales orders, reservations, telesales
+
+Status: draft for approval (2026-12-08); gate answered 2026-12-08 (Q1–Q4 below). Builds on slice 1 (PR #19) and the customer hub H1 (PR #20);
+branch `sales-orders` stacked on `customer-hub` until both merge.
+Designs: `Frontend/assets/Designs/sales-module/` T1–T4, O1–O6, X2, ST (brief
+`docs/design-briefs/sales-order-to-delivery.md`). Decisions in force: BD-06 (credit limits, approver
+open), BD-08 (reservation hold, open), BD-15 (order source channels, manual), BD-27 (telesales sell
+main stock, default), BD-43 (cost visibility), BD-47 (no discount rules), BD-51, BD-52, BD-55 (no
+retail fallback), BD-56 (customers hub; licence block).
+
+## The rules being built
+
+1. **One order workflow for every channel**: phone, WhatsApp, email, walk-in (BD-15: the channel and
+   its reference are recorded by hand; no integration). Number SO-00001 per organization.
+2. **Statuses (this slice):** Draft → Awaiting approval → Confirmed, plus Cancelled and (line level)
+   Backordered. Picking, packing, dispatch and delivery come in slice 3. Header status is derived
+   from lines where quantities decide it.
+3. **Line quantities:** ordered, reserved, backordered, cancelled (picked, dispatched in slice 3).
+   Quantities are whole sale units (box, strip) converted to base units exactly.
+4. **Price:** frozen on the line at confirmation: agreement → selling branch list → organization
+   list at the customer's level (resolution from slice 1). A unit with no price at the customer's
+   level cannot be ordered (BD-55). A price below the selling branch minimum needs an **override
+   request with a reason** (approved by `pricing.override`: sales supervisor, head of branch).
+5. **Credit check at confirmation:** used + this order ≤ limit, else a **credit exception** with a
+   reason (approver: head of the selling branch or the director, with a comment, never the order's maker; sales supervisors approve price overrides only, BD-06). Cash-only customers (no limit) confirm without a credit check.
+   Customer **on hold**: drafts allowed, confirmation refused. **Blocked**: no new orders.
+   **Licence expired** (BD-56): confirmation refused unless a head of branch overrides with a reason.
+6. **Reservations:** confirmation reserves stock at the selling site, earliest expiry first (FEFO),
+   only from the available bucket of unexpired, released batches, never more than available minus
+   other reservations, under concurrency. Short lines: backorder or cancel, chosen per line.
+   A confirmed order holds its stock until it is picked or cancelled; an order awaiting approval holds it for 4 hours (extendable), after which it is released and the order must be confirmed again (BD-08).
+7. **Selling site:** telesales sell from the main warehouse only; other branches' stock is shown for
+   information (BD-27 default). Sales clerks sell from their own branch.
+8. **After confirmation** a line is never edited: the remainder is cancelled (with a reason, releasing
+   its reservation) and a new order is made if needed. A stale edit of a draft returns 409.
+9. **Open orders count against credit:** the customer summary's `open_orders` becomes the value of
+   confirmed and awaiting-approval lines not yet invoiced (slice 1 showed 0.00).
+10. **Calls:** manual call records (in / out, customer, agent, start, duration, outcome, notes, linked
+    order) and callbacks (open → in progress → completed / cancelled, due time, assignee, reason,
+    outcome, next callback). No telephony integration (PRD FR-06).
+11. **Order confirmation document:** printable page (browser print to PDF) and a WhatsApp share text
+    (wa.me link with the summary); no server-side PDF in this slice.
+
+## Phases
+
+### Phase 1: Reservations (risk first)
+Verified when: two agents confirming at the same moment can never reserve more than is available;
+an expired or blocked batch is never reserved; releasing returns exactly what was held; the
+customer-visible "available" equals on hand minus reserved everywhere it is shown.
+
+#### Step 1.1: Reservation schema and service (Size: M)
+- Acceptance criteria: `stock_reservations` (site, location, SKU, batch, base quantity, source
+  document and line, status active / consumed / released / expired, expires_at); reserve, release,
+  extend and consume operations through one service; per SKU-site advisory lock; FEFO allocation;
+  available-to-promise read used by search, product stock panels and X2.
+- Verification command: `cd Backend; set -a; . ./.env; ./scripts/check.sh`
+- Files likely touched: `migrations/2026121200000x_stock_reservations.sql`,
+  `crates/domain/src/inventory/reservations.rs`, `crates/application/src/reservations.rs`,
+  `crates/infrastructure/src/postgres/reservations.rs`, `crates/application/src/inventory.rs`
+- Test seams: DB tests including a concurrent double-reserve test; property-style test that
+  reserved ≤ available after random reserve / release sequences
+- Blocked by: gate approval
+
+#### Step 1.2: Expiry job and availability everywhere (Size: S)
+- Acceptance criteria: a durable job releases awaiting-approval reservations past `expires_at` (BD-08), retries
+  safely, audits; product search, stock panels and lookup show reserved and available-to-promise.
+- Verification command: `./scripts/check.sh`; frontend `npm run check`
+- Files likely touched: `crates/worker/src/main.rs`, `crates/application/src/jobs.rs` handler,
+  search and stock read queries, `Frontend/src/features/products/stockParts.tsx`
+- Test seams: job test with a clock; search API e2e
+- Blocked by: 1.1
+
+### Phase 2: Sales orders backend
+Verified when: an agent takes customer → exact SKU → price → confirm; over-limit and below-minimum
+orders wait for approval and confirm on approval; a retry of confirm returns the same result; a
+cancelled remainder releases exactly its reservation; a held, blocked or licence-expired customer is
+refused as rule 5 says.
+
+#### Step 2.1: Orders, lines, drafts (Size: M)
+- Acceptance criteria: schema (orders, lines, numbering, channel and source reference, delivery
+  address or collect at branch, requested delivery date, selling site, version); create / edit draft
+  (whole-draft PUT with version), add lines with live price and availability preview; list with
+  filters (status, channel, branch, mine, date range) and detail.
+- Verification command: `./scripts/check.sh && ./scripts/openapi.sh`
+- Files likely touched: `migrations/…_sales_orders.sql`, `crates/domain/src/sales/orders.rs`,
+  `crates/application/src/sales_orders.rs`, ports, postgres, `crates/api/src/routes/sales_orders.rs`, dto
+- Test seams: application tests; API e2e
+- Blocked by: 1.1
+
+#### Step 2.2: Confirm, approvals, cancel, backorders (Size: M)
+- Acceptance criteria: confirm (idempotent) runs rule 4–7 checks, reserves, snapshots prices, routes
+  exceptions to Awaiting approval (reservation held 4 hours while awaiting approval); approve / reject per exception type
+  with four eyes; cancel remainder with reason; extend reservation; backorder list and "allocate
+  now" when stock arrives (staff allocate, oldest first suggested; nothing reserves on its own); open orders feed the customer summary; My Tasks gains order
+  approvals.
+- Verification command: `./scripts/check.sh && ./scripts/openapi.sh`
+- Files likely touched: `crates/application/src/sales_orders.rs`, `crates/application/src/tasks.rs`,
+  `crates/application/src/customer_summary.rs` (or where H1 put it)
+- Test seams: application tests per rule; API e2e for the gate scenarios; retry test
+- Blocked by: 2.1
+
+### Phase 3: Order screens (O1–O6, X2, customer Orders tab)
+Verified when: the O3 review shows "what will happen" before confirm; an approver approves from O5
+and My Tasks; O4 shows quantities, batches, timeline and the stale-edit message; the X2 panel shows
+here / other branches (info) / reserved / incoming; phone layouts for O1 and O5.
+
+#### Step 3.1: List, new order, review and confirm (Size: M)
+- Acceptance criteria: O1, O2 (all channels, walk-in variant O2w with cash customer), O3, X2 panel
+  component; customer picker from H1; filters in the URL.
+- Verification command: `npm run gen:api && npm run check`; e2e `sales-orders.spec.ts`
+- Files likely touched: `Frontend/src/features/sales/*`, `Frontend/src/mocks/salesOrders.ts`, router, modules
+- Test seams: component tests (line math with exact decimals, review summary); Playwright
+- Blocked by: 2.2
+
+#### Step 3.2: Detail, approval, backorders, customer tab (Size: M)
+- Acceptance criteria: O4 (actions by status, print page, WhatsApp share), O5 desktop and phone,
+  O6, customer Orders tab registered through the H1 registry, My Tasks links.
+- Verification command: `npm run check`; e2e `sales-orders-approval.spec.ts`
+- Files likely touched: `Frontend/src/features/sales/*`, `Frontend/src/features/tasks/*`
+- Test seams: Playwright (one sign-in per test)
+- Blocked by: 3.1
+
+### Phase 4: Telesales
+Verified when: an agent starts a call from the call desk, finds the customer, takes an order in the
+active call workspace (T2) with the availability panel, ends the call with an outcome, schedules a
+callback that appears on their desk when due; the customer Calls tab lists calls and callbacks.
+
+#### Step 4.1: Calls and callbacks backend (Size: S)
+- Acceptance criteria: calls (CALL-00001), callbacks with states and assignee, outcome and next
+  action, link to an order; desk query (due now / overdue / later today, recent calls, my open orders).
+- Verification command: `./scripts/check.sh && ./scripts/openapi.sh`
+- Files likely touched: `migrations/…_calls.sql`, `crates/application/src/telesales.rs`, routes
+- Test seams: application tests; API e2e
+- Blocked by: 2.1
+
+#### Step 4.2: Telesales screens (Size: M)
+- Acceptance criteria: T1 (desktop, phone), T2 with its four states (out of stock with incoming
+  date and backorder, below minimum with inline override request, over credit, customer on hold),
+  T3, T4, customer Calls tab.
+- Verification command: `npm run check`; e2e `telesales.spec.ts`
+- Files likely touched: `Frontend/src/features/telesales/*`, `Frontend/src/mocks/telesales.ts`
+- Test seams: Playwright
+- Blocked by: 4.1, 3.1
+
+## Decision log
+| Decision | Chosen option | Why |
+| --- | --- | --- |
+| Reservations | Separate reservations table, not ledger postings | A reservation is a claim, not a movement; the ledger stays movements only (ADR 0012) |
+| Quotes | A draft order prints or shares as "Quotation" with today's prices; no quote document | User at gate 2026-12-08 |
+| Hold time | Confirmed: until picked or cancelled; awaiting approval: 4 h, extendable | User at gate (BD-08) |
+| Credit exception approver | Head of selling branch or director | User at gate (BD-06) |
+| Backorders | Staff allocate from the Backorders list | User at gate |
+| Order PDF | Printable page + WhatsApp text, no server PDF | Smallest thing that meets O4; finance PDFs (F3p) may bring server PDFs later |
+
+## Not yet specified
+- Slice 3 (picking, packing, dispatch, delivery recorded by warehouse per BD-49): fog until its pickup.
+- Walk-in counter sale hand-over (immediate issue at the counter): needs slice 3's issue posting.
+- Sales rep commission (BD-35), prescriptions (BD-32), controlled drugs (BD-34): out of scope.
+
+## Always / Never
+- Always: exact decimal strings; one Idempotency-Key per intent (create, confirm, approve, cancel);
+  maker–checker on every approval; filters in the URL; cost only for finance (BD-43).
+- Never in this slice: picking, dispatch, invoices, payments, discount rules (BD-47), reserving at a
+  site the user cannot sell from, editing a confirmed line.
+
+## Progress
+| Phase | Status |
+| --- | --- |
+| 1 Reservations | pending |
+| 2 Sales orders backend | pending |
+| 3 Order screens | pending |
+| 4 Telesales | pending |

@@ -15,8 +15,8 @@ use medina_application::ports::reservations::{
 };
 use medina_application::ports::sales_orders::{
     BackorderFilter, BackorderRow, CancelInput, ConfirmPlan, DeliverySnapshot, DraftLine,
-    DraftOrder, ExceptionDecisionInput, OrderException, OrderFilter, OrderLine, SalesOrder,
-    SalesOrderStore, SalesOrderSummary,
+    DraftOrder, ExceptionDecisionInput, OrderException, OrderFilter, OrderLine, ReservedBatch,
+    SalesOrder, SalesOrderStore, SalesOrderSummary,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::inventory::reservations::ReservationHold;
@@ -174,6 +174,7 @@ fn line_row(row: &PgRow) -> AppResult<OrderLine> {
         cancelled_quantity: row.try_get("cancelled_quantity").map_err(db)?,
         cancel_reason: row.try_get("cancel_reason").map_err(db)?,
         backordered_at: row.try_get("backordered_at").map_err(db)?,
+        batches: Vec::new(),
     })
 }
 
@@ -230,6 +231,33 @@ async fn load_order(
     .iter()
     .map(line_row)
     .collect::<AppResult<_>>()?;
+    let held = sqlx::query(
+        "SELECT r.source_line, b.lot_number, b.expires_on,
+                sum(r.base_quantity - r.consumed_quantity)::bigint AS base_quantity
+         FROM stock_reservations r
+         JOIN batches b ON b.id = r.batch_id
+         WHERE r.organization_id = $1 AND r.source_kind = $2 AND r.source_id = $3
+           AND r.status = 'active'
+         GROUP BY r.source_line, b.id, b.lot_number, b.expires_on
+         HAVING sum(r.base_quantity - r.consumed_quantity) > 0
+         ORDER BY r.source_line, b.expires_on, b.lot_number",
+    )
+    .bind(org.as_uuid())
+    .bind(SALES_ORDER_SOURCE)
+    .bind(id.as_uuid())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    for row in &held {
+        let line_no: i32 = row.try_get("source_line").map_err(db)?;
+        if let Some(line) = order.lines.iter_mut().find(|l| l.line_no == line_no) {
+            line.batches.push(ReservedBatch {
+                lot_number: row.try_get("lot_number").map_err(db)?,
+                expires_on: row.try_get("expires_on").map_err(db)?,
+                base_quantity: row.try_get("base_quantity").map_err(db)?,
+            });
+        }
+    }
     order.exceptions = sqlx::query(AssertSqlSafe(format!(
         "SELECT {EXCEPTION_COLUMNS} FROM sales_order_exceptions WHERE order_id = $1 ORDER BY number"
     )))

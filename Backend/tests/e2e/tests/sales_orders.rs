@@ -443,6 +443,18 @@ async fn a_draft_confirms_at_frozen_prices_and_reserves_earliest_expiry_first(po
     .await
     .expect("soon");
     assert_eq!(soon, 200);
+    // The order shows the batches each line holds, earliest expiry first.
+    let batches = &confirmed["lines"][0]["batches"];
+    assert_eq!(batches[0]["lot_number"], "SOON-1", "{batches}");
+    assert_eq!(batches[0]["base_quantity"], 200);
+    let held: i64 = confirmed["lines"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .flat_map(|l| l["batches"].as_array().cloned().unwrap_or_default())
+        .map(|b| b["base_quantity"].as_i64().expect("quantity"))
+        .sum();
+    assert_eq!(held, 320);
 
     // A retry with the same key returns the same order; it reserves nothing more.
     let (s, again) = c.confirm(&c.seller, &edited, "confirm-1", json!({})).await;

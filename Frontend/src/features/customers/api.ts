@@ -57,6 +57,7 @@ export function useCustomers(filter: CustomerFilter) {
 
 export function useCustomer(id: string) {
   return useQuery<Customer, ApiError>({
+    enabled: !!id,
     queryKey: [...customersKey, "one", id],
     queryFn: () =>
       call(

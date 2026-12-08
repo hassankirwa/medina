@@ -11,6 +11,7 @@ import { creditTaskSources } from "./customers";
 import { personas } from "./personas";
 import { priceTaskSources } from "./pricing";
 import { procurementTaskSources } from "./procurement";
+import { salesOrderTaskSources } from "./salesOrders";
 import type { TaskSource } from "./taskSource";
 import { transferTaskSources } from "./transfers";
 
@@ -44,6 +45,7 @@ function sources(): TaskSource[] {
     ...transferTaskSources(),
     ...procurementTaskSources(),
     ...catalogueTaskSources(),
+    ...salesOrderTaskSources(),
   ];
 }
 

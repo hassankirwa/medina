@@ -129,6 +129,65 @@ export function resetProductsModule(): void {
   resetPricing();
 }
 
+/** Base units free to reserve for a SKU at a branch: available in unexpired lots less what is
+ * held (ADR 0015), for the sales orders mock. */
+export function freeBaseUnits(skuId: string, branchId: string): number {
+  return db.lots
+    .filter((l) => l.sku_id === skuId && l.branch_id === branchId && daysLeft(l.expires_on) > 0)
+    .reduce((n, l) => n + Math.max(0, l.available - l.reserved), 0);
+}
+
+export interface HeldLot {
+  batch_id: string;
+  lot_number: string;
+  expires_on: string;
+  base_quantity: number;
+}
+
+/** Holds up to `base` units earliest expiry first; returns what each lot now holds for it. */
+export function reserveLots(skuId: string, branchId: string, base: number): HeldLot[] {
+  const held: HeldLot[] = [];
+  let left = base;
+  const lots = db.lots
+    .filter((l) => l.sku_id === skuId && l.branch_id === branchId && daysLeft(l.expires_on) > 0)
+    .sort((a, b) => a.expires_on.localeCompare(b.expires_on));
+  for (const l of lots) {
+    if (left <= 0) break;
+    const take = Math.min(left, Math.max(0, l.available - l.reserved));
+    if (take <= 0) continue;
+    l.reserved += take;
+    left -= take;
+    held.push({
+      batch_id: l.batch_id,
+      lot_number: l.lot,
+      expires_on: l.expires_on,
+      base_quantity: take,
+    });
+  }
+  return held;
+}
+
+/** Gives back what `reserveLots` held. */
+export function releaseLots(held: HeldLot[]): void {
+  for (const h of held) {
+    const l = db.lots.find((x) => x.batch_id === h.batch_id);
+    if (l) l.reserved = Math.max(0, l.reserved - h.base_quantity);
+  }
+}
+
+/** The lots already held at seed time for confirmed orders, soonest first (sales orders mock). */
+export function heldLots(skuId: string, branchId: string): HeldLot[] {
+  return db.lots
+    .filter((l) => l.sku_id === skuId && l.branch_id === branchId && l.reserved > 0)
+    .sort((a, b) => a.expires_on.localeCompare(b.expires_on))
+    .map((l) => ({
+      batch_id: l.batch_id,
+      lot_number: l.lot,
+      expires_on: l.expires_on,
+      base_quantity: l.reserved,
+    }));
+}
+
 function seed(): Store {
   seq = 0;
   const records = catalogueRecords();

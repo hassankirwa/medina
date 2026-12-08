@@ -18902,7 +18902,8 @@
           "if_short",
           "reserved_quantity",
           "backordered_quantity",
-          "cancelled_quantity"
+          "cancelled_quantity",
+          "batches"
         ],
         "properties": {
           "backordered_at": {
@@ -18915,6 +18916,13 @@
           "backordered_quantity": {
             "type": "integer",
             "format": "int64"
+          },
+          "batches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReservedBatchDto"
+            },
+            "description": "The batches the line holds now, earliest expiry first, in base units."
           },
           "below_minimum": {
             "type": [
@@ -23448,6 +23456,27 @@
           }
         ],
         "description": "Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`."
+      },
+      "ReservedBatchDto": {
+        "type": "object",
+        "required": [
+          "lot_number",
+          "expires_on",
+          "base_quantity"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expires_on": {
+            "type": "string",
+            "description": "YYYY-MM-DD."
+          },
+          "lot_number": {
+            "type": "string"
+          }
+        }
       },
       "ResolutionKindDto": {
         "type": "string",

@@ -60,6 +60,17 @@ pub struct OrderLine {
     pub cancel_reason: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub backordered_at: Option<OffsetDateTime>,
+    /// The batches its active reservations hold, earliest expiry first (read only; O4).
+    #[serde(default)]
+    pub batches: Vec<ReservedBatch>,
+}
+
+/// Base units of one batch an order line holds now (active reservations, less what was issued).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReservedBatch {
+    pub lot_number: String,
+    pub expires_on: Date,
+    pub base_quantity: i64,
 }
 
 impl OrderLine {

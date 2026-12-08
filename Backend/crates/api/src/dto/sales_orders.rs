@@ -225,6 +225,16 @@ pub struct OrderLineDto {
     pub cancel_reason: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub backordered_at: Option<OffsetDateTime>,
+    /// The batches the line holds now, earliest expiry first, in base units.
+    pub batches: Vec<ReservedBatchDto>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ReservedBatchDto {
+    pub lot_number: String,
+    /// YYYY-MM-DD.
+    pub expires_on: String,
+    pub base_quantity: i64,
 }
 
 impl OrderLineDto {
@@ -256,6 +266,15 @@ impl OrderLineDto {
             cancelled_quantity: l.cancelled_quantity,
             cancel_reason: l.cancel_reason.clone(),
             backordered_at: l.backordered_at,
+            batches: l
+                .batches
+                .iter()
+                .map(|b| ReservedBatchDto {
+                    lot_number: b.lot_number.clone(),
+                    expires_on: b.expires_on.to_string(),
+                    base_quantity: b.base_quantity,
+                })
+                .collect(),
         }
     }
 }

@@ -60,6 +60,8 @@ import type { BalanceUploadsSearch } from "./features/customers/BalanceUploadsPa
 import { isRequestStatus } from "./features/customers/credit";
 import type { AgreementsSearch } from "./features/customers/AgreementsPage";
 import { isAgreementStatus } from "./features/customers/agreements";
+import * as SalesLazy from "./features/sales/lazy";
+import { isOrderChannel, ordersSearch, type OrdersSearch } from "./features/sales/orders";
 import * as TasksLazy from "./features/tasks/lazy";
 import type { TasksSearch } from "./features/tasks/TasksPage";
 import { isTaskType, isTaskView } from "./features/tasks/labels";
@@ -155,6 +157,7 @@ const moduleRoute = createRoute({
   beforeLoad: ({ params }) => {
     if (params.moduleId === "products") throw redirect({ to: "/products" });
     if (params.moduleId === "customers") throw redirect({ to: "/customers" });
+    if (params.moduleId === "sales-orders") throw redirect({ to: "/sales/orders" });
     // Data Import was a module of its own until 2026-11-27; it is now Products → Import.
     if (params.moduleId === "data-import") throw redirect({ to: "/products/import" });
     if (params.moduleId === "procurement") throw redirect({ to: "/procurement" });
@@ -948,6 +951,78 @@ const editCustomer = createRoute({
   },
 });
 
+// Sales orders (sales slice 2 phase 3, designs O1–O6): filters in the URL; a new order can
+// start from a customer or as a walk-in sale.
+const salesOrders = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/orders",
+  validateSearch: (s: Record<string, unknown>): OrdersSearch => ordersSearch(s),
+  component: function SalesOrdersRoute() {
+    return (
+      <Loading>
+        <SalesLazy.OrdersPage {...salesOrders.useSearch()} />
+      </Loading>
+    );
+  },
+});
+const newSalesOrder = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/orders/new",
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { channel?: OrdersSearch["channel"]; customer?: string } => ({
+    channel: isOrderChannel(s.channel) ? s.channel : undefined,
+    customer: str(s.customer),
+  }),
+  component: function NewSalesOrderRoute() {
+    const search = newSalesOrder.useSearch();
+    return (
+      <Loading>
+        <SalesLazy.NewOrderPage
+          key={`${search.channel ?? ""}:${search.customer ?? ""}`}
+          {...search}
+        />
+      </Loading>
+    );
+  },
+});
+const salesOrder = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/orders/$orderId",
+  component: function SalesOrderRoute() {
+    const { orderId } = salesOrder.useParams();
+    return (
+      <Loading>
+        <SalesLazy.OrderPage key={orderId} id={orderId} />
+      </Loading>
+    );
+  },
+});
+const editSalesOrder = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/orders/$orderId/edit",
+  component: function EditSalesOrderRoute() {
+    const { orderId } = editSalesOrder.useParams();
+    return (
+      <Loading>
+        <SalesLazy.EditOrderPage key={orderId} id={orderId} />
+      </Loading>
+    );
+  },
+});
+const reviewSalesOrder = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/orders/$orderId/review",
+  component: function ReviewSalesOrderRoute() {
+    const { orderId } = reviewSalesOrder.useParams();
+    return (
+      <Loading>
+        <SalesLazy.ReviewPage key={orderId} id={orderId} />
+      </Loading>
+    );
+  },
+});
+
 const tasks = createRoute({
   getParentRoute: () => app,
   path: "/tasks",
@@ -1028,6 +1103,11 @@ const routeTree = root.addChildren([
     balanceUploads,
     customer,
     editCustomer,
+    salesOrders,
+    newSalesOrder,
+    salesOrder,
+    editSalesOrder,
+    reviewSalesOrder,
     tasks,
   ]),
 ]);

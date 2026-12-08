@@ -5151,6 +5151,8 @@ export interface components {
       backordered_at?: string | null;
       /** Format: int64 */
       backordered_quantity: number;
+      /** @description The batches the line holds now, earliest expiry first, in base units. */
+      batches: components["schemas"]["ReservedBatchDto"][];
       below_minimum?: boolean | null;
       cancel_reason?: string | null;
       /** Format: int64 */
@@ -7007,6 +7009,13 @@ export interface components {
            */
           source: "staff" | "legacy_import" | "supplier";
         };
+    ReservedBatchDto: {
+      /** Format: int64 */
+      base_quantity: number;
+      /** @description YYYY-MM-DD. */
+      expires_on: string;
+      lot_number: string;
+    };
     /** @enum {string} */
     ResolutionKindDto: "found" | "lost";
     ResolveFlagRequest: {

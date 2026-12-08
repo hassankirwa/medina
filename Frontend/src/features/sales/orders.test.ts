@@ -1,0 +1,238 @@
+import { describe, expect, it } from "vitest";
+import { personas } from "../../mocks/personas";
+import type { SalesOrder } from "./api";
+import {
+  apiOrderErrors,
+  checkOrder,
+  confirmOutcome,
+  emptyForm,
+  hasErrors,
+  lineAmount,
+  newLine,
+  orderBody,
+  orderNumber,
+  ordersSearch,
+  parseQuantity,
+  percentChange,
+  salesAccess,
+  sum,
+  type OrderForm,
+} from "./orders";
+
+const me = (id: string) => {
+  const p = personas.find((x) => x.id === id)!;
+  if ("error" in p.me) throw new Error("not provisioned");
+  return p.me;
+};
+
+const MAIN = "00000000-0000-4000-8000-0000000000b1";
+const MOMBASA = "00000000-0000-4000-8000-0000000000b2";
+
+function form(patch: Partial<OrderForm> = {}): OrderForm {
+  return {
+    ...emptyForm(MAIN),
+    customer: { id: "c1", code: "CUS-00118", name: "Coast Care Pharmacy", status: "active" },
+    ...patch,
+  };
+}
+
+describe("order words", () => {
+  it("numbers orders like the API", () => {
+    expect(orderNumber(42)).toBe("SO-00042");
+  });
+
+  it("reads list filters from the URL, dropping what it doesn't know", () => {
+    expect(
+      ordersSearch({
+        status: "awaiting_approval",
+        channel: "fax",
+        mine: "true",
+        from: "2026-12-01",
+        to: "soon",
+      }),
+    ).toEqual({
+      status: "awaiting_approval",
+      channel: undefined,
+      branch: undefined,
+      customer: undefined,
+      mine: true,
+      from: "2026-12-01",
+      to: undefined,
+      backordered: undefined,
+    });
+  });
+});
+
+describe("who may do what", () => {
+  it("lets telesales write orders at their branches only (BD-27)", () => {
+    const a = salesAccess(me("agent"));
+    expect(a.read).toBe(true);
+    expect(a.createSites.map((s) => s.id).sort()).toEqual([MAIN, MOMBASA].sort());
+    expect(a.confirm(MAIN)).toBe(true);
+    expect(a.create("00000000-0000-4000-8000-0000000000b3")).toBe(false);
+  });
+
+  it("lets the director read orders for credit decisions, but not write them", () => {
+    const d = salesAccess(me("director"));
+    expect(d.read).toBe(true);
+    expect(d.createSites).toEqual([]);
+    expect(d.backorders).toBe(false);
+  });
+
+  it("keeps the warehouse out", () => {
+    expect(salesAccess(me("warehouse")).read).toBe(false);
+  });
+});
+
+describe("the draft form", () => {
+  it("needs a customer, a unit and whole quantities", () => {
+    const l = { ...newLine({ id: "s1", label: "Paracetamol" }), quantity: "2.5" };
+    const e = checkOrder(form({ customer: null, lines: [l] }), "2026-12-08");
+    expect(e.customer).toBeTruthy();
+    expect(e.line?.[l.key]).toEqual({
+      unit: "Choose the unit.",
+      quantity: "Whole units, 1 or more.",
+    });
+  });
+
+  it("needs a price and a reason for a hand-typed price", () => {
+    const l = {
+      ...newLine({ id: "s1", label: "P" }),
+      unit_code: "box",
+      override: true,
+      override_price: "0",
+    };
+    const e = checkOrder(form({ lines: [l] }), "2026-12-08");
+    expect(e.line?.[l.key]?.price).toBeTruthy();
+    expect(e.line?.[l.key]?.reason).toBeTruthy();
+  });
+
+  it("refuses the same unit twice and a delivery date in the past", () => {
+    const a = { ...newLine({ id: "s1", label: "P" }), unit_code: "box" };
+    const b = { ...newLine({ id: "s1", label: "P" }), unit_code: "box" };
+    const e = checkOrder(
+      form({ lines: [a, b], requested_delivery_on: "2026-12-01" }),
+      "2026-12-08",
+    );
+    expect(e.line?.[b.key]?.unit).toMatch(/already/);
+    expect(e.requested).toBeTruthy();
+  });
+
+  it("accepts a complete draft and writes the request", () => {
+    const l = {
+      ...newLine({ id: "s1", label: "P" }),
+      unit_code: "box",
+      quantity: "3",
+      override: true,
+      override_price: "300.00",
+      override_reason: " Competitor ",
+    };
+    const f = form({ lines: [l], source_reference: " WA-02418 ", delivery_label: "Main shop" });
+    expect(hasErrors(checkOrder(f, "2026-12-08"))).toBe(false);
+    expect(orderBody(f, 4)).toEqual({
+      channel: "phone",
+      customer_id: "c1",
+      site_id: MAIN,
+      fulfilment: "delivery",
+      delivery_label: "Main shop",
+      requested_delivery_on: null,
+      source_reference: "WA-02418",
+      note: null,
+      lines: [
+        {
+          sku_id: "s1",
+          unit_code: "box",
+          quantity: 3,
+          if_short: "backorder",
+          override_price: "300.00",
+          override_reason: "Competitor",
+        },
+      ],
+      expected_version: 4,
+    });
+  });
+
+  it("starts a walk-in sale as a collection at the counter", () => {
+    expect(emptyForm(MAIN, "walk_in").fulfilment).toBe("collect");
+    expect(
+      orderBody({ ...form(), channel: "walk_in", fulfilment: "collect", delivery_label: "x" })
+        .delivery_label,
+    ).toBeNull();
+  });
+
+  it("puts the API's field errors on the right line", () => {
+    const a = newLine({ id: "s1", label: "A" });
+    const b = newLine({ id: "s2", label: "B" });
+    const e = apiOrderErrors(
+      [
+        { field: "lines[1].quantity", message: "too many" },
+        { field: "lines[0].override_reason", message: "say why" },
+        { field: "delivery_label", message: "not an address" },
+      ],
+      [a, b],
+    );
+    expect(e.line?.[b.key]?.quantity).toBe("too many");
+    expect(e.line?.[a.key]?.reason).toBe("say why");
+    expect(e.delivery).toBe("not an address");
+  });
+
+  it("reads whole quantities only", () => {
+    expect(parseQuantity("12")).toBe(12);
+    expect(parseQuantity("0")).toBeNull();
+    expect(parseQuantity("1e3")).toBeNull();
+  });
+});
+
+describe("exact money", () => {
+  it("multiplies and adds decimal strings without floating point", () => {
+    expect(lineAmount("0.10", 3)).toBe("0.30");
+    expect(lineAmount("399.00", 8)).toBe("3192.00");
+    expect(sum(["2900.00", "500.00", "3192.00", "2160.00"])).toBe("8752.00");
+    expect(lineAmount(null, 2)).toBeNull();
+  });
+
+  it("says how far a hand price is from the list", () => {
+    expect(percentChange("27.50", "25.00")).toBe("−9.09%");
+    expect(percentChange("100.00", "110.00")).toBe("+10.00%");
+  });
+});
+
+describe("what confirming will do (O3)", () => {
+  const order = (preview: Partial<NonNullable<SalesOrder["preview"]>>): SalesOrder =>
+    ({
+      lines: [
+        { line_no: 1, unit_code: "box", if_short: "backorder" },
+        { line_no: 2, unit_code: "strip", if_short: "cancel" },
+      ],
+      preview: {
+        lines: [
+          { line_no: 1, would_reserve: 5, would_short: 3 },
+          { line_no: 2, would_reserve: 20, would_short: 0 },
+        ],
+        exceptions: [],
+        blockers: [],
+        total: "0.00",
+        today: "2026-12-08",
+        customer_status: "active",
+        licence_status: "ok",
+        ...preview,
+      },
+    }) as unknown as SalesOrder;
+
+  it("counts what is reserved and what is backordered or cancelled", () => {
+    const o = confirmOutcome(order({}))!;
+    expect(o.stock).toBe(
+      "1 line fully reserved, line 1 partly reserved (5 of 8 box); 3 box backordered.",
+    );
+    expect(o.approvals).toBeNull();
+    expect(o.hold).toMatch(/until the order is picked or cancelled/);
+  });
+
+  it("names the approvals and the 4-hour hold", () => {
+    const o = confirmOutcome(order({ exceptions: ["price", "credit"] }))!;
+    expect(o.approvals).toBe(
+      "Needs approval: price override and over credit limit (a sales supervisor or head of branch; the head of the selling branch or the director).",
+    );
+    expect(o.hold).toMatch(/4 hours/);
+  });
+});

@@ -91,8 +91,8 @@ export const modules: ModuleDef[] = [
     description: "One workflow for every channel: phone, WhatsApp, email, walk-in and sales rep.",
     permissions: ["sales.order.create", "sales.order.confirm", "sales.order.approve_exception"],
     keywords: ["orders", "whatsapp", "email", "walk-in", "quote"],
-    arrivesWith: "Increment 5 (sales orders and telesales)",
-    planned: ["Sales orders list", "New order wizard", "Review & confirm", "Order detail"],
+    arrivesWith: "Sales slice 2: orders, review and confirm, approvals and backorders are built",
+    planned: ["Sales orders list", "New order", "Review & confirm", "Order detail"],
   },
   {
     id: "customers",
@@ -317,6 +317,7 @@ const BUILT = {
   "my-tasks": "/tasks",
   products: "/products",
   customers: "/customers",
+  "sales-orders": "/sales/orders",
   procurement: "/procurement",
   suppliers: "/procurement/suppliers",
   warehouse: "/procurement/receipts",

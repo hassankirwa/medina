@@ -3,6 +3,8 @@ import { personas } from "../../mocks/personas";
 import type { SalesOrder } from "./api";
 import {
   apiOrderErrors,
+  backordersSearch,
+  filterBackorders,
   checkOrder,
   confirmOutcome,
   emptyForm,
@@ -234,5 +236,32 @@ describe("what confirming will do (O3)", () => {
       "Needs approval: price override and over credit limit (a sales supervisor or head of branch; the head of the selling branch or the director).",
     );
     expect(o.hold).toMatch(/4 hours/);
+  });
+});
+
+describe("backorders (O6)", () => {
+  const row = (o: Partial<Parameters<typeof filterBackorders>[0][number]>) => ({
+    order_reference: "SO-00038",
+    customer_name: "Coast Care Pharmacy",
+    customer_code: "CUS-00118",
+    sku_label: "Metronidazole 400 mg tablets",
+    stock_code: "SKU-000102",
+    available_units: 0,
+    ...o,
+  });
+
+  it("reads its filters from the URL", () => {
+    expect(backordersSearch({ q: " ", branch: "b1", arrived: "true" })).toEqual({
+      q: undefined,
+      branch: "b1",
+      arrived: true,
+    });
+  });
+
+  it("finds rows by order, customer or product, and those whose stock arrived", () => {
+    const rows = [row({}), row({ sku_label: "Paracetamol 500 mg tablets", available_units: 15 })];
+    expect(filterBackorders(rows, { q: "parac" })).toHaveLength(1);
+    expect(filterBackorders(rows, { q: "cus-00118" })).toHaveLength(2);
+    expect(filterBackorders(rows, { arrived: true })[0]!.available_units).toBe(15);
   });
 });

@@ -566,6 +566,44 @@ export function commentRequired(kinds: ExceptionKind[], decision: "approve" | "r
   return decision === "reject" || kinds.some((k) => k === "credit" || k === "licence");
 }
 
+// ------------------------------------------------------------------- backorders (O6)
+
+export interface BackordersSearch {
+  q?: string;
+  branch?: string;
+  arrived?: boolean;
+}
+
+export function backordersSearch(s: Record<string, unknown>): BackordersSearch {
+  return {
+    q: typeof s.q === "string" && s.q.trim() ? s.q : undefined,
+    branch: typeof s.branch === "string" && s.branch ? s.branch : undefined,
+    arrived: s.arrived === true || s.arrived === "true" ? true : undefined,
+  };
+}
+
+/** The backorder rows the filters keep: text matches order, customer or product. */
+export function filterBackorders<
+  T extends {
+    order_reference: string;
+    customer_name: string;
+    customer_code: string;
+    sku_label: string;
+    stock_code: string;
+    available_units: number;
+  },
+>(rows: T[], f: BackordersSearch): T[] {
+  const q = f.q?.trim().toLowerCase();
+  return rows.filter(
+    (r) =>
+      (!f.arrived || r.available_units > 0) &&
+      (!q ||
+        [r.order_reference, r.customer_name, r.customer_code, r.sku_label, r.stock_code].some((x) =>
+          x.toLowerCase().includes(q),
+        )),
+  );
+}
+
 // ------------------------------------------------------------------- sharing
 
 /** The document's title: a draft is a quotation at today's prices (BD-57). */

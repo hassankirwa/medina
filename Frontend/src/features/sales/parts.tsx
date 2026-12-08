@@ -1,11 +1,14 @@
-//! Small pieces the order screens share: the status pill, the channel with its icon, the hold
-//! time, and the stale-edit notice (design ST).
+//! Small pieces the order screens share: the status pill, the channel with its icon, the
+//! stale-edit notice (design ST) and the dialog that asks why before cancelling.
 
 import clsx from "clsx";
+import { useState } from "react";
+import { Dialog } from "../../components/Dialog";
+import { ErrorNotice } from "../../components/ErrorNotice";
 import { Globe, Mail, MessageCircle, Phone, Store, type LucideIcon } from "lucide-react";
 import type { ApiError } from "../../api/client";
 import type { OrderChannel, OrderStatus } from "./api";
-import { CHANNEL_LABEL, STATUS_LABEL, STATUS_TONE } from "./orders";
+import { CHANNEL_LABEL, ORDER_ERROR, STATUS_LABEL, STATUS_TONE } from "./orders";
 
 export function OrderStatusPill({ status, hold }: { status: OrderStatus; hold?: boolean }) {
   return (
@@ -57,5 +60,76 @@ export function OrderStaleNotice({ onReload, error }: { onReload: () => void; er
         Reload
       </button>
     </div>
+  );
+}
+
+/** Asks for the reason before a cancel; the reason is kept on the order or line. */
+export function ReasonDialog({
+  title,
+  description,
+  action,
+  pending,
+  error,
+  onSubmit,
+  onClose,
+}: {
+  title: string;
+  description: string;
+  action: string;
+  pending: boolean;
+  error: ApiError | null;
+  onSubmit: (reason: string) => void;
+  onClose: () => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [missing, setMissing] = useState(false);
+  const fieldError =
+    (missing && "Say why.") || error?.fields.find((f) => f.field === "reason")?.message;
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={title}
+      description={description}
+    >
+      <form
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!reason.trim()) return setMissing(true);
+          setMissing(false);
+          onSubmit(reason.trim());
+        }}
+      >
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="cancel-reason" className="text-sm font-semibold text-ink">
+            Reason
+          </label>
+          <textarea
+            id="cancel-reason"
+            rows={3}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            aria-invalid={fieldError ? true : undefined}
+            aria-describedby={fieldError ? "cancel-reason-err" : undefined}
+            className="w-full rounded-control border border-line bg-white px-3 py-2 text-ink outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-200 aria-[invalid=true]:border-danger"
+          />
+          {fieldError && (
+            <p id="cancel-reason-err" role="alert" className="text-sm text-danger">
+              {fieldError}
+            </p>
+          )}
+        </div>
+        {error && !error.fields.length && <ErrorNotice error={error} friendly={ORDER_ERROR} />}
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button type="button" className="btn btn-outline" onClick={onClose}>
+            Keep it
+          </button>
+          <button type="submit" className="btn btn-danger-outline" disabled={pending}>
+            {pending ? "Cancelling…" : action}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }

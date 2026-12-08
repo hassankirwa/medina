@@ -8,8 +8,8 @@
 
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import { MapPin, Pencil, Phone, ScrollText } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { MapPin, Pencil, Phone, Plus, ScrollText } from "lucide-react";
+import { Suspense, useState, type ReactNode } from "react";
 import { Dialog } from "../../components/Dialog";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { Field, inputClass } from "../../components/Form";
@@ -23,6 +23,8 @@ import {
   type Customer,
   type CustomerStatus,
 } from "./api";
+import * as SalesLazy from "../sales/lazy";
+import { salesAccess } from "../sales/orders";
 import { ContactsPanel } from "./ContactsPanel";
 import { LicencePill } from "./CustomerChip";
 import { CreditStrip, CreditTab } from "./CustomerCredit";
@@ -113,6 +115,11 @@ function CustomerView({
             onReload={reload}
           />
         )}
+        {tab === "orders" && (
+          <Suspense fallback={<Loading />}>
+            <SalesLazy.CustomerOrders customerId={c.id} />
+          </Suspense>
+        )}
         {tab === "pricing" && <CustomerPricing customer={c} />}
         {tab === "credit" && (
           <CreditTab
@@ -153,7 +160,7 @@ function CustomerView({
 
 // ------------------------------------------------------------------- header
 
-const LATER = "Arrives with sales orders";
+const LATER = "Arrives with telesales";
 
 function Header({
   customer: c,
@@ -228,7 +235,12 @@ function Header({
         <CreditStrip credit={summary?.credit ?? c.credit} walkIn={c.customer_type === "walk_in"} />
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-        {["New order", "Log call", "Schedule callback"].map((label) => (
+        {salesAccess(me).createSites.length > 0 && c.status !== "blocked" && (
+          <Link to="/sales/orders/new" search={{ customer: c.id }} className="btn btn-ghost px-3">
+            <Plus aria-hidden className="size-4" /> New order
+          </Link>
+        )}
+        {["Log call", "Schedule callback"].map((label) => (
           <button key={label} type="button" className="btn btn-ghost px-3" disabled title={LATER}>
             {label}
           </button>

@@ -1,16 +1,42 @@
-//! Order detail (design O4): the order's status and facts, and each line's quantities (ordered,
-//! reserved, backordered, cancelled) with its frozen price and source.
+//! Order detail (design O4): the order's status and steps, each line's quantities (ordered,
+//! reserved, backordered, cancelled) with its frozen price, source and the batches held, the
+//! order's facts and activity. Actions follow the status: a draft is edited and confirmed; an
+//! order waiting for approval has its hold extended or is decided on the approval page; an
+//! order whose hold ran out is confirmed again; open quantities are cancelled with a reason.
+//! Print and WhatsApp share the order (a draft as a quotation at today's prices, BD-57).
 
 import { Link } from "@tanstack/react-router";
-import { Pencil } from "lucide-react";
+import clsx from "clsx";
+import { Check, Clock, MessageCircle, Pencil, Printer, ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import type { ApiError } from "../../api/client";
 import { ErrorNotice } from "../../components/ErrorNotice";
+import { useIdempotencyKey } from "../../lib/idempotency";
 import { useCurrentMe } from "../me/MeContext";
 import { formatKes } from "../products/priceMath";
 import { Facts, Loading } from "../products/ProductsShell";
 import { formatDate } from "../products/stockLabels";
-import { useSalesOrder, type SalesOrder } from "./api";
-import { holdTime, ORDER_ERROR, PRICE_SOURCE_LABEL, salesAccess } from "./orders";
-import { ChannelLabel, OrderStatusPill } from "./parts";
+import {
+  useCancelOrder,
+  useExtendHold,
+  useSalesOrder,
+  type OrderLine,
+  type SalesOrder,
+} from "./api";
+import {
+  activity,
+  holdTime,
+  openUnits,
+  ORDER_ERROR,
+  pending,
+  PRICE_SOURCE_LABEL,
+  salesAccess,
+  stamp,
+  steps,
+  whatsappLink,
+  whatsappText,
+} from "./orders";
+import { ChannelLabel, OrderStaleNotice, OrderStatusPill, ReasonDialog } from "./parts";
 import { SalesShell } from "./SalesShell";
 
 export function OrderPage({ id }: { id: string }) {
@@ -30,32 +56,77 @@ export function OrderPage({ id }: { id: string }) {
           </Link>
         </div>
       ) : (
-        <OrderView order={order.data} />
+        <OrderView order={order.data} onReload={() => void order.refetch()} />
       )}
     </SalesShell>
   );
 }
 
-function OrderView({ order: o }: { order: SalesOrder }) {
+type Cancelling = { line: OrderLine | null };
+
+function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => void }) {
   const me = useCurrentMe();
   const access = salesAccess(me);
   const draft = o.status === "draft";
+  const waiting = o.status === "awaiting_approval";
+  const reconfirm = waiting && o.hold_expired;
+  const mayWrite = draft ? access.create(o.site.id) : access.confirm(o.site.id);
+  const extend = useExtendHold(o.id);
+  const cancel = useCancelOrder(o.id);
+  const extendKey = useIdempotencyKey();
+  const cancelKey = useIdempotencyKey();
+  const [cancelling, setCancelling] = useState<Cancelling | null>(null);
+  const error: ApiError | null = extend.error ?? null;
+  const stale = error?.code === "VERSION_CONFLICT" || cancel.error?.code === "VERSION_CONFLICT";
+  const open = o.lines.some((l) => openUnits(l) > 0);
+  const toDecide = pending(o);
+  const cancelLabel = draft || waiting ? "Cancel order…" : "Cancel remainder…";
+
+  const doExtend = () =>
+    extend.mutate(
+      { expected_version: o.version, key: extendKey.key() },
+      {
+        onSuccess: () => extendKey.renew(),
+        onError: (e) => {
+          if (e.status >= 400 && e.status < 500) extendKey.renew();
+        },
+      },
+    );
+
+  const doCancel = (reason: string) =>
+    cancel.mutate(
+      {
+        key: cancelKey.key(),
+        body: { expected_version: o.version, reason, line_no: cancelling?.line?.line_no ?? null },
+      },
+      {
+        onSuccess: () => {
+          cancelKey.renew();
+          setCancelling(null);
+        },
+        onError: (e) => {
+          if (e.status >= 400 && e.status < 500) cancelKey.renew();
+          if (e.code === "VERSION_CONFLICT") setCancelling(null);
+        },
+      },
+    );
+
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-5">
-      <header className="glass flex flex-col gap-3 px-5 py-5 sm:px-7 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{o.reference}</h1>
-            <OrderStatusPill status={o.status} hold={o.hold_expired} />
+      <header className="glass flex flex-col gap-4 px-5 py-5 sm:px-7">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{o.reference}</h1>
+              <OrderStatusPill status={o.status} hold={o.hold_expired} />
+            </div>
+            <p className="mt-1">
+              {o.customer_name} · {formatKes(o.total)}
+              {draft && " at today's prices"}
+            </p>
           </div>
-          <p className="mt-1">
-            {o.customer_name} · {formatKes(o.total)}
-            {draft && " at today's prices"}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {draft && access.create(o.site.id) && (
-            <>
+          <div className="flex flex-wrap gap-2">
+            {draft && access.create(o.site.id) && (
               <Link
                 to="/sales/orders/$orderId/edit"
                 params={{ orderId: o.id }}
@@ -63,20 +134,89 @@ function OrderView({ order: o }: { order: SalesOrder }) {
               >
                 <Pencil aria-hidden className="size-4" /> Edit
               </Link>
+            )}
+            {((draft && access.create(o.site.id)) || (reconfirm && access.confirm(o.site.id))) && (
               <Link
                 to="/sales/orders/$orderId/review"
                 params={{ orderId: o.id }}
                 className="btn btn-primary"
               >
-                Review &amp; confirm
+                {reconfirm ? "Confirm again" : "Review & confirm"}
               </Link>
-            </>
-          )}
+            )}
+            {waiting && toDecide.length > 0 && !o.hold_expired && (
+              <Link
+                to="/sales/orders/$orderId/approval"
+                params={{ orderId: o.id }}
+                className={clsx(
+                  "btn",
+                  toDecide.some((e) => e.can_decide) ? "btn-primary" : "btn-outline",
+                )}
+              >
+                <ShieldCheck aria-hidden className="size-4" /> Approval
+              </Link>
+            )}
+            {waiting && !o.hold_expired && access.confirm(o.site.id) && (
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={doExtend}
+                disabled={extend.isPending}
+              >
+                <Clock aria-hidden className="size-4" />
+                {extend.isPending ? "Extending…" : "Extend reservation"}
+              </button>
+            )}
+            {o.status !== "cancelled" && (draft || open) && mayWrite && (
+              <button
+                type="button"
+                className="btn btn-danger-outline"
+                onClick={() => setCancelling({ line: null })}
+              >
+                {cancelLabel}
+              </button>
+            )}
+            <Link
+              to="/sales/orders/$orderId/print"
+              params={{ orderId: o.id }}
+              className="btn btn-outline"
+            >
+              <Printer aria-hidden className="size-4" /> Print / PDF
+            </Link>
+            <a
+              href={whatsappLink(whatsappText(o))}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-outline"
+            >
+              <MessageCircle aria-hidden className="size-4" /> Share on WhatsApp
+            </a>
+          </div>
         </div>
+        <Steps order={o} />
+        {stale && (
+          <OrderStaleNotice onReload={onReload} error={error ?? cancel.error ?? undefined} />
+        )}
+        {error && !stale && <ErrorNotice error={error} friendly={ORDER_ERROR} />}
+        {o.hold_expired && (
+          <p role="status" className="rounded-control bg-warning-50 px-4 py-3 text-sm text-warning">
+            {ORDER_ERROR.HOLD_EXPIRED}
+          </p>
+        )}
       </header>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <Lines order={o} />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="flex min-w-0 flex-col gap-5">
+          <Lines
+            order={o}
+            onCancelLine={
+              !draft && o.status !== "cancelled" && mayWrite
+                ? (line) => setCancelling({ line })
+                : undefined
+            }
+          />
+          <Activity order={o} />
+        </div>
         <section aria-labelledby="facts-heading" className="glass flex flex-col gap-3 px-5 py-5">
           <h2 id="facts-heading" className="text-lg font-bold">
             Order facts
@@ -110,27 +250,116 @@ function OrderView({ order: o }: { order: SalesOrder }) {
                 o.requested_delivery_on ? formatDate(o.requested_delivery_on) : "—",
               ],
               ["Created by", o.created_by_name],
-              ...(o.status === "awaiting_approval"
+              ...approvers(o),
+              ...(waiting
                 ? ([["Reserved until", holdTime(o.hold_expires_at)]] as Array<[string, string]>)
+                : []),
+              ...(o.cancel_reason
+                ? ([["Cancelled because", o.cancel_reason]] as Array<[string, string]>)
                 : []),
               ...(o.note ? ([["Note", o.note]] as Array<[string, string]>) : []),
             ]}
           />
         </section>
       </div>
+
+      {cancelling && (
+        <ReasonDialog
+          title={
+            cancelling.line
+              ? `Cancel what is left of line ${cancelling.line.line_no}`
+              : `${cancelLabel.replace("…", "")} ${o.reference}`
+          }
+          description={
+            cancelling.line
+              ? `${cancelling.line.sku_label}: ${openUnits(cancelling.line)} ${cancelling.line.unit_code} still open. Reserved stock goes back on the shelf.`
+              : draft
+                ? "The draft is kept, marked cancelled."
+                : "Reserved stock goes back on the shelf and waiting lines stop waiting."
+          }
+          action={cancelling.line ? "Cancel the line" : "Cancel the order"}
+          pending={cancel.isPending}
+          error={cancel.error}
+          onSubmit={doCancel}
+          onClose={() => {
+            cancel.reset();
+            setCancelling(null);
+          }}
+        />
+      )}
     </div>
   );
 }
 
-export function Lines({ order: o }: { order: SalesOrder }) {
+function approvers(o: SalesOrder): Array<[string, string]> {
+  const names = [
+    ...new Set(
+      o.exceptions
+        .filter((e) => e.status === "approved" && e.decided_by_name)
+        .map((e) => e.decided_by_name!),
+    ),
+  ];
+  return names.length ? [["Approved by", names.join(", ")]] : [];
+}
+
+/** Design O4's tracker: the steps this slice records; picking onwards comes with the warehouse. */
+function Steps({ order }: { order: SalesOrder }) {
+  const list = steps(order);
+  return (
+    <ol aria-label="Order steps" className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+      {list.map((s, i) => (
+        <li
+          key={s.label}
+          aria-current={s.current ? "step" : undefined}
+          className={clsx(
+            "flex items-center gap-2",
+            s.current ? "font-bold text-brand-700" : s.at ? "text-ink" : "text-ink-subtle",
+          )}
+        >
+          <span
+            aria-hidden
+            className={clsx(
+              "grid size-6 place-items-center rounded-full text-xs",
+              s.at ? "bg-brand-600 text-white" : "border border-line",
+            )}
+          >
+            {s.at ? <Check className="size-3.5" /> : i + 1}
+          </span>
+          {s.label}
+          {s.at && <span className="text-xs font-normal text-ink-subtle">{stamp(s.at)}</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** "AMX-2406 · exp 30 Jun 2027 · 10": the batches held for a line, in the line's unit. */
+function batchText(l: OrderLine): string[] {
+  return l.batches.map((b) => {
+    const per = l.per_unit || 1;
+    const qty =
+      b.base_quantity % per === 0
+        ? `${b.base_quantity / per}`
+        : `${b.base_quantity} base unit${b.base_quantity === 1 ? "" : "s"}`;
+    return `${b.lot_number} · exp ${formatDate(b.expires_on)} · ${qty}`;
+  });
+}
+
+export function Lines({
+  order: o,
+  onCancelLine,
+}: {
+  order: SalesOrder;
+  onCancelLine?: (line: OrderLine) => void;
+}) {
   const draft = o.status === "draft";
   return (
     <section aria-labelledby="lines-heading" className="glass min-w-0 px-5 py-5 sm:px-7">
       <h2 id="lines-heading" className="text-lg font-bold">
         Lines
       </h2>
-      <div className="mt-3 overflow-x-auto rounded-control border border-line">
-        <table className="w-full min-w-[48rem] border-collapse text-sm">
+      <div className="relative mt-3 overflow-x-auto rounded-control border border-line">
+        <table className="w-full min-w-[56rem] border-collapse text-sm">
           <caption className="sr-only">The order's lines and their quantities</caption>
           <thead className="bg-brand-50/60 text-left text-xs font-semibold text-ink-subtle">
             <tr>
@@ -152,9 +381,17 @@ export function Lines({ order: o }: { order: SalesOrder }) {
               <th scope="col" className="px-3 py-2 text-right">
                 Cancelled
               </th>
+              <th scope="col" className="px-3 py-2">
+                Batches reserved
+              </th>
               <th scope="col" className="px-3 py-2 text-right">
                 Amount
               </th>
+              {onCancelLine && (
+                <th scope="col" className="px-3 py-2">
+                  <span className="sr-only">Actions</span>
+                </th>
+              )}
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
@@ -163,11 +400,17 @@ export function Lines({ order: o }: { order: SalesOrder }) {
               const price = draft ? pl?.unit_price : l.unit_price;
               const source = draft ? (l.override_price ? "override" : pl?.source) : l.price_source;
               const total = draft ? pl?.line_total : l.line_total;
+              const batches = batchText(l);
               return (
                 <tr key={l.line_no} data-testid="detail-line">
                   <td className="px-3 py-2.5">
                     {l.sku_label} · {l.unit_code}
                     <span className="block text-xs text-ink-subtle">{l.stock_code}</span>
+                    {l.cancel_reason && (
+                      <span className="block text-xs text-ink-subtle">
+                        Cancelled: {l.cancel_reason}
+                      </span>
+                    )}
                   </td>
                   <td className="px-3 py-2.5 whitespace-nowrap">
                     {price ? formatKes(price) : "—"}
@@ -183,21 +426,67 @@ export function Lines({ order: o }: { order: SalesOrder }) {
                   <td className="px-3 py-2.5 text-right tabular-nums">{l.reserved_quantity}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{l.backordered_quantity}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{l.cancelled_quantity}</td>
+                  <td className="px-3 py-2.5 text-xs">
+                    {batches.length
+                      ? batches.map((b) => (
+                          <span key={b} className="block">
+                            {b}
+                          </span>
+                        ))
+                      : "—"}
+                  </td>
                   <td className="px-3 py-2.5 text-right tabular-nums">
                     {total ? formatKes(total) : "—"}
                   </td>
+                  {onCancelLine && (
+                    <td className="px-3 py-2.5 text-right">
+                      {openUnits(l) > 0 && (
+                        <button
+                          type="button"
+                          className="btn btn-ghost min-h-9 px-3 text-sm"
+                          onClick={() => onCancelLine(l)}
+                          aria-label={`Cancel the rest of line ${l.line_no}`}
+                        >
+                          Cancel…
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      {!draft && (
-        <p className="mt-2 text-xs text-ink-subtle">
-          A confirmed line is never edited: cancel what is left with a reason and make a new order
-          if needed.
-        </p>
-      )}
+      <p className="mt-2 text-xs text-ink-subtle">
+        {draft
+          ? "Edit is available in draft only. Prices are today's until the order is confirmed."
+          : "A confirmed line is never edited: cancel what is left with a reason and make a new order if needed."}
+      </p>
+    </section>
+  );
+}
+
+function Activity({ order }: { order: SalesOrder }) {
+  const items = activity(order);
+  return (
+    <section aria-labelledby="activity-heading" className="glass px-5 py-5 sm:px-7">
+      <h2 id="activity-heading" className="text-lg font-bold">
+        Activity
+      </h2>
+      <ol className="mt-3 flex flex-col gap-3" data-testid="activity">
+        {items.map((a, i) => (
+          <li key={i} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 text-sm">
+            <time dateTime={a.at} className="text-ink-subtle tabular-nums">
+              {stamp(a.at)}
+            </time>
+            <span>
+              {a.text}
+              {a.detail && <span className="block text-ink-subtle">“{a.detail}”</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }

@@ -172,7 +172,7 @@ callback that appears on their desk when due; the customer Calls tab lists calls
 | --- | --- |
 | 1 Reservations | done 2026-12-08 (steps 1.1, 1.2; ADR 0015) |
 | 2 Sales orders backend | done 2026-12-08 (steps 2.1, 2.2) |
-| 3 Order screens | pending |
+| 3 Order screens | done 2026-12-08 (steps 3.1, 3.2) |
 | 4 Telesales | pending |
 
 ### Phase 1 notes (2026-12-08)
@@ -192,3 +192,10 @@ callback that appears on their desk when due; the customer Calls tab lists calls
 - Backorders are never allocated on their own: the list is oldest first, with the free stock now; "allocate now" reserves what is free.
 - My Tasks links an order exception to `/tasks` until the phase 3 screens exist.
 - Not done (awaiting the product owner): Plain document style, Retail outlet customer type, General sale product flag.
+
+### Phase 3 notes (2026-12-08)
+- 3.1: O1/O1p list (filters in the URL), O2/O2w new and edit, X2 availability panel, O3 review with "when you press Confirm" (reservations, short lines, approvals, hold) and the reasons credit and licence need, ST stale edit. 3.2: O4 detail (actions by status, steps, activity, batches, print, WhatsApp), O5/O5p approval, O6 backorders, the print page (a draft prints as "Quotation"), customer Orders tab (S2b) and "New order" quick action; My Tasks opens the order's approval page.
+- API gap closed: order lines carry `batches` (lot, expiry, base units held), for O4's "Batches reserved". No other backend change.
+- Not shown, the API doesn't give them: incoming stock (X2, O6 "expected stock"); O5's overdue age, 12-month history and previous overrides (the customer's credit strip is shown instead); picking onwards in O4's tracker (warehouse slice).
+- Approving decides every exception the approver may decide, one request each with its own key; rejecting one returns the order to draft.
+- MSW mocks every endpoint; seeds an order awaiting approval (SO-00039), a backorder still waiting and one whose stock arrived (SO-00038) and a draft at Mombasa (SO-00040). The mock lists credit exceptions in My Tasks per branch only (not the director's).

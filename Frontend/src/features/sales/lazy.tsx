@@ -15,3 +15,13 @@ export const ReviewPage = lazy(() =>
   import("./ReviewPage").then((m) => ({ default: m.ReviewPage })),
 );
 export const OrderPage = lazy(() => import("./OrderPage").then((m) => ({ default: m.OrderPage })));
+export const ApprovalPage = lazy(() =>
+  import("./ApprovalPage").then((m) => ({ default: m.ApprovalPage })),
+);
+export const BackordersPage = lazy(() =>
+  import("./BackordersPage").then((m) => ({ default: m.BackordersPage })),
+);
+export const PrintPage = lazy(() => import("./PrintPage").then((m) => ({ default: m.PrintPage })));
+export const CustomerOrders = lazy(() =>
+  import("./CustomerOrders").then((m) => ({ default: m.CustomerOrders })),
+);

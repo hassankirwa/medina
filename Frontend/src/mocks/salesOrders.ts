@@ -659,7 +659,7 @@ function state(): State {
         }),
       ],
     }),
-    // Metronidazole at Nairobi HQ is all expired: the whole line waits for stock.
+    // Metronidazole at Nairobi HQ is all expired: that line waits for stock.
     order(38, coast, branches.main, AGENT, "email", ago(2 * day), {
       status: "confirmed",
       version: 2,
@@ -672,6 +672,14 @@ function state(): State {
           list_price: "360.00",
           price_source: "organization",
           backordered_quantity: 2,
+          backordered_at: ago(2 * day - 900_000),
+        }),
+        // Stock has arrived since: "Allocate now" can reserve it (design O6).
+        line(2, para, "box", 1, {
+          unit_price: "320.00",
+          list_price: "320.00",
+          price_source: "organization",
+          backordered_quantity: 1,
           backordered_at: ago(2 * day - 900_000),
         }),
       ],

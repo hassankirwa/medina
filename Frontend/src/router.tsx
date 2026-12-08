@@ -61,7 +61,13 @@ import { isRequestStatus } from "./features/customers/credit";
 import type { AgreementsSearch } from "./features/customers/AgreementsPage";
 import { isAgreementStatus } from "./features/customers/agreements";
 import * as SalesLazy from "./features/sales/lazy";
-import { isOrderChannel, ordersSearch, type OrdersSearch } from "./features/sales/orders";
+import {
+  backordersSearch,
+  isOrderChannel,
+  ordersSearch,
+  type BackordersSearch,
+  type OrdersSearch,
+} from "./features/sales/orders";
 import * as TasksLazy from "./features/tasks/lazy";
 import type { TasksSearch } from "./features/tasks/TasksPage";
 import { isTaskType, isTaskView } from "./features/tasks/labels";
@@ -1022,6 +1028,42 @@ const reviewSalesOrder = createRoute({
     );
   },
 });
+const salesOrderApproval = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/orders/$orderId/approval",
+  component: function SalesOrderApprovalRoute() {
+    const { orderId } = salesOrderApproval.useParams();
+    return (
+      <Loading>
+        <SalesLazy.ApprovalPage key={orderId} id={orderId} />
+      </Loading>
+    );
+  },
+});
+const printSalesOrder = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/orders/$orderId/print",
+  component: function PrintSalesOrderRoute() {
+    const { orderId } = printSalesOrder.useParams();
+    return (
+      <Loading>
+        <SalesLazy.PrintPage key={orderId} id={orderId} />
+      </Loading>
+    );
+  },
+});
+const salesBackorders = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/backorders",
+  validateSearch: (s: Record<string, unknown>): BackordersSearch => backordersSearch(s),
+  component: function SalesBackordersRoute() {
+    return (
+      <Loading>
+        <SalesLazy.BackordersPage {...salesBackorders.useSearch()} />
+      </Loading>
+    );
+  },
+});
 
 const tasks = createRoute({
   getParentRoute: () => app,
@@ -1108,6 +1150,9 @@ const routeTree = root.addChildren([
     salesOrder,
     editSalesOrder,
     reviewSalesOrder,
+    salesOrderApproval,
+    printSalesOrder,
+    salesBackorders,
     tasks,
   ]),
 ]);

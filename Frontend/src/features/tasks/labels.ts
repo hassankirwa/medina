@@ -21,6 +21,7 @@ export const TASK_TYPES: TaskType[] = [
   "transfer",
   "catalogue",
   "quality_release",
+  "sales_order",
 ];
 
 export const TASK_TYPE_LABEL: Record<TaskType, string> = {
@@ -141,7 +142,7 @@ export type TaskLink =
       params: { collection: Schemas["Collection"]; recordId: string };
     }
   | { to: "/procurement/quarantine" }
-  | { to: "/tasks" };
+  | { to: "/sales/orders/$orderId/approval"; params: { orderId: string } };
 
 export function taskLink(t: Task): TaskLink {
   switch (t.type) {
@@ -175,9 +176,8 @@ export function taskLink(t: Task): TaskLink {
           };
     case "quality_release":
       return { to: "/procurement/quarantine" };
-    // The order screens come in plan `sales-orders` phase 3.
     case "sales_order":
-      return { to: "/tasks" };
+      return { to: "/sales/orders/$orderId/approval", params: { orderId: t.document_id } };
   }
 }
 

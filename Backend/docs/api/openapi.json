@@ -3648,6 +3648,347 @@
         ]
       }
     },
+    "/api/v1/finance/accounts": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The chart of accounts, by code. Requires `finance.read` or `finance.manage`.",
+        "operationId": "list_finance_accounts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FinanceAccountDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/entries": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Journal entries, newest first, filtered by journal, status, month, branch, account or a\nsearch on the entry code and customer or supplier names. Requires `finance.read` or\n`finance.manage`.",
+        "operationId": "list_finance_entries",
+        "parameters": [
+          {
+            "name": "journal_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EntryStatusDto"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "A calendar month, `YYYY-MM`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "account_id",
+            "in": "query",
+            "description": "Entries with a line on this account.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of the entry code or of a customer's or supplier's name, at most 100 characters.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `period`, `q` or `limit`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/entries/{entry_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One posted entry with its lines, each line's matches (undone ones included) and its\nreversal links. Requires `finance.read` or `finance.manage`.",
+        "operationId": "get_finance_entry",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/entries/{entry_id}/reverse": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Reverses a posted entry: posts its mirror on `entry_date` with the reason, once. Its open\nlines are settled by the reversal's. Requires `finance.manage` and an `Idempotency-Key`.",
+        "operationId": "reverse_finance_entry",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReverseEntryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The reversal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `entry_date` or `reason`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/journals": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The journals, by code. Requires `finance.read` or `finance.manage`.",
+        "operationId": "list_finance_journals",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FinanceJournalDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/goods-receipts": {
       "get": {
         "tags": [
@@ -14594,6 +14935,387 @@
           "same_kra_pin"
         ]
       },
+      "EntryDto": {
+        "type": "object",
+        "description": "One posted entry with its lines (J2).",
+        "required": [
+          "id",
+          "code",
+          "entry_date",
+          "journal_id",
+          "journal_code",
+          "journal_name",
+          "branch_id",
+          "branch_name",
+          "source",
+          "status",
+          "posted_by",
+          "posted_by_name",
+          "posted_at",
+          "total",
+          "lines"
+        ],
+        "properties": {
+          "approved_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "approved_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "JE-2026-01371"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_date": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_code": {
+            "type": "string"
+          },
+          "journal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_name": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntryLineDto"
+            }
+          },
+          "posted_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "posted_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "posted_by_name": {
+            "type": "string"
+          },
+          "reversed_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntryLinkDto",
+                "description": "The entry that reversed this one, its date and reason."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reverses": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntryLinkDto",
+                "description": "The entry this one reverses; `reason` is this entry's."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/EntrySourceDto"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EntryStatusDto"
+          },
+          "total": {
+            "type": "string",
+            "description": "Debit total, equal to the credit total."
+          }
+        }
+      },
+      "EntryLineDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "line_no",
+          "account_id",
+          "account_code",
+          "account_name",
+          "side",
+          "amount",
+          "matches"
+        ],
+        "properties": {
+          "account_code": {
+            "type": "string",
+            "example": "1100"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_name": {
+            "type": "string",
+            "example": "Receivables control"
+          },
+          "amount": {
+            "type": "string",
+            "example": "9500.00"
+          },
+          "balance_due": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What is still due, on receivable and payable lines only."
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineMatchDto"
+            },
+            "description": "Oldest first, undone ones included."
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "side": {
+            "$ref": "#/components/schemas/SideDto"
+          },
+          "supplier_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "tax_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "EntryLinkDto": {
+        "type": "object",
+        "description": "Another entry: the one this reverses, or the one that reversed it.",
+        "required": [
+          "id",
+          "code",
+          "entry_date"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "JE-2026-01422"
+          },
+          "entry_date": {
+            "type": "string",
+            "example": "2026-12-09"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was reversed."
+          }
+        }
+      },
+      "EntryPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntrySummaryDto"
+            },
+            "description": "Newest first: by date, then number."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "EntrySourceDto": {
+        "type": "object",
+        "description": "What posted the entry: a document type and its id.",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`opening_invoice`, `customer_payment`, `supplier_bill`, `entry_reversal`…",
+            "example": "customer_payment"
+          }
+        }
+      },
+      "EntryStatusDto": {
+        "type": "string",
+        "enum": [
+          "posted",
+          "reversed"
+        ]
+      },
+      "EntrySummaryDto": {
+        "type": "object",
+        "description": "One row of the journal entries list (J1).",
+        "required": [
+          "id",
+          "code",
+          "entry_date",
+          "journal_id",
+          "journal_code",
+          "journal_name",
+          "branch_id",
+          "branch_name",
+          "source",
+          "status",
+          "partner_count",
+          "total"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "example": "JE-2026-01390"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_date": {
+            "type": "string",
+            "example": "2026-12-09"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_code": {
+            "type": "string",
+            "example": "SAL"
+          },
+          "journal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_name": {
+            "type": "string",
+            "example": "Sales"
+          },
+          "partner_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many customers and suppliers its lines name."
+          },
+          "partner_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The customer or supplier when the entry names exactly one."
+          },
+          "reverses": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EntryLinkDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/EntrySourceDto"
+          },
+          "status": {
+            "$ref": "#/components/schemas/EntryStatusDto"
+          },
+          "total": {
+            "type": "string",
+            "description": "Debit total, KES.",
+            "example": "7900.60"
+          }
+        }
+      },
       "ErrorBody": {
         "type": "object",
         "required": [
@@ -14669,6 +15391,84 @@
           "within_31_to_90_days",
           "short_dated"
         ]
+      },
+      "FinanceAccountDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "kind",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A cash account's branch."
+          },
+          "code": {
+            "type": "string",
+            "example": "1100"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`receivable`, `payable`, `bank`, `cash`, `mpesa`, `revenue`, `tax`, `expense`, `equity`, `other`."
+          },
+          "name": {
+            "type": "string",
+            "example": "Receivables control"
+          }
+        }
+      },
+      "FinanceJournalDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "kind",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A cash journal's branch."
+          },
+          "code": {
+            "type": "string",
+            "example": "MPESA"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`sale`, `purchase`, `bank`, `cash`, `mpesa`, `adjustment`."
+          },
+          "name": {
+            "type": "string",
+            "example": "M-Pesa"
+          }
+        }
       },
       "FlagAnswer": {
         "type": "string",
@@ -15953,6 +16753,58 @@
           "rejected",
           "withdrawn"
         ]
+      },
+      "LineMatchDto": {
+        "type": "object",
+        "description": "A match seen from one line.",
+        "required": [
+          "id",
+          "other_line_id",
+          "other_entry_id",
+          "other_entry_code",
+          "amount",
+          "matched_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "example": "9500.00"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "matched_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "other_entry_code": {
+            "type": "string",
+            "example": "JE-2026-01390"
+          },
+          "other_entry_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "other_line_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "undo_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "undone_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Set when the match was undone; it stays as history."
+          }
+        }
       },
       "LiveResponse": {
         "type": "object",
@@ -20840,6 +21692,27 @@
         },
         "additionalProperties": false
       },
+      "ReverseEntryRequest": {
+        "type": "object",
+        "description": "Reverses a posted entry: its mirror is posted on `entry_date` with the reason.",
+        "required": [
+          "entry_date",
+          "reason"
+        ],
+        "properties": {
+          "entry_date": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`, in an open month.",
+            "example": "2026-12-09"
+          },
+          "reason": {
+            "type": "string",
+            "description": "1-500 characters.",
+            "example": "Bounced cheque, returned unpaid by KCB"
+          }
+        },
+        "additionalProperties": false
+      },
       "ReviewStateDto": {
         "type": "object",
         "description": "Review state shared by every catalogue record.",
@@ -21268,6 +22141,13 @@
             }
           }
         }
+      },
+      "SideDto": {
+        "type": "string",
+        "enum": [
+          "debit",
+          "credit"
+        ]
       },
       "SitePricesDto": {
         "type": "object",
@@ -23821,6 +24701,10 @@
     {
       "name": "credit",
       "description": "Customer credit (sales module, phase 2; BD-48, BD-51): credit limits changed only by a request (customers.credit.manage) approved by a director, never the requester (customers.credit.approve); balances recorded by finance by hand or from a file, split by age, append-only, the latest in force; credit control. Every customer reader sees limit, used, available and overdue; age bands, balance history, requests and uploads need customers.credit.manage or customers.credit.approve"
+    },
+    {
+      "name": "finance",
+      "description": "Finance sub-ledger (plan finance; BD-33, ADR 0015): posted journal entries only, numbered JE-<year>-<number> without gaps, never edited, corrected by a reversal with a reason, at most once and only while nothing else is matched to it; receivable and payable lines keep a balance due that matches lower. Amounts are strings with 2 decimals. Reading needs finance.read or finance.manage; reversing needs finance.manage"
     },
     {
       "name": "tasks",

@@ -2,8 +2,11 @@
 //! the application's port, with the database's refusals mapped to business errors.
 
 use medina_application::AppError;
+use medina_application::context::Page;
 use medina_application::context::{Actor, CommandMeta, IdempotencyKey};
-use medina_application::ports::finance::{FinanceStore, NewMatch, PostedEntry};
+use medina_application::ports::finance::{
+    EntryFilter, EntryStatus, FinanceStore, NewMatch, PostedEntry,
+};
 use medina_domain::finance::entry::{EntryDraft, LineDraft, Partner, Side, Source};
 use medina_domain::finance::money::Money;
 use medina_domain::shared::ids::{
@@ -436,13 +439,30 @@ async fn a_reversal_mirrors_once_and_settles_both_entries(pool: PgPool) {
         .await
         .expect("reversed");
     assert_eq!(reversal.code, "JE-2026-00003");
-    assert_eq!(reversal.reverses, Some(invoice.id));
+    let back = reversal.reverses.clone().expect("links to the original");
+    assert_eq!((back.id, back.code.as_str()), (invoice.id, "JE-2026-00001"));
     assert_eq!(reversal.reason.as_deref(), Some("Wrong customer"));
     assert_eq!(reversal.source.kind, "entry_reversal");
     assert_eq!(reversal.lines[0].side, Side::Credit);
     assert_eq!(reversal.lines[0].balance_due, Some(m("0")));
     let original = b.reload(&invoice).await;
-    assert_eq!(original.reversed_by, Some(reversal.id));
+    let by = original.reversed_by.clone().expect("links to the reversal");
+    assert_eq!((by.id, by.entry_date), (reversal.id, day(8)));
+    assert_eq!(by.reason.as_deref(), Some("Wrong customer"));
+    let history = &original.lines[0].matches;
+    assert_eq!(
+        history.len(),
+        2,
+        "the undone payment match and the reversal's"
+    );
+    assert!(history[0].undone_at.is_some());
+    assert_eq!(history[0].other_entry, payment.id);
+    assert_eq!(history[1].other_entry_code, reversal.code);
+    assert_eq!(
+        original.lines[0].partner_name.as_deref(),
+        Some("Coast Care Pharmacy")
+    );
+    assert_eq!(original.posted_by_name, "grace@example.test");
     assert_eq!(
         original.lines[0].balance_due,
         Some(m("0")),
@@ -489,4 +509,149 @@ async fn a_reversal_mirrors_once_and_settles_both_entries(pool: PgPool) {
         Err(AppError::NotFound(_))
     ));
     assert_eq!(b.audits("finance.entry_reversed").await, 2);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn entries_list_newest_first_with_filters_and_pages(pool: PgPool) {
+    let b = Books::new(pool).await;
+    let first = b.post(&b.invoice("100", day(1)).await).await;
+    let second = b.post(&b.payment("40").await).await;
+    let third = b.post(&b.invoice("7900.60", day(9)).await).await;
+    b.store
+        .reverse_entry(&b.fresh(), first.id, day(10), "Duplicate")
+        .await
+        .expect("reversed");
+    let list = |filter: EntryFilter, limit: u32, after: Option<Uuid>| {
+        let store = b.store.clone();
+        let org = b.org;
+        async move {
+            store
+                .list_entries(org, &filter, Page::new(Some(limit), after).expect("page"))
+                .await
+                .expect("listed")
+        }
+    };
+
+    let all = list(EntryFilter::default(), 50, None).await;
+    let codes: Vec<&str> = all.items.iter().map(|e| e.code.as_str()).collect();
+    assert_eq!(
+        codes,
+        [
+            "JE-2026-00004",
+            "JE-2026-00003",
+            "JE-2026-00002",
+            "JE-2026-00001"
+        ],
+        "newest date first"
+    );
+    let reversal = &all.items[0];
+    assert_eq!(reversal.reverses.as_ref().map(|l| l.id), Some(first.id));
+    assert_eq!(reversal.status, EntryStatus::Posted);
+    assert_eq!(all.items[3].status, EntryStatus::Reversed);
+    assert_eq!(all.items[1].total, m("7900.60"));
+    assert_eq!(
+        all.items[1].partner_name.as_deref(),
+        Some("Coast Care Pharmacy")
+    );
+    assert_eq!(all.items[1].partner_count, 1);
+    assert_eq!(all.items[1].journal_code, "SAL");
+    assert!(all.next_cursor.is_none());
+
+    let page_one = list(EntryFilter::default(), 3, None).await;
+    assert_eq!(page_one.items.len(), 3);
+    let page_two = list(EntryFilter::default(), 3, page_one.next_cursor).await;
+    assert_eq!(
+        page_two.items.iter().map(|e| e.id).collect::<Vec<_>>(),
+        [first.id]
+    );
+
+    let mpesa = b.journal("MPESA").await;
+    let only = |f: EntryFilter| async {
+        list(f, 50, None)
+            .await
+            .items
+            .into_iter()
+            .map(|e| e.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        only(EntryFilter {
+            journal: Some(mpesa),
+            ..Default::default()
+        })
+        .await,
+        [second.id]
+    );
+    assert_eq!(
+        only(EntryFilter {
+            status: Some(EntryStatus::Reversed),
+            ..Default::default()
+        })
+        .await,
+        [first.id]
+    );
+    assert_eq!(
+        only(EntryFilter {
+            account: Some(b.account("1010").await),
+            ..Default::default()
+        })
+        .await,
+        [second.id]
+    );
+    assert_eq!(
+        only(EntryFilter {
+            search: Some("je-2026-00003".into()),
+            ..Default::default()
+        })
+        .await,
+        [third.id]
+    );
+    assert_eq!(
+        only(EntryFilter {
+            search: Some("coast".into()),
+            ..Default::default()
+        })
+        .await
+        .len(),
+        4
+    );
+    assert!(
+        only(EntryFilter {
+            search: Some("%".into()),
+            ..Default::default()
+        })
+        .await
+        .is_empty()
+    );
+    assert!(
+        only(EntryFilter {
+            month: Some(Date::from_calendar_date(2026, Month::November, 15).expect("date")),
+            ..Default::default()
+        })
+        .await
+        .is_empty()
+    );
+    assert_eq!(
+        only(EntryFilter {
+            month: Some(day(20)),
+            branch: Some(b.main),
+            ..Default::default()
+        })
+        .await
+        .len(),
+        4
+    );
+    let other = b
+        .store
+        .list_entries(
+            b.other_org,
+            &EntryFilter::default(),
+            Page::new(None, None).expect("page"),
+        )
+        .await
+        .expect("listed");
+    assert!(
+        other.items.is_empty(),
+        "another organization sees none of them"
+    );
 }

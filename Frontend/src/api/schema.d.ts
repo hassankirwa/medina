@@ -818,6 +818,101 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/accounts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The chart of accounts, by code. Requires `finance.read` or `finance.manage`. */
+    get: operations["list_finance_accounts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/entries": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Journal entries, newest first, filtered by journal, status, month, branch, account or a
+     *     search on the entry code and customer or supplier names. Requires `finance.read` or
+     *     `finance.manage`.
+     */
+    get: operations["list_finance_entries"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/entries/{entry_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One posted entry with its lines, each line's matches (undone ones included) and its
+     *     reversal links. Requires `finance.read` or `finance.manage`.
+     */
+    get: operations["get_finance_entry"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/entries/{entry_id}/reverse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reverses a posted entry: posts its mirror on `entry_date` with the reason, once. Its open
+     *     lines are settled by the reversal's. Requires `finance.manage` and an `Idempotency-Key`.
+     */
+    post: operations["reverse_finance_entry"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/journals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The journals, by code. Requires `finance.read` or `finance.manage`. */
+    get: operations["list_finance_journals"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/goods-receipts": {
     parameters: {
       query?: never;
@@ -3761,6 +3856,127 @@ export interface components {
      * @enum {string}
      */
     DuplicateReasonDto: "same_name" | "same_phone" | "same_kra_pin";
+    /** @description One posted entry with its lines (J2). */
+    EntryDto: {
+      /** Format: uuid */
+      approved_by?: string | null;
+      approved_by_name?: string | null;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** @example JE-2026-01371 */
+      code: string;
+      description?: string | null;
+      entry_date: string;
+      /** Format: uuid */
+      id: string;
+      journal_code: string;
+      /** Format: uuid */
+      journal_id: string;
+      journal_name: string;
+      lines: components["schemas"]["EntryLineDto"][];
+      /** Format: date-time */
+      posted_at: string;
+      /** Format: uuid */
+      posted_by: string;
+      posted_by_name: string;
+      reversed_by?: components["schemas"]["EntryLinkDto"] | null;
+      reverses?: components["schemas"]["EntryLinkDto"] | null;
+      source: components["schemas"]["EntrySourceDto"];
+      status: components["schemas"]["EntryStatusDto"];
+      /** @description Debit total, equal to the credit total. */
+      total: string;
+    };
+    EntryLineDto: {
+      /** @example 1100 */
+      account_code: string;
+      /** Format: uuid */
+      account_id: string;
+      /** @example Receivables control */
+      account_name: string;
+      /** @example 9500.00 */
+      amount: string;
+      /** @description What is still due, on receivable and payable lines only. */
+      balance_due?: string | null;
+      /** Format: uuid */
+      customer_id?: string | null;
+      description?: string | null;
+      due_date?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: int32 */
+      line_no: number;
+      /** @description Oldest first, undone ones included. */
+      matches: components["schemas"]["LineMatchDto"][];
+      partner_name?: string | null;
+      side: components["schemas"]["SideDto"];
+      /** Format: uuid */
+      supplier_id?: string | null;
+      tax_code?: string | null;
+    };
+    /** @description Another entry: the one this reverses, or the one that reversed it. */
+    EntryLinkDto: {
+      /** @example JE-2026-01422 */
+      code: string;
+      /** @example 2026-12-09 */
+      entry_date: string;
+      /** Format: uuid */
+      id: string;
+      /** @description Why it was reversed. */
+      reason?: string | null;
+    };
+    EntryPage: {
+      /** @description Newest first: by date, then number. */
+      items: components["schemas"]["EntrySummaryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @description What posted the entry: a document type and its id. */
+    EntrySourceDto: {
+      /** Format: uuid */
+      id: string;
+      /**
+       * @description `opening_invoice`, `customer_payment`, `supplier_bill`, `entry_reversal`…
+       * @example customer_payment
+       */
+      kind: string;
+    };
+    /** @enum {string} */
+    EntryStatusDto: "posted" | "reversed";
+    /** @description One row of the journal entries list (J1). */
+    EntrySummaryDto: {
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** @example JE-2026-01390 */
+      code: string;
+      description?: string | null;
+      /** @example 2026-12-09 */
+      entry_date: string;
+      /** Format: uuid */
+      id: string;
+      /** @example SAL */
+      journal_code: string;
+      /** Format: uuid */
+      journal_id: string;
+      /** @example Sales */
+      journal_name: string;
+      /**
+       * Format: int64
+       * @description How many customers and suppliers its lines name.
+       */
+      partner_count: number;
+      /** @description The customer or supplier when the entry names exactly one. */
+      partner_name?: string | null;
+      reverses?: components["schemas"]["EntryLinkDto"] | null;
+      source: components["schemas"]["EntrySourceDto"];
+      status: components["schemas"]["EntryStatusDto"];
+      /**
+       * @description Debit total, KES.
+       * @example 7900.60
+       */
+      total: string;
+    };
     ErrorBody: {
       /** @description Stable machine-readable code, e.g. `NOT_FOUND`, `VERSION_CONFLICT`. */
       code: string;
@@ -3787,6 +4003,38 @@ export interface components {
      * @enum {string}
      */
     ExpiryWindowDto: "expired" | "within_30_days" | "within_31_to_90_days" | "short_dated";
+    FinanceAccountDto: {
+      active: boolean;
+      /**
+       * Format: uuid
+       * @description A cash account's branch.
+       */
+      branch_id?: string | null;
+      /** @example 1100 */
+      code: string;
+      /** Format: uuid */
+      id: string;
+      /** @description `receivable`, `payable`, `bank`, `cash`, `mpesa`, `revenue`, `tax`, `expense`, `equity`, `other`. */
+      kind: string;
+      /** @example Receivables control */
+      name: string;
+    };
+    FinanceJournalDto: {
+      active: boolean;
+      /**
+       * Format: uuid
+       * @description A cash journal's branch.
+       */
+      branch_id?: string | null;
+      /** @example MPESA */
+      code: string;
+      /** Format: uuid */
+      id: string;
+      /** @description `sale`, `purchase`, `bank`, `cash`, `mpesa`, `adjustment`. */
+      kind: string;
+      /** @example M-Pesa */
+      name: string;
+    };
     /**
      * @description How a duplicate flag was answered.
      * @enum {string}
@@ -4327,6 +4575,27 @@ export interface components {
     };
     /** @enum {string} */
     LimitRequestStatusDto: "submitted" | "approved" | "rejected" | "withdrawn";
+    /** @description A match seen from one line. */
+    LineMatchDto: {
+      /** @example 9500.00 */
+      amount: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      matched_at: string;
+      /** @example JE-2026-01390 */
+      other_entry_code: string;
+      /** Format: uuid */
+      other_entry_id: string;
+      /** Format: uuid */
+      other_line_id: string;
+      undo_reason?: string | null;
+      /**
+       * Format: date-time
+       * @description Set when the match was undone; it stays as history.
+       */
+      undone_at?: string | null;
+    };
     LiveResponse: {
       /** @description Always `ok` when the process can answer. */
       status: string;
@@ -6306,6 +6575,19 @@ export interface components {
        */
       reason: string;
     };
+    /** @description Reverses a posted entry: its mirror is posted on `entry_date` with the reason. */
+    ReverseEntryRequest: {
+      /**
+       * @description `YYYY-MM-DD`, in an open month.
+       * @example 2026-12-09
+       */
+      entry_date: string;
+      /**
+       * @description 1-500 characters.
+       * @example Bounced cheque, returned unpaid by KCB
+       */
+      reason: string;
+    };
     /** @description Review state shared by every catalogue record. */
     ReviewStateDto: {
       /** Format: date-time */
@@ -6488,6 +6770,8 @@ export interface components {
       expected_version: number;
       roles: string[];
     };
+    /** @enum {string} */
+    SideDto: "debit" | "credit";
     /** @description What one site sells a SKU at today. */
     SitePricesDto: {
       /** @description Today at the site. */
@@ -9729,6 +10013,208 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["DeliveryRouteList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_finance_accounts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FinanceAccountDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_finance_entries: {
+    parameters: {
+      query?: {
+        journal_id?: string;
+        status?: components["schemas"]["EntryStatusDto"];
+        /** @description A calendar month, `YYYY-MM`. */
+        period?: string;
+        branch_id?: string;
+        /** @description Entries with a line on this account. */
+        account_id?: string;
+        /** @description Part of the entry code or of a customer's or supplier's name, at most 100 characters. */
+        q?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EntryPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `period`, `q` or `limit` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_finance_entry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EntryDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  reverse_finance_entry: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReverseEntryRequest"];
+      };
+    };
+    responses: {
+      /** @description The reversal */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EntryDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `entry_date` or `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_finance_journals: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FinanceJournalDto"][];
         };
       };
       403: {

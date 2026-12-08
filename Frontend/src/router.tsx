@@ -52,6 +52,9 @@ import { isTransferStatus } from "./features/transfers/labels";
 import type { NewTransferSearch } from "./features/transfers/NewTransferPage";
 import type { TransfersSearch } from "./features/transfers/TransfersPage";
 import * as CustomersLazy from "./features/customers/lazy";
+import * as FinanceLazy from "./features/finance/lazy";
+import type { JournalsSearch } from "./features/finance/JournalsPage";
+import { isEntryStatus } from "./features/finance/finance";
 import type { CustomersSearch } from "./features/customers/CustomersPage";
 import type { CustomerImportSearch } from "./features/customers/CustomerImportPage";
 import type { CreditControlSearch } from "./features/customers/CreditControlPage";
@@ -155,6 +158,10 @@ const moduleRoute = createRoute({
   beforeLoad: ({ params }) => {
     if (params.moduleId === "products") throw redirect({ to: "/products" });
     if (params.moduleId === "customers") throw redirect({ to: "/customers" });
+    // Accounts & Finance and Payments were "later" tiles until 2026-12-08; both are Finance now.
+    if (["finance", "accounts", "payments"].includes(params.moduleId)) {
+      throw redirect({ to: "/finance" });
+    }
     // Data Import was a module of its own until 2026-11-27; it is now Products → Import.
     if (params.moduleId === "data-import") throw redirect({ to: "/products/import" });
     if (params.moduleId === "procurement") throw redirect({ to: "/procurement" });
@@ -948,6 +955,53 @@ const editCustomer = createRoute({
   },
 });
 
+// Finance (plan `finance` phase 2, designs F0, J1, J2).
+const financeOverview = createRoute({
+  getParentRoute: () => app,
+  path: "/finance",
+  component: function FinanceOverviewRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.FinanceOverviewPage />
+      </Loading>
+    );
+  },
+});
+
+const journals = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/journals",
+  validateSearch: (s: Record<string, unknown>): JournalsSearch => ({
+    q: str(s.q),
+    journal: str(s.journal),
+    status: isEntryStatus(s.status) ? s.status : undefined,
+    period: typeof s.period === "string" && /^\d{4}-\d{2}$/.test(s.period) ? s.period : undefined,
+    branch: str(s.branch),
+    account: str(s.account),
+    after: str(s.after),
+  }),
+  component: function JournalsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.JournalsPage {...journals.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const journalEntry = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/journals/$entryId",
+  component: function JournalEntryRoute() {
+    const { entryId } = journalEntry.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.EntryPage key={entryId} entryId={entryId} />
+      </Loading>
+    );
+  },
+});
+
 const tasks = createRoute({
   getParentRoute: () => app,
   path: "/tasks",
@@ -1028,6 +1082,9 @@ const routeTree = root.addChildren([
     balanceUploads,
     customer,
     editCustomer,
+    financeOverview,
+    journals,
+    journalEntry,
     tasks,
   ]),
 ]);

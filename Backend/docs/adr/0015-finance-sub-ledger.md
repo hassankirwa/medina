@@ -58,3 +58,7 @@ A reversal settles the original's open lines against its own, so both read as se
 ## Implementation notes (phase 1, 2026-12-08)
 
 Migrations `20261220000001_finance_ledger.sql`, `20261220000002_finance_matching.sql`, `20261220000003_finance_permissions.sql`. Domain `finance::{money, entry}`; port `ports::finance::FinanceStore`; services `finance::{post_entry, reverse_entry, match_lines, unmatch, get_entry}`; store `postgres/finance.rs`. Audit events `finance.entry_posted`, `finance.entry_reversed` (object `finance_entry`, the reason as reason), `finance.lines_matched`, `finance.lines_unmatched` (object `finance_match`); idempotency scopes `finance.entry.{post,reverse}`, `finance.lines.{match,unmatch}`. Tests: `tests/e2e/tests/finance_schema.rs` (the database rules, any writer) and `finance_store.rs` (the store and its error codes).
+
+## Implementation notes (phase 2, 2026-12-08)
+
+Read API `routes/finance.rs`: entries listed newest first by date and number (index `finance_entries_list_idx`), filtered by journal, status (`reversed` when another entry reversed it, else `posted`), calendar month, branch, account and a search on the entry code and customer or supplier names; an entry's detail carries names, each line's matches (undone ones kept) and links to the entry it reverses or that reversed it. Reversal over HTTP needs `finance.manage` and an `Idempotency-Key`. Tests: `tests/e2e/tests/finance_entries.rs`.

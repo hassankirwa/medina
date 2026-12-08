@@ -4,6 +4,7 @@ pub mod catalogue;
 pub mod credit;
 pub mod customer_imports;
 pub mod customers;
+pub mod finance;
 pub mod goods_receipts;
 pub mod health;
 pub mod imports;

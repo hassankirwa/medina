@@ -3,9 +3,10 @@
 //! posting rules at commit; this module maps those refusals to business errors and audits every
 //! write in the same transaction.
 
-use medina_application::context::{Actor, CommandMeta};
+use medina_application::context::{Actor, CommandMeta, Page, Paged};
 use medina_application::ports::finance::{
-    FinanceStore, MatchRecord, NewMatch, PostedEntry, PostedLine,
+    AccountRow, EntryFilter, EntryLink, EntryStatus, EntrySummary, FinanceStore, JournalRow,
+    LineMatch, MatchRecord, NewMatch, PostedEntry, PostedLine,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::finance::entry::{
@@ -44,8 +45,7 @@ fn session(meta: &CommandMeta) -> Option<&str> {
 
 fn money(row: &PgRow, column: &str) -> AppResult<Money> {
     let text: String = row.try_get(column).map_err(db)?;
-    let value = Decimal::from_str_exact(&text).map_err(AppError::internal)?;
-    Money::from_decimal("amount", value).map_err(AppError::internal)
+    parse_money(&text)
 }
 
 /// The database's refusals, as business errors. `what` names the missing record for a foreign
@@ -214,21 +214,55 @@ async fn insert_line(
     Ok(())
 }
 
+/// The entry code as SQL, for search and links: `JE-2026-01390`.
+const ENTRY_CODE: &str = "'JE-' || {t}.year || '-' || lpad({t}.number::text, 5, '0')";
+
+fn code_sql(table: &str) -> String {
+    ENTRY_CODE.replace("{t}", table)
+}
+
+fn link(row: &PgRow, prefix: &str) -> AppResult<Option<EntryLink>> {
+    let Some(id) = row
+        .try_get::<Option<Uuid>, _>(format!("{prefix}_id").as_str())
+        .map_err(db)?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(EntryLink {
+        id: FinanceEntryId::from_uuid(id),
+        code: row.try_get(format!("{prefix}_code").as_str()).map_err(db)?,
+        entry_date: row.try_get(format!("{prefix}_date").as_str()).map_err(db)?,
+        reason: row
+            .try_get(format!("{prefix}_reason").as_str())
+            .map_err(db)?,
+    }))
+}
+
 async fn load_entry(
     conn: &mut PgConnection,
     org: OrganizationId,
     id: FinanceEntryId,
 ) -> AppResult<Option<PostedEntry>> {
-    let Some(row) = sqlx::query(
-        "SELECT e.id, e.year, e.number, e.entry_date, e.branch_id, e.journal_id,
-                j.code AS journal_code, j.name AS journal_name, e.source_type, e.source_id,
-                e.description, e.reverses_entry_id, e.reason, e.posted_by, e.approved_by,
-                e.posted_at, r.id AS reversed_by
+    let Some(row) = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT e.id, e.year, e.number, e.entry_date, e.branch_id, b.name AS branch_name,
+                e.journal_id, j.code AS journal_code, j.name AS journal_name, e.source_type,
+                e.source_id, e.description, e.reason, e.posted_by, pu.display_name AS posted_by_name,
+                e.approved_by, au.display_name AS approved_by_name, e.posted_at,
+                o.id AS reverses_id, {o_code} AS reverses_code, o.entry_date AS reverses_date,
+                e.reason AS reverses_reason,
+                r.id AS reversed_by_id, {r_code} AS reversed_by_code,
+                r.entry_date AS reversed_by_date, r.reason AS reversed_by_reason
          FROM finance_entries e
          JOIN finance_journals j ON j.id = e.journal_id
+         JOIN branches b ON b.id = e.branch_id
+         JOIN users pu ON pu.id = e.posted_by
+         LEFT JOIN users au ON au.id = e.approved_by
+         LEFT JOIN finance_entries o ON o.id = e.reverses_entry_id
          LEFT JOIN finance_entries r ON r.reverses_entry_id = e.id
          WHERE e.organization_id = $1 AND e.id = $2",
-    )
+        o_code = code_sql("o"),
+        r_code = code_sql("r"),
+    )))
     .bind(org.as_uuid())
     .bind(id.as_uuid())
     .fetch_optional(&mut *conn)
@@ -237,13 +271,33 @@ async fn load_entry(
     else {
         return Ok(None);
     };
-    let lines = sqlx::query(
+    let matches = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT m.id, l.id AS line_id, ol.id AS other_line, oe.id AS other_entry,
+                {oe_code} AS other_entry_code, m.amount::text AS amount, m.matched_at,
+                m.undone_at, m.undo_reason
+         FROM finance_lines l
+         JOIN finance_matches m ON l.id IN (m.debit_line_id, m.credit_line_id)
+         JOIN finance_lines ol
+           ON ol.id = CASE WHEN m.debit_line_id = l.id THEN m.credit_line_id ELSE m.debit_line_id END
+         JOIN finance_entries oe ON oe.id = ol.entry_id
+         WHERE l.entry_id = $1
+         ORDER BY m.matched_at, m.id",
+        oe_code = code_sql("oe"),
+    )))
+    .bind(id.as_uuid())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut lines = sqlx::query(
         "SELECT l.id, l.line_no, l.account_id, a.code AS account_code, a.name AS account_name,
-                l.customer_id, l.supplier_id, l.description, l.tax_code, l.due_date,
+                l.customer_id, l.supplier_id, coalesce(c.name, s.name) AS partner_name,
+                l.description, l.tax_code, l.due_date,
                 l.debit::text AS debit, l.credit::text AS credit,
                 o.balance_due::text AS balance_due
          FROM finance_lines l
          JOIN finance_accounts a ON a.id = l.account_id
+         LEFT JOIN customers c ON c.id = l.customer_id
+         LEFT JOIN suppliers s ON s.id = l.supplier_id
          LEFT JOIN finance_open_items o ON o.line_id = l.id
          WHERE l.entry_id = $1 ORDER BY l.line_no",
     )
@@ -254,6 +308,22 @@ async fn load_entry(
     .iter()
     .map(line_row)
     .collect::<AppResult<Vec<_>>>()?;
+    for m in &matches {
+        let line = FinanceLineId::from_uuid(m.try_get("line_id").map_err(db)?);
+        let Some(target) = lines.iter_mut().find(|l| l.id == line) else {
+            continue;
+        };
+        target.matches.push(LineMatch {
+            id: FinanceMatchId::from_uuid(m.try_get("id").map_err(db)?),
+            other_line: FinanceLineId::from_uuid(m.try_get("other_line").map_err(db)?),
+            other_entry: FinanceEntryId::from_uuid(m.try_get("other_entry").map_err(db)?),
+            other_entry_code: m.try_get("other_entry_code").map_err(db)?,
+            amount: money(m, "amount")?,
+            matched_at: m.try_get("matched_at").map_err(db)?,
+            undone_at: m.try_get("undone_at").map_err(db)?,
+            undo_reason: m.try_get("undo_reason").map_err(db)?,
+        });
+    }
     let year: i16 = row.try_get("year").map_err(db)?;
     let number: i64 = row.try_get("number").map_err(db)?;
     Ok(Some(PostedEntry {
@@ -263,6 +333,7 @@ async fn load_entry(
         number,
         entry_date: row.try_get("entry_date").map_err(db)?,
         branch_id: BranchId::from_uuid(row.try_get("branch_id").map_err(db)?),
+        branch_name: row.try_get("branch_name").map_err(db)?,
         journal_id: FinanceJournalId::from_uuid(row.try_get("journal_id").map_err(db)?),
         journal_code: row.try_get("journal_code").map_err(db)?,
         journal_name: row.try_get("journal_name").map_err(db)?,
@@ -271,20 +342,16 @@ async fn load_entry(
             id: row.try_get("source_id").map_err(db)?,
         },
         description: row.try_get("description").map_err(db)?,
-        reverses: row
-            .try_get::<Option<Uuid>, _>("reverses_entry_id")
-            .map_err(db)?
-            .map(FinanceEntryId::from_uuid),
-        reversed_by: row
-            .try_get::<Option<Uuid>, _>("reversed_by")
-            .map_err(db)?
-            .map(FinanceEntryId::from_uuid),
+        reverses: link(&row, "reverses")?,
+        reversed_by: link(&row, "reversed_by")?,
         reason: row.try_get("reason").map_err(db)?,
         posted_by: UserId::from_uuid(row.try_get("posted_by").map_err(db)?),
+        posted_by_name: row.try_get("posted_by_name").map_err(db)?,
         approved_by: row
             .try_get::<Option<Uuid>, _>("approved_by")
             .map_err(db)?
             .map(UserId::from_uuid),
+        approved_by_name: row.try_get("approved_by_name").map_err(db)?,
         posted_at: row.try_get("posted_at").map_err(db)?,
         lines,
     }))
@@ -308,6 +375,7 @@ fn line_row(r: &PgRow) -> AppResult<PostedLine> {
         account_code: r.try_get("account_code").map_err(db)?,
         account_name: r.try_get("account_name").map_err(db)?,
         partner,
+        partner_name: r.try_get("partner_name").map_err(db)?,
         description: r.try_get("description").map_err(db)?,
         tax_code: r.try_get("tax_code").map_err(db)?,
         due_date: r.try_get("due_date").map_err(db)?,
@@ -317,14 +385,129 @@ fn line_row(r: &PgRow) -> AppResult<PostedLine> {
             Side::Debit
         },
         amount: if debit.is_zero() { credit } else { debit },
-        balance_due: due
-            .map(|t| {
-                Decimal::from_str_exact(&t)
-                    .map_err(AppError::internal)
-                    .and_then(|d| Money::from_decimal("balance due", d).map_err(AppError::internal))
-            })
-            .transpose()?,
+        balance_due: due.map(|t| parse_money(&t)).transpose()?,
+        matches: Vec::new(),
     })
+}
+
+fn parse_money(text: &str) -> AppResult<Money> {
+    let value = Decimal::from_str_exact(text).map_err(AppError::internal)?;
+    Money::from_decimal("amount", value).map_err(AppError::internal)
+}
+
+async fn list_entries_in(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    filter: &EntryFilter,
+    page: Page,
+) -> AppResult<Paged<EntrySummary>> {
+    let search = filter
+        .search
+        .as_deref()
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+        .map(|q| {
+            format!(
+                "%{}%",
+                q.replace('\\', "\\\\")
+                    .replace('%', "\\%")
+                    .replace('_', "\\_")
+            )
+        });
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "         SELECT e.id, e.year, e.number, e.entry_date, e.journal_id, j.code AS journal_code,
+                j.name AS journal_name, e.branch_id, b.name AS branch_name, e.source_type,
+                e.source_id, e.description,
+                o.id AS reverses_id, {o_code} AS reverses_code, o.entry_date AS reverses_date,
+                e.reason AS reverses_reason,
+                (r.id IS NOT NULL) AS reversed, p.n AS partner_count,
+                CASE WHEN p.n = 1 THEN p.name END AS partner_name, p.total
+         FROM finance_entries e
+         JOIN finance_journals j ON j.id = e.journal_id
+         JOIN branches b ON b.id = e.branch_id
+         CROSS JOIN LATERAL (
+             SELECT count(DISTINCT coalesce(l.customer_id, l.supplier_id)) AS n,
+                    min(coalesce(c.name, s.name)) AS name, sum(l.debit)::text AS total
+             FROM finance_lines l
+             LEFT JOIN customers c ON c.id = l.customer_id
+             LEFT JOIN suppliers s ON s.id = l.supplier_id
+             WHERE l.entry_id = e.id
+         ) p
+         LEFT JOIN finance_entries o ON o.id = e.reverses_entry_id
+         LEFT JOIN finance_entries r ON r.reverses_entry_id = e.id
+         WHERE e.organization_id = $1
+           AND ($2::uuid IS NULL OR e.journal_id = $2)
+           AND ($3::boolean IS NULL OR (r.id IS NOT NULL) = $3)
+           AND ($4::date IS NULL OR e.entry_date >= date_trunc('month', $4::date)
+                                 AND e.entry_date < date_trunc('month', $4::date) + interval '1 month')
+           AND ($5::uuid IS NULL OR e.branch_id = $5)
+           AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM finance_lines al
+                                            WHERE al.entry_id = e.id AND al.account_id = $6))
+           AND ($7::text IS NULL OR {e_code} ILIKE $7
+                OR EXISTS (SELECT 1 FROM finance_lines sl
+                           LEFT JOIN customers sc ON sc.id = sl.customer_id
+                           LEFT JOIN suppliers ss ON ss.id = sl.supplier_id
+                           WHERE sl.entry_id = e.id AND coalesce(sc.name, ss.name) ILIKE $7))
+           AND ($8::uuid IS NULL OR (e.entry_date, e.number) <
+                (SELECT entry_date, number FROM finance_entries
+                 WHERE organization_id = $1 AND id = $8))
+         ORDER BY e.entry_date DESC, e.number DESC
+         LIMIT $9",
+        o_code = code_sql("o"),
+        e_code = code_sql("e"),
+    )))
+    .bind(org.as_uuid())
+    .bind(filter.journal.map(|j| j.as_uuid()))
+    .bind(filter.status.map(|s| s == EntryStatus::Reversed))
+    .bind(filter.month)
+    .bind(filter.branch.map(|b| b.as_uuid()))
+    .bind(filter.account.map(|a| a.as_uuid()))
+    .bind(search)
+    .bind(page.after)
+    .bind(i64::from(page.limit) + 1)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let mut items = rows
+        .iter()
+        .map(|row| {
+            let year: i16 = row.try_get("year").map_err(db)?;
+            let number: i64 = row.try_get("number").map_err(db)?;
+            let reversed: bool = row.try_get("reversed").map_err(db)?;
+            Ok(EntrySummary {
+                id: FinanceEntryId::from_uuid(row.try_get("id").map_err(db)?),
+                code: document_code("JE", i32::from(year), number),
+                entry_date: row.try_get("entry_date").map_err(db)?,
+                journal_id: FinanceJournalId::from_uuid(row.try_get("journal_id").map_err(db)?),
+                journal_code: row.try_get("journal_code").map_err(db)?,
+                journal_name: row.try_get("journal_name").map_err(db)?,
+                branch_id: BranchId::from_uuid(row.try_get("branch_id").map_err(db)?),
+                branch_name: row.try_get("branch_name").map_err(db)?,
+                source: Source {
+                    kind: row.try_get("source_type").map_err(db)?,
+                    id: row.try_get("source_id").map_err(db)?,
+                },
+                description: row.try_get("description").map_err(db)?,
+                reverses: link(row, "reverses")?,
+                status: if reversed {
+                    EntryStatus::Reversed
+                } else {
+                    EntryStatus::Posted
+                },
+                partner_name: row.try_get("partner_name").map_err(db)?,
+                partner_count: row.try_get("partner_count").map_err(db)?,
+                total: money(row, "total")?,
+            })
+        })
+        .collect::<AppResult<Vec<_>>>()?;
+    let limit = usize::try_from(page.limit).map_err(AppError::internal)?;
+    let next_cursor = if items.len() > limit {
+        items.truncate(limit);
+        items.last().map(|i| i.id.as_uuid())
+    } else {
+        None
+    };
+    Ok(Paged { items, next_cursor })
 }
 
 const MATCH_SELECT: &str = "SELECT id, debit_line_id, credit_line_id, amount::text AS amount,
@@ -590,5 +773,67 @@ impl FinanceStore for PgDirectory {
     ) -> AppResult<Option<PostedEntry>> {
         let mut conn = self.pool.acquire().await.map_err(db)?;
         load_entry(&mut conn, organization, id).await
+    }
+
+    async fn list_accounts(&self, organization: OrganizationId) -> AppResult<Vec<AccountRow>> {
+        sqlx::query(
+            "SELECT id, code, name, kind::text AS kind, branch_id, active FROM finance_accounts
+             WHERE organization_id = $1 ORDER BY code",
+        )
+        .bind(organization.as_uuid())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(|r| {
+            Ok(AccountRow {
+                id: FinanceAccountId::from_uuid(r.try_get("id").map_err(db)?),
+                code: r.try_get("code").map_err(db)?,
+                name: r.try_get("name").map_err(db)?,
+                kind: r.try_get("kind").map_err(db)?,
+                branch_id: r
+                    .try_get::<Option<Uuid>, _>("branch_id")
+                    .map_err(db)?
+                    .map(BranchId::from_uuid),
+                active: r.try_get("active").map_err(db)?,
+            })
+        })
+        .collect()
+    }
+
+    async fn list_journals(&self, organization: OrganizationId) -> AppResult<Vec<JournalRow>> {
+        sqlx::query(
+            "SELECT id, code, name, kind::text AS kind, branch_id, active FROM finance_journals
+             WHERE organization_id = $1 ORDER BY code",
+        )
+        .bind(organization.as_uuid())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(|r| {
+            Ok(JournalRow {
+                id: FinanceJournalId::from_uuid(r.try_get("id").map_err(db)?),
+                code: r.try_get("code").map_err(db)?,
+                name: r.try_get("name").map_err(db)?,
+                kind: r.try_get("kind").map_err(db)?,
+                branch_id: r
+                    .try_get::<Option<Uuid>, _>("branch_id")
+                    .map_err(db)?
+                    .map(BranchId::from_uuid),
+                active: r.try_get("active").map_err(db)?,
+            })
+        })
+        .collect()
+    }
+
+    async fn list_entries(
+        &self,
+        organization: OrganizationId,
+        filter: &EntryFilter,
+        page: Page,
+    ) -> AppResult<Paged<EntrySummary>> {
+        let mut conn = self.pool.acquire().await.map_err(db)?;
+        list_entries_in(&mut conn, organization, filter, page).await
     }
 }

@@ -30,9 +30,9 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, credit, customer_imports, customers, goods_receipts, imports,
-        me, price_agreements, prices, pricing, products, purchase_orders, search, stock, suppliers,
-        tasks, transfers, users,
+        audit, branches, catalogue, credit, customer_imports, customers, finance, goods_receipts,
+        imports, me, price_agreements, prices, pricing, products, purchase_orders, search, stock,
+        suppliers, tasks, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -135,6 +135,14 @@ fn api_v1() -> Router<AppState> {
         .route("/customers", get(customers::list).post(customers::create))
         .route("/customers/duplicates", post(customers::duplicates))
         .route("/customers/credit", get(credit::credit_control))
+        .route("/finance/entries", get(finance::list_entries))
+        .route("/finance/entries/{entry_id}", get(finance::get_entry))
+        .route(
+            "/finance/entries/{entry_id}/reverse",
+            post(finance::reverse_entry),
+        )
+        .route("/finance/accounts", get(finance::list_accounts))
+        .route("/finance/journals", get(finance::list_journals))
         .route(
             "/customers/{customer_id}/credit-limit-requests",
             post(credit::request_limit),

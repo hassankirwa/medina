@@ -275,7 +275,7 @@ manual adjustment with approval.
 | Plan | approved 2026-12-08 |
 | 0 Separate environment | done 2026-12-08 (Postgres `medina-finance-postgres` on 5434; gate 572 passed) |
 | 1 Ledger core | Done 2026-12-08. 1.1 + 1.2: migration `finance_ledger` (posted-only entries, drafts live on documents; balance due in `finance_open_items`). 1.3: migration `finance_matching`, domain `finance::{money, entry}`, port, services, store `postgres/finance.rs` (a reversal settles the original's open lines; matching a non-open line is `NOT_FOUND`). 1.4: migration `finance_permissions`, access model regenerated, ADR 0015, data dictionary. 12 schema tests, 4 store tests, 9 unit tests. Permission tests through HTTP (`finance_access.rs`) move to phase 2, where the first routes land |
-| 2 Journals screens | pending |
+| 2 Journals screens | Done 2026-12-08. 2.1: `GET /finance/entries` (journal, status, period, branch, account, search; newest first by date and number; cursor pages), `GET /finance/entries/{id}` (lines with names and balance due, matches per line with undone history, reversal links), `POST /finance/entries/{id}/reverse`, `GET /finance/accounts`, `GET /finance/journals`; 2 API tests incl. permissions (`finance_entries.rs`), 1 more store test. 2.2: Finance module live (replaces the Accounts & Finance and Payments "later" tiles; `/m/accounts` and `/m/payments` redirect), F0 overview with the tiles that have data, J1, J2 with reverse dialog; mock store; auditor persona; `e2e/finance-journals.spec.ts` (3 tests × 3 sizes); full Playwright 206 passed. Deviation: the overview's other tiles are listed as coming, not faked |
 | 3 Settings | pending |
 | 4 Payables | pending |
 | 5 Receipts on opening invoices | pending |

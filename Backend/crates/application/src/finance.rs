@@ -10,9 +10,13 @@ use medina_domain::shared::ids::{FinanceEntryId, FinanceMatchId};
 use time::Date;
 
 use crate::context::IdempotencyKey;
+use crate::context::{Page, Paged};
 use crate::error::{AppError, AppResult};
 use crate::identity::Principal;
-use crate::ports::finance::{FinanceStore, MatchRecord, NewMatch, PostedEntry};
+use crate::ports::finance::{
+    AccountRow, EntryFilter, EntrySummary, FinanceStore, JournalRow, MatchRecord, NewMatch,
+    PostedEntry,
+};
 
 const MAX_REASON: usize = 500;
 
@@ -107,15 +111,55 @@ pub async fn unmatch<S: FinanceStore>(
         .await
 }
 
+fn require_reader(principal: &Principal) -> AppResult<()> {
+    principal
+        .require(Permission::FinanceRead)
+        .or_else(|_| principal.require(Permission::FinanceManage))
+}
+
+/// The chart of accounts, by code. Requires `finance.read` (or `finance.manage`).
+pub async fn list_accounts<S: FinanceStore>(
+    store: &S,
+    principal: &Principal,
+) -> AppResult<Vec<AccountRow>> {
+    require_reader(principal)?;
+    store.list_accounts(principal.organization_id()).await
+}
+
+/// The journals, by code. Requires `finance.read` (or `finance.manage`).
+pub async fn list_journals<S: FinanceStore>(
+    store: &S,
+    principal: &Principal,
+) -> AppResult<Vec<JournalRow>> {
+    require_reader(principal)?;
+    store.list_journals(principal.organization_id()).await
+}
+
+/// Journal entries, newest first. Requires `finance.read` (or `finance.manage`).
+pub async fn list_entries<S: FinanceStore>(
+    store: &S,
+    principal: &Principal,
+    filter: &EntryFilter,
+    page: Page,
+) -> AppResult<Paged<EntrySummary>> {
+    require_reader(principal)?;
+    if let Some(q) = &filter.search
+        && q.chars().count() > 100
+    {
+        return Err(AppError::field("q", "is at most 100 characters"));
+    }
+    store
+        .list_entries(principal.organization_id(), filter, page)
+        .await
+}
+
 /// One posted entry. Requires `finance.read` (or `finance.manage`).
 pub async fn get_entry<S: FinanceStore>(
     store: &S,
     principal: &Principal,
     id: FinanceEntryId,
 ) -> AppResult<PostedEntry> {
-    principal
-        .require(Permission::FinanceRead)
-        .or_else(|_| principal.require(Permission::FinanceManage))?;
+    require_reader(principal)?;
     store
         .get_entry(principal.organization_id(), id)
         .await?

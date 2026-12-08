@@ -7,7 +7,7 @@ use medina_domain::sales::customers::{
 };
 use medina_domain::shared::ids::{BranchId, CustomerId, DeliveryRouteId, OrganizationId};
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 
 use crate::context::{CommandMeta, Page, Paged};
 use crate::error::AppResult;
@@ -44,6 +44,8 @@ pub struct Customer {
     pub customer_type: CustomerType,
     pub kra_pin: Option<String>,
     pub ppb_licence: Option<String>,
+    /// The licence is valid through this day.
+    pub ppb_licence_expires_on: Option<Date>,
     /// `None` only for a walk-in account, which serves every branch.
     pub home_branch_id: Option<BranchId>,
     pub home_branch_name: Option<String>,
@@ -85,6 +87,7 @@ pub struct CustomerSummary {
     /// The primary orders contact's number, else the first contact's that has one.
     pub primary_phone: Option<String>,
     pub contacts_count: i64,
+    pub ppb_licence_expires_on: Option<Date>,
     pub synthetic: bool,
 }
 
@@ -104,6 +107,7 @@ pub struct CustomerFields {
     pub customer_type: CustomerType,
     pub kra_pin: Option<String>,
     pub ppb_licence: Option<String>,
+    pub ppb_licence_expires_on: Option<Date>,
     pub home_branch_id: Option<BranchId>,
     pub price_level: PriceLevel,
     pub payment_terms: PaymentTerms,
@@ -125,6 +129,18 @@ pub struct CustomerFilter {
     pub status: Option<CustomerStatus>,
     /// Only customers whose latest balance is above their credit limit.
     pub over_limit: bool,
+    /// Only customers whose licence expires within 30 days, or has expired, on `today`.
+    pub licence: Option<LicenceFilter>,
+    /// The organization's local date, set with `licence`.
+    pub today: Option<Date>,
+}
+
+/// Customers by licence expiry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LicenceFilter {
+    /// Expires within 30 days, not yet expired.
+    Expiring,
+    Expired,
 }
 
 /// What a new or edited customer is compared on for possible duplicates.

@@ -7,9 +7,11 @@
 //! needs `customers.block`.
 
 use serde::{Deserialize, Serialize};
+use time::Date;
 
 use crate::catalogue::catalogue_enum;
 use crate::identity::Permission;
+use crate::shared::ids::CustomerContactId;
 
 /// Why customer input was refused. `field` is relative to the customer (`kra_pin`), a contact
 /// (`phone`) or an address (`label`); the application adds the position.
@@ -24,9 +26,13 @@ fn invalid(field: &'static str, message: &'static str) -> CustomerError {
     CustomerError { field, message }
 }
 
-/// Most contacts and most delivery addresses on one customer.
-pub const MAX_CONTACTS: usize = 20;
+/// Most contacts and most delivery addresses on one customer. A pharmacy chain or hospital
+/// can have many people to call (plan `customer-hub`, H1), so contacts go to 200.
+pub const MAX_CONTACTS: usize = 200;
 pub const MAX_ADDRESSES: usize = 20;
+
+/// How many days before a licence expires the customer page warns (Q2 of `customer-hub`).
+pub const LICENCE_WARNING_DAYS: i64 = 30;
 
 catalogue_enum!(
     /// What kind of business the customer is.
@@ -215,6 +221,9 @@ pub fn name_key(name: &str) -> String {
 /// A person to call at a customer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Contact {
+    /// Set once stored; kept while the contact is edited one at a time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<CustomerContactId>,
     pub name: String,
     pub purpose: ContactPurpose,
     /// As typed.
@@ -223,6 +232,12 @@ pub struct Contact {
     pub phone_normalized: Option<String>,
     pub email: Option<String>,
     pub is_primary: bool,
+    /// Customer statements go to this contact (by email or WhatsApp, with finance).
+    #[serde(default)]
+    pub receives_statements: bool,
+    /// Invoices go to this contact.
+    #[serde(default)]
+    pub receives_invoices: bool,
 }
 
 impl Contact {
@@ -254,14 +269,134 @@ impl Contact {
             }
         }
         Ok(Self {
+            id: None,
             name,
             purpose,
             phone,
             phone_normalized,
             email,
             is_primary,
+            receives_statements: false,
+            receives_invoices: false,
         })
     }
+
+    /// Who receives statements and invoices.
+    #[must_use]
+    pub fn with_documents(mut self, statements: bool, invoices: bool) -> Self {
+        self.receives_statements = statements;
+        self.receives_invoices = invoices;
+        self
+    }
+}
+
+/// Largest document kept with a customer.
+pub const MAX_DOCUMENT_BYTES: usize = 10 * 1024 * 1024;
+
+catalogue_enum!(
+    /// What a document kept with a customer is.
+    DocumentKind, "kind" {
+        Licence => "licence",
+        AgreementScan => "agreement_scan",
+        Other => "other",
+    }
+);
+
+/// The type of a document's bytes, read from its first bytes (never from the name or the
+/// browser's word): PDF, JPEG or PNG; anything else is refused.
+pub fn document_content_type(bytes: &[u8]) -> Result<&'static str, CustomerError> {
+    if bytes.is_empty() {
+        return Err(invalid("file", "the file is empty"));
+    }
+    if bytes.len() > MAX_DOCUMENT_BYTES {
+        return Err(invalid("file", "the file is over 10 MiB"));
+    }
+    if bytes.starts_with(b"%PDF-") {
+        Ok("application/pdf")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Ok("image/jpeg")
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        Ok("image/png")
+    } else {
+        Err(invalid("file", "must be a PDF, JPEG or PNG file"))
+    }
+}
+
+/// A document's file name without any folder, 1-200 characters, no control characters.
+pub fn document_file_name(raw: &str) -> Result<String, CustomerError> {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
+    let name = text("file_name", base, 200, "must be 1-200 characters")?;
+    if name.chars().any(char::is_control) || name == "." || name == ".." {
+        return Err(invalid("file_name", "must be a plain file name"));
+    }
+    Ok(name)
+}
+
+/// A note on a document (1-500 characters). Blank is absent.
+pub fn document_note(raw: Option<&str>) -> Result<Option<String>, CustomerError> {
+    optional("note", raw, 500, "must be 1-500 characters")
+}
+
+/// Where a customer's pharmacy board licence stands on a day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LicenceStatus {
+    /// No expiry date recorded.
+    None,
+    Ok,
+    /// Expires within [`LICENCE_WARNING_DAYS`] days (the expiry day included).
+    Expiring,
+    /// Expired before `today`: confirmation is blocked unless overridden.
+    Expired,
+}
+
+impl LicenceStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Ok => "ok",
+            Self::Expiring => "expiring",
+            Self::Expired => "expired",
+        }
+    }
+}
+
+/// A licence is valid through its expiry day.
+pub fn licence_status(expires_on: Option<Date>, today: Date) -> LicenceStatus {
+    let Some(expires) = expires_on else {
+        return LicenceStatus::None;
+    };
+    let days_left = (expires - today).whole_days();
+    if days_left < 0 {
+        LicenceStatus::Expired
+    } else if days_left <= LICENCE_WARNING_DAYS {
+        LicenceStatus::Expiring
+    } else {
+        LicenceStatus::Ok
+    }
+}
+
+/// Why a head of branch let an order go to a customer whose licence has expired (Q2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LicenceOverride {
+    pub reason: String,
+}
+
+impl LicenceOverride {
+    /// 1-500 characters after trimming.
+    pub fn parse(reason: &str) -> Result<Self, CustomerError> {
+        text("reason", reason, 500, "must be 1-500 characters").map(|reason| Self { reason })
+    }
+}
+
+/// Whether an expired licence stops a sale being confirmed on `today`: only after expiry, and
+/// never with an override. Orders enforce it once they exist.
+pub fn licence_blocks_sale(
+    expires_on: Option<Date>,
+    today: Date,
+    override_reason: Option<&LicenceOverride>,
+) -> bool {
+    licence_status(expires_on, today) == LicenceStatus::Expired && override_reason.is_none()
 }
 
 /// At most one primary contact per purpose: the index of the first extra one, if any.
@@ -356,6 +491,80 @@ pub fn status_change(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use time::Month;
+
+    fn on(m: Month, d: u8) -> Date {
+        Date::from_calendar_date(2026, m, d).unwrap()
+    }
+
+    #[test]
+    fn licence_warns_thirty_days_ahead_and_blocks_after_expiry() {
+        let today = on(Month::December, 8);
+        assert_eq!(licence_status(None, today), LicenceStatus::None);
+        assert_eq!(
+            licence_status(Some(on(Month::December, 31)), today),
+            LicenceStatus::Expiring
+        );
+        // 30 days ahead still warns; 31 does not.
+        let thirty = today + time::Duration::days(30);
+        assert_eq!(licence_status(Some(thirty), today), LicenceStatus::Expiring);
+        let later = today + time::Duration::days(31);
+        assert_eq!(licence_status(Some(later), today), LicenceStatus::Ok);
+        // Valid through the expiry day.
+        assert_eq!(licence_status(Some(today), today), LicenceStatus::Expiring);
+        assert_eq!(
+            licence_status(Some(on(Month::December, 7)), today),
+            LicenceStatus::Expired
+        );
+
+        let expired = Some(on(Month::December, 7));
+        assert!(licence_blocks_sale(expired, today, None));
+        let reason = LicenceOverride::parse(" Renewal receipt seen ").unwrap();
+        assert_eq!(reason.reason, "Renewal receipt seen");
+        assert!(!licence_blocks_sale(expired, today, Some(&reason)));
+        assert!(!licence_blocks_sale(Some(today), today, None));
+        assert!(!licence_blocks_sale(None, today, None));
+        assert!(LicenceOverride::parse("   ").is_err());
+    }
+
+    #[test]
+    fn documents_are_pdf_jpeg_or_png_by_their_bytes() {
+        assert_eq!(
+            document_content_type(b"%PDF-1.7 ..."),
+            Ok("application/pdf")
+        );
+        assert_eq!(
+            document_content_type(&[0xFF, 0xD8, 0xFF, 0xE0]),
+            Ok("image/jpeg")
+        );
+        assert_eq!(
+            document_content_type(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0]),
+            Ok("image/png")
+        );
+        assert!(document_content_type(b"").is_err());
+        assert!(document_content_type(b"MZ\x90\x00").is_err());
+        assert!(document_content_type(b"<html>%PDF-").is_err());
+        let big = vec![b'%'; MAX_DOCUMENT_BYTES + 1];
+        assert!(document_content_type(&big).is_err());
+        assert_eq!(
+            document_file_name("C:\\scans\\licence 2027.pdf"),
+            Ok("licence 2027.pdf".into())
+        );
+        assert_eq!(document_file_name("../../etc/x.png"), Ok("x.png".into()));
+        assert!(document_file_name("   ").is_err());
+        assert!(document_file_name("a\nb.pdf").is_err());
+        assert!(document_file_name("dir/..").is_err());
+        assert_eq!(document_note(Some("  ")), Ok(None));
+    }
+
+    #[test]
+    fn contacts_default_to_no_documents_and_can_be_flagged() {
+        let c = Contact::parse("Amina", ContactPurpose::Accounts, None, None, true).unwrap();
+        assert!(!c.receives_statements && !c.receives_invoices && c.id.is_none());
+        let c = c.with_documents(true, false);
+        assert!(c.receives_statements && !c.receives_invoices);
+        assert_eq!(MAX_CONTACTS, 200);
+    }
 
     #[test]
     fn kra_pins_are_a_letter_nine_digits_and_a_letter() {

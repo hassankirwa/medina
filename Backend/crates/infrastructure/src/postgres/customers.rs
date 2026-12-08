@@ -5,6 +5,7 @@ use medina_application::context::{CommandMeta, Page, Paged};
 use medina_application::ports::customers::{
     Address, CreateOutcome, Customer, CustomerFields, CustomerFilter, CustomerStore,
     CustomerSummary, DeliveryRoute, DuplicateCandidate, DuplicateProbe, DuplicateReason,
+    LicenceFilter,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::sales::customers::{Contact, CustomerStatus, Weekday};
@@ -24,7 +25,8 @@ use super::support::{
 };
 
 const CUSTOMER_SELECT: &str = "SELECT c.id, c.code, c.name, c.customer_type::text AS customer_type,
-        c.kra_pin, c.ppb_licence, c.home_branch_id, b.name AS home_branch_name,
+        c.kra_pin, c.ppb_licence, c.ppb_licence_expires_on, c.home_branch_id,
+        b.name AS home_branch_name,
         c.price_level::text AS price_level, c.payment_terms::text AS payment_terms,
         c.status::text AS status, c.status_reason, c.notes, c.legacy_code, c.synthetic,
         c.version, c.created_at, c.updated_at
@@ -58,6 +60,7 @@ fn customer_row(
         customer_type: parse(row, "customer_type")?,
         kra_pin: row.try_get("kra_pin").map_err(db)?,
         ppb_licence: row.try_get("ppb_licence").map_err(db)?,
+        ppb_licence_expires_on: row.try_get("ppb_licence_expires_on").map_err(db)?,
         home_branch_id: row
             .try_get::<Option<Uuid>, _>("home_branch_id")
             .map_err(db)?
@@ -80,7 +83,8 @@ fn customer_row(
 
 async fn load_contacts(conn: &mut PgConnection, customer: Uuid) -> AppResult<Vec<Contact>> {
     sqlx::query(
-        "SELECT name, purpose::text AS purpose, phone, phone_normalized, email, is_primary
+        "SELECT id, name, purpose::text AS purpose, phone, phone_normalized, email, is_primary,
+                receives_statements, receives_invoices
          FROM customer_contacts WHERE customer_id = $1 ORDER BY position",
     )
     .bind(customer)
@@ -90,12 +94,15 @@ async fn load_contacts(conn: &mut PgConnection, customer: Uuid) -> AppResult<Vec
     .iter()
     .map(|r| {
         Ok(Contact {
+            id: Some(CustomerContactId::from_uuid(r.try_get("id").map_err(db)?)),
             name: r.try_get("name").map_err(db)?,
             purpose: parse(r, "purpose")?,
             phone: r.try_get("phone").map_err(db)?,
             phone_normalized: r.try_get("phone_normalized").map_err(db)?,
             email: r.try_get("email").map_err(db)?,
             is_primary: r.try_get("is_primary").map_err(db)?,
+            receives_statements: r.try_get("receives_statements").map_err(db)?,
+            receives_invoices: r.try_get("receives_invoices").map_err(db)?,
         })
     })
     .collect()
@@ -188,10 +195,11 @@ async fn write_parts(
     for (i, c) in fields.contacts.iter().enumerate() {
         sqlx::query(
             "INSERT INTO customer_contacts (id, organization_id, customer_id, position, name,
-                 purpose, phone, phone_normalized, email, is_primary)
-             VALUES ($1, $2, $3, $4, $5, $6::contact_purpose, $7, $8, $9, $10)",
+                 purpose, phone, phone_normalized, email, is_primary, receives_statements,
+                 receives_invoices)
+             VALUES ($1, $2, $3, $4, $5, $6::contact_purpose, $7, $8, $9, $10, $11, $12)",
         )
-        .bind(CustomerContactId::new().as_uuid())
+        .bind(c.id.unwrap_or_else(CustomerContactId::new).as_uuid())
         .bind(org.as_uuid())
         .bind(customer)
         .bind(i16::try_from(i + 1).map_err(AppError::internal)?)
@@ -201,6 +209,8 @@ async fn write_parts(
         .bind(&c.phone_normalized)
         .bind(&c.email)
         .bind(c.is_primary)
+        .bind(c.receives_statements)
+        .bind(c.receives_invoices)
         .execute(&mut *conn)
         .await
         .map_err(db)?;
@@ -287,7 +297,8 @@ pub(super) async fn duplicates(
 fn customer_audit(c: &Customer) -> serde_json::Value {
     json!({
         "code": c.code, "name": c.name, "customer_type": c.customer_type,
-        "kra_pin": c.kra_pin, "ppb_licence": c.ppb_licence, "home_branch_id": c.home_branch_id,
+        "kra_pin": c.kra_pin, "ppb_licence": c.ppb_licence,
+        "ppb_licence_expires_on": c.ppb_licence_expires_on, "home_branch_id": c.home_branch_id,
         "price_level": c.price_level, "payment_terms": c.payment_terms, "status": c.status,
         "status_reason": c.status_reason, "notes": c.notes, "legacy_code": c.legacy_code,
         "synthetic": c.synthetic, "contacts": c.contacts, "addresses": c.addresses,
@@ -330,9 +341,10 @@ pub(super) async fn insert_customer(
     sqlx::query(
         "INSERT INTO customers (id, organization_id, number, name, name_key, customer_type,
                  kra_pin, ppb_licence, home_branch_id, price_level, payment_terms, notes,
-                 legacy_code, synthetic, created_by, updated_by, import_run_id)
+                 legacy_code, synthetic, created_by, updated_by, import_run_id,
+                 ppb_licence_expires_on)
              VALUES ($1, $2, $3, $4, $5, $6::customer_type, $7, $8, $9, $10::price_level,
-                     $11::customer_payment_terms, $12, $13, $14, $15, $15, $16)",
+                     $11::customer_payment_terms, $12, $13, $14, $15, $15, $16, $17)",
     )
     .bind(id.as_uuid())
     .bind(org.as_uuid())
@@ -350,6 +362,7 @@ pub(super) async fn insert_customer(
     .bind(synthetic)
     .bind(user.as_uuid())
     .bind(import_run)
+    .bind(fields.ppb_licence_expires_on)
     .execute(&mut *conn)
     .await
     .map_err(|e| match constraint(&e) {
@@ -423,7 +436,7 @@ impl CustomerStore for PgDirectory {
             "UPDATE customers SET name = $3, name_key = $4, customer_type = $5::customer_type,
                  kra_pin = $6, ppb_licence = $7, home_branch_id = $8,
                  price_level = $9::price_level, payment_terms = $10::customer_payment_terms,
-                 notes = $11, legacy_code = $12,
+                 notes = $11, legacy_code = $12, ppb_licence_expires_on = $14,
                  version = version + 1, updated_by = $13, updated_at = now()
              WHERE organization_id = $1 AND id = $2",
         )
@@ -440,6 +453,7 @@ impl CustomerStore for PgDirectory {
         .bind(&fields.notes)
         .bind(&fields.legacy_code)
         .bind(user.as_uuid())
+        .bind(fields.ppb_licence_expires_on)
         .execute(&mut *tx)
         .await
         .map_err(|e| match constraint(&e) {
@@ -547,7 +561,7 @@ impl CustomerStore for PgDirectory {
                     c.home_branch_id, b.name AS home_branch_name,
                     c.price_level::text AS price_level, c.payment_terms::text AS payment_terms,
                     c.status::text AS status, c.status_reason, c.synthetic,
-                    a.town, r.code AS route_code, r.name AS route_name,
+                    c.ppb_licence_expires_on, a.town, r.code AS route_code, r.name AS route_name,
                     (SELECT k.phone FROM customer_contacts k
                      WHERE k.customer_id = c.id AND k.phone IS NOT NULL
                      ORDER BY (k.purpose = 'orders' AND k.is_primary) DESC, k.position
@@ -570,6 +584,11 @@ impl CustomerStore for PgDirectory {
                AND ($6::text IS NULL
                     OR (' ' || catalogue_search_text(c.code || ' ' || c.name))
                        LIKE '% ' || catalogue_search_text($6) || '%'
+                    OR EXISTS (
+                        SELECT 1 FROM customer_contacts n
+                        WHERE n.customer_id = c.id
+                          AND (' ' || catalogue_search_text(n.name))
+                              LIKE '% ' || catalogue_search_text($6) || '%')
                     OR ($7::text IS NOT NULL AND c.id IN (
                         SELECT k.customer_id FROM customer_contacts k
                         WHERE k.organization_id = $1
@@ -581,6 +600,10 @@ impl CustomerStore for PgDirectory {
                         SELECT x.balance FROM customer_balances x WHERE x.customer_id = c.id
                         ORDER BY x.as_of DESC, x.recorded_at DESC, x.id DESC LIMIT 1), 0)
                         > c.credit_limit))
+             AND ($11::text IS NULL
+                  OR ($11 = 'expired' AND c.ppb_licence_expires_on < $12::date)
+                  OR ($11 = 'expiring' AND c.ppb_licence_expires_on >= $12::date
+                      AND c.ppb_licence_expires_on <= $12::date + 30))
              ORDER BY c.name, c.id LIMIT $9",
         )
         .bind(organization.as_uuid())
@@ -593,6 +616,11 @@ impl CustomerStore for PgDirectory {
         .bind(page.after)
         .bind(i64::from(page.limit) + 1)
         .bind(filter.over_limit)
+        .bind(filter.licence.map(|l| match l {
+            LicenceFilter::Expiring => "expiring",
+            LicenceFilter::Expired => "expired",
+        }))
+        .bind(filter.today)
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
@@ -617,6 +645,7 @@ impl CustomerStore for PgDirectory {
                 route_name: r.try_get("route_name").map_err(db)?,
                 primary_phone: r.try_get("primary_phone").map_err(db)?,
                 contacts_count: r.try_get("contacts_count").map_err(db)?,
+                ppb_licence_expires_on: r.try_get("ppb_licence_expires_on").map_err(db)?,
                 synthetic: r.try_get("synthetic").map_err(db)?,
             });
         }

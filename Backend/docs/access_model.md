@@ -151,6 +151,11 @@ None.
 | Create and edit a customer | `customers.manage` at its home branch, and at the new one when it moves; any branch for the walk-in account (no home branch). Telesales agents and sales clerks hold it as well as supervisors and heads of branch |
 | Put on hold, release | `customers.hold` at the home branch: finance, head of branch, sales supervisor |
 | Block, unblock | `customers.block`: director |
+| Add, edit or remove one contact | As editing the customer: `customers.manage` at its home branch, with the customer's version |
+| Read and download a customer's documents | `customers.read` |
+| Upload a customer document | `customers.manage` at its home branch |
+| Remove a customer document | Its uploader, or a super administrator (who must still read customers) |
+| See the age bands in the customer summary | `customers.credit.manage` or `customers.credit.approve` (BD-51); every reader sees limit, balance, used, available and overdue |
 
 Every status change needs a reason, kept on the customer while it is on hold or blocked and in the audit event always.
 

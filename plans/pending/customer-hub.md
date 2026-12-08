@@ -86,6 +86,20 @@ payment runs and supplier ageing (P1–P4) owned by Finance, an **Account** tab 
 | — | Sales slice 2 and 3 | Orders, telesales, dispatch add their tabs through H1's registry | H1 |
 | F | Finance module | Account tab (F9a), balance source switch (section 3), credit figures from the ledger, auto-hold through the status command | H1, Sales slice 3 |
 
+## H1 steps (build order)
+
+| # | Step | Size | Acceptance | Verify | Files | Blocked by |
+| --- | --- | --- | --- | --- | --- | --- |
+| H1.1 | Licence expiry and contacts at scale (backend) | M | Migration `20261211000006_customer_hub`: `customers.ppb_licence_expires_on`, contact position 1–200, contact flags `receives_statements` / `receives_invoices` (primary accounts contact set on migration); domain `licence_status(today)` ok / expiring (30 days) / expired / none, `licence_blocks_sale(today)` + `LicenceOverride` reason (enforced with orders); `MAX_CONTACTS` 200 (suppliers keep 20); contacts carry ids; `POST/PUT/DELETE /customers/{id}/contacts[/{contact_id}]` one at a time with `expected_version` (409 stale); PUT customer still replaces all; list `q` matches any contact's name; list filter `licence=expiring\|expired` | `cd Backend; set -a; . ./.env; ./scripts/check.sh` | domain/sales/customers.rs, application/customers.rs, ports/customers.rs, postgres/customers.rs, api routes+dto customers, migration | PR #19 |
+| H1.2 | Summary and documents (backend) | M | `GET /customers/{id}/summary`: header, credit figures through a balance-source port (`Recorded` only; ledger later) reusing Phase 2 credit math, open orders 0.00, licence status, tab counts (contacts, addresses, active agreements, open limit request, documents); ageing only for credit roles (BD-51). `customer_documents` in Postgres (bytea, 10 MiB, pdf/jpg/png, kind licence / agreement_scan / other): upload (customers.manage at home branch), list and download (customers.read), delete by uploader or super admin; all audited | same + `./scripts/openapi.sh` | application/customer_hub.rs, ports, postgres, api routes/dto customer_hub, migration | H1.1 |
+| H1.3 | Hub screens | M | Tab registry (id, label, availability, permission, component) drives the customer page; header reads `/summary` (licence pill, credit figures); contacts panel on Overview with add / edit / remove dialogs, filter and paging when many; Documents tab (upload, download, delete); shared `CustomerPicker` (name, code, phone, contact name; status and credit available) and `CustomerChip`; agreement form uses the picker; S3 form still works; mocks for every new endpoint | `cd Frontend; npm run gen:api; npm run check` | features/customers/*, components/customers/*, mocks/customers.ts | H1.2 |
+| H1.4 | End-to-end and docs | S | `e2e/customer-hub.spec.ts` (licence warning, contact add/edit/remove, document upload/download, picker in agreement form), customers specs green; data dictionary, access model, work log, Progress | Playwright `--workers=1` against `vite --mode mock --port 5174` | Frontend/e2e, Backend/docs | H1.3 |
+
+## Progress
+- [x] H1.1 · [x] H1.2 · [x] H1.3 · [x] H1.4 (2026-12-08, branch `customer-hub`)
+- Choices: documents stored in Postgres (no file store yet); the tab registry holds id, label, built, permission and count, and the page maps each id to its component; Orders and Calls tabs stay hidden until their modules exist; per-contact changes make no duplicate check; the summary's today is the home branch's local date.
+- Deferred: enforcing `licence_blocks_sale` (with sales orders); a licence-expiry column in the customer import; contact paging on the API (contacts come whole with the customer, up to 200).
+
 ## 6. Questions for the product owner
 
 - Q1 Chains: do some customers have several outlets that pay **centrally** (one statement, one limit)?

@@ -789,6 +789,7 @@ Kept by the dev seed (`customers_seed.rs`) until system settings manage routes. 
 | customer_type | `customer_type` | |
 | kra_pin | text | A letter, 9 digits, a letter |
 | ppb_licence | text | As on the licence |
+| ppb_licence_expires_on | date | The licence is valid through this day (migration `20261211000006`). The summary says `expiring` from 30 days before, `expired` after; confirming an order after expiry is blocked unless a head of branch overrides it with a reason (enforced once orders exist) |
 | home_branch_id | uuid | Required except for `walk_in` (`customers_home_branch`); editing needs `customers.manage` here |
 | price_level | `price_level` | Wholesale or retail list prices |
 | payment_terms | `customer_payment_terms` | |
@@ -803,11 +804,13 @@ Never deleted; number, creator and `synthetic` never change (`guard_customer`). 
 ### customer_contacts
 | Column | Type | Meaning |
 | --- | --- | --- |
-| customer_id, position | | In order, 1-20; replaced as a set on edit |
-| name, purpose, email | | |
+| id | uuid | Kept while the contact is edited, one at a time or in a whole-customer edit that sends it back |
+| customer_id, position | | In order, 1-200 (was 1-20 before migration `20261211000006`); rewritten in order on every change |
+| name, purpose, email | | Customers are found by any contact's name |
 | phone | text | As typed |
 | phone_normalized | text | E.164 (`+2547XXXXXXXX`), set with `phone`; duplicate checks and phone search use it |
 | is_primary | boolean | At most one per purpose (`customer_contacts_one_primary`) |
+| receives_statements, receives_invoices | boolean | Who finance sends statements and invoices to (email or WhatsApp, once finance exists). Migration `20261211000006` set both on each customer's primary accounts contact |
 
 ### customer_addresses
 | Column | Type | Meaning |
@@ -835,6 +838,21 @@ Migration `20261211000002_customer_import.sql` (plan `sales-customers`, phase 1b
 | checked_by/at, applied_by/at | | Who checked and who applied; the same person may do both |
 
 A file is applied once per organization (`customer_import_runs_file_once` on the SHA-256 among applied runs; `FILE_ALREADY_IMPORTED`). Applying checks every row again: ok rows and the duplicate rows named in `confirm_rows` are created, each with `customers.import_run_id`; error rows and rows whose `legacy_code` is already a customer's are skipped (updates are not imported). Never deleted.
+
+### customer_documents
+Migration `20261211000006_customer_hub.sql` (plan `customer-hub`, H1; BD-56): scans kept with a customer. Written by `postgres/customer_hub.rs`; audit events `customer.document_added` and `customer.document_removed` on the customer (details and SHA-256, never the bytes).
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, customer_id | uuid | |
+| kind | `customer_document_kind` | `licence`, `agreement_scan`, `other` |
+| file_name | text | As picked, folders dropped, 1-200 |
+| content_type | text | `application/pdf`, `image/jpeg` or `image/png`, read from the first bytes |
+| size_bytes | integer | 1 to 10 MiB, equal to the content's length |
+| sha256 | text | Hex; one customer never holds the same file twice (`customer_documents_same_file`) |
+| note | text | 1-500, optional |
+| content | bytea | The file (no file store exists yet) |
+| uploaded_by, uploaded_at | | Only the uploader or a super administrator deletes the row |
 
 ### Customer credit
 Migration `20261211000003_customer_credit.sql` (plan `sales-customers`, phase 2; BD-48, BD-51). Permissions `customers.credit.manage` (finance officer; request a limit, record and upload balances) and `customers.credit.approve` (director; approve or reject limit requests), both organization scope; super admin holds both. Written by `postgres/credit.rs`. Audit events on the customer (object `customer`, so its history shows them): `customer.credit_limit_requested`, `customer.credit_limit_approved`, `customer.credit_limit_rejected`, `customer.credit_limit_withdrawn` (the comment as the reason), `customer.balance_recorded` (amounts, source, upload run); on the upload run (object `balance_upload_run`): `customers.balance_upload_checked`, `customers.balance_upload_applied`. Idempotency scopes `customers.credit.request`, `customers.balance.record`, `customers.balance_upload.apply`.

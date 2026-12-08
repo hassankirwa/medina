@@ -236,7 +236,7 @@ manual adjustment with approval.
 | Accounting boundary | Sub-ledger until go-live, full GL later | BD-33, user 2026-12-07 |
 | Stock entries | None; A2 totals from stock records | BD-53 |
 | Numbering | Per org, type and year, gapless, on posting | BD-54 |
-| Money | `numeric(14,2)` KES; JSON strings | Matches credit limits and prices; entries balance to the cent |
+| Money | Never floats. Postgres `numeric(14,2)` with `CHECK (scale(x) <= 2)` for every posted amount (whole cents); unit prices and costs stay `numeric(20,6)`; Rust `rust_decimal::Decimal` inside domain types; JSON strings; web app sums with the BigInt helpers in `features/products/priceMath.ts` (moved to a shared `lib/decimal.ts`), never `Number` | Every document, M-Pesa and bank line is in whole cents, so the ledger is too: a 4-decimal ledger can balance in the database yet differ by a cent on the printed invoice or the export. Extra precision lives on unit prices and costs, and rounding to cents happens at one defined point (the line amount; BD-05 decides line vs invoice VAT rounding). Same as credit limits and price columns today |
 | Concurrency | Row-locked counters, not SERIALIZABLE | Same as stock postings and PO numbers; no retry loops |
 | Immutability | Trigger on posted rows; reversal only | Same as the stock ledger (ADR 0012) |
 | Unmatch | History kept, not deleted | Audit |
@@ -254,7 +254,7 @@ manual adjustment with approval.
 - Phase 8: auto-hold rule thresholds (days overdue, amount) need the director's numbers.
 
 ## Always / Never
-- Always: balanced entries, reversal-only fixes, maker–checker on approvals, audit, idempotency keys on
+- Always: money as `Decimal`/`numeric`/strings, never floats or JS `number`; balanced entries, reversal-only fixes, maker–checker on approvals, audit, idempotency keys on
   creates and actions, branch scoping, loading/empty/error states, sample-rate banners while BD-05 is open.
 - Never (this plan): chart-of-accounts editor, trial balance, P&L, balance sheet, payroll, fixed assets,
   budgets, multi-currency, live M-Pesa API, stock or cost-of-sales entries, hard-coded tax rates.

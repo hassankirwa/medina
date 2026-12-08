@@ -2684,6 +2684,11 @@ export interface components {
       next_cursor?: string | null;
     };
     BalanceDto: {
+      /**
+       * Format: int64
+       * @description What a usable balance can still promise: `quantity - reserved` (0 when not usable).
+       */
+      available_to_promise: number;
       batch?: components["schemas"]["BatchDetailDto"] | null;
       /** Format: uuid */
       batch_id: string;
@@ -2701,6 +2706,11 @@ export interface components {
        * @description On hand, in the SKU's base unit.
        */
       quantity: number;
+      /**
+       * Format: int64
+       * @description Of a usable balance, held by reservations for orders (0 otherwise; ADR 0015).
+       */
+      reserved: number;
       /** Format: uuid */
       sku_id: string;
       /** Format: date-time */
@@ -2974,7 +2984,7 @@ export interface components {
       can_manage_rule: boolean;
       quantities: components["schemas"]["BucketQuantitiesDto"];
       reorder_rule?: components["schemas"]["ReorderRuleDto"] | null;
-      /** @description `usable` against the rule. */
+      /** @description `available_to_promise` against the rule. */
       status: components["schemas"]["StockStatusDto"];
     };
     BrandDto: components["schemas"]["ReviewStateDto"] & {
@@ -3000,6 +3010,11 @@ export interface components {
        * @description The `available` bucket, expired batches included (they are not sellable).
        */
       available: number;
+      /**
+       * Format: int64
+       * @description What can still be promised: `usable - reserved` ("Available to sell").
+       */
+      available_to_promise: number;
       /** Format: int64 */
       damaged: number;
       /** Format: int64 */
@@ -3011,6 +3026,11 @@ export interface components {
       on_hand: number;
       /** Format: int64 */
       quarantine: number;
+      /**
+       * Format: int64
+       * @description Of `usable`, held by reservations for orders (ADR 0015).
+       */
+      reserved: number;
       /**
        * Format: int64
        * @description Sellable now: `available` stock of batches not expired at the branch's local date.
@@ -5609,6 +5629,11 @@ export interface components {
     };
     ProductListItemDto: {
       atc_code?: string | null;
+      /**
+       * Format: int64
+       * @description `usable - reserved`; the stock status is judged on it.
+       */
+      available_to_promise?: number | null;
       brand_name?: string | null;
       category?: components["schemas"]["CategoryRefDto"] | null;
       cold_chain: boolean;
@@ -5652,6 +5677,11 @@ export interface components {
       /** Format: int64 */
       on_hand?: number | null;
       original_label?: string | null;
+      /**
+       * Format: int64
+       * @description Of `usable`, reserved for orders; null without stock access.
+       */
+      reserved?: number | null;
       schedule?: components["schemas"]["ScheduleDto"] | null;
       /** @description Approved SKUs, by stock code. */
       skus: components["schemas"]["ProductSkuDto"][];
@@ -5762,6 +5792,11 @@ export interface components {
     };
     ProductSkuDto: {
       /**
+       * Format: int64
+       * @description `usable - reserved`; the stock status is judged on it.
+       */
+      available_to_promise?: number | null;
+      /**
        * @description Weighted-average cost per base unit, 6 places; null without `pricing.manage` or
        *     `pricing.approve`, or before a costed receipt.
        */
@@ -5775,6 +5810,11 @@ export interface components {
       on_hand?: number | null;
       /** @example box of 100 */
       presentation: string;
+      /**
+       * Format: int64
+       * @description Of `usable`, reserved for orders; null without stock access.
+       */
+      reserved?: number | null;
       /** @example SKU-000123 */
       stock_code: string;
       stock_status?: components["schemas"]["StockStatusDto"] | null;
@@ -6633,6 +6673,11 @@ export interface components {
        * @description Sum of the SKUs' `available` at the branch searched for; null without a branch.
        */
       available?: number | null;
+      /**
+       * Format: int64
+       * @description Sum of the SKUs' `available_to_promise`; null without a branch.
+       */
+      available_to_promise?: number | null;
       brand_name?: string | null;
       /** @example Amoxil (Amoxicillin 500 mg capsule) */
       display_label: string;
@@ -6913,9 +6958,19 @@ export interface components {
       available: number;
       /**
        * Format: int64
+       * @description What can still be promised: `available - reserved` ("Available to sell").
+       */
+      available_to_promise: number;
+      /**
+       * Format: int64
        * @description Everything on hand, in any bucket (quarantine, damaged, expired included).
        */
       on_hand: number;
+      /**
+       * Format: int64
+       * @description Of `available`, held by reservations for orders (ADR 0015).
+       */
+      reserved: number;
     };
     /** @description One version of a SKU's unit. Superseded versions stay readable as `inactive`. */
     SkuUomDto: components["schemas"]["ReviewStateDto"] & {
@@ -7614,7 +7669,7 @@ export interface components {
     TransferStockDto: {
       /**
        * Format: int64
-       * @description Available, in the SKU's base unit.
+       * @description Free to pick, in the SKU's base unit: available less what is reserved for orders.
        */
       base_quantity: number;
       /** Format: uuid */
@@ -7625,6 +7680,11 @@ export interface components {
       /** Format: uuid */
       location_id: string;
       lot_number: string;
+      /**
+       * Format: int64
+       * @description Held there by reservations for customer orders (ADR 0015); not picked.
+       */
+      reserved: number;
       /** Format: uuid */
       sku_id: string;
     };

@@ -83,6 +83,8 @@ interface Lot {
   quarantine: number;
   damaged: number;
   expired: number;
+  /** Of `available`, held by reservations for orders (ADR 0015). */
+  reserved: number;
 }
 
 interface Store {
@@ -333,7 +335,7 @@ function seed(): Store {
     branch: { id: string },
     lotNo: string,
     expires: string,
-    q: Partial<Pick<Lot, "available" | "quarantine" | "damaged" | "expired">>,
+    q: Partial<Pick<Lot, "available" | "quarantine" | "damaged" | "expired" | "reserved">>,
     o: { precision?: "day" | "month"; qa?: boolean; received?: string | null } = {},
   ) => {
     if (!sku) return;
@@ -354,6 +356,7 @@ function seed(): Store {
       quarantine: q.quarantine ?? 0,
       damaged: q.damaged ?? 0,
       expired: q.expired ?? 0,
+      reserved: q.reserved ?? 0,
     });
   };
   // Same figures the older balances and search mocks show for amoxicillin at Nairobi HQ.
@@ -366,7 +369,11 @@ function seed(): Store {
     { precision: "month" },
   );
   lot(amoxSku, BRANCHES.main, "SYN-LOT-2", "2028-06-15", { quarantine: 100 }, { qa: true });
-  lot(paracetamol.s, BRANCHES.main, "SYN-PA-2406", addDays(t, 75), { available: 900 });
+  // 300 of the soonest paracetamol lot are held for confirmed orders.
+  lot(paracetamol.s, BRANCHES.main, "SYN-PA-2406", addDays(t, 75), {
+    available: 900,
+    reserved: 300,
+  });
   lot(paracetamol.s, BRANCHES.main, "SYN-PA-2411", addDays(t, 420), {
     available: 1500,
     damaged: 20,
@@ -518,15 +525,29 @@ function approvedSkus(productId: string): Sku[] {
 }
 
 function quantities(lots: Lot[]): Schemas["BucketQuantitiesDto"] {
-  const q = { available: 0, quarantine: 0, damaged: 0, expired: 0, on_hand: 0, usable: 0 };
+  const q = {
+    available: 0,
+    quarantine: 0,
+    damaged: 0,
+    expired: 0,
+    on_hand: 0,
+    usable: 0,
+    reserved: 0,
+    available_to_promise: 0,
+  };
   for (const l of lots) {
     q.available += l.available;
     q.quarantine += l.quarantine;
     q.damaged += l.damaged;
     q.expired += l.expired;
     q.on_hand += l.available + l.quarantine + l.damaged + l.expired;
-    if (daysLeft(l.expires_on) > 0) q.usable += l.available;
+    // A claim on an expired batch holds nothing.
+    if (daysLeft(l.expires_on) > 0) {
+      q.usable += l.available;
+      q.reserved += l.reserved;
+    }
   }
+  q.available_to_promise = Math.max(0, q.usable - q.reserved);
   return q;
 }
 
@@ -536,15 +557,18 @@ function branchStatus(usable: number, rule: Schemas["ReorderRuleDto"] | undefine
   return "in_stock" as const;
 }
 
-/** As the API: nothing sellable → out; any branch with a rule at or below → low. */
+/** As the API: nothing available to sell → out; any branch with a rule at or below → low. */
 function skuStatus(skuId: string, stockBranches: string[]) {
   const lots = db.lots.filter((l) => l.sku_id === skuId && stockBranches.includes(l.branch_id));
   const q = quantities(lots);
   const below = stockBranches.some((b) => {
     const r = db.rules.get(`${skuId}:${b}`);
-    return r && quantities(lots.filter((l) => l.branch_id === b)).usable <= r.reorder_at;
+    return (
+      r && quantities(lots.filter((l) => l.branch_id === b)).available_to_promise <= r.reorder_at
+    );
   });
-  const status = q.usable === 0 ? "out_of_stock" : below ? "below_reorder" : "in_stock";
+  const status =
+    q.available_to_promise === 0 ? "out_of_stock" : below ? "below_reorder" : "in_stock";
   return { q, below, status: status as Schemas["StockStatusDto"] };
 }
 
@@ -567,11 +591,13 @@ function listItem(
   const per = skus.map((s) => ({ s, st: stockBranches ? skuStatus(s.id, stockBranches) : null }));
   const usable = per.reduce((n, x) => n + (x.st?.q.usable ?? 0), 0);
   const onHand = per.reduce((n, x) => n + (x.st?.q.on_hand ?? 0), 0);
+  const reserved = per.reduce((n, x) => n + (x.st?.q.reserved ?? 0), 0);
+  const promise = per.reduce((n, x) => n + (x.st?.q.available_to_promise ?? 0), 0);
   const stockStatus: Schemas["ProductStockStatusDto"] | null = !stockBranches
     ? null
     : skus.length === 0
       ? "no_sku"
-      : usable === 0
+      : promise === 0
         ? "out_of_stock"
         : per.some((x) => x.st?.below)
           ? "below_reorder"
@@ -608,6 +634,8 @@ function listItem(
       presentation: s.presentation,
       usable: st ? st.q.usable : null,
       on_hand: st ? st.q.on_hand : null,
+      reserved: st ? st.q.reserved : null,
+      available_to_promise: st ? st.q.available_to_promise : null,
       stock_status: st ? st.status : null,
       average_cost: readsCost(me) ? averageCost(s.id) : null,
       wholesale: wholesaleOf(s.id, me),
@@ -615,6 +643,8 @@ function listItem(
     wholesale: skus.map((k) => wholesaleOf(k.id, me)).find(Boolean) ?? null,
     usable: stockBranches ? usable : null,
     on_hand: stockBranches ? onHand : null,
+    reserved: stockBranches ? reserved : null,
+    available_to_promise: stockBranches ? promise : null,
     stock_status: stockStatus,
     nearest_expiry: batchBranches.length ? (sellable[0] ?? null) : null,
   };
@@ -952,7 +982,7 @@ export const productsModuleHandlers = [
         branch_name: b.name,
         quantities: q,
         reorder_rule: rule ?? null,
-        status: branchStatus(q.usable, rule),
+        status: branchStatus(q.available_to_promise, rule),
         can_manage_rule: manage.includes(b.id),
       };
     });

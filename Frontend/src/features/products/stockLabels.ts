@@ -44,23 +44,26 @@ export function branchStockLabel(row: Pick<BranchStock, "status" | "reorder_rule
 /** How much brings a branch back up to its maximum; null without a rule or when not low. */
 export function topUpQuantity(row: Pick<BranchStock, "status" | "reorder_rule" | "quantities">) {
   if (!row.reorder_rule || row.status === "in_stock") return null;
-  const need = row.reorder_rule.max - row.quantities.usable;
+  const need = row.reorder_rule.max - row.quantities.available_to_promise;
   return need > 0 ? need : null;
 }
 
 /**
  * How a product stands over the branches read, the way the API rates it in the
- * list: nothing sellable anywhere is out of stock; otherwise any branch at or
- * below its reorder level makes it low. Null until a SKU's stock is known.
+ * list: nothing available to sell (sellable less reserved) anywhere is out of
+ * stock; otherwise any branch at or below its reorder level makes it low. Null
+ * until a SKU's stock is known.
  */
 export function productStockStatus(
   skus: Array<Pick<SkuStockByBranch, "branches" | "total"> | null>,
 ): ProductStockStatus | null {
   if (skus.length === 0 || skus.some((s) => s == null)) return null;
   const known = skus as Array<Pick<SkuStockByBranch, "branches" | "total">>;
-  if (known.reduce((n, s) => n + s.total.usable, 0) === 0) return "out_of_stock";
+  if (known.reduce((n, s) => n + s.total.available_to_promise, 0) === 0) return "out_of_stock";
   const low = known.some((s) =>
-    s.branches.some((b) => b.reorder_rule && b.quantities.usable <= b.reorder_rule.reorder_at),
+    s.branches.some(
+      (b) => b.reorder_rule && b.quantities.available_to_promise <= b.reorder_rule.reorder_at,
+    ),
   );
   return low ? "below_reorder" : "in_stock";
 }

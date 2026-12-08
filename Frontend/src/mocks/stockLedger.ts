@@ -300,6 +300,9 @@ export const stockLedgerHandlers = [
           quantity: r.quantity,
           expired,
           usable: r.bucket === "available" && !expired,
+          // The ledger mock keeps no orders, so nothing is reserved here.
+          reserved: 0,
+          available_to_promise: r.bucket === "available" && !expired ? r.quantity : 0,
           last_posting_id: r.last_posting_id,
           updated_at: r.updated_at,
         };

@@ -19,15 +19,23 @@ import {
   productStockStatus,
 } from "./stockLabels";
 
-const q = (usable: number, extra: Partial<BatchStock["quantities"]> = {}) => ({
-  available: usable,
-  quarantine: 0,
-  damaged: 0,
-  expired: 0,
-  on_hand: usable,
-  usable,
-  ...extra,
-});
+const q = (
+  usable: number,
+  extra: Partial<BatchStock["quantities"]> = {},
+): BatchStock["quantities"] => {
+  const reserved = extra.reserved ?? 0;
+  return {
+    available: usable,
+    quarantine: 0,
+    damaged: 0,
+    expired: 0,
+    on_hand: usable,
+    usable,
+    reserved,
+    available_to_promise: Math.max(0, usable - reserved),
+    ...extra,
+  };
+};
 
 function batch(
   lot: string,
@@ -197,6 +205,31 @@ describe("stock words and numbers", () => {
       ]),
     ).toBe("below_reorder");
     expect(productStockStatus([sku([[0, 100]]), sku([[0, null]])])).toBe("out_of_stock");
+    // Stock reserved for orders is not available to sell (ADR 0015).
+    const held = {
+      branches: [{ quantities: q(300, { reserved: 300 }), reorder_rule: null }],
+      total: q(300, { reserved: 300 }),
+    } as unknown as Pick<SkuStockByBranch, "branches" | "total">;
+    expect(productStockStatus([held])).toBe("out_of_stock");
+  });
+
+  it("tops up from what is available to sell, not what is on the shelf", () => {
+    const rule = {
+      reorder_at: 200,
+      max: 600,
+      version: 1,
+      branch_id: "b",
+      sku_id: "s",
+      updated_by: "u",
+      updated_at: "",
+    };
+    expect(
+      topUpQuantity({
+        status: "below_reorder",
+        reorder_rule: rule,
+        quantities: q(500, { reserved: 400 }),
+      }),
+    ).toBe(500);
   });
 
   it("bands expiry and formats dates without time-zone drift", () => {

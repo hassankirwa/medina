@@ -29,6 +29,8 @@ const balance: Balance = {
   quantity: 90,
   expired: false,
   usable: true,
+  reserved: 0,
+  available_to_promise: 90,
   last_posting_id: "p",
   updated_at: "2026-11-20T08:00:00Z",
 };

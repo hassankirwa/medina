@@ -355,7 +355,9 @@ function SummaryCards({
 }: {
   skus: Sku[];
   skusPending: boolean;
-  stocks: Array<{ total: { usable: number; on_hand: number } } | null>;
+  stocks: Array<{
+    total: { usable: number; on_hand: number; reserved: number; available_to_promise: number };
+  } | null>;
   batches: BatchStock[] | null;
   batchesPending: boolean;
 }) {
@@ -367,7 +369,7 @@ function SummaryCards({
       aria-label="Summary"
       className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line lg:grid-cols-4"
     >
-      <Card label="Sellable (all my branches)">
+      <Card label="Available to sell (all my branches)">
         {!access.stock ? (
           <Note>Needs stock access</Note>
         ) : skusPending ? (
@@ -380,13 +382,12 @@ function SummaryCards({
             return (
               <div key={s.id}>
                 <Value>
-                  {t ? formatQty(t.usable) : "…"}{" "}
+                  {t ? formatQty(t.available_to_promise) : "…"}{" "}
                   <span className="text-base font-bold">{s.base_unit}</span>
                 </Value>
                 <Note>
-                  {t ? `${formatQty(t.on_hand)} on hand` : ""}
-                  {skus.length > 1 ? ` · ${s.presentation}` : ""} · reserved arrives with sales
-                  orders
+                  {t ? `${formatQty(t.reserved)} reserved · ${formatQty(t.on_hand)} on hand` : ""}
+                  {skus.length > 1 ? ` · ${s.presentation}` : ""}
                 </Note>
               </div>
             );
@@ -540,7 +541,7 @@ function SkuStockTable({ sku, titled }: { sku: Sku; titled: boolean }) {
         <span className="text-success">● Read {formatDateTime(updated)}</span>
       </p>
       <div className={tableBox}>
-        <table className="w-full min-w-[40rem] border-collapse text-sm">
+        <table className="w-full min-w-[48rem] border-collapse text-sm">
           <caption className="sr-only">Stock of {sku.display_label} by branch</caption>
           <thead className={thead}>
             <tr>
@@ -548,6 +549,8 @@ function SkuStockTable({ sku, titled }: { sku: Sku; titled: boolean }) {
               <Th right>On hand</Th>
               <Th right>Not sellable</Th>
               <Th right>Sellable</Th>
+              <Th right>Reserved</Th>
+              <Th right>Available to sell</Th>
               <Th right>Reorder at</Th>
               <Th right>Max</Th>
               <Th>Status</Th>
@@ -563,8 +566,10 @@ function SkuStockTable({ sku, titled }: { sku: Sku; titled: boolean }) {
                   <Td className="font-semibold text-ink">{b.branch_name}</Td>
                   <Td right>{formatQty(q.on_hand)}</Td>
                   <Td right>{formatQty(q.on_hand - q.usable)}</Td>
+                  <Td right>{formatQty(q.usable)}</Td>
+                  <Td right>{formatQty(q.reserved)}</Td>
                   <Td right className="font-bold text-ink">
-                    {formatQty(q.usable)}
+                    {formatQty(q.available_to_promise)}
                   </Td>
                   <Td right>{b.reorder_rule ? formatQty(b.reorder_rule.reorder_at) : "—"}</Td>
                   <Td right>{b.reorder_rule ? formatQty(b.reorder_rule.max) : "—"}</Td>
@@ -601,6 +606,8 @@ function SkuStockTable({ sku, titled }: { sku: Sku; titled: boolean }) {
                 <Td right>{formatQty(total.on_hand)}</Td>
                 <Td right>{formatQty(total.on_hand - total.usable)}</Td>
                 <Td right>{formatQty(total.usable)}</Td>
+                <Td right>{formatQty(total.reserved)}</Td>
+                <Td right>{formatQty(total.available_to_promise)}</Td>
                 <Td> </Td>
                 <Td> </Td>
                 <Td> </Td>
@@ -698,6 +705,11 @@ function Batches({
                           {formatQty(b.quantities.on_hand)}
                         </span>{" "}
                         <span className="text-xs text-ink-subtle">{b.base_unit}</span>
+                        {b.quantities.reserved > 0 && (
+                          <span className="block text-xs text-ink-subtle">
+                            {formatQty(b.quantities.reserved)} reserved
+                          </span>
+                        )}
                       </Td>
                       <Td>{b.first_received_at ? formatDate(b.first_received_at) : "—"}</Td>
                       <Td className={EXPIRY_TEXT_TONE[band]}>

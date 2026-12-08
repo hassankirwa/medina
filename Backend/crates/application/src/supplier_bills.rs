@@ -79,21 +79,21 @@ pub struct BillEdit {
     pub lines: Vec<LineEdit>,
 }
 
-fn fe(field: impl Into<String>, message: impl Into<String>) -> FieldError {
+pub(crate) fn fe(field: impl Into<String>, message: impl Into<String>) -> FieldError {
     FieldError {
         field: field.into(),
         message: message.into(),
     }
 }
 
-fn require_reader(principal: &Principal) -> AppResult<()> {
+pub(crate) fn require_reader(principal: &Principal) -> AppResult<()> {
     principal
         .require(Permission::FinanceRead)
         .or_else(|_| principal.require(Permission::FinanceManage))
         .or_else(|_| principal.require(Permission::FinanceApprove))
 }
 
-fn text(
+pub(crate) fn text(
     errors: &mut Vec<FieldError>,
     field: &str,
     raw: Option<&str>,

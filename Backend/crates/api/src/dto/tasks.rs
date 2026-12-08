@@ -26,6 +26,11 @@ pub enum TaskTypeDto {
     /// Stock in quarantine from a goods receipt line (GRN number), released or held at the
     /// receipt's site.
     QualityRelease,
+    /// A supplier bill with accepted differences waiting for finance approval (no number until
+    /// it posts).
+    SupplierBill,
+    /// A supplier payment run (PR number) waiting for finance approval.
+    PaymentRun,
 }
 
 impl From<TaskType> for TaskTypeDto {
@@ -38,6 +43,8 @@ impl From<TaskType> for TaskTypeDto {
             TaskType::PurchaseOrder => Self::PurchaseOrder,
             TaskType::Catalogue => Self::Catalogue,
             TaskType::QualityRelease => Self::QualityRelease,
+            TaskType::SupplierBill => Self::SupplierBill,
+            TaskType::PaymentRun => Self::PaymentRun,
         }
     }
 }
@@ -52,6 +59,8 @@ impl From<TaskTypeDto> for TaskType {
             TaskTypeDto::PurchaseOrder => Self::PurchaseOrder,
             TaskTypeDto::Catalogue => Self::Catalogue,
             TaskTypeDto::QualityRelease => Self::QualityRelease,
+            TaskTypeDto::SupplierBill => Self::SupplierBill,
+            TaskTypeDto::PaymentRun => Self::PaymentRun,
         }
     }
 }

@@ -7,8 +7,8 @@ use utoipa::{Modify, OpenApi};
 use crate::errors::ErrorBody;
 use crate::routes::{
     audit, branches, catalogue, credit, customer_imports, customers, finance, finance_settings,
-    goods_receipts, health, imports, me, price_agreements, prices, pricing, products,
-    purchase_orders, search, stock, supplier_bills, suppliers, tasks, transfers, users,
+    goods_receipts, health, imports, me, payables, payment_runs, price_agreements, prices, pricing,
+    products, purchase_orders, search, stock, supplier_bills, suppliers, tasks, transfers, users,
 };
 
 struct BearerAuth;
@@ -88,9 +88,12 @@ impl Modify for BearerAuth {
         supplier_bills::list_bills, supplier_bills::unbilled_receipts,
         supplier_bills::create_bill, supplier_bills::get_bill, supplier_bills::update_bill,
         supplier_bills::step_bill,
+        payment_runs::payable_bills, payment_runs::list_runs, payment_runs::create_run,
+        payment_runs::get_run, payment_runs::step_run, payment_runs::remittance,
+        payables::ageing, payables::statement_check,
     ),
     components(schemas(
-        ErrorBody, crate::dto::supplier_bills::BillStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
+        ErrorBody, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
         imports::MappingStep, crate::dto::purchase_orders::OrderStepPath,
         crate::dto::products::ExpiryWindowDto, crate::dto::products::ProductStockStatusDto,
         crate::dto::products::ScheduleDto, crate::dto::pricing::ProposalStepPath,

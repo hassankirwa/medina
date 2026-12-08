@@ -24,10 +24,14 @@ pub enum TaskType {
     Catalogue,
     /// Stock in quarantine from a posted goods receipt line, waiting for release or hold.
     QualityRelease,
+    /// A supplier bill whose accepted differences wait for approval (plan `finance` 4.4).
+    SupplierBill,
+    /// A supplier payment run waiting for approval (plan `finance` 4.4).
+    PaymentRun,
 }
 
 impl TaskType {
-    pub const ALL: [TaskType; 7] = [
+    pub const ALL: [TaskType; 9] = [
         TaskType::PriceChange,
         TaskType::PriceAgreement,
         TaskType::CreditLimit,
@@ -35,6 +39,8 @@ impl TaskType {
         TaskType::PurchaseOrder,
         TaskType::Catalogue,
         TaskType::QualityRelease,
+        TaskType::SupplierBill,
+        TaskType::PaymentRun,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -46,6 +52,8 @@ impl TaskType {
             Self::PurchaseOrder => "purchase_order",
             Self::Catalogue => "catalogue",
             Self::QualityRelease => "quality_release",
+            Self::SupplierBill => "supplier_bill",
+            Self::PaymentRun => "payment_run",
         }
     }
 }

@@ -4467,6 +4467,563 @@
         ]
       }
     },
+    "/api/v1/finance/payables/ageing": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "What Medina owes each supplier on Payables, by days past due on `as_of`: not due, 1-30,\n31-60, 61-90, over 90; less payments not yet matched. Requires `finance.read`.",
+        "operationId": "supplier_ageing",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "description": "`YYYY-MM-DD`; today (Nairobi) when left out.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgeingDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `as_of`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/payables/suppliers/{supplier_id}/statement-check": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "A supplier's open items on Payables and, given the balance on their statement, the\ndifference from Medina's. Requires `finance.read`.",
+        "operationId": "supplier_statement_check",
+        "parameters": [
+          {
+            "name": "supplier_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "statement_balance",
+            "in": "query",
+            "description": "The balance on the supplier's statement, such as `12500.00` (negative when they owe\nMedina).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementCheckDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `statement_balance`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/payment-runs": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Payment runs, newest first. Requires `finance.read`.",
+        "operationId": "list_payment_runs",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RunStatusDto"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Proposes a payment run: the bills picked (or every bill due by `due_by`), each for its whole\nbalance due, paid from a bank or M-Pesa journal on `pay_date`. Numbered PR-<year>-<n>; the\ndirector approves it. Requires `finance.manage` and an `Idempotency-Key`.",
+        "operationId": "create_payment_run",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOTHING_DUE, ON_ANOTHER_RUN, RUN_BALANCE_CHANGED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `journal_id`, `bill_ids` (not posted, owes nothing, due later, on another run), dates, `note`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/payment-runs/payable-bills": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Posted bills still owed and on no open run, oldest due first: what a run can pay.\nRequires `finance.manage`.",
+        "operationId": "list_payable_bills",
+        "parameters": [
+          {
+            "name": "due_by",
+            "in": "query",
+            "description": "Bills due on or before this day (`YYYY-MM-DD`); every bill owed when left out.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PayableBillDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `due_by`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/payment-runs/{run_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One payment run with its suppliers and bills. Requires `finance.read`.",
+        "operationId": "get_payment_run",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/payment-runs/{run_id}/suppliers/{supplier_id}/remittance": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The remittance advice of one supplier of a paid run, as a PDF to download or send.\nRequires `finance.read`.",
+        "operationId": "payment_run_remittance",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "supplier_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The remittance advice (.pdf)",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "RUN_NOT_PAID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/payment-runs/{run_id}/{step}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Moves a run on:\n- `approve` it, or `reject` it (send it back) with a `comment` (`finance.approve`, never its\n  proposer); a run sent back frees its bills;\n- `cancel` a run not yet paid, with a `comment` as the reason (`finance.manage`);\n- `pay` an approved run (`finance.manage`, not its approver): one payment entry per supplier\n  on the pay date, matched to each bill.",
+        "description": "Requires an `Idempotency-Key`.",
+        "operationId": "step_payment_run",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/RunStepDto"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE, RUN_NEEDS_APPROVAL, RUN_BALANCE_CHANGED, RUN_ACCOUNTS, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `comment`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/goods-receipts": {
       "get": {
         "tags": [
@@ -12556,15 +13113,41 @@
       },
       "AgeingDto": {
         "type": "object",
-        "description": "A balance split by age, as finance recorded it.",
         "required": [
+          "as_of",
+          "rows"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgeingRowDto"
+            }
+          }
+        }
+      },
+      "AgeingRowDto": {
+        "type": "object",
+        "required": [
+          "supplier_id",
+          "supplier_code",
+          "supplier_name",
           "not_due",
           "days_1_30",
           "days_31_60",
           "days_61_90",
-          "days_90_plus"
+          "over_90",
+          "unallocated",
+          "balance"
         ],
         "properties": {
+          "balance": {
+            "type": "string",
+            "description": "Bills owed less unallocated payments."
+          },
           "days_1_30": {
             "type": "string"
           },
@@ -12574,13 +13157,26 @@
           "days_61_90": {
             "type": "string"
           },
-          "days_90_plus": {
-            "type": "string"
-          },
           "not_due": {
             "type": "string",
-            "description": "Not yet due; negative when the customer is in credit.",
-            "example": "82400.00"
+            "example": "12000.00"
+          },
+          "over_90": {
+            "type": "string"
+          },
+          "supplier_code": {
+            "type": "string"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier_name": {
+            "type": "string"
+          },
+          "unallocated": {
+            "type": "string",
+            "description": "Payments not yet matched to a bill."
           }
         }
       },
@@ -15136,6 +15732,47 @@
             "description": "Optional parent in the same branch (e.g. a bin inside a store)."
           }
         }
+      },
+      "CreateRunRequest": {
+        "type": "object",
+        "required": [
+          "journal_id",
+          "pay_date",
+          "due_by"
+        ],
+        "properties": {
+          "bill_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The bills to pay, each for its whole balance due; every bill due by `due_by` when left\nout."
+          },
+          "due_by": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`: bills due on or before this day."
+          },
+          "journal_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An active bank or M-Pesa journal; its money account pays."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pay_date": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`: the day the payments are dated."
+          }
+        },
+        "additionalProperties": false
       },
       "CreditControlPage": {
         "type": "object",
@@ -19375,6 +20012,58 @@
           }
         }
       },
+      "OpenItemDto": {
+        "type": "object",
+        "required": [
+          "entry_id",
+          "entry_code",
+          "entry_date",
+          "kind",
+          "amount",
+          "balance_due"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "balance_due": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_code": {
+            "type": "string"
+          },
+          "entry_date": {
+            "type": "string"
+          },
+          "entry_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`bill` (owed to the supplier) or `payment` (paid, not yet matched to a bill)."
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The bill's number, or the payment's description."
+          },
+          "supplier_invoice": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "OrderLineRequest": {
         "type": "object",
         "required": [
@@ -19511,6 +20200,213 @@
               "$ref": "#/components/schemas/UnmappedFormDto"
             },
             "description": "Dosage-form wordings with no approved mapping, most rows first: what to map next."
+          }
+        }
+      },
+      "PayableBillDto": {
+        "type": "object",
+        "description": "A posted bill still owed that a run can pay.",
+        "required": [
+          "bill_id",
+          "code",
+          "supplier_id",
+          "supplier_code",
+          "supplier_name",
+          "supplier_invoice",
+          "bill_date",
+          "due_date",
+          "balance_due"
+        ],
+        "properties": {
+          "balance_due": {
+            "type": "string",
+            "example": "3161.00"
+          },
+          "bill_date": {
+            "type": "string"
+          },
+          "bill_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "example": "BILL-2026-00054"
+          },
+          "due_date": {
+            "type": "string"
+          },
+          "supplier_code": {
+            "type": "string"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier_invoice": {
+            "type": "string"
+          },
+          "supplier_name": {
+            "type": "string"
+          }
+        }
+      },
+      "PaymentReferenceDto": {
+        "type": "object",
+        "required": [
+          "supplier_id",
+          "reference"
+        ],
+        "properties": {
+          "reference": {
+            "type": "string",
+            "description": "1-100 characters, as the bank or M-Pesa gave it."
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PaymentRunDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "status",
+          "journal_id",
+          "journal_code",
+          "journal_name",
+          "pay_date",
+          "due_by",
+          "total",
+          "organization_name",
+          "proposed_by",
+          "proposed_by_name",
+          "proposed_at",
+          "version",
+          "suppliers"
+        ],
+        "properties": {
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "approved_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "approved_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cancel_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cancelled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelled_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "example": "PR-2026-00003"
+          },
+          "decision_comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The approver's comment, or why the run was sent back."
+          },
+          "due_by": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_code": {
+            "type": "string"
+          },
+          "journal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "organization_name": {
+            "type": "string"
+          },
+          "paid_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "paid_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pay_date": {
+            "type": "string"
+          },
+          "proposed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "proposed_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "proposed_by_name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatusDto"
+          },
+          "suppliers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunSupplierDto"
+            }
+          },
+          "total": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -24111,6 +25007,222 @@
           }
         }
       },
+      "RunBillDto": {
+        "type": "object",
+        "required": [
+          "bill_id",
+          "bill_code",
+          "supplier_invoice",
+          "bill_date",
+          "due_date",
+          "amount",
+          "balance_due"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "What the run pays on the bill."
+          },
+          "balance_due": {
+            "type": "string",
+            "description": "What the bill still owes now."
+          },
+          "bill_code": {
+            "type": "string"
+          },
+          "bill_date": {
+            "type": "string"
+          },
+          "bill_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "due_date": {
+            "type": "string"
+          },
+          "supplier_invoice": {
+            "type": "string"
+          }
+        }
+      },
+      "RunPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunSummaryDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "RunStatusDto": {
+        "type": "string",
+        "enum": [
+          "awaiting_approval",
+          "approved",
+          "paid",
+          "rejected",
+          "cancelled"
+        ]
+      },
+      "RunStepDto": {
+        "type": "string",
+        "description": "A step on a payment run.",
+        "enum": [
+          "approve",
+          "reject",
+          "cancel",
+          "pay"
+        ]
+      },
+      "RunStepRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Approving: optional. Sending back (`reject`) or cancelling: required, the reason."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "references": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PaymentReferenceDto"
+            },
+            "description": "Paying: the bank's or M-Pesa's reference per supplier, where there is one."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RunSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "status",
+          "journal_name",
+          "pay_date",
+          "due_by",
+          "total",
+          "supplier_count",
+          "bill_count",
+          "proposed_by_name",
+          "proposed_at"
+        ],
+        "properties": {
+          "bill_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "code": {
+            "type": "string"
+          },
+          "due_by": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_name": {
+            "type": "string"
+          },
+          "pay_date": {
+            "type": "string"
+          },
+          "proposed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "proposed_by_name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatusDto"
+          },
+          "supplier_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total": {
+            "type": "string"
+          }
+        }
+      },
+      "RunSupplierDto": {
+        "type": "object",
+        "required": [
+          "supplier_id",
+          "supplier_code",
+          "supplier_name",
+          "amount",
+          "bills"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "bills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunBillDto"
+            }
+          },
+          "entry_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The payment entry, once the run is paid."
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The transfer's reference, typed when the run was paid."
+          },
+          "supplier_code": {
+            "type": "string"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier_name": {
+            "type": "string"
+          }
+        }
+      },
       "SaleUnitDto": {
         "type": "object",
         "description": "A unit the SKU is sold in (approved, `can_sell`).",
@@ -25207,6 +26319,50 @@
         ],
         "description": "One part of what is at stake; the screen words it. Amounts are exact decimal strings."
       },
+      "StatementCheckDto": {
+        "type": "object",
+        "required": [
+          "supplier_id",
+          "supplier_code",
+          "supplier_name",
+          "our_balance",
+          "items"
+        ],
+        "properties": {
+          "difference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Statement less ours: above zero, the supplier claims more than Medina has recorded."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpenItemDto"
+            }
+          },
+          "our_balance": {
+            "type": "string"
+          },
+          "statement_balance": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplier_code": {
+            "type": "string"
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "supplier_name": {
+            "type": "string"
+          }
+        }
+      },
       "StatusChangeRequest": {
         "type": "object",
         "required": [
@@ -25934,7 +27090,9 @@
           "transfer",
           "purchase_order",
           "catalogue",
-          "quality_release"
+          "quality_release",
+          "supplier_bill",
+          "payment_run"
         ]
       },
       "TaskViewDto": {

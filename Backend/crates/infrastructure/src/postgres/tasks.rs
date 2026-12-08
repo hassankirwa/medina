@@ -702,6 +702,151 @@ async fn quality_decided(
         .collect()
 }
 
+// ---------------------------------------------------------------------------------------
+// Finance: supplier bills with accepted differences, and payment runs (plan `finance` 4.4)
+// ---------------------------------------------------------------------------------------
+
+const BILLS: &str = "
+    SELECT sb.id, sb.created_by, sb.updated_by, sb.submitted_by,
+           sb.submitted_by AS requested_by, u.display_name AS requested_by_name,
+           sb.submitted_at AS requested_at, sb.approved_at AS decided_at,
+           sb.branch_id, b.name AS branch_name, s.name AS supplier_name, sb.supplier_invoice,
+           sb.total::text AS total, sb.exception_count
+    FROM supplier_bills sb
+    JOIN suppliers s ON s.id = sb.supplier_id
+    JOIN branches b ON b.id = sb.branch_id
+    LEFT JOIN users u ON u.id = sb.submitted_by
+    WHERE sb.organization_id = $1";
+
+fn bill_row(row: &PgRow, decided: bool) -> AppResult<TaskRow> {
+    let supplier: String = row.try_get("supplier_name").map_err(db)?;
+    let invoice: String = row.try_get("supplier_invoice").map_err(db)?;
+    let mut t = base(
+        row,
+        TaskType::SupplierBill,
+        format!("{supplier}, invoice {invoice}"),
+    )?;
+    t.makers = makers(row, &["created_by", "updated_by", "submitted_by"])?;
+    t.stake.push(StakePart::Total {
+        amount: row.try_get("total").map_err(db)?,
+    });
+    t.stake.push(StakePart::Party { name: supplier });
+    t.stake.push(StakePart::Lines {
+        count: i64::from(row.try_get::<i16, _>("exception_count").map_err(db)?),
+    });
+    if decided {
+        t.decision = Some(TaskDecision::Approved);
+        t.decided_at = decided_at(row)?;
+    }
+    Ok(t)
+}
+
+async fn bills(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = match decided {
+        None => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{BILLS} AND sb.status = 'awaiting_approval'
+                 ORDER BY sb.submitted_at, sb.id LIMIT $2"
+            )))
+            .bind(org.as_uuid())
+            .bind(WAITING_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+        Some((by, since)) => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{BILLS} AND sb.approved_by = $2 AND sb.approved_at >= $3
+                 ORDER BY sb.approved_at DESC, sb.id LIMIT $4"
+            )))
+            .bind(org.as_uuid())
+            .bind(by.as_uuid())
+            .bind(since)
+            .bind(DONE_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+    }
+    .map_err(db)?;
+    rows.iter()
+        .map(|r| bill_row(r, decided.is_some()))
+        .collect()
+}
+
+const RUNS: &str = "
+    SELECT pr.id, pr.number, pr.proposed_by, pr.proposed_by AS requested_by,
+           u.display_name AS requested_by_name, pr.proposed_at AS requested_at,
+           pr.approved_at AS decided_at, NULL::uuid AS branch_id, NULL::text AS branch_name,
+           j.name AS journal_name, pr.total::text AS total, pr.pay_date, pr.year,
+           (SELECT count(*) FROM payment_run_suppliers ps WHERE ps.run_id = pr.id)
+               AS supplier_count
+    FROM payment_runs pr
+    JOIN finance_journals j ON j.id = pr.journal_id
+    JOIN users u ON u.id = pr.proposed_by
+    WHERE pr.organization_id = $1";
+
+fn run_row(row: &PgRow, decided: bool) -> AppResult<TaskRow> {
+    let journal: String = row.try_get("journal_name").map_err(db)?;
+    let pay_date: time::Date = row.try_get("pay_date").map_err(db)?;
+    let year: i16 = row.try_get("year").map_err(db)?;
+    let number: i64 = row.try_get("number").map_err(db)?;
+    // The title is the run's code: its number alone doesn't say the year.
+    let code = medina_domain::finance::entry::document_code("PR", i32::from(year), number);
+    let mut t = base(row, TaskType::PaymentRun, code)?;
+    t.number = Some(number);
+    t.makers = makers(row, &["proposed_by"])?;
+    t.stake.push(StakePart::Total {
+        amount: row.try_get("total").map_err(db)?,
+    });
+    t.stake.push(StakePart::Party {
+        name: format!("{journal}, paying {pay_date}"),
+    });
+    t.stake.push(StakePart::Lines {
+        count: row.try_get("supplier_count").map_err(db)?,
+    });
+    if decided {
+        t.decision = Some(TaskDecision::Approved);
+        t.decided_at = decided_at(row)?;
+    }
+    Ok(t)
+}
+
+async fn runs(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = match decided {
+        None => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{RUNS} AND pr.status = 'awaiting_approval'
+                 ORDER BY pr.proposed_at, pr.id LIMIT $2"
+            )))
+            .bind(org.as_uuid())
+            .bind(WAITING_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+        Some((by, since)) => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{RUNS} AND pr.approved_by = $2 AND pr.approved_at >= $3
+                 ORDER BY pr.approved_at DESC, pr.id LIMIT $4"
+            )))
+            .bind(org.as_uuid())
+            .bind(by.as_uuid())
+            .bind(since)
+            .bind(DONE_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+    }
+    .map_err(db)?;
+    rows.iter().map(|r| run_row(r, decided.is_some())).collect()
+}
+
 impl TaskStore for PgDirectory {
     async fn waiting_tasks(
         &self,
@@ -733,6 +878,12 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::QualityRelease) {
             out.extend(quality_waiting(self, organization, sites).await?);
+        }
+        if wants(TaskType::SupplierBill) {
+            out.extend(bills(self, organization, None).await?);
+        }
+        if wants(TaskType::PaymentRun) {
+            out.extend(runs(self, organization, None).await?);
         }
         Ok(out)
     }
@@ -769,6 +920,12 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::QualityRelease) {
             out.extend(quality_decided(self, organization, user, since).await?);
+        }
+        if wants(TaskType::SupplierBill) {
+            out.extend(bills(self, organization, by).await?);
+        }
+        if wants(TaskType::PaymentRun) {
+            out.extend(runs(self, organization, by).await?);
         }
         Ok(out)
     }

@@ -346,6 +346,24 @@ async fn a_dearer_bill_is_accepted_by_a_second_person_and_posts_to_purchases(poo
     let (s, bill) = d.step(&d.finance, &bill, "submit", None).await;
     assert_eq!(s, StatusCode::OK, "{bill}");
     assert_eq!(bill["status"], "awaiting_approval");
+    // It waits in the director's My Tasks, not in finance's who made it.
+    let (s, waiting) = d
+        .get(&d.director, "/api/v1/my-tasks?type=supplier_bill")
+        .await;
+    assert_eq!(s, StatusCode::OK, "{waiting}");
+    assert_eq!(waiting["total"], 1, "{waiting}");
+    let task = &waiting["items"][0];
+    assert_eq!(task["document_id"], bill["id"]);
+    assert_eq!(task["self_created"], false);
+    assert!(
+        task["title"].as_str().expect("title").contains("invoice"),
+        "{task}"
+    );
+    assert_eq!(task["stake"][0]["amount"], "3161.00", "{task}");
+    let (_, none) = d
+        .get(&d.finance, "/api/v1/my-tasks?type=supplier_bill")
+        .await;
+    assert_eq!(none["total"], 0, "finance does not approve bills");
     let (s, _) = d.step(&d.finance, &bill, "approve", None).await;
     assert_eq!(
         s,
@@ -594,4 +612,344 @@ async fn held_bills_wait_makers_never_approve_and_cancelling_frees_the_receipt(p
         StatusCode::UNPROCESSABLE_ENTITY,
         "nothing left to bill: {e}"
     );
+}
+
+const RUNS: &str = "/api/v1/finance/payment-runs";
+
+impl Desk {
+    /// A bill entered from a fresh receipt and posted straight away (nothing differs).
+    async fn posted_bill(&self, document: &str, price: &str, quantity: i64, due: &str) -> Value {
+        let receipt = self
+            .received(document, &[("box", quantity, price, quantity, 0)])
+            .await;
+        let (s, bill) = self
+            .post(
+                &self.finance,
+                BILLS,
+                json!({"supplier_id": self.supplier, "receipt_ids": [id(&receipt)],
+                       "tax_code": "S16", "supplier_invoice": format!("INV-{document}"),
+                       "bill_date": "2026-12-08", "due_date": due}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{bill}");
+        let (s, posted) = self.step(&self.finance, &bill, "post", None).await;
+        assert_eq!(s, StatusCode::OK, "{posted}");
+        posted
+    }
+
+    async fn run_step(
+        &self,
+        who: &TestUser,
+        run: &Value,
+        step: &str,
+        comment: Option<&str>,
+    ) -> (StatusCode, Value) {
+        self.post(
+            who,
+            &format!("{RUNS}/{}/{step}", id(run)),
+            json!({"expected_version": run["version"], "comment": comment}),
+        )
+        .await
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_payment_run_is_approved_by_a_second_person_and_pays_each_supplier_once(pool: PgPool) {
+    let d = Desk::new(pool).await;
+    d.approve_tax().await;
+    // 4 boxes at 250 + 16% = 1,160.00 due this month; 2 at 100 + 16% = 232.00 due next month.
+    let soon = d.posted_bill("PAY-1", "250.00", 4, "2026-12-20").await;
+    let later = d.posted_bill("PAY-2", "100.00", 2, "2027-01-31").await;
+    assert_eq!(soon["balance_due"], "1160.00", "{soon}");
+    let (s, journals) = d.get(&d.finance, "/api/v1/finance/journals").await;
+    assert_eq!(s, StatusCode::OK);
+    let bank = journals
+        .as_array()
+        .expect("journals")
+        .iter()
+        .find(|j| j["code"] == "BANK")
+        .expect("BANK journal")["id"]
+        .clone();
+    let sales = journals
+        .as_array()
+        .expect("journals")
+        .iter()
+        .find(|j| j["code"] == "SAL")
+        .expect("SAL journal")["id"]
+        .clone();
+
+    // What is due by the end of the month: the first bill only.
+    let (s, due) = d
+        .get(
+            &d.finance,
+            &format!("{RUNS}/payable-bills?due_by=2026-12-31"),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{due}");
+    let due = due.as_array().expect("bills");
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0]["balance_due"], "1160.00");
+    assert_eq!(
+        d.get(&d.auditor, &format!("{RUNS}/payable-bills")).await.0,
+        StatusCode::FORBIDDEN
+    );
+
+    // Proposing: a bank journal only; finance only.
+    let proposal = |journal: &Value| {
+        json!({"journal_id": journal, "pay_date": "2026-12-10", "due_by": "2026-12-31",
+               "note": "Weekly run"})
+    };
+    let (s, e) = d.post(&d.finance, RUNS, proposal(&sales)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{e}");
+    assert_eq!(fields(&e), ["journal_id"]);
+    assert_eq!(
+        d.post(&d.director, RUNS, proposal(&bank)).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (s, run) = d.post(&d.finance, RUNS, proposal(&bank)).await;
+    assert_eq!(s, StatusCode::CREATED, "{run}");
+    assert_eq!(code(&run), "PR-2026-00001");
+    assert_eq!(run["status"], "awaiting_approval");
+    assert_eq!(run["total"], "1160.00");
+    assert_eq!(run["suppliers"].as_array().expect("suppliers").len(), 1);
+    assert_eq!(run["suppliers"][0]["bills"][0]["bill_code"], soon["code"]);
+    // The bill is held by the run: nothing else is due.
+    let (s, e) = d.post(&d.finance, RUNS, proposal(&bank)).await;
+    assert_eq!((s, code(&e)), (StatusCode::CONFLICT, "NOTHING_DUE"), "{e}");
+    let (s, e) = d.run_step(&d.finance, &run, "pay", None).await;
+    assert_eq!((s, code(&e)), (StatusCode::CONFLICT, "RUN_NEEDS_APPROVAL"));
+    let (s, e) = d.run_step(&d.finance, &run, "approve", None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{e}");
+
+    // A second run, proposed by someone who may also approve: never their own; sent back.
+    let (s, other) = d
+        .post(
+            &d.boss,
+            RUNS,
+            json!({"journal_id": bank, "pay_date": "2026-12-10", "due_by": "2027-01-31",
+                   "bill_ids": [id(&later)]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{other}");
+    assert_eq!(code(&other), "PR-2026-00002");
+    let (s, e) = d.run_step(&d.boss, &other, "approve", None).await;
+    assert_eq!((s, code(&e)), (StatusCode::FORBIDDEN, "SELF_APPROVAL"));
+    // Both wait in the director's My Tasks; the boss sees their own run as theirs.
+    let (s, waiting) = d
+        .get(&d.director, "/api/v1/my-tasks?type=payment_run")
+        .await;
+    assert_eq!(s, StatusCode::OK, "{waiting}");
+    let titles: Vec<&str> = waiting["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|t| t["title"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(titles, ["PR-2026-00001", "PR-2026-00002"]);
+    assert_eq!(waiting["items"][0]["stake"][0]["amount"], "1160.00");
+    let (_, theirs) = d.get(&d.boss, "/api/v1/my-tasks?type=payment_run").await;
+    let own = theirs["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|t| t["title"] == "PR-2026-00002")
+        .expect("listed");
+    assert_eq!(own["self_created"], true);
+    let (s, _) = d.run_step(&d.director, &other, "reject", None).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "a reason to send back");
+    let (s, back) = d
+        .run_step(&d.director, &other, "reject", Some("Pay in January"))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{back}");
+    assert_eq!(back["status"], "rejected");
+    let (s, again) = d.get(&d.finance, &format!("{RUNS}/payable-bills")).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        again.as_array().expect("bills").len(),
+        1,
+        "the later bill is free"
+    );
+    let (s, e) = d.run_step(&d.director, &back, "approve", None).await;
+    assert_eq!((s, code(&e)), (StatusCode::CONFLICT, "INVALID_STATE"));
+
+    // The director approves the first; whoever approved does not pay it; finance pays.
+    let (s, approved) = d.run_step(&d.director, &run, "approve", Some("Fine")).await;
+    assert_eq!(s, StatusCode::OK, "{approved}");
+    assert_eq!(approved["status"], "approved");
+    let (s, e) = d.run_step(&d.director, &approved, "pay", None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{e}");
+    let (s, e) = d
+        .get(
+            &d.finance,
+            &format!("{RUNS}/{}/suppliers/{}/remittance", id(&run), d.supplier),
+        )
+        .await;
+    assert_eq!((s, code(&e)), (StatusCode::CONFLICT, "RUN_NOT_PAID"));
+    let (s, e) = d
+        .post(
+            &d.finance,
+            &format!("{RUNS}/{}/pay", id(&run)),
+            json!({"expected_version": approved["version"], "references": [
+                {"supplier_id": Uuid::now_v7(), "reference": "FT-1"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{e}");
+    assert_eq!(fields(&e), ["references[0].supplier_id"]);
+    let key = Uuid::new_v4().to_string();
+    let pay = || {
+        Call::post(format!("{RUNS}/{}/pay", id(&run)))
+            .token(&d.finance.token)
+            .idempotency(&key)
+            .json(
+                json!({"expected_version": approved["version"], "references": [
+                {"supplier_id": d.supplier, "reference": " FT2634412XYZ "}]}),
+            )
+            .send(&d.w.app)
+    };
+    let (s, paid) = pay().await;
+    assert_eq!(s, StatusCode::OK, "{paid}");
+    assert_eq!(paid["status"], "paid");
+    assert_eq!(paid["paid_by_name"], "Fiona Finance");
+    assert_eq!(paid["suppliers"][0]["reference"], "FT2634412XYZ");
+    let (s, replay) = pay().await;
+    assert_eq!(s, StatusCode::OK, "a replay answers the same: {replay}");
+    assert_eq!(replay["version"], paid["version"]);
+
+    // One payment entry: Payables debited for the supplier, the bank credited, matched to
+    // the bill, which owes nothing now.
+    let entry = paid["suppliers"][0]["entry_id"].as_str().expect("entry");
+    let (s, e) = d
+        .get(&d.auditor, &format!("/api/v1/finance/entries/{entry}"))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{e}");
+    let lines: Vec<(String, String, String)> = e["lines"]
+        .as_array()
+        .expect("lines")
+        .iter()
+        .map(|l| {
+            (
+                l["account_code"].as_str().unwrap_or_default().to_owned(),
+                l["side"].as_str().unwrap_or_default().to_owned(),
+                l["amount"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            ("2100".into(), "debit".into(), "1160.00".into()),
+            ("1020".into(), "credit".into(), "1160.00".into()),
+        ]
+    );
+    assert_eq!(e["entry_date"], "2026-12-10");
+    let (_, bill) = d.get(&d.finance, &format!("{BILLS}/{}", id(&soon))).await;
+    assert_eq!(bill["balance_due"], "0.00", "{bill}");
+    let (_, after) = d.run_step(&d.finance, &paid, "cancel", Some("late")).await;
+    assert_eq!(code(&after), "INVALID_STATE");
+
+    // The remittance advice, for anyone who reads finance.
+    let (s, headers, pdf) = Call::get(format!(
+        "{RUNS}/{}/suppliers/{}/remittance",
+        id(&run),
+        d.supplier
+    ))
+    .token(&d.auditor.token)
+    .send_raw(&d.w.app)
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(headers["content-type"], "application/pdf");
+    assert!(pdf.starts_with(b"%PDF-"), "a PDF");
+    assert!(
+        headers["content-disposition"]
+            .to_str()
+            .expect("ascii")
+            .contains("remittance-PR-2026-00001-SYN-BILL.pdf")
+    );
+    let (s, list) = d.get(&d.auditor, &format!("{RUNS}?status=paid")).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(list["items"].as_array().expect("items").len(), 1);
+    assert_eq!(list["items"][0]["bill_count"], 1);
+    assert_eq!(
+        d.get(&d.agent, RUNS).await.0,
+        StatusCode::FORBIDDEN,
+        "telesales reads no runs"
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn supplier_ageing_and_the_statement_check_show_what_is_owed(pool: PgPool) {
+    let d = Desk::new(pool).await;
+    d.approve_tax().await;
+    // 1,160.00 due 20 Dec; 232.00 due 31 Jan.
+    let soon = d.posted_bill("AGE-1", "250.00", 4, "2026-12-20").await;
+    d.posted_bill("AGE-2", "100.00", 2, "2027-01-31").await;
+    const AGEING: &str = "/api/v1/finance/payables/ageing";
+
+    // On 25 Jan the first is 36 days late, the second not yet due.
+    let (s, a) = d
+        .get(&d.auditor, &format!("{AGEING}?as_of=2027-01-25"))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{a}");
+    assert_eq!(a["as_of"], "2027-01-25");
+    let rows = a["rows"].as_array().expect("rows");
+    assert_eq!(rows.len(), 1, "{a}");
+    let r = &rows[0];
+    assert_eq!(r["supplier_id"], d.supplier.as_str());
+    assert_eq!(
+        [
+            &r["not_due"],
+            &r["days_1_30"],
+            &r["days_31_60"],
+            &r["days_61_90"],
+            &r["over_90"]
+        ],
+        ["232.00", "0.00", "1160.00", "0.00", "0.00"]
+    );
+    assert_eq!(r["balance"], "1392.00");
+    let (_, early) = d
+        .get(&d.finance, &format!("{AGEING}?as_of=2026-12-10"))
+        .await;
+    assert_eq!(early["rows"][0]["not_due"], "1392.00", "{early}");
+    let (s, e) = d.get(&d.finance, &format!("{AGEING}?as_of=soon")).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{e}");
+    assert_eq!(
+        d.get(&d.agent, AGEING).await.0,
+        StatusCode::FORBIDDEN,
+        "telesales reads no payables"
+    );
+
+    // The supplier's statement says 1,500.00: 108.00 more than Medina has.
+    let check = format!(
+        "/api/v1/finance/payables/suppliers/{}/statement-check",
+        d.supplier
+    );
+    let (s, c) = d
+        .get(&d.finance, &format!("{check}?statement_balance=1500.00"))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert_eq!(c["our_balance"], "1392.00");
+    assert_eq!(c["statement_balance"], "1500.00");
+    assert_eq!(c["difference"], "108.00");
+    let items = c["items"].as_array().expect("items");
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["kind"], "bill");
+    assert_eq!(items[0]["reference"], soon["code"]);
+    assert_eq!(items[0]["supplier_invoice"], "INV-AGE-1");
+    let (_, plain) = d.get(&d.finance, &check).await;
+    assert_eq!(plain["difference"], Value::Null, "{plain}");
+    let (s, e) = d
+        .get(&d.finance, &format!("{check}?statement_balance=12.345"))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{e}");
+    assert_eq!(fields(&e), ["statement_balance"]);
+    let (s, _) = d
+        .get(
+            &d.finance,
+            &format!(
+                "/api/v1/finance/payables/suppliers/{}/statement-check",
+                Uuid::now_v7()
+            ),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
 }

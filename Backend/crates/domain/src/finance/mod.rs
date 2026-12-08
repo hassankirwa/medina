@@ -4,4 +4,5 @@
 pub mod bill;
 pub mod entry;
 pub mod money;
+pub mod payment_run;
 pub mod settings;

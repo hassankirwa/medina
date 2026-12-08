@@ -992,3 +992,41 @@ A posted or cancelled bill never changes, and the supplier, site and maker never
 | released | boolean | Set when the bill is cancelled, so the receipt line can be billed again |
 
 Lines change only while their bill is a draft; cancelling only releases them (`supplier_bill_lines_fixed`). Posting a bill debits Purchases (5000) with the goods at the receipt price, debits or credits Purchase price variance (5100) with the difference to what is paid, debits each tax code's VAT input account, and credits Payables (2100) with the total, for the supplier, due on the due date.
+
+## Supplier payment runs (plan `finance` phase 4.3, designs P3, P3p, ADR 0015, 2026-12-08)
+
+Migration `20261220000006_payment_runs.sql`. Written by `postgres/payment_runs.rs`; audit events `finance.payment_run_proposed` (the bills and amounts), `.payment_run_approved` (the comment as the reason), `.payment_run_rejected` (the reason), `.payment_run_cancelled` (the reason) and `.payment_run_paid` (the entries), object `payment_run`; each payment also writes `finance.entry_posted` and one `finance.lines_matched` per bill. Idempotency scopes `finance.payment_run.create` and `finance.payment_run.{approve,reject,cancel,pay}`. Nothing is deleted.
+
+### payment_runs
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| year, number | | `PR-<year>-<number>`, given on proposal, gapless per organization and year of the pay date (BD-54); a run sent back or cancelled keeps its number |
+| journal_id | uuid | The bank or M-Pesa journal paying; its default account is credited |
+| pay_date | date | The payments' date |
+| due_by | date | Bills due on or before it were proposed |
+| note | text | Optional, 1-1000 |
+| status | payment_run_status | `awaiting_approval`, `approved`, `paid`, `rejected` (sent back), `cancelled` |
+| total | numeric | What the run pays, whole cents, above 0 |
+| proposed_by/at | | The proposer |
+| approved_by/at | | Set exactly when approved or paid (`payment_runs_approved`); never the proposer, never whoever pays (`payment_runs_four_eyes`) |
+| decision_comment | text | The approver's comment, or why it was sent back (required then) |
+| paid_by/at | | Set exactly when paid |
+| cancelled_by/at, cancel_reason | | Set together on cancelling |
+| version | integer | Optimistic concurrency |
+
+A paid, sent back or cancelled run never changes, and the number, journal, pay date, total and proposer never change (`payment_runs_fixed`); delete is refused.
+
+### payment_run_suppliers
+One row per supplier a run pays, and the source (`supplier_payment`) of that supplier's payment entry: `amount` (above 0, whole cents), `entry_id` and `reference` (the bank's or M-Pesa's reference, 1-100, optional), both set once when the run is paid. Nothing else changes.
+
+### payment_run_bills
+| Column | Type | Meaning |
+| --- | --- | --- |
+| run_id, bill_id | | Key |
+| supplier_id | uuid | The bill's supplier (one of the run's supplier rows) |
+| line_id | uuid | The bill's payables line: the open item the payment settles |
+| amount | numeric | The bill's balance due when proposed; paying refuses if it changed (`RUN_BALANCE_CHANGED`) |
+| released | boolean | Set when the run is paid, sent back or cancelled; a bill is on one open run at most (`payment_run_bills_once`) |
+
+Paying posts, per supplier, on the pay date in the run's journal: Payables (2100) debited for the supplier (line 1) and the journal's money account credited, approved by the run's approver; line 1 is matched to each bill's payables line for the run's amount.

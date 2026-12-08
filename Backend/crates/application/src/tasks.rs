@@ -92,6 +92,7 @@ fn permission(t: TaskType) -> Permission {
         TaskType::PurchaseOrder => Permission::PurchaseOrderApprove,
         TaskType::Catalogue => Permission::CatalogueApprove,
         TaskType::QualityRelease => Permission::QualityRelease,
+        TaskType::SupplierBill | TaskType::PaymentRun => Permission::FinanceApprove,
     }
 }
 

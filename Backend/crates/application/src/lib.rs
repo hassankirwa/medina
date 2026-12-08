@@ -18,6 +18,8 @@ pub mod inventory;
 pub mod jobs;
 pub mod names;
 pub mod organization;
+pub mod payables;
+pub mod payment_runs;
 pub mod ports;
 pub mod price_agreements;
 pub mod price_import;

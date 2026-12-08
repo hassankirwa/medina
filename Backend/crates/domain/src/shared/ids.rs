@@ -255,3 +255,7 @@ typed_id!(
     /// A supplier bill: the supplier's invoice matched to its receipts (BILL-2026-00054).
     SupplierBillId
 );
+typed_id!(
+    /// A supplier payment run: bills paid together from one bank journal (PR-2026-00003).
+    PaymentRunId
+);

@@ -31,8 +31,9 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 fn api_v1() -> Router<AppState> {
     use routes::{
         audit, branches, catalogue, credit, customer_imports, customers, finance, finance_settings,
-        goods_receipts, imports, me, price_agreements, prices, pricing, products, purchase_orders,
-        search, stock, supplier_bills, suppliers, tasks, transfers, users,
+        goods_receipts, imports, me, payables, payment_runs, price_agreements, prices, pricing,
+        products, purchase_orders, search, stock, supplier_bills, suppliers, tasks, transfers,
+        users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -179,6 +180,28 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/finance/bills/{bill_id}/{step}",
             post(supplier_bills::step_bill),
+        )
+        .route("/finance/payables/ageing", get(payables::ageing))
+        .route(
+            "/finance/payables/suppliers/{supplier_id}/statement-check",
+            get(payables::statement_check),
+        )
+        .route(
+            "/finance/payment-runs",
+            get(payment_runs::list_runs).post(payment_runs::create_run),
+        )
+        .route(
+            "/finance/payment-runs/payable-bills",
+            get(payment_runs::payable_bills),
+        )
+        .route("/finance/payment-runs/{run_id}", get(payment_runs::get_run))
+        .route(
+            "/finance/payment-runs/{run_id}/suppliers/{supplier_id}/remittance",
+            get(payment_runs::remittance),
+        )
+        .route(
+            "/finance/payment-runs/{run_id}/{step}",
+            post(payment_runs::step_run),
         )
         .route("/skus/{sku_id}/movements", get(products::movements))
         .route(

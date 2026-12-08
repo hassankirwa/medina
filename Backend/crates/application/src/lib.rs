@@ -29,6 +29,7 @@ pub mod reservations;
 pub mod sales_orders;
 pub mod settings;
 pub mod tasks;
+pub mod telesales;
 pub mod transfers;
 
 pub use error::{AppError, AppResult};

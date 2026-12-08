@@ -23,4 +23,5 @@ pub mod search;
 pub mod settings;
 pub mod store;
 pub mod tasks;
+pub mod telesales;
 pub mod transfers;

@@ -25,6 +25,7 @@ mod search;
 mod settings;
 mod support;
 mod tasks;
+mod telesales;
 mod transfers;
 
 use sqlx::migrate::Migrator;

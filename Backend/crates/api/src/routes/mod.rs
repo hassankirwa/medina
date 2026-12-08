@@ -19,5 +19,6 @@ pub mod search;
 pub mod stock;
 pub mod suppliers;
 pub mod tasks;
+pub mod telesales;
 pub mod transfers;
 pub mod users;

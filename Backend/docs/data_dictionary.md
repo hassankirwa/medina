@@ -989,3 +989,43 @@ One request for a second person's decision.
 
 ### customer_open_orders(organization, customer) (function)
 The sum of (quantity − cancelled) × unit price over the customer's orders awaiting approval or confirmed. It feeds `open_orders` in the credit summary, the credit-control over-limit filter, and the credit check at confirmation.
+
+## Telesales calls and callbacks (sales slice 2, step 4; plan `sales-orders` phase 4, 2026-12-08)
+
+Migration `20261212000003_telesales_calls.sql`. Written only by `postgres/telesales.rs`. Nothing is deleted. Calls are entered by hand (PRD FR-06: no telephony). Audit events: `sales.call.started`, `sales.call.ended` (object type `sales_call`); `sales.callback.created`, `.rescheduled`, `.started`, `.completed`, `.cancelled` (object type `sales_callback`). Idempotency scopes: `sales.calls.start`, `sales.calls.end`, `sales.callbacks.create`, `.change`, `.start`, `.complete`, `.cancel`.
+
+### sales_call_numbers
+The last CALL number per organization (CALL-00001 onwards). A refused start (`CALL_IN_PROGRESS`) takes no number.
+
+### sales_calls
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, number | uuid, uuid, integer | Shown as CALL-00001 |
+| site_id | uuid | Where the call is worked; `sales.callback.manage` is checked there |
+| customer_id | uuid | A caller who is not yet a customer is created as one first (no prospects) |
+| direction | `sales_call_direction` (inbound, outbound) | |
+| phone | text | The number rung or ringing, as typed (1–40) |
+| agent_id | uuid | Who started the record; only they end it. One call in progress per agent (`sales_calls_one_open`) |
+| started_at, ended_at | timestamptz | `started_at` may be set up to 7 days back for a call already made |
+| duration_seconds | integer | 0–14,400; from start to the end when not given |
+| status | `sales_call_status` (in_progress, ended) | Ended needs `ended_at`, `outcome` and `duration_seconds` |
+| outcome | `sales_call_outcome` | order_taken (needs `order_id`), callback_scheduled, information, no_answer, not_interested, complaint, other |
+| notes | text | Up to 2,000 characters |
+| order_id | uuid | The order taken in the call: an order of the same customer |
+| callback_id | uuid | The callback the call works on |
+| version | integer | `expected_version` on end |
+
+### sales_callbacks
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, site_id, customer_id | | |
+| assignee_id | uuid | Must hold `sales.callback.manage` at the site (checked when set) |
+| due_at | timestamptz | Not in the past (5 minutes' grace) and at most a year ahead |
+| reason | text | 1–500 |
+| status | `sales_callback_status` | open → in_progress → completed, or cancelled from either open state |
+| outcome | text | What came of it (completed) or why it was cancelled; required once closed |
+| source_call_id, completed_call_id, next_callback_id | uuid | The call it was promised in, the call that completed it, the callback scheduled when completing it (same transaction) |
+| created_by/at, updated_by/at, closed_by/at | | Closed by/at set exactly when completed or cancelled |
+| version | integer | `expected_version` on every change |
+
+The call desk (`GET /telesales/desk`) groups the caller's open callbacks: overdue (more than 15 minutes late), due now (within 15 minutes either side), later today (before midnight at the site, in its time zone) and upcoming (next 20).

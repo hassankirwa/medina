@@ -8,7 +8,7 @@ use crate::errors::ErrorBody;
 use crate::routes::{
     audit, branches, catalogue, credit, customer_hub, customer_imports, customers, goods_receipts,
     health, imports, me, price_agreements, prices, pricing, products, purchase_orders,
-    sales_orders, search, stock, suppliers, tasks, transfers, users,
+    sales_orders, search, stock, suppliers, tasks, telesales, transfers, users,
 };
 
 struct BearerAuth;
@@ -70,6 +70,10 @@ impl Modify for BearerAuth {
         sales_orders::list, sales_orders::create, sales_orders::get, sales_orders::replace,
         sales_orders::confirm, sales_orders::decide, sales_orders::cancel,
         sales_orders::extend_hold, sales_orders::allocate, sales_orders::backorders,
+        telesales::list_calls, telesales::start_call, telesales::get_call, telesales::end_call,
+        telesales::list_callbacks, telesales::create_callback, telesales::get_callback,
+        telesales::change_callback, telesales::start_callback, telesales::complete_callback,
+        telesales::cancel_callback, telesales::desk,
         customers::list, customers::create, customers::get, customers::update,
         customers::set_status, customers::history, customers::duplicates, customers::routes,
         customers::add_contact, customers::update_contact, customers::remove_contact,
@@ -94,6 +98,7 @@ impl Modify for BearerAuth {
         crate::dto::customers::DuplicateCandidateDto, crate::dto::tasks::TaskViewDto,
         crate::dto::tasks::TaskTypeDto, crate::dto::customers::LicenceFilterDto,
         crate::dto::customer_hub::DocumentKindDto,
+        crate::dto::telesales::CallbackStateDto,
     )),
     modifiers(&BearerAuth),
     tags(
@@ -110,6 +115,7 @@ impl Modify for BearerAuth {
         (name = "transfers", description = "Stock transfers from the main warehouse to a branch (ADR 0014): requested by the branch, approved by a second person at the main warehouse, dispatched from picked batches into transit at a transfer price (organization average cost plus the transfer markup), received with short and damaged quantities, short quantities settled as found or lost; each branch keeps its own moving-average cost"),
         (name = "customers", description = "Customers (sales module, slice 1): pharmacies, clinics, hospitals and the walk-in account, with contacts by purpose and delivery addresses on a branch's routes. Every member who reads customers at any branch reads them all; editing needs customers.manage at the home branch. A possible duplicate (same name, phone or KRA PIN) is refused until confirmed. Status on hold or blocked, with a reason"),
         (name = "credit", description = "Customer credit (sales module, phase 2; BD-48, BD-51): credit limits changed only by a request (customers.credit.manage) approved by a director, never the requester (customers.credit.approve); balances recorded by finance by hand or from a file, split by age, append-only, the latest in force; credit control. Every customer reader sees limit, used, available and overdue; age bands, balance history, requests and uploads need customers.credit.manage or customers.credit.approve"),
+        (name = "telesales", description = "Telesales (sales module, slice 2): call records and callbacks entered by hand (no telephony). An agent starts a call record (CALL-00001), may take an order in it and ends it with an outcome; one call at a time per agent. Callbacks go open → in progress → completed (optionally scheduling the next) or cancelled. The call desk lists the agent's callbacks overdue, due now, later today and upcoming, their call in progress and recent calls. Everything needs sales.callback.manage at the site"),
         (name = "sales-orders", description = "Sales orders (sales module, slice 2): one workflow for every channel (phone, WhatsApp, email, walk-in; recorded by hand). Drafts are replaced whole at their version and show what confirming would do (prices at the customer's level or agreement, no fallback; stock; credit; licence). Confirming freezes prices, reserves stock earliest expiry first and confirms, or sends the order for approval with a 4-hour hold: a price set by hand or under the site's minimum (pricing.override), over the credit limit (head of the selling branch or the director), an expired licence (head of branch); never decided by a maker. What is left is cancelled with a reason, releasing its stock; backorders are allocated by staff"),
         (name = "tasks", description = "My Tasks (sales module, phase 4): every document waiting for the caller's decision across modules, scoped as each module's approve step checks it, the caller's own marked self_created; and what they decided in the last 90 days"),
         (name = "pricing", description = "Pricing (phase 2): the governed pricing setting, proposed by finance and approved by a second person (ADR 0007, BD-04, BD-42), each SKU's moving weighted-average landed cost with its history (BD-07), and selling prices per SKU, level and sale unit, effective-dated, changed only by a price change request approved by a second person (BD-42)"),

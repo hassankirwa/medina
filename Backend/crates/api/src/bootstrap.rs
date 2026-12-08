@@ -32,7 +32,7 @@ fn api_v1() -> Router<AppState> {
     use routes::{
         audit, branches, catalogue, credit, customer_hub, customer_imports, customers,
         goods_receipts, imports, me, price_agreements, prices, pricing, products, purchase_orders,
-        sales_orders, search, stock, suppliers, tasks, transfers, users,
+        sales_orders, search, stock, suppliers, tasks, telesales, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -307,6 +307,33 @@ fn api_v1() -> Router<AppState> {
             "/sales-orders/{order_id}/lines/{line_no}/allocate",
             post(sales_orders::allocate),
         )
+        .route(
+            "/calls",
+            get(telesales::list_calls).post(telesales::start_call),
+        )
+        .route("/calls/{call_id}", get(telesales::get_call))
+        .route("/calls/{call_id}/end", post(telesales::end_call))
+        .route(
+            "/callbacks",
+            get(telesales::list_callbacks).post(telesales::create_callback),
+        )
+        .route(
+            "/callbacks/{callback_id}",
+            get(telesales::get_callback).put(telesales::change_callback),
+        )
+        .route(
+            "/callbacks/{callback_id}/start",
+            post(telesales::start_callback),
+        )
+        .route(
+            "/callbacks/{callback_id}/complete",
+            post(telesales::complete_callback),
+        )
+        .route(
+            "/callbacks/{callback_id}/cancel",
+            post(telesales::cancel_callback),
+        )
+        .route("/telesales/desk", get(telesales::desk))
         .route("/transfers", get(transfers::list).post(transfers::create))
         .route(
             "/transfers/{transfer_id}",

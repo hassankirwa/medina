@@ -174,6 +174,16 @@ Every status change needs a reason, kept on the customer while it is on hold or 
 
 Nobody who created, edited or confirmed the order decides its exceptions; the database checks this as well. Migration `20261212000002` removes `sales.order.approve_exception` from the sales supervisor (BD-06: supervisors approve prices only). No new permission. Rule 7 (telesales sell main-warehouse stock) holds through branch grants: an order can only be written at a site where the user holds `sales.order.create`.
 
+## Telesales calls and callbacks (plan `sales-orders` phase 4, 2026-12-08)
+
+| What | Who |
+| --- | --- |
+| Start a call, list calls and callbacks, the call desk, schedule, reschedule, start, complete or cancel a callback | `sales.callback.manage` at the call's or callback's site (telesales agent, sales supervisor, head of branch) and `customers.read` for the customer |
+| End a call | Only the agent who started it |
+| Be assigned a callback | Holders of `sales.callback.manage` at its site |
+
+No new permission. Calls and callbacks at a site where the caller does not hold `sales.callback.manage` answer 404. Orders taken in a call are ordinary sales orders with their own checks (rule 7: telesales sell from the sites their branch grants allow).
+
 ## Safeguards
 
 - **No self-service escalation.** Users cannot change their own roles, branch scope or membership status.

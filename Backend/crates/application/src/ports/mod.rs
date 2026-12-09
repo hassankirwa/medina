@@ -4,6 +4,7 @@ pub mod catalogue;
 pub mod costing;
 pub mod credit;
 pub mod customer_import;
+pub mod customer_payments;
 pub mod customers;
 pub mod decimal_text;
 pub mod finance;

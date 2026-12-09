@@ -6,10 +6,10 @@ use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
 use crate::routes::{
-    audit, branches, catalogue, credit, customer_imports, customers, finance, finance_settings,
-    goods_receipts, health, imports, me, opening_invoices, payables, payment_runs,
-    price_agreements, prices, pricing, products, purchase_orders, search, stock, supplier_bills,
-    suppliers, tasks, transfers, users,
+    audit, branches, catalogue, credit, customer_imports, customer_payments, customers, finance,
+    finance_settings, goods_receipts, health, imports, me, opening_invoices, payables,
+    payment_runs, price_agreements, prices, pricing, products, purchase_orders, search, stock,
+    supplier_bills, suppliers, tasks, transfers, users,
 };
 
 struct BearerAuth;
@@ -92,6 +92,10 @@ impl Modify for BearerAuth {
         payment_runs::payable_bills, payment_runs::list_runs, payment_runs::create_run,
         payment_runs::get_run, payment_runs::step_run, payment_runs::remittance,
         payables::ageing, payables::statement_check,
+        customer_payments::list_payments, customer_payments::record_payment,
+        customer_payments::by_reference, customer_payments::get_payment,
+        customer_payments::reallocate, customer_payments::reverse,
+        customer_payments::open_invoices,
         opening_invoices::check_import, opening_invoices::list_imports,
         opening_invoices::get_import, opening_invoices::step_import, opening_invoices::template,
     ),

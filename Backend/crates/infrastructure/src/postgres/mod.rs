@@ -5,6 +5,7 @@ mod catalogue;
 mod costing;
 mod credit;
 mod customer_import;
+mod customer_payments;
 mod customers;
 mod finance;
 mod identity;

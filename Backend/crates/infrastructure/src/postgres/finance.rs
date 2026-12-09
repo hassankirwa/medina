@@ -586,6 +586,134 @@ pub(crate) async fn match_in(
     Ok(id)
 }
 
+/// Posts the mirror of an entry on `date` and settles each of its open lines with the mirror,
+/// in the caller's transaction. The entry must have no live matches.
+pub(crate) async fn reverse_in(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    entry: FinanceEntryId,
+    date: Date,
+    reason: &str,
+) -> AppResult<FinanceEntryId> {
+    let org = meta.organization_id;
+    // Lock the original so two reversals of it queue rather than race.
+    let original = sqlx::query(
+        "SELECT id FROM finance_entries WHERE organization_id = $1 AND id = $2 FOR SHARE",
+    )
+    .bind(org.as_uuid())
+    .bind(entry.as_uuid())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    if original.is_none() {
+        return Err(AppError::NotFound("journal entry"));
+    }
+    let original = load_entry(&mut *conn, org, entry)
+        .await?
+        .ok_or(AppError::NotFound("journal entry"))?;
+    if original.reverses.is_some() {
+        return Err(AppError::Precondition {
+            code: "ENTRY_RULES",
+            message: "a reversal is not reversed".into(),
+        });
+    }
+    if original.reversed_by.is_some() {
+        return Err(AppError::Duplicate {
+            code: "ALREADY_REVERSED",
+            message: "this entry is already reversed".into(),
+        });
+    }
+    let lines: Vec<LineDraft> = original
+        .lines
+        .iter()
+        .map(|l| LineDraft {
+            account: l.account_id,
+            partner: l.partner,
+            description: l.description.clone(),
+            tax_code: l.tax_code.clone(),
+            due_date: l.due_date,
+            side: l.side,
+            amount: l.amount,
+        })
+        .collect();
+    let draft = EntryDraft {
+        branch: original.branch_id,
+        journal: original.journal_id,
+        date,
+        source: Source {
+            kind: "entry_reversal".into(),
+            id: entry.as_uuid(),
+        },
+        description: Some(format!("Reversal of {}", original.code)),
+        approved_by: None,
+        lines: mirror(&lines),
+    };
+    let id = post_in(&mut *conn, meta, &draft, Some((entry, reason))).await?;
+    // Settle each open line of the original with its mirror on the reversal.
+    let reversal = load_entry(&mut *conn, org, id)
+        .await?
+        .ok_or(AppError::NotFound("journal entry"))?;
+    for (before, after) in original.lines.iter().zip(&reversal.lines) {
+        if let (Some(due), Some(_)) = (before.balance_due, after.balance_due) {
+            if due.is_zero() {
+                continue;
+            }
+            let (debit_line, credit_line) = match before.side {
+                Side::Debit => (before.id, after.id),
+                Side::Credit => (after.id, before.id),
+            };
+            match_in(
+                &mut *conn,
+                meta,
+                &NewMatch {
+                    debit_line,
+                    credit_line,
+                    amount: due,
+                },
+            )
+            .await?;
+        }
+    }
+    Ok(id)
+}
+
+/// Undoes a live match, in the caller's transaction.
+pub(crate) async fn unmatch_in(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    id: FinanceMatchId,
+    reason: &str,
+) -> AppResult<()> {
+    let org = meta.organization_id;
+    let done = sqlx::query(
+        "UPDATE finance_matches SET undone_by = $3, undone_at = now(), undo_reason = $4
+         WHERE organization_id = $1 AND id = $2",
+    )
+    .bind(org.as_uuid())
+    .bind(id.as_uuid())
+    .bind(user(meta)?.as_uuid())
+    .bind(reason)
+    .execute(&mut *conn)
+    .await
+    .map_err(|e| refused(e, "match"))?;
+    if done.rows_affected() == 0 {
+        return Err(AppError::NotFound("match"));
+    }
+    audit_meta(
+        &mut *conn,
+        meta,
+        AuditEntry {
+            action: "finance.lines_unmatched",
+            object_type: "finance_match",
+            object_id: Some(id.as_uuid()),
+            reason: Some(reason),
+            changes: json!({}),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
 impl FinanceStore for PgDirectory {
     async fn post_entry(&self, meta: &CommandMeta, entry: &EntryDraft) -> AppResult<PostedEntry> {
         const SCOPE: &str = "finance.entry.post";
@@ -619,82 +747,7 @@ impl FinanceStore for PgDirectory {
         let id = match claim::<FinanceEntryId>(&mut tx, meta, SCOPE).await? {
             Claim::Replay(id) => id,
             Claim::Fresh => {
-                // Lock the original so two reversals of it queue rather than race.
-                let original = sqlx::query("SELECT id FROM finance_entries WHERE organization_id = $1 AND id = $2 FOR SHARE")
-                    .bind(org.as_uuid())
-                    .bind(entry.as_uuid())
-                    .fetch_optional(&mut *tx)
-                    .await
-                    .map_err(db)?;
-                if original.is_none() {
-                    return Err(AppError::NotFound("journal entry"));
-                }
-                let original = load_entry(&mut tx, org, entry)
-                    .await?
-                    .ok_or(AppError::NotFound("journal entry"))?;
-                if original.reverses.is_some() {
-                    return Err(AppError::Precondition {
-                        code: "ENTRY_RULES",
-                        message: "a reversal is not reversed".into(),
-                    });
-                }
-                if original.reversed_by.is_some() {
-                    return Err(AppError::Duplicate {
-                        code: "ALREADY_REVERSED",
-                        message: "this entry is already reversed".into(),
-                    });
-                }
-                let lines: Vec<LineDraft> = original
-                    .lines
-                    .iter()
-                    .map(|l| LineDraft {
-                        account: l.account_id,
-                        partner: l.partner,
-                        description: l.description.clone(),
-                        tax_code: l.tax_code.clone(),
-                        due_date: l.due_date,
-                        side: l.side,
-                        amount: l.amount,
-                    })
-                    .collect();
-                let draft = EntryDraft {
-                    branch: original.branch_id,
-                    journal: original.journal_id,
-                    date,
-                    source: Source {
-                        kind: "entry_reversal".into(),
-                        id: entry.as_uuid(),
-                    },
-                    description: Some(format!("Reversal of {}", original.code)),
-                    approved_by: None,
-                    lines: mirror(&lines),
-                };
-                let id = post_in(&mut tx, meta, &draft, Some((entry, reason))).await?;
-                // Settle each open line of the original with its mirror on the reversal.
-                let reversal = load_entry(&mut tx, org, id)
-                    .await?
-                    .ok_or(AppError::NotFound("journal entry"))?;
-                for (before, after) in original.lines.iter().zip(&reversal.lines) {
-                    if let (Some(due), Some(_)) = (before.balance_due, after.balance_due) {
-                        if due.is_zero() {
-                            continue;
-                        }
-                        let (debit_line, credit_line) = match before.side {
-                            Side::Debit => (before.id, after.id),
-                            Side::Credit => (after.id, before.id),
-                        };
-                        match_in(
-                            &mut tx,
-                            meta,
-                            &NewMatch {
-                                debit_line,
-                                credit_line,
-                                amount: due,
-                            },
-                        )
-                        .await?;
-                    }
-                }
+                let id = reverse_in(&mut tx, meta, entry, date, reason).await?;
                 complete(&mut tx, meta, SCOPE, &id).await?;
                 id
             }
@@ -733,32 +786,7 @@ impl FinanceStore for PgDirectory {
         let org = meta.organization_id;
         let mut tx = self.pool.begin().await.map_err(db)?;
         if let Claim::Fresh = claim::<FinanceMatchId>(&mut tx, meta, SCOPE).await? {
-            let done = sqlx::query(
-                "UPDATE finance_matches SET undone_by = $3, undone_at = now(), undo_reason = $4
-                 WHERE organization_id = $1 AND id = $2",
-            )
-            .bind(org.as_uuid())
-            .bind(id.as_uuid())
-            .bind(user(meta)?.as_uuid())
-            .bind(reason)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| refused(e, "match"))?;
-            if done.rows_affected() == 0 {
-                return Err(AppError::NotFound("match"));
-            }
-            audit_meta(
-                &mut tx,
-                meta,
-                AuditEntry {
-                    action: "finance.lines_unmatched",
-                    object_type: "finance_match",
-                    object_id: Some(id.as_uuid()),
-                    reason: Some(reason),
-                    changes: json!({}),
-                },
-            )
-            .await?;
+            unmatch_in(&mut tx, meta, id, reason).await?;
             complete(&mut tx, meta, SCOPE, &id).await?;
         }
         let saved = load_match(&mut tx, org, id).await?;

@@ -267,3 +267,7 @@ typed_id!(
     /// One invoice brought in from the old system: the source of its entry.
     OpeningInvoiceId
 );
+typed_id!(
+    /// A payment from a customer (RCP-2026-00891): money, a withholding certificate, or both.
+    CustomerPaymentId
+);

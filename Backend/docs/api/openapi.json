@@ -4163,6 +4163,60 @@
         ]
       }
     },
+    "/api/v1/finance/customers/{customer_id}/open-invoices": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "What a customer owes, oldest first (due date, then date), and has paid on account: what a\npayment is allocated to. Requires `finance.read` or `finance.counter`.",
+        "operationId": "customer_open_invoices",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerOpenDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/entries": {
       "get": {
         "tags": [
@@ -5339,6 +5393,491 @@
           },
           "422": {
             "description": "VALIDATION_FAILED: `comment`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/payments": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Payments, newest recorded first, without matches. Finance reads all (`finance.read`);\ncounter staff those of their branches (`finance.counter`).",
+        "operationId": "list_customer_payments",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Receipt code, reference, or customer name or code.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CustomerPaymentMethodDto"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CustomerPaymentStatusDto"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "`YYYY-MM-DD`, payment date on or after.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "`YYYY-MM-DD`, payment date on or before.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPaymentPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `from` or `to`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Records a payment from a customer and allocates it: to the invoices given, else oldest\nfirst; the rest stays on account. Posts one entry: the journal's money account debited, VAT\nwithheld debited for a withholding certificate, Receivables credited for the customer.\nNumbered RCP-<year>-<n>. A reference recorded before is refused unless `confirm_duplicate`.\nRequires `finance.manage`, or with `at_counter` `finance.counter` at the branch (today, no\ncertificate, oldest first); and an `Idempotency-Key`.",
+        "operationId": "record_customer_payment",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerPaymentCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPaymentDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DUPLICATE_REFERENCE, PAYMENT_ACCOUNTS, MATCH_TOO_LARGE (an invoice was paid meanwhile), PERIOD_CLOSED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `customer_id`, `branch_id`, `journal_id`, `method`, `date`, `amount`, `reference`, `cheque_bank`, `withholding_*`, `allocations…`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/payments/by-reference": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Payments recorded with a reference, newest first: the duplicate warning. Counter staff see\nthose of their branches.",
+        "operationId": "customer_payments_by_reference",
+        "parameters": [
+          {
+            "name": "reference",
+            "in": "query",
+            "description": "An M-Pesa code, bank reference or cheque number (case and spaces ignored).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CustomerPaymentDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/payments/{payment_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One payment with the invoices it is matched to.",
+        "operationId": "get_customer_payment",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPaymentDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/payments/{payment_id}/reallocate": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Re-allocates a payment: its matches are undone and it is matched again, to the invoices\ngiven or oldest first. Requires `finance.manage` and an `Idempotency-Key`.",
+        "operationId": "reallocate_customer_payment",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentReallocateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPaymentDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (reversed), MATCH_TOO_LARGE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `allocations…` or `reason`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/payments/{payment_id}/reverse": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Reverses a payment with a reason (for example a bounced cheque): its matches are undone, so\nthe invoices owe again, and the mirror entry is posted on `date`. Requires `finance.manage`\nand an `Idempotency-Key`.",
+        "operationId": "reverse_customer_payment",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentReverseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPaymentDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (reversed), PERIOD_CLOSED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `reason` or `date`",
             "content": {
               "application/json": {
                 "schema": {
@@ -17193,6 +17732,73 @@
           }
         }
       },
+      "CustomerOpenDto": {
+        "type": "object",
+        "description": "What a customer owes, oldest first, and has paid on account.",
+        "required": [
+          "invoices",
+          "owed",
+          "on_account"
+        ],
+        "properties": {
+          "invoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerOpenInvoiceDto"
+            }
+          },
+          "on_account": {
+            "type": "string",
+            "description": "Payments not yet matched to an invoice."
+          },
+          "owed": {
+            "type": "string",
+            "description": "What the open invoices still owe."
+          }
+        }
+      },
+      "CustomerOpenInvoiceDto": {
+        "type": "object",
+        "description": "An invoice of the customer still owed.",
+        "required": [
+          "line_id",
+          "entry_id",
+          "document",
+          "date",
+          "amount",
+          "balance_due"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "balance_due": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "document": {
+            "type": "string",
+            "description": "The invoice's number: an opening invoice's old number, else the entry's code."
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its Receivables line: what an allocation names."
+          }
+        }
+      },
       "CustomerPage": {
         "type": "object",
         "required": [
@@ -17214,6 +17820,380 @@
             "format": "uuid"
           }
         }
+      },
+      "CustomerPaymentCreate": {
+        "type": "object",
+        "properties": {
+          "allocations": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PaymentAllocationRequest"
+            },
+            "description": "Blank: oldest first. Never at the counter."
+          },
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "at_counter": {
+            "type": "boolean",
+            "description": "Recorded at a branch counter (`finance.counter`)."
+          },
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Blank: the customer's home branch. Required at the counter."
+          },
+          "cheque_bank": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cheque_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confirm_duplicate": {
+            "type": "boolean",
+            "description": "The caller saw the earlier payment with this reference: this is a different one."
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`; blank: today. Never at the counter."
+          },
+          "journal_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Blank: the method's journal (cash: the branch's till)."
+          },
+          "method": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`mpesa`, `bank_transfer`, `cash` or `cheque`."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paid_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The M-Pesa code, the bank's reference or the cheque number; cash has none."
+          },
+          "withholding_amount": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "withholding_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "withholding_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerPaymentDto": {
+        "type": "object",
+        "description": "A payment from a customer.",
+        "required": [
+          "id",
+          "code",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "branch_id",
+          "branch_name",
+          "journal_id",
+          "journal_name",
+          "method",
+          "date",
+          "amount",
+          "at_counter",
+          "allocated",
+          "on_account",
+          "status",
+          "entry_id",
+          "entry_code",
+          "recorded_by_id",
+          "recorded_by_name",
+          "recorded_at",
+          "matches",
+          "version"
+        ],
+        "properties": {
+          "allocated": {
+            "type": "string",
+            "description": "Matched to invoices."
+          },
+          "amount": {
+            "type": "string",
+            "description": "The money received."
+          },
+          "at_counter": {
+            "type": "boolean"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "cheque_bank": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cheque_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "description": "RCP-2026-00891."
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "entry_code": {
+            "type": "string"
+          },
+          "entry_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_name": {
+            "type": "string"
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerPaymentMatchDto"
+            },
+            "description": "The invoices it is matched to; empty in lists."
+          },
+          "method": {
+            "$ref": "#/components/schemas/CustomerPaymentMethodDto"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "on_account": {
+            "type": "string",
+            "description": "Not matched: used against the next invoice."
+          },
+          "paid_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recorded_by_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "recorded_by_name": {
+            "type": "string"
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The M-Pesa code, the bank's reference or the cheque number."
+          },
+          "reversal_entry_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reversal_entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reverse_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reversed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reversed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerPaymentStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "withholding": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WithholdingCertificateDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "CustomerPaymentMatchDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "invoice_line_id",
+          "document",
+          "invoice_date",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "document": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invoice_date": {
+            "type": "string"
+          },
+          "invoice_line_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CustomerPaymentMethodDto": {
+        "type": "string",
+        "enum": [
+          "mpesa",
+          "bank_transfer",
+          "cash",
+          "cheque"
+        ]
+      },
+      "CustomerPaymentPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerPaymentDto"
+            },
+            "description": "Newest recorded first, without matches."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CustomerPaymentStatusDto": {
+        "type": "string",
+        "enum": [
+          "allocated",
+          "part_allocated",
+          "on_account",
+          "reversed"
+        ]
       },
       "CustomerPricesDto": {
         "type": "object",
@@ -20799,6 +21779,53 @@
           }
         }
       },
+      "PaymentAllocationRequest": {
+        "type": "object",
+        "required": [
+          "line_id",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "line_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An open invoice's `line_id`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PaymentReallocateRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "allocations": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PaymentAllocationRequest"
+            },
+            "description": "Blank: oldest first."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "PaymentReferenceDto": {
         "type": "object",
         "required": [
@@ -20813,6 +21840,33 @@
           "supplier_id": {
             "type": "string",
             "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PaymentReverseRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`; blank: today."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why, for example a bounced cheque."
           }
         },
         "additionalProperties": false
@@ -29038,6 +30092,25 @@
             ],
             "description": "Average cost of one unit, 2 places; null without `pricing.manage`/`pricing.approve`\nor before a costed receipt.",
             "example": "248.00"
+          }
+        }
+      },
+      "WithholdingCertificateDto": {
+        "type": "object",
+        "required": [
+          "number",
+          "date",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
           }
         }
       }

@@ -933,6 +933,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/customers/{customer_id}/open-invoices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What a customer owes, oldest first (due date, then date), and has paid on account: what a
+     *     payment is allocated to. Requires `finance.read` or `finance.counter`.
+     */
+    get: operations["customer_open_invoices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/entries": {
     parameters: {
       query?: never;
@@ -1237,6 +1257,112 @@ export interface paths {
      * @description Requires an `Idempotency-Key`.
      */
     post: operations["step_payment_run"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Payments, newest recorded first, without matches. Finance reads all (`finance.read`);
+     *     counter staff those of their branches (`finance.counter`).
+     */
+    get: operations["list_customer_payments"];
+    put?: never;
+    /**
+     * Records a payment from a customer and allocates it: to the invoices given, else oldest
+     *     first; the rest stays on account. Posts one entry: the journal's money account debited, VAT
+     *     withheld debited for a withholding certificate, Receivables credited for the customer.
+     *     Numbered RCP-<year>-<n>. A reference recorded before is refused unless `confirm_duplicate`.
+     *     Requires `finance.manage`, or with `at_counter` `finance.counter` at the branch (today, no
+     *     certificate, oldest first); and an `Idempotency-Key`.
+     */
+    post: operations["record_customer_payment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payments/by-reference": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Payments recorded with a reference, newest first: the duplicate warning. Counter staff see
+     *     those of their branches.
+     */
+    get: operations["customer_payments_by_reference"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payments/{payment_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One payment with the invoices it is matched to. */
+    get: operations["get_customer_payment"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payments/{payment_id}/reallocate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Re-allocates a payment: its matches are undone and it is matched again, to the invoices
+     *     given or oldest first. Requires `finance.manage` and an `Idempotency-Key`.
+     */
+    post: operations["reallocate_customer_payment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payments/{payment_id}/reverse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reverses a payment with a reason (for example a bounced cheque): its matches are undone, so
+     *     the invoices owe again, and the mirror entry is posted on `date`. Requires `finance.manage`
+     *     and an `Idempotency-Key`.
+     */
+    post: operations["reverse_customer_payment"];
     delete?: never;
     options?: never;
     head?: never;
@@ -4376,12 +4502,142 @@ export interface components {
       id: string;
       status: components["schemas"]["CustomerImportStatusDto"];
     };
+    /** @description What a customer owes, oldest first, and has paid on account. */
+    CustomerOpenDto: {
+      invoices: components["schemas"]["CustomerOpenInvoiceDto"][];
+      /** @description Payments not yet matched to an invoice. */
+      on_account: string;
+      /** @description What the open invoices still owe. */
+      owed: string;
+    };
+    /** @description An invoice of the customer still owed. */
+    CustomerOpenInvoiceDto: {
+      amount: string;
+      balance_due: string;
+      date: string;
+      /** @description The invoice's number: an opening invoice's old number, else the entry's code. */
+      document: string;
+      due_date?: string | null;
+      /** Format: uuid */
+      entry_id: string;
+      /**
+       * Format: uuid
+       * @description Its Receivables line: what an allocation names.
+       */
+      line_id: string;
+    };
     CustomerPage: {
       /** @description By name. */
       items: components["schemas"]["CustomerSummaryDto"][];
       /** Format: uuid */
       next_cursor?: string | null;
     };
+    CustomerPaymentCreate: {
+      /** @description Blank: oldest first. Never at the counter. */
+      allocations?: components["schemas"]["PaymentAllocationRequest"][] | null;
+      amount?: string | null;
+      /** @description Recorded at a branch counter (`finance.counter`). */
+      at_counter?: boolean;
+      /**
+       * Format: uuid
+       * @description Blank: the customer's home branch. Required at the counter.
+       */
+      branch_id?: string | null;
+      cheque_bank?: string | null;
+      cheque_date?: string | null;
+      /** @description The caller saw the earlier payment with this reference: this is a different one. */
+      confirm_duplicate?: boolean;
+      /** Format: uuid */
+      customer_id?: string | null;
+      /** @description `YYYY-MM-DD`; blank: today. Never at the counter. */
+      date?: string | null;
+      /**
+       * Format: uuid
+       * @description Blank: the method's journal (cash: the branch's till).
+       */
+      journal_id?: string | null;
+      /** @description `mpesa`, `bank_transfer`, `cash` or `cheque`. */
+      method?: string | null;
+      note?: string | null;
+      paid_by?: string | null;
+      /** @description The M-Pesa code, the bank's reference or the cheque number; cash has none. */
+      reference?: string | null;
+      withholding_amount?: string | null;
+      withholding_date?: string | null;
+      withholding_number?: string | null;
+    };
+    /** @description A payment from a customer. */
+    CustomerPaymentDto: {
+      /** @description Matched to invoices. */
+      allocated: string;
+      /** @description The money received. */
+      amount: string;
+      at_counter: boolean;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      cheque_bank?: string | null;
+      cheque_date?: string | null;
+      /** @description RCP-2026-00891. */
+      code: string;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      date: string;
+      entry_code: string;
+      /** Format: uuid */
+      entry_id: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      journal_id: string;
+      journal_name: string;
+      /** @description The invoices it is matched to; empty in lists. */
+      matches: components["schemas"]["CustomerPaymentMatchDto"][];
+      method: components["schemas"]["CustomerPaymentMethodDto"];
+      note?: string | null;
+      /** @description Not matched: used against the next invoice. */
+      on_account: string;
+      paid_by?: string | null;
+      /** Format: date-time */
+      recorded_at: string;
+      /** Format: uuid */
+      recorded_by_id: string;
+      recorded_by_name: string;
+      /** @description The M-Pesa code, the bank's reference or the cheque number. */
+      reference?: string | null;
+      reversal_entry_code?: string | null;
+      /** Format: uuid */
+      reversal_entry_id?: string | null;
+      reverse_reason?: string | null;
+      /** Format: date-time */
+      reversed_at?: string | null;
+      reversed_by_name?: string | null;
+      status: components["schemas"]["CustomerPaymentStatusDto"];
+      /** Format: int32 */
+      version: number;
+      withholding?: components["schemas"]["WithholdingCertificateDto"] | null;
+    };
+    CustomerPaymentMatchDto: {
+      amount: string;
+      document: string;
+      /** Format: uuid */
+      id: string;
+      invoice_date: string;
+      /** Format: uuid */
+      invoice_line_id: string;
+    };
+    /** @enum {string} */
+    CustomerPaymentMethodDto: "mpesa" | "bank_transfer" | "cash" | "cheque";
+    CustomerPaymentPage: {
+      /** @description Newest recorded first, without matches. */
+      items: components["schemas"]["CustomerPaymentDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @enum {string} */
+    CustomerPaymentStatusDto: "allocated" | "part_allocated" | "on_account" | "reversed";
     /**
      * @description What a customer pays for a SKU at a site on a day: their agreement price there, else the
      *     site's own list at their level, else the organization's.
@@ -5749,11 +6005,34 @@ export interface components {
       supplier_invoice: string;
       supplier_name: string;
     };
+    PaymentAllocationRequest: {
+      amount: string;
+      /**
+       * Format: uuid
+       * @description An open invoice's `line_id`.
+       */
+      line_id: string;
+    };
+    PaymentReallocateRequest: {
+      /** @description Blank: oldest first. */
+      allocations?: components["schemas"]["PaymentAllocationRequest"][] | null;
+      /** Format: int32 */
+      expected_version: number;
+      reason?: string | null;
+    };
     PaymentReferenceDto: {
       /** @description 1-100 characters, as the bank or M-Pesa gave it. */
       reference: string;
       /** Format: uuid */
       supplier_id: string;
+    };
+    PaymentReverseRequest: {
+      /** @description `YYYY-MM-DD`; blank: today. */
+      date?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+      /** @description Why, for example a bounced cheque. */
+      reason?: string | null;
     };
     PaymentRunDto: {
       /** Format: date-time */
@@ -8999,6 +9278,11 @@ export interface components {
        */
       unit_cost?: string | null;
     };
+    WithholdingCertificateDto: {
+      amount: string;
+      date: string;
+      number: string;
+    };
   };
   responses: never;
   parameters: never;
@@ -11608,6 +11892,43 @@ export interface operations {
       };
     };
   };
+  customer_open_invoices: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerOpenDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_finance_entries: {
     parameters: {
       query?: {
@@ -12348,6 +12669,296 @@ export interface operations {
         };
       };
       /** @description VALIDATION_FAILED: `comment` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_customer_payments: {
+    parameters: {
+      query?: {
+        /** @description Receipt code, reference, or customer name or code. */
+        search?: string;
+        method?: components["schemas"]["CustomerPaymentMethodDto"];
+        status?: components["schemas"]["CustomerPaymentStatusDto"];
+        customer_id?: string;
+        branch_id?: string;
+        /** @description `YYYY-MM-DD`, payment date on or after. */
+        from?: string;
+        /** @description `YYYY-MM-DD`, payment date on or before. */
+        to?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPaymentPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `from` or `to` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  record_customer_payment: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CustomerPaymentCreate"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPaymentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description DUPLICATE_REFERENCE, PAYMENT_ACCOUNTS, MATCH_TOO_LARGE (an invoice was paid meanwhile), PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `customer_id`, `branch_id`, `journal_id`, `method`, `date`, `amount`, `reference`, `cheque_bank`, `withholding_*`, `allocations…` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  customer_payments_by_reference: {
+    parameters: {
+      query: {
+        /** @description An M-Pesa code, bank reference or cheque number (case and spaces ignored). */
+        reference: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPaymentDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_customer_payment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPaymentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  reallocate_customer_payment: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaymentReallocateRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPaymentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (reversed), MATCH_TOO_LARGE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `allocations…` or `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  reverse_customer_payment: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaymentReverseRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPaymentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (reversed), PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason` or `date` */
       422: {
         headers: {
           [name: string]: unknown;

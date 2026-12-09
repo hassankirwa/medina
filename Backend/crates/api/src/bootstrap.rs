@@ -30,10 +30,10 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, credit, customer_imports, customers, finance, finance_settings,
-        goods_receipts, imports, me, opening_invoices, payables, payment_runs, price_agreements,
-        prices, pricing, products, purchase_orders, search, stock, supplier_bills, suppliers,
-        tasks, transfers, users,
+        audit, branches, catalogue, credit, customer_imports, customer_payments, customers,
+        finance, finance_settings, goods_receipts, imports, me, opening_invoices, payables,
+        payment_runs, price_agreements, prices, pricing, products, purchase_orders, search, stock,
+        supplier_bills, suppliers, tasks, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -202,6 +202,30 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/finance/payment-runs/{run_id}/{step}",
             post(payment_runs::step_run),
+        )
+        .route(
+            "/finance/payments",
+            get(customer_payments::list_payments).post(customer_payments::record_payment),
+        )
+        .route(
+            "/finance/payments/by-reference",
+            get(customer_payments::by_reference),
+        )
+        .route(
+            "/finance/payments/{payment_id}",
+            get(customer_payments::get_payment),
+        )
+        .route(
+            "/finance/payments/{payment_id}/reallocate",
+            post(customer_payments::reallocate),
+        )
+        .route(
+            "/finance/payments/{payment_id}/reverse",
+            post(customer_payments::reverse),
+        )
+        .route(
+            "/finance/customers/{customer_id}/open-invoices",
+            get(customer_payments::open_invoices),
         )
         .route(
             "/finance/opening-imports",

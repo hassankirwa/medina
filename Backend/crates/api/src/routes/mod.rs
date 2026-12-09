@@ -3,6 +3,7 @@ pub mod branches;
 pub mod catalogue;
 pub mod credit;
 pub mod customer_imports;
+pub mod customer_payments;
 pub mod customers;
 pub mod finance;
 pub mod finance_settings;

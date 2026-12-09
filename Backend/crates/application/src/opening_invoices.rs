@@ -91,7 +91,7 @@ fn require_manage(principal: &Principal) -> AppResult<()> {
 }
 
 /// Today in Kenya (UTC+3), for "not after today".
-fn today() -> Date {
+pub(crate) fn today() -> Date {
     let eat = UtcOffset::from_hms(3, 0, 0).unwrap_or(UtcOffset::UTC);
     OffsetDateTime::now_utc().to_offset(eat).date()
 }

@@ -343,6 +343,8 @@ pub struct LinePreviewDto {
     pub would_reserve: i64,
     pub would_short: i64,
     pub line_total: Option<String>,
+    /// The customer is a retail outlet and this product is not flagged general sale (BD-58).
+    pub not_general_sale: bool,
 }
 
 impl From<&LineAssessment> for LinePreviewDto {
@@ -365,6 +367,7 @@ impl From<&LineAssessment> for LinePreviewDto {
             would_reserve: l.would_reserve,
             would_short: l.would_short,
             line_total: l.line_total.map(money),
+            not_general_sale: l.not_general_sale,
         }
     }
 }
@@ -412,7 +415,8 @@ pub struct OrderPreviewDto {
     pub licence_status: String,
     /// Exceptions confirming would raise (approval needed).
     pub exceptions: Vec<ExceptionKindDto>,
-    /// What stops confirmation: `NO_PRICE`, `CUSTOMER_ON_HOLD`, `CUSTOMER_BLOCKED`.
+    /// What stops confirmation: `NO_PRICE`, `NOT_GENERAL_SALE`, `CUSTOMER_ON_HOLD`,
+    /// `CUSTOMER_BLOCKED`.
     pub blockers: Vec<String>,
 }
 

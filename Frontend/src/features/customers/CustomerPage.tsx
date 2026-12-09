@@ -193,6 +193,14 @@ function Header({
             {summary && (
               <LicencePill status={summary.licence_status} daysLeft={summary.licence_days_left} />
             )}
+            {c.document_style === "plain" && (
+              <span
+                className="chip bg-line/60 px-2.5 py-0.5 text-xs text-ink-muted"
+                title="Quotations, order confirmations and share texts carry no Medina branding (BD-58)"
+              >
+                Plain documents
+              </span>
+            )}
             {c.synthetic && (
               <span className="chip bg-line/60 px-2.5 py-0.5 text-xs text-ink-muted">
                 Sample data

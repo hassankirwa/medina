@@ -147,7 +147,8 @@ async fn catalogue_editors_keep_categories_and_profiles_with_safe_retries(pool: 
 
     let body = json!({"expected_version": 0, "category_id": analgesics["id"], "schedule": "rx",
                       "ppb_registration_number": " PPB/TEST/001 ",
-                      "storage_instructions": "Store below 25°C", "cold_chain": true});
+                      "storage_instructions": "Store below 25°C", "cold_chain": true,
+                      "general_sale": true});
     let (status, denied) = put_json(&w, &seller, &path, &key(), body.clone()).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
     let k = key();
@@ -169,6 +170,7 @@ async fn catalogue_editors_keep_categories_and_profiles_with_safe_retries(pool: 
             &json!(true)
         )
     );
+    assert_eq!(written["general_sale"], json!(true));
     // The same request again is the same result, not a second change.
     let (status, replay) = put_json(&w, &cat.maker, &path, &k, body.clone()).await;
     assert_eq!((status, &replay["version"]), (StatusCode::OK, &json!(1)));
@@ -199,6 +201,8 @@ async fn catalogue_editors_keep_categories_and_profiles_with_safe_retries(pool: 
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{edited}");
+    // Left out, the flag is cleared like every other field.
+    assert_eq!(edited["general_sale"], json!(false));
     assert_eq!(
         (
             &edited["version"],

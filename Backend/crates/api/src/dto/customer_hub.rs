@@ -10,7 +10,9 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::dto::credit::CreditSummaryDto;
-use crate::dto::customers::{CustomerStatusDto, CustomerTypeDto, PaymentTermsDto};
+use crate::dto::customers::{
+    CustomerStatusDto, CustomerTypeDto, DocumentStyleDto, PaymentTermsDto,
+};
 use crate::dto::prices::PriceLevelDto;
 
 /// Where a customer's pharmacy board licence stands today.
@@ -71,6 +73,8 @@ pub struct CustomerHubSummaryDto {
     pub home_branch_name: Option<String>,
     pub price_level: PriceLevelDto,
     pub payment_terms: PaymentTermsDto,
+    /// `plain`: documents carry no Medina branding (BD-58).
+    pub document_style: DocumentStyleDto,
     pub synthetic: bool,
     pub version: i32,
     /// Today at the home branch (`YYYY-MM-DD`).
@@ -105,6 +109,7 @@ impl From<CustomerHubSummary> for CustomerHubSummaryDto {
             home_branch_name: c.home_branch_name,
             price_level: c.price_level.into(),
             payment_terms: c.payment_terms.into(),
+            document_style: c.document_style.into(),
             synthetic: c.synthetic,
             version: c.version,
             today: s.today.to_string(),

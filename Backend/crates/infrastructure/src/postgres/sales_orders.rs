@@ -1488,6 +1488,26 @@ impl SalesOrderStore for PgDirectory {
             .collect()
     }
 
+    async fn general_sale_skus(
+        &self,
+        organization: OrganizationId,
+        skus: &[SkuId],
+    ) -> AppResult<std::collections::BTreeSet<SkuId>> {
+        let ids: Vec<Uuid> = skus.iter().map(|s| s.as_uuid()).collect();
+        let rows: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT s.id FROM skus s
+             JOIN product_profiles pp
+               ON pp.organization_id = s.organization_id AND pp.product_id = s.product_id
+             WHERE s.organization_id = $1 AND s.id = ANY($2) AND pp.general_sale",
+        )
+        .bind(organization.as_uuid())
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?;
+        Ok(rows.into_iter().map(SkuId::from_uuid).collect())
+    }
+
     async fn open_orders_value(
         &self,
         organization: OrganizationId,

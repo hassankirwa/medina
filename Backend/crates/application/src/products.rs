@@ -181,6 +181,7 @@ pub struct ProfileInput {
     pub ppb_registration_number: Option<String>,
     pub storage_instructions: Option<String>,
     pub cold_chain: bool,
+    pub general_sale: bool,
 }
 
 /// Every field of a profile that is wrong, or the values to write.
@@ -221,6 +222,7 @@ pub fn profile_values(input: &ProfileInput) -> AppResult<ProfileValues> {
         ppb_registration_number: ppb,
         storage_instructions: storage,
         cold_chain: input.cold_chain,
+        general_sale: input.general_sale,
     })
 }
 

@@ -1113,3 +1113,52 @@ async fn cancelling_the_line_that_waits_for_a_price_confirms_the_rest(pool: PgPo
     assert_eq!(after["hold_expires_at"], Value::Null);
     assert_eq!(c.reserved().await, 100);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_retail_outlet_buys_general_sale_products_only_and_has_no_licence_block(pool: PgPool) {
+    let c = Counter::new(pool).await;
+    c.prices().await;
+    c.receive("LOT-1", "2031-06-30", 2).await;
+    let customer = c.customer.parse::<Uuid>().expect("uuid");
+    // A retail outlet with an old licence date on file: no licence block applies to it.
+    sqlx::query(
+        "UPDATE customers SET customer_type = 'retail_outlet',
+             ppb_licence_expires_on = current_date - 3 WHERE id = $1",
+    )
+    .bind(customer)
+    .execute(&c.w.pool)
+    .await
+    .expect("retail outlet");
+    let o = c
+        .create(
+            &c.seller,
+            "draft",
+            json!([{"sku_id": c.sku, "unit_code": "box", "quantity": 1}]),
+        )
+        .await;
+    assert_eq!(o["preview"]["blockers"], json!(["NOT_GENERAL_SALE"]));
+    assert_eq!(o["preview"]["lines"][0]["not_general_sale"], json!(true));
+    assert_eq!(o["preview"]["exceptions"], json!([]));
+    let (s, body) = c.confirm(&c.seller, &o, "confirm", json!({})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "NOT_GENERAL_SALE");
+    assert_eq!(c.reserved().await, 0);
+
+    // Flagged general sale, the same order confirms without a licence exception.
+    sqlx::query(
+        "INSERT INTO product_profiles
+             (organization_id, product_id, general_sale, version, updated_by)
+         SELECT s.organization_id, s.product_id, true, 1, cu.created_by
+         FROM skus s, customers cu WHERE s.id = $1 AND cu.id = $2
+         ON CONFLICT (organization_id, product_id) DO UPDATE SET general_sale = true",
+    )
+    .bind(c.sku)
+    .bind(customer)
+    .execute(&c.w.pool)
+    .await
+    .expect("general sale");
+    let (s, ok) = c.confirm(&c.seller, &o, "confirm-2", json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{ok}");
+    assert_eq!(ok["status"], "confirmed");
+    assert_eq!(ok["exceptions"], json!([]));
+}

@@ -49,6 +49,8 @@ pub struct ProductProfile {
     pub ppb_registration_number: Option<String>,
     pub storage_instructions: Option<String>,
     pub cold_chain: bool,
+    /// May be sold to outlets without a pharmacy licence (BD-58).
+    pub general_sale: bool,
     pub version: i32,
     pub updated_by: Option<UserId>,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -63,6 +65,7 @@ pub struct ProfileValues {
     pub ppb_registration_number: Option<String>,
     pub storage_instructions: Option<String>,
     pub cold_chain: bool,
+    pub general_sale: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

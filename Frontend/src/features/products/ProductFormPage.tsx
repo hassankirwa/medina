@@ -1196,6 +1196,13 @@ function ClassificationSection({
               onChange={set("cold_chain")}
             />
           </div>
+          <div className="flex items-end">
+            <CheckboxField
+              label="General sale (retail outlets may buy it)"
+              checked={p.general_sale}
+              onChange={set("general_sale")}
+            />
+          </div>
         </div>
         <p className="text-xs text-ink-subtle">
           Classification saves straight away; it doesn&apos;t wait for review.

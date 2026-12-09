@@ -29,6 +29,8 @@ import { useCurrentMe } from "../me/MeContext";
 
 const BLOCKER: Record<string, string> = {
   NO_PRICE: "A line has no price at this customer's level. Remove it or ask finance to price it.",
+  NOT_GENERAL_SALE:
+    "This customer is a retail outlet: it buys general sale products only. Remove the marked lines.",
   CUSTOMER_ON_HOLD: "The customer is on hold: the order stays a draft until the hold is released.",
   CUSTOMER_BLOCKED: "The customer is blocked: no new orders.",
 };
@@ -211,6 +213,11 @@ function Review({ order: o, onReload }: { order: SalesOrder; onReload: () => voi
                   <tr key={l.line_no} data-testid="review-line">
                     <td className="px-3 py-2.5">
                       {l.sku_label} · {l.unit_code}
+                      {pl?.not_general_sale && (
+                        <span className="block text-xs font-semibold text-danger">
+                          Not general sale: a retail outlet may not buy it
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2.5 text-right tabular-nums">
                       {l.quantity} {l.unit_code}

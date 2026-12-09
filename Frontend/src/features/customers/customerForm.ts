@@ -8,6 +8,7 @@ import type {
   Customer,
   CustomerRequest,
   CustomerType,
+  DocumentStyle,
   PaymentTerms,
   PriceLevel,
   Weekday,
@@ -45,6 +46,8 @@ export interface CustomerForm {
   price_level: PriceLevel;
   /** Empty until chosen: the design asks for an explicit choice. */
   payment_terms: PaymentTerms | "";
+  /** Branded or plain documents (BD-58). */
+  document_style: DocumentStyle;
   notes: string;
   contacts: ContactRow[];
   addresses: AddressRow[];
@@ -77,6 +80,7 @@ export function emptyForm(homeBranchId: string | null): CustomerForm {
     home_branch_id: homeBranchId ?? "",
     price_level: "wholesale",
     payment_terms: "",
+    document_style: "branded",
     notes: "",
     contacts: [{ ...blankContact("orders"), is_primary: true }],
     addresses: [{ ...blankAddress(), is_default: true }],
@@ -93,6 +97,7 @@ export function formFrom(c: Customer): CustomerForm {
     home_branch_id: c.home_branch_id ?? "",
     price_level: c.price_level,
     payment_terms: c.payment_terms,
+    document_style: c.document_style,
     notes: c.notes ?? "",
     contacts: c.contacts.map((k) => ({
       id: k.id,
@@ -213,6 +218,7 @@ export function toRequest(
     home_branch_id: f.customer_type === "walk_in" ? null : f.home_branch_id || null,
     price_level: f.price_level,
     payment_terms: f.payment_terms || "cash",
+    document_style: f.document_style,
     notes: opt(f.notes),
     contacts: f.contacts.map((c) => ({
       ...(c.id ? { id: c.id } : {}),

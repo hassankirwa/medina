@@ -579,6 +579,7 @@ Non-identity facts of a product (ADR 0009 §3 freezes identity, not these). At m
 | ppb_registration_number | text, nullable | Pharmacy and Poisons Board registration number as printed, 1-50 characters |
 | storage_instructions | text, nullable | 1-500 characters |
 | cold_chain | boolean | Kept at 2-8°C |
+| general_sale | boolean | May be sold to retail outlets without a pharmacy licence (BD-58, migration `20261212000004`); default false. Confirming an order of a `retail_outlet` customer refuses any other product (`NOT_GENERAL_SALE`) |
 | version | integer | Starts at 1; each write adds 1 (`expected_version` on the API) |
 | updated_by, updated_at | uuid, timestamptz | The last writer |
 
@@ -786,13 +787,14 @@ Kept by the dev seed (`customers_seed.rs`) until system settings manage routes. 
 | name | text | 1-200 |
 | search_name | text | Generated: `catalogue_search_text(name)` |
 | name_key | text | The name with legal words (Ltd, Limited, Co…) and punctuation dropped, lower case: what possible duplicates are compared on (exactly, nothing fuzzy) |
-| customer_type | `customer_type` | |
+| customer_type | `customer_type` | `retail_outlet` added by migration `20261212000004` (BD-58): a shop without a pharmacy licence, home branch required, no licence block, general sale products only |
 | kra_pin | text | A letter, 9 digits, a letter |
 | ppb_licence | text | As on the licence |
 | ppb_licence_expires_on | date | The licence is valid through this day (migration `20261211000006`). The summary says `expiring` from 30 days before, `expired` after; confirming an order after expiry is blocked unless a head of branch overrides it with a reason (enforced once orders exist) |
 | home_branch_id | uuid | Required except for `walk_in` (`customers_home_branch`); editing needs `customers.manage` here |
 | price_level | `price_level` | Wholesale or retail list prices |
 | payment_terms | `customer_payment_terms` | |
+| document_style | `customer_document_style` | `branded` (default) or `plain` (BD-58, migration `20261212000004`): plain quotations, order confirmations and share texts carry no Medina name, logo, site or contacts. Set with `customers.manage`, audited with the customer; optional import column `document_style` |
 | status, status_reason | | The reason is set exactly while not `active` (`customers_status_reason`) |
 | notes | text | |
 | legacy_code | text | The previous system's code, unique when set; for re-import |

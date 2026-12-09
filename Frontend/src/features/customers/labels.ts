@@ -8,17 +8,32 @@ import type {
   ContactPurpose,
   CustomerStatus,
   CustomerType,
+  DocumentStyle,
   PaymentTerms,
   PriceLevel,
   Weekday,
 } from "./api";
 
-export const CUSTOMER_TYPES: CustomerType[] = ["pharmacy", "clinic", "hospital", "walk_in"];
+export const CUSTOMER_TYPES: CustomerType[] = [
+  "pharmacy",
+  "clinic",
+  "hospital",
+  "retail_outlet",
+  "walk_in",
+];
 export const TYPE_LABEL: Record<CustomerType, string> = {
   pharmacy: "Pharmacy",
   clinic: "Clinic",
   hospital: "Hospital",
+  retail_outlet: "Retail outlet",
   walk_in: "Walk-in",
+};
+
+/** BD-58: plain documents carry no Medina name, logo, address or contacts. */
+export const DOCUMENT_STYLES: DocumentStyle[] = ["branded", "plain"];
+export const DOCUMENT_STYLE_LABEL: Record<DocumentStyle, string> = {
+  branded: "Branded (Medina name and logo)",
+  plain: "Plain (no Medina branding)",
 };
 
 export const CUSTOMER_STATUSES: CustomerStatus[] = ["active", "on_hold", "blocked"];

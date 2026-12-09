@@ -4124,6 +4124,7 @@ export interface components {
        */
       credit: components["schemas"]["CreditSummaryDto"];
       customer_type: components["schemas"]["CustomerTypeDto"];
+      document_style: components["schemas"]["DocumentStyleDto"];
       /**
        * Format: uuid
        * @description Absent for a walk-in account, which serves every branch.
@@ -4166,6 +4167,8 @@ export interface components {
        */
       credit: components["schemas"]["CreditSummaryDto"];
       customer_type: components["schemas"]["CustomerTypeDto"];
+      /** @description `plain`: documents carry no Medina branding (BD-58). */
+      document_style: components["schemas"]["DocumentStyleDto"];
       /** Format: uuid */
       home_branch_id?: string | null;
       home_branch_name?: string | null;
@@ -4324,6 +4327,8 @@ export interface components {
       /** @description Up to 200, in order. */
       contacts?: components["schemas"]["CustomerContactRequest"][];
       customer_type: components["schemas"]["CustomerTypeDto"];
+      /** @description Branded unless sent; an edit replaces every field, so send the current value. */
+      document_style?: components["schemas"]["DocumentStyleDto"];
       /**
        * Format: int32
        * @description Only on an edit: the `version` you last read.
@@ -4408,10 +4413,11 @@ export interface components {
       town?: string | null;
     };
     /**
-     * @description `walk_in` is the counter's cash account: it has no home branch.
+     * @description `walk_in` is the counter's cash account: it has no home branch. `retail_outlet` is a
+     *     shop without a pharmacy licence: it buys general sale products only (BD-58).
      * @enum {string}
      */
-    CustomerTypeDto: "pharmacy" | "clinic" | "hospital" | "walk_in";
+    CustomerTypeDto: "pharmacy" | "clinic" | "hospital" | "walk_in" | "retail_outlet";
     /** @description What the customer pays for one sale unit. */
     CustomerUnitPriceDto: {
       /**
@@ -4513,6 +4519,12 @@ export interface components {
      * @enum {string}
      */
     DocumentKindDto: "licence" | "agreement_scan" | "other";
+    /**
+     * @description `plain`: the customer's quotations, order confirmations and share texts carry no Medina
+     *     name, logo, address or contacts (BD-58).
+     * @enum {string}
+     */
+    DocumentStyleDto: "branded" | "plain";
     DraftLineRequest: {
       if_short?: components["schemas"]["ShortActionDto"] | null;
       /**
@@ -5307,6 +5319,8 @@ export interface components {
       list_price?: string | null;
       /** @description The site's minimum for the unit: cost readers only (BD-43). */
       minimum_price?: string | null;
+      /** @description The customer is a retail outlet and this product is not flagged general sale (BD-58). */
+      not_general_sale: boolean;
       /** @description `agreement`, `branch` or `organization`. */
       source?: string | null;
       /** @description What the line would sell at (the override, else the price in force). */
@@ -5584,7 +5598,10 @@ export interface components {
     };
     /** @description What confirming now would do (design O3). */
     OrderPreviewDto: {
-      /** @description What stops confirmation: `NO_PRICE`, `CUSTOMER_ON_HOLD`, `CUSTOMER_BLOCKED`. */
+      /**
+       * @description What stops confirmation: `NO_PRICE`, `NOT_GENERAL_SALE`, `CUSTOMER_ON_HOLD`,
+       *     `CUSTOMER_BLOCKED`.
+       */
       blockers: string[];
       credit?: components["schemas"]["CreditPreviewDto"] | null;
       /** @description `active`, `on_hold`, `blocked`. */
@@ -6532,6 +6549,8 @@ export interface components {
       category?: components["schemas"]["CategoryRefDto"] | null;
       /** @description Kept at 2-8°C. */
       cold_chain: boolean;
+      /** @description May be sold to retail outlets without a pharmacy licence (BD-58). */
+      general_sale: boolean;
       /** @description Pharmacy and Poisons Board registration number, as printed. */
       ppb_registration_number?: string | null;
       /** Format: uuid */
@@ -6564,6 +6583,8 @@ export interface components {
        * @description The profile's `version` you last read (0 before the first write).
        */
       expected_version: number;
+      /** @description May be sold to retail outlets without a pharmacy licence (BD-58). */
+      general_sale?: boolean;
       /** @description Up to 50 characters; blank clears it. */
       ppb_registration_number?: string | null;
       schedule?: components["schemas"]["ScheduleDto"] | null;
@@ -14809,7 +14830,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description NO_PRICE, CUSTOMER_ON_HOLD, CUSTOMER_BLOCKED, VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      /** @description NO_PRICE, NOT_GENERAL_SALE, CUSTOMER_ON_HOLD, CUSTOMER_BLOCKED, VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;

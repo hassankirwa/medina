@@ -1,6 +1,7 @@
 //! The order as a printable document (design O4 "PDF"): the browser prints it or saves it as
 //! a PDF. A draft prints as a quotation at today's prices (BD-57); a confirmed order as an
-//! order confirmation with its frozen prices. No cost is shown.
+//! order confirmation with its frozen prices. No cost is shown. A plain customer's document
+//! (BD-58) carries no Medina name, site or contacts.
 
 import { Link } from "@tanstack/react-router";
 import { Printer } from "lucide-react";
@@ -10,6 +11,7 @@ import { formatKes } from "../products/priceMath";
 import { Loading } from "../products/ProductsShell";
 import { formatDate } from "../products/stockLabels";
 import { useSalesOrder, type SalesOrder } from "./api";
+import { usePlainDocuments } from "./documentStyle";
 import { documentTitle, ORDER_ERROR, STATUS_LABEL } from "./orders";
 
 export function PrintPage({ id }: { id: string }) {
@@ -24,10 +26,16 @@ export function PrintPage({ id }: { id: string }) {
         </Link>
       </div>
     );
-  return <Document order={order.data} />;
+  return <Styled order={order.data} />;
 }
 
-function Document({ order: o }: { order: SalesOrder }) {
+function Styled({ order }: { order: SalesOrder }) {
+  const style = usePlainDocuments(order.customer_id);
+  if (style.pending) return <Loading />;
+  return <Document order={order} plain={style.plain} />;
+}
+
+function Document({ order: o, plain }: { order: SalesOrder; plain: boolean }) {
   const me = useCurrentMe();
   const draft = o.status === "draft";
   const title = documentTitle(o);
@@ -42,12 +50,19 @@ function Document({ order: o }: { order: SalesOrder }) {
           <Printer aria-hidden className="size-4" /> Print or save as PDF
         </button>
       </div>
-      <article className="mx-auto max-w-3xl px-6 py-8 print:max-w-none print:p-0">
+      <article
+        className="mx-auto max-w-3xl px-6 py-8 print:max-w-none print:p-0"
+        data-style={plain ? "plain" : "branded"}
+      >
         <header className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:justify-between">
-          <div>
-            <p className="text-lg font-extrabold">{me.organization.name}</p>
-            <p className="text-sm text-ink-muted">{o.site.name}</p>
-          </div>
+          {plain ? (
+            <div />
+          ) : (
+            <div data-testid="print-seller">
+              <p className="text-lg font-extrabold">{me.organization.name}</p>
+              <p className="text-sm text-ink-muted">{o.site.name}</p>
+            </div>
+          )}
           <div className="sm:text-right">
             <h1 className="text-2xl font-extrabold tracking-tight">{title}</h1>
             <p className="font-semibold">{o.reference}</p>
@@ -70,7 +85,9 @@ function Document({ order: o }: { order: SalesOrder }) {
             </p>
             <p>
               {o.fulfilment === "collect"
-                ? `At ${o.site.name}`
+                ? plain
+                  ? "Ready for collection"
+                  : `At ${o.site.name}`
                 : o.delivery
                   ? `${o.delivery.label} · ${o.delivery.address}`
                   : "—"}

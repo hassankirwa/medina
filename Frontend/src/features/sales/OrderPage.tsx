@@ -12,6 +12,7 @@ import { useState } from "react";
 import type { ApiError } from "../../api/client";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { useIdempotencyKey } from "../../lib/idempotency";
+import { usePlainDocuments } from "./documentStyle";
 import { useCurrentMe } from "../me/MeContext";
 import { formatKes } from "../products/priceMath";
 import { Facts, Loading } from "../products/ProductsShell";
@@ -67,6 +68,7 @@ type Cancelling = { line: OrderLine | null };
 function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => void }) {
   const me = useCurrentMe();
   const access = salesAccess(me);
+  const { plain } = usePlainDocuments(o.customer_id);
   const draft = o.status === "draft";
   const waiting = o.status === "awaiting_approval";
   const reconfirm = waiting && o.hold_expired;
@@ -184,7 +186,7 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
               <Printer aria-hidden className="size-4" /> Print / PDF
             </Link>
             <a
-              href={whatsappLink(whatsappText(o))}
+              href={whatsappLink(whatsappText(o, plain))}
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-outline"

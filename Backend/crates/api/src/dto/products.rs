@@ -175,6 +175,8 @@ pub struct ProductProfileDto {
     pub storage_instructions: Option<String>,
     /// Kept at 2-8°C.
     pub cold_chain: bool,
+    /// May be sold to retail outlets without a pharmacy licence (BD-58).
+    pub general_sale: bool,
     /// Send as `expected_version` to change it; 0 before the first write.
     pub version: i32,
     pub updated_by: Option<Uuid>,
@@ -193,6 +195,7 @@ impl ProductProfileDto {
             ppb_registration_number: p.ppb_registration_number,
             storage_instructions: p.storage_instructions,
             cold_chain: p.cold_chain,
+            general_sale: p.general_sale,
             version: p.version,
             updated_by: p.updated_by.map(|u| u.as_uuid()),
             updated_by_you: p.updated_by.map(|u| u.as_uuid()) == Some(caller),
@@ -216,6 +219,9 @@ pub struct ProductProfileRequest {
     pub storage_instructions: Option<String>,
     #[serde(default)]
     pub cold_chain: bool,
+    /// May be sold to retail outlets without a pharmacy licence (BD-58).
+    #[serde(default)]
+    pub general_sale: bool,
 }
 
 impl From<&ProductProfileRequest> for ProfileInput {
@@ -226,6 +232,7 @@ impl From<&ProductProfileRequest> for ProfileInput {
             ppb_registration_number: r.ppb_registration_number.clone(),
             storage_instructions: r.storage_instructions.clone(),
             cold_chain: r.cold_chain,
+            general_sale: r.general_sale,
         }
     }
 }

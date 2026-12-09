@@ -416,6 +416,13 @@ pub trait SalesOrderStore: Send + Sync {
         filter: &BackorderFilter,
     ) -> impl Future<Output = AppResult<Vec<BackorderRow>>> + Send;
 
+    /// Of `skus`, those whose product is flagged general sale (BD-58).
+    fn general_sale_skus(
+        &self,
+        organization: OrganizationId,
+        skus: &[SkuId],
+    ) -> impl Future<Output = AppResult<std::collections::BTreeSet<SkuId>>> + Send;
+
     /// Confirmed and awaiting-approval value not cancelled (rule 9), excluding `except`.
     fn open_orders_value(
         &self,

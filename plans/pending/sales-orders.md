@@ -183,6 +183,7 @@ callback that appears on their desk when due; the customer Calls tab lists calls
 | 2 Sales orders backend | done 2026-12-08 (steps 2.1, 2.2) |
 | 3 Order screens | done 2026-12-08 (steps 3.1, 3.2) |
 | 4 Telesales | done 2026-12-08 (4.1 backend, 4.2 screens) |
+| 5.1 Plain documents and retail outlets (BD-58) | done 2026-12-09 |
 
 ### Phase 1 notes (2026-12-08)
 - Choices: one advisory "stock lock" per organization, site and SKU, taken by reserving, consuming and every posting that takes available stock (so the ledger issue path and reservations share it); balance rows locked in key order after it. The database re-checks claims on insert and postings against claims.

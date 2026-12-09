@@ -94,7 +94,7 @@ async fn load_profile(
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT pp.category_id, c.name AS category_name, pp.schedule::text AS schedule,
                 pp.ppb_registration_number, pp.storage_instructions, pp.cold_chain,
-                pp.version, pp.updated_by, pp.updated_at
+                pp.general_sale, pp.version, pp.updated_by, pp.updated_at
          FROM product_profiles pp
          LEFT JOIN product_categories c ON c.id = pp.category_id
          WHERE pp.organization_id = $1 AND pp.product_id = $2{lock}"
@@ -112,6 +112,7 @@ async fn load_profile(
             ppb_registration_number: None,
             storage_instructions: None,
             cold_chain: false,
+            general_sale: false,
             version: 0,
             updated_by: None,
             updated_at: None,
@@ -132,6 +133,7 @@ async fn load_profile(
         ppb_registration_number: row.try_get("ppb_registration_number").map_err(db)?,
         storage_instructions: row.try_get("storage_instructions").map_err(db)?,
         cold_chain: row.try_get("cold_chain").map_err(db)?,
+        general_sale: row.try_get("general_sale").map_err(db)?,
         version: row.try_get("version").map_err(db)?,
         updated_by: row
             .try_get::<Option<Uuid>, _>("updated_by")
@@ -147,7 +149,7 @@ fn profile_audit(p: &ProductProfile) -> serde_json::Value {
         "category": p.category.as_ref().map(|c| &c.name),
         "schedule": p.schedule, "ppb_registration_number": p.ppb_registration_number,
         "storage_instructions": p.storage_instructions, "cold_chain": p.cold_chain,
-        "version": p.version,
+        "general_sale": p.general_sale, "version": p.version,
     })
 }
 
@@ -568,13 +570,13 @@ impl ProductStore for PgDirectory {
         check_version(before.version, expected_version)?;
         sqlx::query(
             "INSERT INTO product_profiles (organization_id, product_id, category_id, schedule,
-                 ppb_registration_number, storage_instructions, cold_chain, version, updated_by)
-             VALUES ($1, $2, $3, $4::product_schedule, $5, $6, $7, 1, $8)
+                 ppb_registration_number, storage_instructions, cold_chain, general_sale, version, updated_by)
+             VALUES ($1, $2, $3, $4::product_schedule, $5, $6, $7, $9, 1, $8)
              ON CONFLICT (organization_id, product_id) DO UPDATE SET
                  category_id = EXCLUDED.category_id, schedule = EXCLUDED.schedule,
                  ppb_registration_number = EXCLUDED.ppb_registration_number,
                  storage_instructions = EXCLUDED.storage_instructions,
-                 cold_chain = EXCLUDED.cold_chain,
+                 cold_chain = EXCLUDED.cold_chain, general_sale = EXCLUDED.general_sale,
                  version = product_profiles.version + 1,
                  updated_by = EXCLUDED.updated_by, updated_at = now()",
         )
@@ -586,6 +588,7 @@ impl ProductStore for PgDirectory {
         .bind(values.storage_instructions.as_deref())
         .bind(values.cold_chain)
         .bind(user.as_uuid())
+        .bind(values.general_sale)
         .execute(&mut *tx)
         .await
         .map_err(|e| match constraint(&e) {

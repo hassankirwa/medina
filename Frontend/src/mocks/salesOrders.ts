@@ -12,7 +12,14 @@ import { catalogueRecords } from "./catalogue";
 import { creditOf, customerRecord, licenceStatus, openOrdersFrom } from "./customers";
 import { branches, personas } from "./personas";
 import { customerUnitPrice, saleUnitsOf } from "./pricing";
-import { freeBaseUnits, heldLots, releaseLots, reserveLots, type HeldLot } from "./productsModule";
+import {
+  freeBaseUnits,
+  heldLots,
+  isGeneralSaleSku,
+  releaseLots,
+  reserveLots,
+  type HeldLot,
+} from "./productsModule";
 import type { TaskSource } from "./taskSource";
 
 type Order = Schemas["SalesOrderDto"];
@@ -223,11 +230,13 @@ function assess(o: Stored, me: Me | null): Assessed {
       available_units: units,
       would_reserve: take,
       would_short: l.quantity - take,
+      not_general_sale: c?.customer_type === "retail_outlet" && !isGeneralSaleSku(l.sku_id),
     };
   });
   const totalText = fromMicro(total, 2);
   const blockers: string[] = [];
   if (noPrice && o.lines.length) blockers.push("NO_PRICE");
+  if (lines.some((l) => l.not_general_sale)) blockers.push("NOT_GENERAL_SALE");
   if (c?.status === "on_hold") blockers.push("CUSTOMER_ON_HOLD");
   if (c?.status === "blocked") blockers.push("CUSTOMER_BLOCKED");
   const exceptions: Schemas["ExceptionKindDto"][] = [];
@@ -528,6 +537,7 @@ function confirm(o: Stored, me: Me, body: Schemas["ConfirmRequest"]): Result {
 
 const ORDER_WORDS: Record<string, string> = {
   NO_PRICE: "a line has no price at the customer's level (BD-55)",
+  NOT_GENERAL_SALE: "a retail outlet buys general sale products only (BD-58)",
   CUSTOMER_ON_HOLD: "the customer is on hold",
   CUSTOMER_BLOCKED: "the customer is blocked",
 };

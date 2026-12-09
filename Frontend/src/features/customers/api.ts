@@ -13,6 +13,7 @@ export type CustomerRequest = Schemas["CustomerRequest"];
 export type CustomerType = Schemas["CustomerTypeDto"];
 export type CustomerStatus = Schemas["CustomerStatusDto"];
 export type PaymentTerms = Schemas["PaymentTermsDto"];
+export type DocumentStyle = Schemas["DocumentStyleDto"];
 export type PriceLevel = Schemas["PriceLevelDto"];
 export type ContactPurpose = Schemas["ContactPurposeDto"];
 export type Weekday = Schemas["WeekdayDto"];

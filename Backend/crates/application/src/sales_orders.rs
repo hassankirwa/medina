@@ -26,7 +26,7 @@ use medina_domain::organization::BranchKind;
 use medina_domain::pricing::{PriceCheck, Seller};
 use medina_domain::sales::credit;
 use medina_domain::sales::customers::{
-    CustomerStatus, LicenceStatus, PaymentTerms, licence_blocks_sale, licence_status,
+    CustomerStatus, CustomerType, LicenceStatus, PaymentTerms, licence_blocks_sale, licence_status,
 };
 use medina_domain::sales::orders::{
     self as rules, ExceptionDecision, ExceptionKind, ExceptionStatus, Fulfilment, MAX_LINES,
@@ -130,6 +130,8 @@ pub struct LineAssessment {
     pub would_reserve: i64,
     pub would_short: i64,
     pub line_total: Option<Decimal>,
+    /// A retail outlet may not buy this product: it is not flagged general sale (BD-58).
+    pub not_general_sale: bool,
 }
 
 /// The credit test as it stands now.
@@ -157,8 +159,8 @@ pub struct Assessment {
     pub licence_status: LicenceStatus,
     /// Exceptions confirmation would raise, in order: prices, credit, licence.
     pub exceptions: Vec<ExceptionKind>,
-    /// Codes that stop confirmation outright: `NO_PRICE`, `CUSTOMER_ON_HOLD`,
-    /// `CUSTOMER_BLOCKED`.
+    /// Codes that stop confirmation outright: `NO_PRICE`, `NOT_GENERAL_SALE`,
+    /// `CUSTOMER_ON_HOLD`, `CUSTOMER_BLOCKED`.
     pub blockers: Vec<&'static str>,
 }
 
@@ -223,6 +225,12 @@ async fn assess<S: OrderStores>(
         .map(|a| (a.sku_id, a.available_to_promise))
         .collect();
     let costs = can_read_cost(principal);
+    // BD-58: a retail outlet buys general sale products only.
+    let general_sale = if customer.customer_type == CustomerType::RetailOutlet {
+        Some(store.general_sale_skus(org, &skus).await?)
+    } else {
+        None
+    };
     let mut lines = Vec::with_capacity(order.lines.len());
     let mut total = Decimal::ZERO;
     let mut blockers = Vec::new();
@@ -252,6 +260,12 @@ async fn assess<S: OrderStores>(
         if list_price.is_none() && l.override_price.is_none() && !blockers.contains(&"NO_PRICE") {
             blockers.push("NO_PRICE");
         }
+        let not_general_sale = general_sale
+            .as_ref()
+            .is_some_and(|allowed| !allowed.contains(&l.sku_id));
+        if not_general_sale && !blockers.contains(&"NOT_GENERAL_SALE") {
+            blockers.push("NOT_GENERAL_SALE");
+        }
         if l.override_price.is_some() || below_minimum == Some(true) {
             exceptions.push(ExceptionKind::Price);
         }
@@ -278,6 +292,7 @@ async fn assess<S: OrderStores>(
             would_reserve,
             would_short: l.quantity - would_reserve,
             line_total,
+            not_general_sale,
         });
     }
     total.rescale(2);
@@ -308,7 +323,10 @@ async fn assess<S: OrderStores>(
         }
     };
     let licence = licence_status(customer.ppb_licence_expires_on, today);
-    if licence_blocks_sale(customer.ppb_licence_expires_on, today, None) {
+    // A retail outlet holds no pharmacy licence, so none can block it (BD-58).
+    if customer.customer_type != CustomerType::RetailOutlet
+        && licence_blocks_sale(customer.ppb_licence_expires_on, today, None)
+    {
         exceptions.push(ExceptionKind::Licence);
     }
     match customer.status {
@@ -835,6 +853,23 @@ pub async fn confirm<S: OrderStores>(
             message: format!(
                 "no price at the customer's level for {}: finance sets one first (no fallback, BD-55)",
                 unpriced.join(", ")
+            ),
+        });
+    }
+    let restricted: Vec<String> = o
+        .lines
+        .iter()
+        .zip(&a.lines)
+        .filter(|(_, l)| l.not_general_sale)
+        .map(|(o, _)| format!("line {}", o.line_no))
+        .collect();
+    if !restricted.is_empty() {
+        return Err(AppError::Precondition {
+            code: "NOT_GENERAL_SALE",
+            message: format!(
+                "{} is a retail outlet and buys general sale products only (BD-58): remove {}",
+                customer.name,
+                restricted.join(", ")
             ),
         });
     }

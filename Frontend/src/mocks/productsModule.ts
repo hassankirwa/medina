@@ -137,6 +137,13 @@ export function freeBaseUnits(skuId: string, branchId: string): number {
     .reduce((n, l) => n + Math.max(0, l.available - l.reserved), 0);
 }
 
+/** Whether the SKU's product is flagged general sale (BD-58), for the sales orders mock. */
+export function isGeneralSaleSku(skuId: string): boolean {
+  const s = catalogueRecords().get(skuId);
+  if (!s || s.entity !== "sku") return false;
+  return db.profiles.get(s.product_id)?.general_sale ?? false;
+}
+
 export interface HeldLot {
   batch_id: string;
   lot_number: string;
@@ -365,7 +372,7 @@ function seed(): Store {
     p: { id: string } | undefined,
     category: { id: string; name: string },
     schedule: "otc" | "rx",
-    extra: { ppb?: string; storage?: string; cold?: boolean } = {},
+    extra: { ppb?: string; storage?: string; cold?: boolean; general?: boolean } = {},
   ) => {
     if (!p) return;
     profiles.set(p.id, {
@@ -375,13 +382,14 @@ function seed(): Store {
       ppb_registration_number: extra.ppb ?? null,
       storage_instructions: extra.storage ?? "Store below 25°C in a dry place",
       cold_chain: extra.cold ?? false,
+      general_sale: extra.general ?? false,
       version: 1,
       updated_by: MAKER,
       updated_at: T0,
     });
   };
   profile(amox, antibiotics, "rx", { ppb: "SYN-PPB-0001" });
-  profile(paracetamol.p, analgesics, "otc", { ppb: "SYN-PPB-0002" });
+  profile(paracetamol.p, analgesics, "otc", { ppb: "SYN-PPB-0002", general: true });
   profile(metro.p, antiInfectives, "rx");
   profile(salbu.p, respiratory, "rx", { storage: "Store below 30°C; do not puncture" });
   profile(chloro.p, antiInfectives, "rx");
@@ -974,6 +982,7 @@ export const productsModuleHandlers = [
         ppb_registration_number: null,
         storage_instructions: null,
         cold_chain: false,
+        general_sale: false,
         version: 0,
         updated_by: null,
         updated_at: null,
@@ -1014,6 +1023,7 @@ export const productsModuleHandlers = [
         ppb_registration_number: blank(body.ppb_registration_number),
         storage_instructions: blank(body.storage_instructions),
         cold_chain: body.cold_chain ?? false,
+        general_sale: body.general_sale ?? false,
         version: (cur?.version ?? 0) + 1,
         updated_by: me.user_id,
         updated_at: new Date().toISOString(),

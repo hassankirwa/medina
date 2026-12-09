@@ -18,6 +18,7 @@ import {
   percentChange,
   salesAccess,
   sum,
+  whatsappText,
   type OrderForm,
 } from "./orders";
 
@@ -263,5 +264,37 @@ describe("backorders (O6)", () => {
     expect(filterBackorders(rows, { q: "parac" })).toHaveLength(1);
     expect(filterBackorders(rows, { q: "cus-00118" })).toHaveLength(2);
     expect(filterBackorders(rows, { arrived: true })[0]!.available_units).toBe(15);
+  });
+});
+
+describe("plain documents (BD-58)", () => {
+  const order = {
+    status: "confirmed",
+    reference: "SO-00042",
+    customer_name: "Neema Mini Mart",
+    fulfilment: "collect",
+    site: { id: MAIN, name: "Medina Main Warehouse" },
+    total: "120.00",
+    lines: [
+      {
+        line_no: 1,
+        sku_label: "Paracetamol 500 mg",
+        quantity: 2,
+        cancelled_quantity: 0,
+        unit_code: "box",
+        unit_price: "60.00",
+      },
+    ],
+  } as unknown as SalesOrder;
+
+  it("names the selling site on a branded share text", () => {
+    expect(whatsappText(order)).toContain("Collect at Medina Main Warehouse");
+  });
+
+  it("leaves Medina out of a plain share text", () => {
+    const text = whatsappText(order, true);
+    expect(text).not.toMatch(/Medina/);
+    expect(text).toContain("Order confirmation SO-00042 · Neema Mini Mart");
+    expect(text).toContain("Ready for collection");
   });
 });

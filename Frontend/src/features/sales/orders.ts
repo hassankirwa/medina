@@ -76,6 +76,8 @@ export const PRICE_SOURCE_LABEL: Record<string, string> = {
 
 export const ORDER_ERROR: Record<string, string> = {
   NO_PRICE: "A line has no price for this customer. Remove it or ask finance to price it.",
+  NOT_GENERAL_SALE:
+    "This customer is a retail outlet: it buys general sale products only. Remove the marked lines.",
   CUSTOMER_ON_HOLD: "The customer is on hold: the order can be saved but not confirmed.",
   CUSTOMER_BLOCKED: "The customer is blocked: no new orders.",
   HOLD_EXPIRED: "The 4-hour hold ran out. Confirm the order again to hold stock and ask anew.",
@@ -611,8 +613,9 @@ export function documentTitle(o: SalesOrder): string {
   return o.status === "draft" ? "Quotation" : "Order confirmation";
 }
 
-/** The WhatsApp message: number, customer, lines, total, delivery (design O4). */
-export function whatsappText(o: SalesOrder): string {
+/** The WhatsApp message: number, customer, lines, total, delivery (design O4). A plain
+ *  customer's (BD-58) names no Medina site: "Ready for collection". */
+export function whatsappText(o: SalesOrder, plain = false): string {
   const draft = o.status === "draft";
   const lines = o.lines
     .filter((l) => l.quantity - l.cancelled_quantity > 0)
@@ -627,7 +630,9 @@ export function whatsappText(o: SalesOrder): string {
     });
   const when =
     o.fulfilment === "collect"
-      ? `Collect at ${o.site.name}`
+      ? plain
+        ? "Ready for collection"
+        : `Collect at ${o.site.name}`
       : `Deliver to ${o.delivery?.label ?? "your address"}${
           o.requested_delivery_on ? ` on ${o.requested_delivery_on}` : ""
         }`;

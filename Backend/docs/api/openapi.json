@@ -9659,7 +9659,7 @@
             }
           },
           "409": {
-            "description": "NO_PRICE, CUSTOMER_ON_HOLD, CUSTOMER_BLOCKED, VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "description": "NO_PRICE, NOT_GENERAL_SALE, CUSTOMER_ON_HOLD, CUSTOMER_BLOCKED, VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -16697,6 +16697,7 @@
           "customer_type",
           "price_level",
           "payment_terms",
+          "document_style",
           "status",
           "synthetic",
           "contacts",
@@ -16733,6 +16734,9 @@
           },
           "customer_type": {
             "$ref": "#/components/schemas/CustomerTypeDto"
+          },
+          "document_style": {
+            "$ref": "#/components/schemas/DocumentStyleDto"
           },
           "home_branch_id": {
             "type": [
@@ -16828,6 +16832,7 @@
           "status",
           "price_level",
           "payment_terms",
+          "document_style",
           "synthetic",
           "version",
           "today",
@@ -16853,6 +16858,10 @@
           },
           "customer_type": {
             "$ref": "#/components/schemas/CustomerTypeDto"
+          },
+          "document_style": {
+            "$ref": "#/components/schemas/DocumentStyleDto",
+            "description": "`plain`: documents carry no Medina branding (BD-58)."
           },
           "home_branch_id": {
             "type": [
@@ -17385,6 +17394,10 @@
           "customer_type": {
             "$ref": "#/components/schemas/CustomerTypeDto"
           },
+          "document_style": {
+            "$ref": "#/components/schemas/DocumentStyleDto",
+            "description": "Branded unless sent; an edit replaces every field, so send the current value."
+          },
           "expected_version": {
             "type": [
               "integer",
@@ -17595,12 +17608,13 @@
       },
       "CustomerTypeDto": {
         "type": "string",
-        "description": "`walk_in` is the counter's cash account: it has no home branch.",
+        "description": "`walk_in` is the counter's cash account: it has no home branch. `retail_outlet` is a\nshop without a pharmacy licence: it buys general sale products only (BD-58).",
         "enum": [
           "pharmacy",
           "clinic",
           "hospital",
-          "walk_in"
+          "walk_in",
+          "retail_outlet"
         ]
       },
       "CustomerUnitPriceDto": {
@@ -17927,6 +17941,14 @@
           "licence",
           "agreement_scan",
           "other"
+        ]
+      },
+      "DocumentStyleDto": {
+        "type": "string",
+        "description": "`plain`: the customer's quotations, order confirmations and share texts carry no Medina\nname, logo, address or contacts (BD-58).",
+        "enum": [
+          "branded",
+          "plain"
         ]
       },
       "DraftLineRequest": {
@@ -19786,7 +19808,8 @@
           "line_no",
           "available_units",
           "would_reserve",
-          "would_short"
+          "would_short",
+          "not_general_sale"
         ],
         "properties": {
           "available_units": {
@@ -19823,6 +19846,10 @@
               "null"
             ],
             "description": "The site's minimum for the unit: cost readers only (BD-43)."
+          },
+          "not_general_sale": {
+            "type": "boolean",
+            "description": "The customer is a retail outlet and this product is not flagged general sale (BD-58)."
           },
           "source": {
             "type": [
@@ -20610,7 +20637,7 @@
             "items": {
               "type": "string"
             },
-            "description": "What stops confirmation: `NO_PRICE`, `CUSTOMER_ON_HOLD`, `CUSTOMER_BLOCKED`."
+            "description": "What stops confirmation: `NO_PRICE`, `NOT_GENERAL_SALE`, `CUSTOMER_ON_HOLD`,\n`CUSTOMER_BLOCKED`."
           },
           "credit": {
             "oneOf": [
@@ -23198,6 +23225,7 @@
         "required": [
           "product_id",
           "cold_chain",
+          "general_sale",
           "version",
           "updated_by_you"
         ],
@@ -23215,6 +23243,10 @@
           "cold_chain": {
             "type": "boolean",
             "description": "Kept at 2-8°C."
+          },
+          "general_sale": {
+            "type": "boolean",
+            "description": "May be sold to retail outlets without a pharmacy licence (BD-58)."
           },
           "ppb_registration_number": {
             "type": [
@@ -23291,6 +23323,10 @@
             "type": "integer",
             "format": "int32",
             "description": "The profile's `version` you last read (0 before the first write)."
+          },
+          "general_sale": {
+            "type": "boolean",
+            "description": "May be sold to retail outlets without a pharmacy licence (BD-58)."
           },
           "ppb_registration_number": {
             "type": [

@@ -219,7 +219,7 @@ pub async fn replace(
         (status = 200, body = SalesOrderDto),
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody, description = "NO_PRICE, CUSTOMER_ON_HOLD, CUSTOMER_BLOCKED, VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT"),
+        (status = 409, body = ErrorBody, description = "NO_PRICE, NOT_GENERAL_SALE, CUSTOMER_ON_HOLD, CUSTOMER_BLOCKED, VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT"),
         (status = 422, body = ErrorBody, description = "VALIDATION_FAILED (credit_reason: over the limit; licence_reason: licence expired)"),
     ))]
 pub async fn confirm(

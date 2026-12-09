@@ -983,6 +983,10 @@ function ProductFacts({
         <Kv k="PPB registration no." v={pr?.ppb_registration_number ?? "Not set"} />
         <Kv k="Storage" v={pr?.storage_instructions ?? "Not set"} />
         <Kv k="Cold chain" v={pr ? (pr.cold_chain ? "Yes · 2–8 °C" : "No") : "—"} />
+        <Kv
+          k="General sale"
+          v={pr ? (pr.general_sale ? "Yes · retail outlets may buy it" : "No") : "—"}
+        />
         {p.atc_code && <Kv k="ATC code" v={p.atc_code} />}
         <Kv k="Brand" v={brand.data?.name ?? (p.brand_id ? "…" : "None")} />
         <Kv

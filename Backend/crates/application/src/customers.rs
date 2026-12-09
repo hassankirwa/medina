@@ -14,7 +14,7 @@ use medina_domain::identity::Permission;
 use medina_domain::pricing::PriceLevel;
 use medina_domain::sales::customers::{
     self, AddressLines, Contact, ContactPurpose, CustomerError, CustomerStatus, CustomerType,
-    MAX_ADDRESSES, MAX_CONTACTS, PaymentTerms, Weekday,
+    DocumentStyle, MAX_ADDRESSES, MAX_CONTACTS, PaymentTerms, Weekday,
 };
 use medina_domain::shared::ids::{BranchId, CustomerContactId, CustomerId, DeliveryRouteId};
 use serde_json::json;
@@ -82,6 +82,8 @@ pub struct CustomerInput {
     pub home_branch_id: Option<BranchId>,
     pub price_level: PriceLevel,
     pub payment_terms: PaymentTerms,
+    /// Branded or plain documents (BD-58).
+    pub document_style: DocumentStyle,
     pub notes: Option<String>,
     pub legacy_code: Option<String>,
     pub contacts: Vec<ContactInput>,
@@ -211,6 +213,7 @@ pub fn customer_fields(input: &CustomerInput) -> AppResult<CustomerFields> {
             home_branch_id: input.home_branch_id,
             price_level: input.price_level,
             payment_terms: input.payment_terms,
+            document_style: input.document_style,
             notes,
             legacy_code,
             contacts,
@@ -429,6 +432,7 @@ pub async fn change_contact<S: CustomerStore>(
         home_branch_id: before.home_branch_id,
         price_level: before.price_level,
         payment_terms: before.payment_terms,
+        document_style: before.document_style,
         notes: before.notes.clone(),
         legacy_code: before.legacy_code.clone(),
         contacts,
@@ -610,6 +614,7 @@ mod tests {
             home_branch_id: Some(BranchId::new()),
             price_level: PriceLevel::Wholesale,
             payment_terms: PaymentTerms::Days30,
+            document_style: DocumentStyle::Branded,
             notes: Some("  ".into()),
             legacy_code: None,
             contacts: vec![ContactInput {

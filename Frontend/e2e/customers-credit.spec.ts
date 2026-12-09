@@ -2,9 +2,11 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, signInAs } from "./helpers";
 
 // Customer credit (sales designs S1, S2e, S4a, S4b, CR1, CR2 reduced), in mock mode. Seeded:
-// Coast Care CUS-00118 100,000.00 limit, 94,800.00 balance, request CLR-00005 to 130,000.00
-// by Joyce Otieno (finance) waiting; Lakeview CUS-00131 50,000.00 / 61,200.00, on hold;
-// Uhuru CUS-00087 40,000.00 / 7,630.00; Jamii CUS-00142 blocked. Every sign-in reloads the
+// Coast Care CUS-00118 100,000.00 limit, request CLR-00005 to 130,000.00 by Joyce Otieno
+// (finance) waiting; Lakeview CUS-00131 50,000.00, on hold; Uhuru CUS-00087 40,000.00. Those
+// three are on the finance ledger, which gives their balance (plan `finance` 5.4), so recorded
+// balances no longer apply to them. Jamii CUS-00142, blocked, keeps a recorded balance:
+// 18,900.00 against 15,000.00. Every sign-in reloads the
 // page and so the mock data: each test signs in once.
 
 const main = (page: Page) => page.getByRole("main");
@@ -92,7 +94,8 @@ test("telesales sees the credit summary but no credit control and no age bands",
 
 const FILE = [
   "customer_code,balance,not_due,days_1_30,days_31_60,days_61_90,days_90_plus,as_of",
-  "CUS-00087,9500.00,9500.00,0,0,0,0,2026-12-05",
+  "CUS-00142,9500.00,9500.00,0,0,0,0,2026-12-05",
+  "CUS-00001,950.00,950.00,0,0,0,0,2026-12-05",
   "CUS-00118,95000.00,80000.00,15000.00,0,0,0,2026-12-05",
   "CUS-99999,10.00,10.00,0,0,0,0,2026-12-05",
 ].join("\n");
@@ -108,8 +111,10 @@ test("finance uploads balances, records them once and the same file is refused",
   await expect(page).toHaveURL(/run=/);
   const rows = page.getByRole("group", { name: "Show rows" });
   await expect(rows.getByRole("button", { name: "Ready 2" })).toBeVisible();
-  await rows.getByRole("button", { name: "Errors 1" }).click();
+  await rows.getByRole("button", { name: "Errors 2" }).click();
   await expect(main(page).getByText(/no customer CUS-99999/)).toBeVisible();
+  // Coast Care is on the ledger: its balance comes from posted entries.
+  await expect(main(page).getByText(/CUS-00118 is on the ledger/)).toBeVisible();
   await page.getByRole("button", { name: "Record 2 balances" }).click();
   await expect(page.getByRole("status").filter({ hasText: "2 balances recorded." })).toBeVisible();
 
@@ -130,14 +135,15 @@ test("the list shows used of limit and filters to customers over their limit", a
   await expect(customerLink(page, "Coast Care Pharmacy")).toBeVisible();
   await page.getByLabel("Over limit").check();
   await expect(page).toHaveURL(/over=true/);
-  await expect(customerLink(page, "Lakeview Chemists")).toBeVisible();
+  await expect(customerLink(page, "Jamii Dispensary")).toBeVisible();
   await expect(
     main(page)
-      .getByText(/Over limit by KES 11,200.00/)
+      .getByText(/Over limit by KES 3,900.00/)
       .first(),
   ).toBeVisible();
   await expect(customerLink(page, "Coast Care Pharmacy")).toHaveCount(0);
   await expect(customerLink(page, "Uhuru Clinic")).toHaveCount(0);
+  await expect(customerLink(page, "Lakeview Chemists")).toHaveCount(0);
 });
 
 test("on a phone the credit summary and credit control read without sideways scroll", async ({
@@ -145,8 +151,8 @@ test("on a phone the credit summary and credit control read without sideways scr
 }, testInfo) => {
   test.skip(testInfo.project.name !== "phone", "phone layout only");
   await signInAs(page, "Grace Wanjiku", "/customers?over=true");
-  await customerLink(page, "Lakeview Chemists").click();
-  await expect(page.getByRole("heading", { level: 1, name: "Lakeview Chemists" })).toBeVisible();
+  await customerLink(page, "Jamii Dispensary").click();
+  await expect(page.getByRole("heading", { level: 1, name: "Jamii Dispensary" })).toBeVisible();
   await expect(page.getByText(/Over the limit by/)).toBeVisible();
   await expectNoHorizontalScroll(page);
   await page.getByRole("link", { name: "Credit", exact: true }).click();

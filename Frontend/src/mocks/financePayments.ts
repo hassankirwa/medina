@@ -364,6 +364,26 @@ export function postOpeningInvoice(p: {
 }
 
 /** Last of the finance resets: the seeded ledger entries keep their numbers. */
+/** The payment an entry posted, for statements: its receipt code, method and reference. */
+export function paymentOfEntry(
+  entryId: string,
+): { code: string; method: Method; reference: string | null; date: string; amount: string } | null {
+  const r = state.payments.find((p) => p.entry_id === entryId);
+  return r
+    ? { code: r.code, method: r.method, reference: r.reference, date: r.date, amount: r.amount }
+    : null;
+}
+
+/** A customer's payments not reversed, newest first (the ageing's last payment). */
+export function customerPayments(
+  customerId: string,
+): Array<{ date: string; amount: string; code: string }> {
+  return state.payments
+    .filter((p) => p.customer_id === customerId && !p.reversal)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.code.localeCompare(a.code))
+    .map((p) => ({ date: p.date, amount: p.amount, code: p.code }));
+}
+
 export function resetFinancePayments(): void {
   state = { payments: [], keys: new Map(), seq: 0, number: 0 };
   const finance = meOf("finance");

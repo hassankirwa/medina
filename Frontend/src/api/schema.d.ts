@@ -1369,6 +1369,47 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/receivables/ageing": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What each customer owes on Receivables, by days past due on `as_of`: not due, 1-30, 31-60,
+     *     61-90, over 90; less payments not yet matched. Requires `finance.read`.
+     */
+    get: operations["receivables_ageing"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/receivables/customers/{customer_id}/statement": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A customer's statement: posted lines on Receivables from `from` to `to` with a running
+     *     balance, the balance brought forward and the closing one; what is open by age on `to`; the
+     *     open invoices and the payments not yet matched. At most a year. Requires `finance.read`.
+     */
+    get: operations["customer_statement"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/goods-receipts": {
     parameters: {
       query?: never;
@@ -3089,6 +3130,31 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** @description One posted line on the customer's account. */
+    AccountLineDto: {
+      /** @description Still open: an invoice's balance due or a payment not yet matched. */
+      balance_due: string;
+      credit: string;
+      date: string;
+      /** @description `0.00` on the other side. */
+      debit: string;
+      /** @description How it was paid and the reference, or the entry's description. */
+      detail?: string | null;
+      /**
+       * @description The invoice's or receipt's number, else the entry's code.
+       * @example RCP-2026-00001
+       */
+      document: string;
+      due_date?: string | null;
+      /** @example JE-2026-00012 */
+      entry_code: string;
+      /** Format: uuid */
+      entry_id: string;
+      /** @description `invoice`, `payment`, `reversal` or `other`. */
+      kind: string;
+      /** Format: uuid */
+      line_id: string;
+    };
     /** @description Medina's accounts mapped to the package's codes; an account left out has no code yet. */
     AccountMappingDto: {
       /** @description 1-500 rows, one per account; sorted by account code when stored. */
@@ -4238,6 +4304,11 @@ export interface components {
       balance?: string | null;
       /** @description Its date (YYYY-MM-DD). */
       balance_as_of?: string | null;
+      /**
+       * @description The balance comes from posted entries (the customer has ledger history); recorded
+       *     balances and balance files no longer apply to it.
+       */
+      balance_from_ledger: boolean;
       /** @example 100000.00 */
       credit_limit?: string | null;
       /** @example 0.00 */
@@ -4688,6 +4759,22 @@ export interface components {
       payment_terms: components["schemas"]["PaymentTermsDto"];
       ppb_licence?: string | null;
       price_level: components["schemas"]["PriceLevelDto"];
+    };
+    /** @description A customer's statement from posted entries only. */
+    CustomerStatementDto: {
+      ageing: components["schemas"]["StatementAgeingDto"];
+      closing_balance: string;
+      customer: components["schemas"]["StatementCustomerDto"];
+      from: string;
+      /** @description Oldest first. */
+      lines: components["schemas"]["StatementLineDto"][];
+      /** @description Invoices still owed, oldest due first. */
+      open_invoices: components["schemas"]["AccountLineDto"][];
+      /** @description Owed before `from`. */
+      opening_balance: string;
+      to: string;
+      /** @description Payments and credits not yet matched to an invoice. */
+      unmatched: components["schemas"]["AccountLineDto"][];
     };
     /**
      * @description `on_hold`: new orders are saved as drafts but not confirmed. `blocked`: no new orders.
@@ -7523,6 +7610,41 @@ export interface components {
     };
     /** @enum {string} */
     ReceiptStatusDto: "draft" | "posted";
+    ReceivablesAgeingDto: {
+      as_of: string;
+      rows: components["schemas"]["ReceivablesAgeingRowDto"][];
+    };
+    ReceivablesAgeingRowDto: {
+      /**
+       * Format: int32
+       * @description Days from invoice to payment, weighted by the amount matched; null before any match.
+       */
+      average_days_to_pay?: number | null;
+      /** @description Invoices open less unallocated payments. */
+      balance: string;
+      /** @description Null: the customer buys for cash only. */
+      credit_limit?: string | null;
+      /** @example CUS-00118 */
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      days_1_30: string;
+      days_31_60: string;
+      days_61_90: string;
+      /** Format: uuid */
+      home_branch_id?: string | null;
+      home_branch_name?: string | null;
+      last_payment_amount?: string | null;
+      last_payment_date?: string | null;
+      /** @example 72700.60 */
+      not_due: string;
+      over_90: string;
+      /** @description `active`, `on_hold` or `blocked`. */
+      status: string;
+      /** @description Payments not yet matched to an invoice. */
+      unallocated: string;
+    };
     ReceiveRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -8452,6 +8574,31 @@ export interface components {
           kind: "record";
           record_type: string;
         };
+    /** @description What is open, by days past due on the statement's last day. */
+    StatementAgeingDto: {
+      days_1_30: string;
+      days_31_60: string;
+      days_61_90: string;
+      not_due: string;
+      over_90: string;
+      total_due: string;
+      /** @description Payments not yet matched; they lower the total due. */
+      unallocated: string;
+    };
+    StatementCustomerDto: {
+      code: string;
+      /** @description The accounts contact, where the statement goes. */
+      contact_name?: string | null;
+      email?: string | null;
+      /** Format: uuid */
+      id: string;
+      name: string;
+      phone?: string | null;
+    };
+    StatementLineDto: components["schemas"]["AccountLineDto"] & {
+      /** @description The balance after this line. */
+      balance: string;
+    };
     StatusChangeRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -12959,6 +13106,98 @@ export interface operations {
         };
       };
       /** @description VALIDATION_FAILED: `reason` or `date` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  receivables_ageing: {
+    parameters: {
+      query?: {
+        /** @description `YYYY-MM-DD`; today (Nairobi) when left out. */
+        as_of?: string;
+        /** @description Only customers whose home branch this is. */
+        branch_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReceivablesAgeingDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `as_of` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  customer_statement: {
+    parameters: {
+      query?: {
+        /** @description `YYYY-MM-DD`; the first of last month when left out. */
+        from?: string;
+        /** @description `YYYY-MM-DD`; today (Nairobi) when left out. */
+        to?: string;
+      };
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerStatementDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `from`, `to` */
       422: {
         headers: {
           [name: string]: unknown;

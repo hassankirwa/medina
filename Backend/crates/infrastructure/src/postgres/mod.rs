@@ -22,6 +22,7 @@ mod procurement;
 mod products;
 mod purchase_orders;
 pub mod readiness;
+mod receivables;
 mod receiving;
 mod search;
 mod settings;

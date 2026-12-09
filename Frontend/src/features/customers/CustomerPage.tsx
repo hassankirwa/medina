@@ -23,6 +23,8 @@ import {
   type Customer,
   type CustomerStatus,
 } from "./api";
+import { financeAccess } from "../finance/finance";
+import { AccountTab } from "./CustomerAccount";
 import { CreditStrip, CreditTab } from "./CustomerCredit";
 import { CustomerPricing } from "./CustomerPricing";
 import { CustomerStatusPill } from "./CustomersPage";
@@ -129,6 +131,7 @@ function CustomerView({
             }
           />
         )}
+        {tab === "account" && <AccountTab customer={c} />}
         {tab === "history" && <History customerId={c.id} />}
       </div>
       {changing && (
@@ -335,10 +338,12 @@ export function StaleNotice({ onReload, error }: { onReload: () => void; error?:
 // ------------------------------------------------------------------- tabs
 
 function Tabs({ customer, tab }: { customer: Customer; tab: CustomerTab }) {
+  // The Account tab (F9a) is finance's: the ledger behind the balance.
+  const books = financeAccess(useCurrentMe()).read;
   return (
     <nav aria-label="Customer sections" className="min-w-0">
       <ul className="flex [scrollbar-width:none] overflow-x-auto border-b border-line">
-        {CUSTOMER_TABS.map((t) => {
+        {CUSTOMER_TABS.filter((t) => t !== "account" || books).map((t) => {
           const on = tab === t;
           return (
             <li key={t} className="shrink-0">

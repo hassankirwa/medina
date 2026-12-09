@@ -20,6 +20,7 @@ pub mod pricing;
 pub mod procurement;
 pub mod products;
 pub mod readiness;
+pub mod receivables;
 pub mod receiving;
 pub mod search;
 pub mod settings;

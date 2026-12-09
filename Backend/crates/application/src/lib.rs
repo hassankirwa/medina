@@ -29,6 +29,7 @@ pub mod pricing;
 pub mod procurement;
 pub mod products;
 pub mod purchase_orders;
+pub mod receivables;
 pub mod receiving;
 pub mod settings;
 pub mod supplier_bills;

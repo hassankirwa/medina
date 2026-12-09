@@ -63,7 +63,7 @@ function OnAccountTile({ enabled }: { enabled: boolean }) {
 const COMING: Array<[string, string]> = [
   ["Invoices and credit notes", "Invoices from deliveries, credit notes and write-offs"],
   ["Matching", "M-Pesa and bank statement lines matched to invoices"],
-  ["Statements and credit control", "Customer statements, ageing and collections"],
+  ["Collections", "Call lists, promises to pay and automatic holds"],
   ["Close", "Month-end checklist and the journal export to the accounting package"],
 ];
 

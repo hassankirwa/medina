@@ -15,6 +15,7 @@ import { CheckboxField, Field, SelectField, TextField, inputClass } from "../../
 import { fieldErrors } from "../../../components/fieldErrors";
 import { Spinner } from "../../../components/Spinner";
 import { useIdempotencyKey } from "../../../lib/idempotency";
+import { useCustomer } from "../../customers/api";
 import { useCurrentMe } from "../../me/MeContext";
 import { Loading } from "../../products/ProductsShell";
 import { formatDate, localToday } from "../../products/stockLabels";
@@ -49,7 +50,7 @@ import {
   type PaymentMethod,
 } from "./paymentsApi";
 
-export function RecordPaymentPage() {
+export function RecordPaymentPage({ customer: presetId }: { customer?: string } = {}) {
   const access = paymentAccess(useCurrentMe());
   return (
     <FinanceShell
@@ -66,7 +67,7 @@ export function RecordPaymentPage() {
           </p>
         </header>
         {access.manage ? (
-          <PaymentForm />
+          <PaymentForm presetId={presetId} />
         ) : (
           <p className="glass px-5 py-5 sm:px-7">Finance records payments. You can read them.</p>
         )}
@@ -75,7 +76,7 @@ export function RecordPaymentPage() {
   );
 }
 
-function PaymentForm() {
+function PaymentForm({ presetId }: { presetId?: string }) {
   const navigate = useNavigate();
   const me = useCurrentMe();
   const today = localToday();
@@ -84,6 +85,14 @@ function PaymentForm() {
   const accounts = useFinanceAccounts();
 
   const [customer, setCustomer] = useState<PickedCustomer | null>(null);
+  // Opened from a customer's Account tab: that customer, once loaded.
+  const preset = useCustomer(presetId ?? "", !!presetId);
+  const [presetTaken, setPresetTaken] = useState(false);
+  if (!presetTaken && preset.data) {
+    setPresetTaken(true);
+    const c = preset.data;
+    setCustomer({ id: c.id, code: c.code, name: c.name, home_branch_id: c.home_branch_id ?? null });
+  }
   const [method, setMethod] = useState<PaymentMethod>("mpesa");
   const [money, setMoney] = useState("");
   const [date, setDate] = useState(today);

@@ -16,6 +16,7 @@ import { financeOpeningHandlers, resetFinanceOpening } from "./financeOpening";
 import { financePaymentsHandlers, resetFinancePayments } from "./financePayments";
 import { financeRunsHandlers, resetFinanceRuns } from "./financeRuns";
 import { financeSettingsHandlers, resetFinanceSettings } from "./financeSettings";
+import { financeStatementHandlers } from "./financeStatements";
 import { importHandlers, resetImports } from "./imports";
 import { personas } from "./personas";
 import { procurementHandlers, resetProcurement } from "./procurement";
@@ -115,4 +116,5 @@ export const handlers = [
   ...financeRunsHandlers,
   ...financePaymentsHandlers,
   ...financeOpeningHandlers,
+  ...financeStatementHandlers,
 ];

@@ -377,6 +377,39 @@ export function openCustomerLines(customerId: string): Array<{ entry: Entry; lin
   );
 }
 
+/** Every line on a customer's Receivables account, reversed entries and mirrors included. */
+export function customerAccountLines(customerId: string): Array<{ entry: Entry; line: Line }> {
+  return entries.flatMap((e) =>
+    e.lines
+      .filter((l) => l.customer_id === customerId && l.account_code === "1100")
+      .map((line) => ({ entry: e, line })),
+  );
+}
+
+/** Customers with anything on Receivables: their balance comes from the ledger. */
+export function ledgerCustomers(): string[] {
+  return [
+    ...new Set(
+      entries.flatMap((e) =>
+        e.lines
+          .filter((l) => l.account_code === "1100" && l.customer_id)
+          .map((l) => l.customer_id!),
+      ),
+    ),
+  ];
+}
+
+/** When the match behind a line was made, for days to pay: the other side's entry date. */
+export function lineMatches(lineId: string): Array<{ entry_date: string; amount: string }> {
+  const { l } = findLine(lineId);
+  return l.matches
+    .filter((m) => !m.undone_at)
+    .map((m) => ({
+      entry_date: entries.find((e) => e.id === m.other_entry_id)?.entry_date ?? "",
+      amount: m.amount,
+    }));
+}
+
 function findLine(id: string): { e: Entry; l: Line } {
   for (const e of entries) for (const l of e.lines) if (l.id === id) return { e, l };
   throw new Error(`mock line ${id} not found`);

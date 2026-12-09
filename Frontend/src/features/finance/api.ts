@@ -6,6 +6,8 @@ import { api, call, type ApiError, type Schemas } from "../../api/client";
 import type { Entry, EntryStatus, FinanceAccount, FinanceJournal } from "./finance";
 
 export const financeKey = ["finance"] as const;
+/** Statements and receivables ageing: they move whenever a customer posting does. */
+export const receivablesKey = [...financeKey, "receivables"] as const;
 
 export interface EntryFilter {
   journal_id?: string;

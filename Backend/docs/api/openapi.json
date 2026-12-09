@@ -5894,6 +5894,153 @@
         ]
       }
     },
+    "/api/v1/finance/receivables/ageing": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "What each customer owes on Receivables, by days past due on `as_of`: not due, 1-30, 31-60,\n61-90, over 90; less payments not yet matched. Requires `finance.read`.",
+        "operationId": "receivables_ageing",
+        "parameters": [
+          {
+            "name": "as_of",
+            "in": "query",
+            "description": "`YYYY-MM-DD`; today (Nairobi) when left out.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "Only customers whose home branch this is.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceivablesAgeingDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `as_of`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/receivables/customers/{customer_id}/statement": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "A customer's statement: posted lines on Receivables from `from` to `to` with a running\nbalance, the balance brought forward and the closing one; what is open by age on `to`; the\nopen invoices and the payments not yet matched. At most a year. Requires `finance.read`.",
+        "operationId": "customer_statement",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "`YYYY-MM-DD`; the first of last month when left out.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "`YYYY-MM-DD`; today (Nairobi) when left out.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerStatementDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `from`, `to`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/goods-receipts": {
       "get": {
         "tags": [
@@ -13759,6 +13906,71 @@
   },
   "components": {
     "schemas": {
+      "AccountLineDto": {
+        "type": "object",
+        "description": "One posted line on the customer's account.",
+        "required": [
+          "line_id",
+          "entry_id",
+          "entry_code",
+          "date",
+          "kind",
+          "document",
+          "debit",
+          "credit",
+          "balance_due"
+        ],
+        "properties": {
+          "balance_due": {
+            "type": "string",
+            "description": "Still open: an invoice's balance due or a payment not yet matched."
+          },
+          "credit": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "debit": {
+            "type": "string",
+            "description": "`0.00` on the other side."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How it was paid and the reference, or the entry's description."
+          },
+          "document": {
+            "type": "string",
+            "description": "The invoice's or receipt's number, else the entry's code.",
+            "example": "RCP-2026-00001"
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_code": {
+            "type": "string",
+            "example": "JE-2026-00012"
+          },
+          "entry_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`invoice`, `payment`, `reversal` or `other`."
+          },
+          "line_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "AccountMappingDto": {
         "type": "object",
         "description": "Medina's accounts mapped to the package's codes; an account left out has no code yet.",
@@ -16856,6 +17068,7 @@
         "type": "object",
         "description": "A customer's credit position. Used = latest balance + open orders (always \"0.00\" until\nsales orders exist); available = limit − used. Without a limit the customer buys for cash\nonly: `credit_limit`, `available` and `used_percent` are null.",
         "required": [
+          "balance_from_ledger",
           "open_orders",
           "used",
           "overdue",
@@ -16895,6 +17108,10 @@
               "null"
             ],
             "description": "Its date (YYYY-MM-DD)."
+          },
+          "balance_from_ledger": {
+            "type": "boolean",
+            "description": "The balance comes from posted entries (the customer has ledger history); recorded\nbalances and balance files no longer apply to it."
           },
           "credit_limit": {
             "type": [
@@ -18327,6 +18544,63 @@
           }
         },
         "additionalProperties": false
+      },
+      "CustomerStatementDto": {
+        "type": "object",
+        "description": "A customer's statement from posted entries only.",
+        "required": [
+          "customer",
+          "from",
+          "to",
+          "opening_balance",
+          "lines",
+          "closing_balance",
+          "ageing",
+          "open_invoices",
+          "unmatched"
+        ],
+        "properties": {
+          "ageing": {
+            "$ref": "#/components/schemas/StatementAgeingDto"
+          },
+          "closing_balance": {
+            "type": "string"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/StatementCustomerDto"
+          },
+          "from": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementLineDto"
+            },
+            "description": "Oldest first."
+          },
+          "open_invoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountLineDto"
+            },
+            "description": "Invoices still owed, oldest due first."
+          },
+          "opening_balance": {
+            "type": "string",
+            "description": "Owed before `from`."
+          },
+          "to": {
+            "type": "string"
+          },
+          "unmatched": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountLineDto"
+            },
+            "description": "Payments and credits not yet matched to an invoice."
+          }
+        }
       },
       "CustomerStatusDto": {
         "type": "string",
@@ -25774,6 +26048,121 @@
           "posted"
         ]
       },
+      "ReceivablesAgeingDto": {
+        "type": "object",
+        "required": [
+          "as_of",
+          "rows"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceivablesAgeingRowDto"
+            }
+          }
+        }
+      },
+      "ReceivablesAgeingRowDto": {
+        "type": "object",
+        "required": [
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "status",
+          "not_due",
+          "days_1_30",
+          "days_31_60",
+          "days_61_90",
+          "over_90",
+          "unallocated",
+          "balance"
+        ],
+        "properties": {
+          "average_days_to_pay": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Days from invoice to payment, weighted by the amount matched; null before any match."
+          },
+          "balance": {
+            "type": "string",
+            "description": "Invoices open less unallocated payments."
+          },
+          "credit_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null: the customer buys for cash only."
+          },
+          "customer_code": {
+            "type": "string",
+            "example": "CUS-00118"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "days_1_30": {
+            "type": "string"
+          },
+          "days_31_60": {
+            "type": "string"
+          },
+          "days_61_90": {
+            "type": "string"
+          },
+          "home_branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "home_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_payment_amount": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_payment_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "not_due": {
+            "type": "string",
+            "example": "72700.60"
+          },
+          "over_90": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "`active`, `on_hold` or `blocked`."
+          },
+          "unallocated": {
+            "type": "string",
+            "description": "Payments not yet matched to an invoice."
+          }
+        }
+      },
       "ReceiveRequest": {
         "type": "object",
         "required": [
@@ -27920,6 +28309,101 @@
           }
         ],
         "description": "One part of what is at stake; the screen words it. Amounts are exact decimal strings."
+      },
+      "StatementAgeingDto": {
+        "type": "object",
+        "description": "What is open, by days past due on the statement's last day.",
+        "required": [
+          "not_due",
+          "days_1_30",
+          "days_31_60",
+          "days_61_90",
+          "over_90",
+          "unallocated",
+          "total_due"
+        ],
+        "properties": {
+          "days_1_30": {
+            "type": "string"
+          },
+          "days_31_60": {
+            "type": "string"
+          },
+          "days_61_90": {
+            "type": "string"
+          },
+          "not_due": {
+            "type": "string"
+          },
+          "over_90": {
+            "type": "string"
+          },
+          "total_due": {
+            "type": "string"
+          },
+          "unallocated": {
+            "type": "string",
+            "description": "Payments not yet matched; they lower the total due."
+          }
+        }
+      },
+      "StatementCustomerDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "contact_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The accounts contact, where the statement goes."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "StatementLineDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AccountLineDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "balance"
+            ],
+            "properties": {
+              "balance": {
+                "type": "string",
+                "description": "The balance after this line."
+              }
+            }
+          }
+        ]
       },
       "StatusChangeRequest": {
         "type": "object",

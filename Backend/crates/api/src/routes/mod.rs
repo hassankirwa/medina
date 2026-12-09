@@ -19,6 +19,7 @@ pub mod prices;
 pub mod pricing;
 pub mod products;
 pub mod purchase_orders;
+pub mod receivables;
 pub mod search;
 pub mod stock;
 pub mod supplier_bills;

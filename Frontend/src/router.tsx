@@ -60,6 +60,8 @@ import { isBillStatus } from "./features/finance/payables/bills";
 import type { RunsSearch } from "./features/finance/payables/PaymentRunsPage";
 import { isRunStatus } from "./features/finance/payables/runs";
 import type { AgeingSearch } from "./features/finance/payables/SupplierAgeingPage";
+import type { ReceivablesSearch } from "./features/finance/statements/AgeingPage";
+import type { StatementSearch } from "./features/finance/statements/StatementPage";
 import type { OpeningSearch } from "./features/finance/receipts/OpeningInvoicesPage";
 import type { PaymentsSearch } from "./features/finance/receipts/PaymentsPage";
 import { isMethod, isPaymentStatus } from "./features/finance/receipts/payments";
@@ -1187,10 +1189,13 @@ const payments = createRoute({
 const newPayment = createRoute({
   getParentRoute: () => app,
   path: "/finance/payments/new",
+  validateSearch: (s: Record<string, unknown>): { customer?: string } => ({
+    customer: str(s.customer),
+  }),
   component: function NewPaymentRoute() {
     return (
       <Loading>
-        <FinanceLazy.RecordPaymentPage />
+        <FinanceLazy.RecordPaymentPage {...newPayment.useSearch()} />
       </Loading>
     );
   },
@@ -1229,6 +1234,63 @@ const openingInvoices = createRoute({
     return (
       <Loading>
         <FinanceLazy.OpeningInvoicesPage {...openingInvoices.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+// Statements and receivables ageing (plan `finance` phase 5.4, designs F9, F9p, F10).
+const flag = (v: unknown) => (v === true || v === "true" ? true : undefined);
+
+const statements = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/statements",
+  validateSearch: (s: Record<string, unknown>): StatementSearch => ({
+    customer: str(s.customer),
+    from: str(s.from),
+    to: str(s.to),
+  }),
+  component: function StatementsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.StatementPage {...statements.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const statementPrint = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/statements/$customerId/print",
+  validateSearch: (s: Record<string, unknown>): { from?: string; to?: string } => ({
+    from: str(s.from),
+    to: str(s.to),
+  }),
+  component: function StatementPrintRoute() {
+    const { customerId } = statementPrint.useParams();
+    const { from, to } = statementPrint.useSearch();
+    return (
+      <Loading>
+        <FinanceLazy.StatementPrintPage customerId={customerId} from={from} to={to} />
+      </Loading>
+    );
+  },
+});
+
+const receivablesAgeing = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/ageing",
+  validateSearch: (s: Record<string, unknown>): ReceivablesSearch => ({
+    branch: str(s.branch),
+    over_limit: flag(s.over_limit),
+    overdue: flag(s.overdue),
+    customer: str(s.customer),
+    band: str(s.band),
+  }),
+  component: function ReceivablesAgeingRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.AgeingPage {...receivablesAgeing.useSearch()} />
       </Loading>
     );
   },
@@ -1333,6 +1395,9 @@ const routeTree = root.addChildren([
     paymentReceipt,
     counter,
     openingInvoices,
+    statements,
+    statementPrint,
+    receivablesAgeing,
     tasks,
   ]),
 ]);

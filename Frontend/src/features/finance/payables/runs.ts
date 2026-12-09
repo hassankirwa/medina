@@ -127,7 +127,7 @@ export const AGEING_BANDS: Array<[AgeingBand, string]> = [
 
 /** The table's total row: each band, the unallocated and the balance summed. */
 export function ageingTotals(
-  rows: AgeingRow[],
+  rows: Array<Pick<AgeingRow, AgeingBand | "unallocated" | "balance">>,
 ): Record<AgeingBand | "unallocated" | "balance", string> {
   const col = (k: AgeingBand | "unallocated" | "balance") => sum(rows.map((r) => r[k]));
   return {

@@ -4,7 +4,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call, type ApiError, type Schemas } from "../../../api/client";
 import { fileNameOf, saveFile } from "../../products/pricingApi";
-import { financeKey } from "../api";
+import { customersKey } from "../../customers/api";
+import { financeKey, receivablesKey } from "../api";
 
 export type Payment = Schemas["CustomerPaymentDto"];
 export type PaymentMethod = Schemas["CustomerPaymentMethodDto"];
@@ -107,6 +108,9 @@ function useChanged() {
     // Recording, re-allocating and reversing post entries and move balances due.
     void qc.invalidateQueries({ queryKey: [...financeKey, "entries"] });
     void qc.invalidateQueries({ queryKey: [...financeKey, "entry"] });
+    // Statements, ageing and the customer's credit come from those balances.
+    void qc.invalidateQueries({ queryKey: receivablesKey });
+    void qc.invalidateQueries({ queryKey: customersKey });
   };
 }
 
@@ -227,6 +231,8 @@ export function useStepOpeningImport() {
       if (f.status === "applied") {
         void qc.invalidateQueries({ queryKey: [...financeKey, "entries"] });
         void qc.invalidateQueries({ queryKey: openKey });
+        void qc.invalidateQueries({ queryKey: receivablesKey });
+        void qc.invalidateQueries({ queryKey: customersKey });
       }
     },
   });

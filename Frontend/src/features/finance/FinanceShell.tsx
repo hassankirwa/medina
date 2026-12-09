@@ -13,7 +13,8 @@ import { NoAccess } from "../products/ProductsShell";
 import { financeAccess } from "./finance";
 import { paymentAccess } from "./receipts/payments";
 
-export type FinanceTab = "overview" | "journals" | "payments" | "bills" | "settings";
+export type FinanceTab =
+  "overview" | "journals" | "payments" | "statements" | "credit" | "bills" | "settings";
 
 export function FinanceShell({
   crumbs,
@@ -49,6 +50,12 @@ export function FinanceShell({
                 </ModuleTab>
                 <ModuleTab to="/finance/payments" active={tab === "payments"}>
                   Payments
+                </ModuleTab>
+                <ModuleTab to="/finance/statements" active={tab === "statements"}>
+                  Statements
+                </ModuleTab>
+                <ModuleTab to="/finance/ageing" active={tab === "credit"}>
+                  Credit control
                 </ModuleTab>
                 <ModuleTab to="/finance/journals" active={tab === "journals"}>
                   Journals

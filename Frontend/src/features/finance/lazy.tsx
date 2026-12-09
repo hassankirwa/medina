@@ -54,3 +54,12 @@ export const ReceiptPage = lazy(() =>
 export const OpeningInvoicesPage = lazy(() =>
   import("./receipts/OpeningInvoicesPage").then((m) => ({ default: m.OpeningInvoicesPage })),
 );
+export const StatementPage = lazy(() =>
+  import("./statements/StatementPage").then((m) => ({ default: m.StatementPage })),
+);
+export const StatementPrintPage = lazy(() =>
+  import("./statements/StatementPrintPage").then((m) => ({ default: m.StatementPrintPage })),
+);
+export const AgeingPage = lazy(() =>
+  import("./statements/AgeingPage").then((m) => ({ default: m.AgeingPage })),
+);

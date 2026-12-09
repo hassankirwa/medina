@@ -32,8 +32,8 @@ fn api_v1() -> Router<AppState> {
     use routes::{
         audit, branches, catalogue, credit, customer_imports, customer_payments, customers,
         finance, finance_settings, goods_receipts, imports, me, opening_invoices, payables,
-        payment_runs, price_agreements, prices, pricing, products, purchase_orders, search, stock,
-        supplier_bills, suppliers, tasks, transfers, users,
+        payment_runs, price_agreements, prices, pricing, products, purchase_orders, receivables,
+        search, stock, supplier_bills, suppliers, tasks, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -182,6 +182,11 @@ fn api_v1() -> Router<AppState> {
             post(supplier_bills::step_bill),
         )
         .route("/finance/payables/ageing", get(payables::ageing))
+        .route("/finance/receivables/ageing", get(receivables::ageing))
+        .route(
+            "/finance/receivables/customers/{customer_id}/statement",
+            get(receivables::statement),
+        )
         .route(
             "/finance/payables/suppliers/{supplier_id}/statement-check",
             get(payables::statement_check),

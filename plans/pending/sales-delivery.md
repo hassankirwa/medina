@@ -1,0 +1,139 @@
+# Sales module, slice 3: picking, packing, dispatch, delivery
+
+Status: draft; gate answered 2026-12-09 (G1, G4, G10, G11); awaiting approval. Builds on slice 2 (`plans/pending/sales-orders.md`, PR #21).
+Designs: `Frontend/assets/Designs/sales-module/` W1, W2, W2p1, W2p2, W3, D1, D2, D3, D4a–d (D4 becomes a
+desktop form: the warehouse records proof of delivery, BD-49). Decisions in force: BD-08, BD-15, BD-27,
+BD-43, BD-49, BD-56, BD-57, BD-58, ADR 0012, 0014, 0015, `Backend/docs/finance_later.md`.
+
+## The rules being built (recommended; final after the gate)
+1. **Order statuses:** Confirmed → Picking → Packed → Dispatched → Delivered, plus Partly delivered and
+   Cancelled. Header status follows the lines. Lines gain picked, packed, dispatched, delivered and
+   returned quantities (sale units, base units in postings).
+2. **Pick lists** (PL-00001) per site, one or more orders, lines grouped by location, the reserved batch
+   suggested (FEFO). The picker confirms batch and quantity, swaps the batch with a reason, or marks short.
+3. **Stock movement (G1):** pick moves stock from the shelf to the site's `DISPATCH` staging location and
+   consumes the reservation; dispatch moves it from staging to transit (vehicle); delivery issues the
+   delivered quantity from transit. Failed delivery returns to staging; refused or damaged goes to
+   quarantine. Staging and transit never count as available to sell.
+4. **Short pick:** follows the line's short choice (backorder by default), releases what was not taken;
+   nothing re-reserves on its own (BD-57).
+5. **Packing check by a second person (G4):** never the picker, enforced in the database.
+6. **Delivery runs** (DR-00001): route, date, vehicle and driver as free text, ordered stops; a run carries
+   orders and already-dispatched transfers; dispatching a run is one transaction.
+7. **Delivery note:** A4 print page with batch and expiry, signature box, backorder note, no prices.
+   Plain style per BD-58 (no Medina name, logo or contacts).
+8. **Proof of delivery** recorded by a warehouse operator per stop: delivered (received-by name, scan),
+   partly delivered (lines and reason), failed (closed, refused, wrong address).
+9. **Credit before finance (G11):** delivered value stays in open orders until a balance upload dated on
+   or after the delivery.
+10. **Counter hand-over (G10):** a confirmed walk-in or collect order is picked and issued at once by the
+    sales clerk; no packing check, no run.
+
+## Phases
+
+### Phase 1: Pick and staging postings (risk first)
+Verified when: a pick never takes another order's stock; a swap to an expired or blocked batch is refused;
+a short pick releases exactly what it did not take; staging and transit never show as available.
+
+#### Step 1.1: Ledger kinds and staging (Size: M)
+- Acceptance criteria: posting kinds `sales_pick`, `sales_dispatch` (moves within a site), `sales_delivery`
+  (issue from transit), `delivery_return`; location type `dispatch` made on first use; search and
+  availability exclude staging and transit.
+- Verification command: `cd Backend; set -a; . ./.env; ./scripts/check.sh`
+- Files likely touched: kinds migration (separate file, like `20261209000001_transfer_posting_kinds.sql`),
+  `migrations/…_sales_fulfilment.sql`, `crates/domain/src/inventory/mod.rs`,
+  `crates/application/src/inventory.rs`, `crates/infrastructure/src/postgres/inventory.rs`, `postgres/search.rs`
+- Test seams: DB tests per kind; raw insert against the deferred postings trigger
+- Blocked by: gate
+
+#### Step 1.2: Pick service (Size: M)
+- Acceptance criteria: each pick line consumes its reservation then posts `sales_pick` in one transaction
+  under the stock lock; a swap releases, reserves and consumes the picked batch (reason when not FEFO);
+  short pick releases the rest and backorders or cancels; Idempotency-Key on every command.
+- Verification command: as 1.1
+- Files likely touched: `crates/domain/src/sales/fulfilment.rs`, `crates/application/src/fulfilment.rs`,
+  ports, `postgres/fulfilment.rs`, `postgres/reservations.rs`
+- Test seams: concurrent pick vs reserve; swap onto another order's claim (`STOCK_RESERVED`); expired
+  batch; property test on line quantities
+- Blocked by: 1.1
+
+### Phase 2: Packing, runs, dispatch, delivery backend
+Verified when: four eyes on packing holds in the database; a run dispatches atomically; delivered,
+partly delivered and failed each leave ledger, line quantities and credit consistent.
+
+#### Step 2.1: Packing and board (Size: S)
+- Acceptance criteria: pack check (counts, cartons, note, send back), packer ≠ picker; board counts by
+  stage, route, date; Ready list.
+- Verification command: `./scripts/check.sh && ./scripts/openapi.sh`
+- Files likely touched: fulfilment files, `crates/api/src/routes/fulfilment.rs`, DTOs
+- Test seams: application tests; API e2e
+- Blocked by: 1.2
+
+#### Step 2.2: Delivery runs and dispatch (Size: M)
+- Acceptance criteria: runs (create, stops, reorder, version); dispatch posts `sales_dispatch` for every
+  order in one transaction; transfers join only once dispatched by their own command; delivery note read
+  model.
+- Verification command: as 2.1
+- Files likely touched: `migrations/…_delivery_runs.sql`, `postgres/delivery_runs.rs`, `postgres/transfers.rs`
+- Test seams: atomic rollback test (one stop fails, nothing posts)
+- Blocked by: 2.1
+
+#### Step 2.3: Proof of delivery and returns (Size: M)
+- Acceptance criteria: stop outcomes with reasons, scan stored in Postgres (5 MB, JPEG/PDF); delivered
+  posts `sales_delivery`; undelivered goes to staging or quarantine; `customer_open_orders` per rule 9.
+- Verification command: as 2.1
+- Files likely touched: `postgres/delivery_runs.rs`, `postgres/credit.rs`, SQL `customer_open_orders`
+- Test seams: one test per outcome; credit test with a balance as-of date
+- Blocked by: 2.2
+
+#### Step 2.4: Counter hand-over (Size: S)
+- Acceptance criteria: walk-in and collect orders picked and issued from the shelf in one command
+  (`inventory.issue.post`).
+- Verification command: as 2.1
+- Files likely touched: `crates/application/src/fulfilment.rs`
+- Test seams: API e2e
+- Blocked by: 1.2
+
+### Phase 3: Screens
+#### Step 3.1: Warehouse (Size: M)
+- Acceptance criteria: W1 board, W2 pick list desktop and phone (scan as a text field), W3 packing.
+- Verification command: `npm run gen:api && npm run check`; Playwright `warehouse.spec.ts`
+- Files likely touched: `Frontend/src/features/warehouse/*`, `src/mocks/warehouse.ts`
+- Blocked by: 2.1
+
+#### Step 3.2: Dispatch (Size: M)
+- Acceptance criteria: D1 ready, D2 run, D3 delivery note (branded and plain, reusing the order print
+  page), D4 proof-of-delivery form; O4 tracker and picked / dispatched columns.
+- Verification command: as 3.1; Playwright `dispatch.spec.ts`
+- Files likely touched: `Frontend/src/features/dispatch/*`
+- Blocked by: 2.3, 3.1
+
+## Decision log
+| Decision | Chosen option | Why |
+| --- | --- | --- |
+| Reservation end | Consumed at pick (BD-08 "until picked") | Staging is not sellable, so no claim is needed after the pick |
+| Batch swap | Release, reserve, consume in one transaction | A reservation is exact to location and batch |
+| Drivers and vehicles | Free text | BD-49: no driver sign-in |
+| Permissions | Existing `inventory.pick`, `inventory.dispatch.post`, `inventory.issue.post`, `transfers.dispatch` | Held by the warehouse operator and sales clerk already |
+| Where stock leaves (G1) | Pick → staging, dispatch → transit, delivery → issue | Product owner 2026-12-09; supersedes ADR 0015's assumption of issue at pick |
+| Packing check (G4) | Always a second person, never the picker; head of branch overrides in a one-person branch | Product owner 2026-12-09 |
+| Counter hand-over (G10) | Walk-in and collect orders picked and issued at once by the sales clerk | Product owner 2026-12-09 |
+| Credit after delivery (G11) | Delivered value stays in open orders until a balance upload dated on or after delivery | Product owner 2026-12-09 |
+
+## Not yet specified
+- Customer returns after delivery and credit notes: need finance.
+- A batch that expires on the truck: proposed it still issues if valid at dispatch.
+- Barcode formats (GS1) for batch scanning; a vehicles table; branch-to-branch transfers on runs.
+
+## Always / Never
+- Always: every movement through the one posting function; one Idempotency-Key per intent; exact
+  decimals; Plain style on delivery notes; stock locks first in SKU order, then balance rows.
+- Never: invoices or payments, a driver login, automatic backorder allocation, issuing without consuming
+  the reservation, editing a posted entry.
+
+## Progress
+| Phase | Status |
+| --- | --- |
+| 1 Pick and staging | pending gate |
+| 2 Packing, runs, dispatch, delivery | pending gate |
+| 3 Screens | pending gate |

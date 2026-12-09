@@ -83,7 +83,7 @@ fn batch_row(r: &PgRow) -> AppResult<PickBatch> {
 }
 
 /// The site's dispatch staging location, made on first use (`{BRANCH}.DISPATCH`).
-async fn dispatch_location(
+pub(crate) async fn dispatch_location(
     conn: &mut PgConnection,
     org: OrganizationId,
     site: BranchId,
@@ -122,7 +122,7 @@ async fn dispatch_location(
 }
 
 /// What a pending line holds now, earliest expiry first.
-async fn held(
+pub(crate) async fn held(
     conn: &mut PgConnection,
     org: OrganizationId,
     order: SalesOrderId,
@@ -332,7 +332,14 @@ impl FulfilmentStore for PgDirectory {
                     format!("{} sells from another site", order_code(number)),
                 ));
             }
-            if !matches!(status, OrderStatus::Confirmed | OrderStatus::Picking) {
+            if !matches!(
+                status,
+                OrderStatus::Confirmed
+                    | OrderStatus::Picking
+                    | OrderStatus::Packed
+                    | OrderStatus::Dispatched
+                    | OrderStatus::PartlyDelivered
+            ) {
                 return Err(AppError::InvalidState(format!(
                     "{} is {}; only confirmed orders are picked",
                     order_code(number),
@@ -429,8 +436,8 @@ impl FulfilmentStore for PgDirectory {
             .map_err(db)?;
         }
         sqlx::query(
-            "UPDATE sales_orders SET status = 'picking', updated_by = $3, updated_at = now(),
-                 version = version + 1
+            "UPDATE sales_orders SET status = sales_order_progress(id), updated_by = $3,
+                 updated_at = now(), version = version + 1
              WHERE organization_id = $1 AND id = ANY($2)",
         )
         .bind(org.as_uuid())
@@ -784,6 +791,24 @@ impl FulfilmentStore for PgDirectory {
                 &units,
             )
             .await?;
+            for t in &input.takes {
+                sqlx::query(
+                    "INSERT INTO sales_order_stock
+                         (organization_id, order_id, line_no, batch_id, location_id, staged)
+                     VALUES ($1, $2, $3, $4, $5, $6)
+                     ON CONFLICT (order_id, line_no, batch_id, location_id)
+                     DO UPDATE SET staged = sales_order_stock.staged + EXCLUDED.staged",
+                )
+                .bind(org.as_uuid())
+                .bind(line.order_id.as_uuid())
+                .bind(line.order_line_no)
+                .bind(t.batch_id.as_uuid())
+                .bind(t.location_id.as_uuid())
+                .bind(t.quantity * line.per_unit)
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            }
             Some(posted.id)
         } else {
             None
@@ -801,6 +826,7 @@ impl FulfilmentStore for PgDirectory {
         sqlx::query(
             "UPDATE sales_order_lines
              SET reserved_quantity = $3, backordered_quantity = $4, cancelled_quantity = $5,
+                 staged_quantity = staged_quantity + ($6 - picked_quantity),
                  picked_quantity = $6,
                  backordered_at = CASE WHEN $4 > backordered_quantity
                                        THEN COALESCE(backordered_at, now())
@@ -814,16 +840,7 @@ impl FulfilmentStore for PgDirectory {
         .bind(b)
         .bind(c)
         .bind(p)
-        .bind(short_cancel)
-        .execute(&mut *tx)
-        .await
-        .map_err(db)?;
-        sqlx::query(
-            "UPDATE sales_orders SET updated_by = $2, updated_at = now(), version = version + 1
-             WHERE id = $1",
-        )
-        .bind(line.order_id.as_uuid())
-        .bind(user.as_uuid())
+        .bind(&short_cancel)
         .execute(&mut *tx)
         .await
         .map_err(db)?;
@@ -856,6 +873,14 @@ impl FulfilmentStore for PgDirectory {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
+        // The order's status follows its lines; one left with nothing to send is cancelled.
+        super::delivery::set_progress(
+            &mut tx,
+            line.order_id,
+            user,
+            short_cancel.as_deref().unwrap_or("Short at picking"),
+        )
+        .await?;
         let last = list
             .lines
             .iter()

@@ -57,9 +57,18 @@ pub struct OrderLine {
     pub reserved_quantity: i64,
     pub backordered_quantity: i64,
     pub cancelled_quantity: i64,
-    /// Picked into dispatch staging (slice 3); its reservation was consumed.
+    /// Taken off the shelf (slice 3); its reservation was consumed. It is staged (picked, not
+    /// yet checked), packed (checked, ready), in transit (on a dispatched run) or delivered.
     #[serde(default)]
     pub picked_quantity: i64,
+    #[serde(default)]
+    pub staged_quantity: i64,
+    #[serde(default)]
+    pub packed_quantity: i64,
+    #[serde(default)]
+    pub in_transit_quantity: i64,
+    #[serde(default)]
+    pub delivered_quantity: i64,
     pub cancel_reason: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub backordered_at: Option<OffsetDateTime>,
@@ -80,6 +89,12 @@ impl OrderLine {
     /// Units still to supply: reserved or waiting for stock.
     pub fn open(&self) -> i64 {
         self.reserved_quantity + self.backordered_quantity
+    }
+
+    /// Units that can still be cancelled: not yet on the road or delivered (staged and packed
+    /// stock goes back to the shelf).
+    pub fn cancellable(&self) -> i64 {
+        self.open() + self.staged_quantity + self.packed_quantity
     }
 }
 

@@ -31,9 +31,9 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 fn api_v1() -> Router<AppState> {
     use routes::{
         audit, branches, catalogue, credit, customer_hub, customer_imports, customers,
-        goods_receipts, imports, me, pick_lists, price_agreements, prices, pricing, products,
-        purchase_orders, sales_orders, search, stock, suppliers, tasks, telesales, transfers,
-        users,
+        delivery_runs, goods_receipts, imports, me, pick_lists, price_agreements, prices, pricing,
+        products, purchase_orders, sales_orders, search, stock, suppliers, tasks, telesales,
+        transfers, users, warehouse,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -320,6 +320,46 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/pick-lists/{pick_list_id}/lines/{line_no}/short",
             post(pick_lists::short),
+        )
+        .route("/warehouse/orders/{order_id}", get(warehouse::get))
+        .route("/warehouse/orders/{order_id}/pack", post(warehouse::pack))
+        .route(
+            "/warehouse/orders/{order_id}/send-back",
+            post(warehouse::send_back),
+        )
+        .route(
+            "/warehouse/orders/{order_id}/hand-over",
+            post(warehouse::hand_over),
+        )
+        .route(
+            "/warehouse/orders/{order_id}/delivery-note",
+            get(warehouse::delivery_note),
+        )
+        .route("/warehouse/board", get(warehouse::board))
+        .route("/warehouse/ready", get(warehouse::ready))
+        .route(
+            "/delivery-runs",
+            get(delivery_runs::list).post(delivery_runs::create),
+        )
+        .route(
+            "/delivery-runs/{run_id}",
+            get(delivery_runs::get).put(delivery_runs::replace),
+        )
+        .route(
+            "/delivery-runs/{run_id}/dispatch",
+            post(delivery_runs::dispatch),
+        )
+        .route(
+            "/delivery-runs/{run_id}/stops/{stop_no}/outcome",
+            post(delivery_runs::outcome),
+        )
+        .route(
+            "/delivery-runs/{run_id}/stops/{stop_no}/scan",
+            get(delivery_runs::get_scan)
+                .put(delivery_runs::put_scan)
+                .layer(DefaultBodyLimit::max(
+                    medina_domain::sales::delivery::MAX_SCAN_BYTES,
+                )),
         )
         .route(
             "/calls",

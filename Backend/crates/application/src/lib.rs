@@ -9,6 +9,7 @@ pub mod credit;
 pub mod customer_hub;
 pub mod customer_import;
 pub mod customers;
+pub mod delivery;
 pub mod error;
 pub mod fulfilment;
 pub mod health;

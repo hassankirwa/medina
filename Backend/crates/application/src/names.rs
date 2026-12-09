@@ -249,6 +249,35 @@ fn complete(request: &NameRequest, names: &Names) -> AppResult<()> {
     )
 }
 
+/// The people and SKUs of a warehouse order (packing, delivery note).
+pub async fn for_warehouse_order<S: NameStore>(
+    store: &S,
+    principal: &Principal,
+    order: &crate::ports::delivery::WarehouseOrder,
+) -> AppResult<Names> {
+    let mut request = NameRequest::default();
+    request.skus.extend(order.lines.iter().map(|l| l.sku_id));
+    request
+        .users
+        .extend(order.packs.iter().map(|p| p.packed_by));
+    fetch(store, principal, &request).await
+}
+
+/// The people of a delivery run.
+pub async fn for_delivery_run<S: NameStore>(
+    store: &S,
+    principal: &Principal,
+    run: &crate::ports::delivery::DeliveryRun,
+) -> AppResult<Names> {
+    let mut request = NameRequest::default();
+    request.users.insert(run.created_by);
+    request.users.extend(run.dispatched_by);
+    request
+        .users
+        .extend(run.stops.iter().filter_map(|s| s.recorded_by));
+    fetch(store, principal, &request).await
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;

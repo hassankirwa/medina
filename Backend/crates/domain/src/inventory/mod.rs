@@ -39,6 +39,9 @@ catalogue_enum!(
         SalesDispatch => "sales_dispatch",
         SalesDelivery => "sales_delivery",
         DeliveryReturn => "delivery_return",
+        // Picked stock put back from staging on the shelf it came from (an order or line
+        // cancelled before dispatch).
+        PickReturn => "pick_return",
     }
 );
 
@@ -231,6 +234,20 @@ pub fn check_line(
             Err(invalid(
                 "quantity",
                 "a delivery only takes available stock out of transit",
+            ))
+        }
+        PostingKind::PickReturn if quantity < 0 && bucket != StockBucket::Available => {
+            Err(invalid(
+                "bucket",
+                "a pick return takes available stock out of staging",
+            ))
+        }
+        PostingKind::PickReturn
+            if quantity > 0 && !matches!(bucket, StockBucket::Available | StockBucket::Expired) =>
+        {
+            Err(invalid(
+                "bucket",
+                "a pick return puts stock back as available, or expired",
             ))
         }
         PostingKind::DeliveryReturn if quantity < 0 && bucket != StockBucket::Available => {

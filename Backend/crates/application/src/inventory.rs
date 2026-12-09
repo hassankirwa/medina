@@ -43,7 +43,7 @@ pub fn posting_permission(kind: PostingKind) -> Permission {
         PostingKind::Adjustment | PostingKind::Reversal => Permission::AdjustPost,
         PostingKind::TransferDispatch => Permission::TransferDispatch,
         PostingKind::TransitRelease | PostingKind::TransferReceipt => Permission::TransferReceive,
-        PostingKind::SalesPick => Permission::Pick,
+        PostingKind::SalesPick | PostingKind::PickReturn => Permission::Pick,
         PostingKind::SalesDispatch | PostingKind::SalesDelivery | PostingKind::DeliveryReturn => {
             Permission::DispatchPost
         }
@@ -106,6 +106,7 @@ pub async fn reverse_posting<S: InventoryStore>(
             | PostingKind::SalesDispatch
             | PostingKind::SalesDelivery
             | PostingKind::DeliveryReturn
+            | PostingKind::PickReturn
     ) {
         return Err(AppError::InvalidState(
             "transfer and order postings are settled through their transfer or order, \

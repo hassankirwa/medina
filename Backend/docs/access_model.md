@@ -190,9 +190,24 @@ No new permission. Calls and callbacks at a site where the caller does not hold 
 | --- | --- |
 | Create a pick list, pick or short a line | `inventory.pick` at the list's site (warehouse operator; super admin) |
 | Read pick lists | `inventory.pick` or `inventory.stock.read` at the site; lists at other sites answer 404 |
-| Post `sales_pick` (through a pick only) | `inventory.pick`; `sales_dispatch`, `sales_delivery`, `delivery_return` (phase 2) need `inventory.dispatch.post` |
+| Post `sales_pick` (through a pick only) | `inventory.pick`; `sales_dispatch`, `sales_delivery`, `delivery_return` (phase 2, through a run) need `inventory.dispatch.post` |
 
 No new permission and no grant changed: `inventory.pick` already existed for the warehouse team. A sales clerk does not pick. The pick consumes the order's reservations as part of the pick, so it needs no `sales.order.confirm`.
+
+## Packing, delivery runs and hand-over (plan `sales-delivery` phase 2, 2026-12-09)
+
+| What | Who |
+| --- | --- |
+| Read a warehouse order, its delivery note, the board and the Ready list | Any of `inventory.pick`, `inventory.dispatch.post`, `inventory.issue.post`, `inventory.stock.read`, `sales.order.create`, `sales.order.confirm`, `sales.order.approve_exception`, `pricing.override` at the order's site; other sites answer 404 |
+| Packing check, send back | `inventory.pick` at the site, never by a picker of the units (G4, also in the database); a head of branch (`sales.order.approve_exception`) may pack their own pick with an override reason |
+| Plan, change and dispatch a run; record stop outcomes; keep a scan | `inventory.dispatch.post` at the run's site (warehouse operator) |
+| Read runs and scans | As reading a warehouse order, at the run's site |
+| Counter hand-over of a collect order | `inventory.issue.post` at the site (sales clerk, warehouse operator) |
+| Cancel an order with picked or packed stock (it returns to the shelf, `pick_return`) | The order's cancel right as before (`sales.order.create` or `sales.order.confirm` at the selling site); the return posting goes with it |
+| My Tasks `short_pick` notice (G2) | `pricing.override` at the selling site (sales supervisor, head of branch) |
+| My Tasks `delivery_run` notice (G13) | `sales.order.approve_exception` at the run's site (head of branch) |
+
+No new permission and no grant changed. Posting kind `pick_return` maps to `inventory.pick` in the posting service, like `sales_pick`.
 
 ## Safeguards
 

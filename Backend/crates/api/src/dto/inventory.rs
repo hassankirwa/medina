@@ -64,6 +64,7 @@ pub enum PostingKindDto {
     SalesDispatch,
     SalesDelivery,
     DeliveryReturn,
+    PickReturn,
 }
 
 impl From<PostingKind> for PostingKindDto {
@@ -81,6 +82,7 @@ impl From<PostingKind> for PostingKindDto {
             PostingKind::SalesDispatch => Self::SalesDispatch,
             PostingKind::SalesDelivery => Self::SalesDelivery,
             PostingKind::DeliveryReturn => Self::DeliveryReturn,
+            PostingKind::PickReturn => Self::PickReturn,
         }
     }
 }
@@ -100,6 +102,7 @@ impl From<PostingKindDto> for PostingKind {
             PostingKindDto::SalesDispatch => Self::SalesDispatch,
             PostingKindDto::SalesDelivery => Self::SalesDelivery,
             PostingKindDto::DeliveryReturn => Self::DeliveryReturn,
+            PostingKindDto::PickReturn => Self::PickReturn,
         }
     }
 }

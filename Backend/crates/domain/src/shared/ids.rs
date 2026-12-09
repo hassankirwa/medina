@@ -263,3 +263,7 @@ typed_id!(
     /// One order line to pick on a pick list.
     PickLineId
 );
+typed_id!(
+    /// A delivery run (DR-00001): one site's vehicle on one day, its stops in order.
+    DeliveryRunId
+);

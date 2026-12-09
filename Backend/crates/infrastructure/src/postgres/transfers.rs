@@ -432,7 +432,7 @@ async fn find_transit(
 }
 
 /// The site's transit location, made on first use (`{BRANCH}.TRANSIT`).
-async fn transit_location(
+pub(super) async fn transit_location(
     conn: &mut PgConnection,
     org: OrganizationId,
     site: BranchId,

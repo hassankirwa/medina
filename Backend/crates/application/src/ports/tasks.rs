@@ -27,10 +27,17 @@ pub enum TaskType {
     /// One exception of a sales order awaiting approval (a price, the credit limit, an expired
     /// licence): `line_no` is the exception's number in the order, `collection` its kind.
     SalesOrder,
+    /// A notice (G2): an order line picked short in the last days, for the selling site's
+    /// sales supervisors and head of branch. `document_id` is the sales order, `line_no` its
+    /// line, `collection` the short reason. Nothing to decide; it leaves the list by age.
+    ShortPick,
+    /// A delivery run dispatched over a day ago with stops still without an outcome (G13),
+    /// for the head of the run's site. `document_id` is the run.
+    DeliveryRun,
 }
 
 impl TaskType {
-    pub const ALL: [TaskType; 8] = [
+    pub const ALL: [TaskType; 10] = [
         TaskType::PriceChange,
         TaskType::PriceAgreement,
         TaskType::CreditLimit,
@@ -39,6 +46,8 @@ impl TaskType {
         TaskType::Catalogue,
         TaskType::QualityRelease,
         TaskType::SalesOrder,
+        TaskType::ShortPick,
+        TaskType::DeliveryRun,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -51,6 +60,8 @@ impl TaskType {
             Self::Catalogue => "catalogue",
             Self::QualityRelease => "quality_release",
             Self::SalesOrder => "sales_order",
+            Self::ShortPick => "short_pick",
+            Self::DeliveryRun => "delivery_run",
         }
     }
 }

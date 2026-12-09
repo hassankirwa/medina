@@ -339,6 +339,7 @@ async fn resolve(
                         PostingKind::SalesPick
                             | PostingKind::SalesDispatch
                             | PostingKind::DeliveryReturn
+                            | PostingKind::PickReturn
                     ) =>
             {
                 return Err(line_field(

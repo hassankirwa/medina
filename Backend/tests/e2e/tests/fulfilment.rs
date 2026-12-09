@@ -481,7 +481,7 @@ async fn a_pick_moves_reserved_stock_into_staging_and_consumes_the_claim(pool: P
             .expect("postings");
     assert_eq!(picks, 1);
 
-    // A picked order is not cancelled here: its stock is in staging (phase 2 returns it).
+    // Cancelling a picked order puts its staged stock back on the shelf it came from.
     let (s, body) = f
         .post(
             &f.seller,
@@ -490,7 +490,12 @@ async fn a_pick_moves_reserved_stock_into_staging_and_consumes_the_claim(pool: P
             json!({"expected_version": version(&now), "reason": "Ordered elsewhere"}),
         )
         .await;
-    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "cancelled");
+    assert_eq!(body["lines"][0]["cancelled_quantity"], 2);
+    assert_eq!(body["lines"][0]["picked_quantity"], 0);
+    assert_eq!(f.at("dispatch", "available").await, 0);
+    assert_eq!(f.at("store", "available").await, 300);
 
     let actions: Vec<String> =
         sqlx::query_scalar("SELECT action FROM audit_events WHERE object_id = $1 ORDER BY seq")

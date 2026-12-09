@@ -974,7 +974,8 @@ The last SO number per organization (SO-00001 onwards).
 | override_price, override_reason | numeric, text | A price typed by the seller, with its reason; always needs a `pricing.override` approval |
 | unit_price, price_source, list_price, below_minimum | | Frozen at confirmation (source agreement, branch, organization or override; BD-55: no retail fallback) |
 | reserved_quantity, backordered_quantity, cancelled_quantity | bigint | The split of the quantity, in the line's unit; never more than the quantity together |
-| picked_quantity | bigint | Picked into dispatch staging (slice 3); only grows; part of the split (reserved + backordered + cancelled + picked ≤ quantity) |
+| picked_quantity | bigint | Picked (slice 3); part of the split (reserved + backordered + cancelled + picked ≤ quantity). Goes down when picked stock is cancelled back to the shelf or refused/damaged at delivery |
+| staged_quantity, packed_quantity, in_transit_quantity, delivered_quantity | bigint | Where the picked units are (slice 3 phase 2); `sales_order_lines_stages`: they add up to `picked_quantity` |
 | cancel_reason, backordered_at | | |
 
 Lines are replaced whole while the order is a draft; after that only the split and price columns change.
@@ -993,7 +994,7 @@ One request for a second person's decision.
 | requested_by/at, decided_by/at, comment | | A comment is required to reject and to approve credit or licence. The guard refuses a decider who is one of the order's makers (`sales_order_exceptions_four_eyes`) |
 
 ### customer_open_orders(organization, customer) (function)
-The sum of (quantity − cancelled) × unit price over the customer's orders awaiting approval, confirmed or picking. It feeds `open_orders` in the credit summary, the credit-control over-limit filter, and the credit check at confirmation.
+`customer_open_orders_except(organization, customer, NULL)`: the sum of (quantity − cancelled − delivered) × unit price over the customer's orders that are neither draft nor cancelled, plus the value of `sales_deliveries` with no customer balance dated on or after the delivery (G11; slice 3 phase 2). The `_except` form leaves one order out (the order being confirmed). It feeds `open_orders` in the credit summary, the credit-control over-limit filter, and the credit check at confirmation.
 
 ## Picking (sales slice 3, phase 1; plan `sales-delivery`, ADR 0016, 2026-12-09)
 
@@ -1028,6 +1029,45 @@ Guard `pick_lists_guard`: an open list changes only its version and, once, its s
 | picked_by, picked_at | | |
 
 `pick_list_lines_one_open`: an order line is on at most one pending list line.
+
+## Packing, delivery runs and proof of delivery (sales slice 3, phase 2; plan `sales-delivery`, ADR 0016, 2026-12-09)
+
+Migrations `20261212000008_delivery_kinds.sql` (enum values: `posting_kind` `pick_return`; `sales_order_status` `packed`, `dispatched`, `partly_delivered`, `delivered`) and `20261212000009_sales_delivery.sql`. Written only by `postgres/delivery.rs` (and the cancel in `postgres/sales_orders.rs`, the pick in `postgres/fulfilment.rs`). Function `sales_order_progress(order)` gives a confirmed order's status from its lines (ADR 0016 section 5). `guard_sales_order` allows any move among confirmed, picking, packed, dispatched and partly delivered, and from those to delivered or cancelled. Audit events: object `sales_order` `sales.order.packed`, `sales.order.pack_sent_back`, `sales.order.handed_over`; object `delivery_run` `delivery.run.created`, `.updated`, `.dispatched`, `.stop_recorded`, `.scan_kept`. Idempotency scopes `sales.warehouse.pack`, `.send_back`, `.hand_over`, `delivery.runs.create`, `.replace`, `.dispatch`, `.outcome` (the scan PUT replaces in place and needs no key). Posting sources: `delivery_dispatch`, `delivery_issue`, `delivery_return` (the stop id), `pick_return`, `hand_over_pick`, `hand_over_dispatch`, `hand_over_issue`.
+
+### sales_order_stock
+Per order line, batch and the store location it was picked from, in base units: `staged`, `packed`, `in_transit`, `delivered` (all ≥ 0). Primary key (order_id, line_no, batch_id, location_id). Filled by picks and hand-overs; moved by packing, dispatch, outcomes and cancels. Returns go back to `location_id`.
+
+### sales_order_packs (append-only)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, order_id | | |
+| outcome | `sales_order_pack_outcome` | packed, sent_back |
+| counts | jsonb | `[{line_no, quantity}]` as counted, sale units |
+| cartons | integer | 1–1000; exactly when packed |
+| note | text | The packer's note; required when sent back (the reason) |
+| override_reason | text | Only on packed: a head of branch packing what they picked |
+| packed_by, packed_at | | Trigger `guard_sales_order_pack` (`sales_order_packs_four_eyes`): not a picker of units picked since the last packed check, unless overridden |
+
+### delivery_run_numbers, delivery_runs
+`DR-00001` per organization. `delivery_runs`: site_id, route_id (a `delivery_routes` row of the site, optional), run_date, vehicle, driver, note (free text), status `delivery_run_status` (planned, dispatched, completed), created/updated by and at, dispatched_by/at, completed_at, version. `delivery_runs_dispatched`: dispatched fields set exactly once dispatched; completed_at exactly when completed.
+
+### delivery_run_stops
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, run_id, stop_no | | 1–200 in delivery order; the id is the source of the stop's postings |
+| kind, order_id, transfer_id | `delivery_stop_kind` | order or transfer; exactly one id |
+| status | `delivery_stop_status` | pending, delivered, partly_delivered, failed |
+| failure_reason | `delivery_failure_reason` | closed, refused, wrong_address, other; exactly when failed |
+| reason | text | Required for partly delivered and for `other` |
+| received_by, delivered_on | text, date | Who signed; the delivery date (both when something was delivered) |
+| lines | jsonb | `[{line_no, delivered, returned, refused, damaged}]`, sale units |
+| recorded_by, recorded_at | | Set with the outcome |
+| scan, scan_content_type, scan_uploaded_by/at | bytea, text | The signed note or photo: JPEG or PDF, up to 5 MiB (G12) |
+
+Unique partial indexes `delivery_run_stops_one_order` and `_one_transfer`: an order or transfer is on at most one pending stop.
+
+### sales_deliveries (append-only)
+One row per order line delivered at a stop or handed over: quantity (sale units), delivered_on, stop_id (null for a hand-over), recorded_by/at. Feeds `customer_open_orders` (G11) and the board's delivered-today count.
 
 ## Telesales calls and callbacks (sales slice 2, step 4; plan `sales-orders` phase 4, 2026-12-08)
 

@@ -30,6 +30,13 @@ pub enum TaskTypeDto {
     /// exception's number in the order and `collection` its kind (`price`, `credit`,
     /// `licence`), decided at the selling site.
     SalesOrder,
+    /// A notice: a sales order line (SO number, `line_no`) picked short in the last three
+    /// days; `collection` is the short reason. For the selling site's sales supervisors and
+    /// head of branch; nothing to decide.
+    ShortPick,
+    /// A delivery run (DR number) dispatched over 24 hours ago with stops still without an
+    /// outcome, for the head of the run's site.
+    DeliveryRun,
 }
 
 impl From<TaskType> for TaskTypeDto {
@@ -43,6 +50,8 @@ impl From<TaskType> for TaskTypeDto {
             TaskType::Catalogue => Self::Catalogue,
             TaskType::QualityRelease => Self::QualityRelease,
             TaskType::SalesOrder => Self::SalesOrder,
+            TaskType::ShortPick => Self::ShortPick,
+            TaskType::DeliveryRun => Self::DeliveryRun,
         }
     }
 }
@@ -58,6 +67,8 @@ impl From<TaskTypeDto> for TaskType {
             TaskTypeDto::Catalogue => Self::Catalogue,
             TaskTypeDto::QualityRelease => Self::QualityRelease,
             TaskTypeDto::SalesOrder => Self::SalesOrder,
+            TaskTypeDto::ShortPick => Self::ShortPick,
+            TaskTypeDto::DeliveryRun => Self::DeliveryRun,
         }
     }
 }

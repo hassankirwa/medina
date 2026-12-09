@@ -1093,6 +1093,115 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/delivery-runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Delivery runs at the sites the caller may read, latest date first. */
+    get: operations["list_delivery_runs"];
+    put?: never;
+    /**
+     * Plans a run (DR number) at one site: a route, date, vehicle and driver (free text) and
+     *     ordered stops, each a packed delivery order or a transfer already dispatched from the site
+     *     (G5, G6), none on another planned or open run. Needs `inventory.dispatch.post` at the site.
+     */
+    post: operations["create_delivery_run"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/delivery-runs/{run_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One run with its stops and their outcomes. */
+    get: operations["get_delivery_run"];
+    /**
+     * Replaces a planned run's details and stops (the site stays). Needs
+     *     `inventory.dispatch.post` at the site.
+     */
+    put: operations["replace_delivery_run"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/delivery-runs/{run_id}/dispatch": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Dispatches a planned run: in one transaction every order's packed stock moves from dispatch
+     *     staging into transit (`sales_dispatch`, one posting per stop). If any order is no longer
+     *     packed nothing moves. Needs `inventory.dispatch.post` at the site.
+     */
+    post: operations["dispatch_delivery_run"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/delivery-runs/{run_id}/stops/{stop_no}/outcome": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Records one stop's outcome when the driver is back (G7): delivered (issued from transit,
+     *     `sales_delivery`); partly delivered (the lines say what was delivered, refused or damaged,
+     *     the rest comes back to staging); failed (everything back to staging and the order Ready
+     *     again, or to quarantine when refused, G8). Damaged goes to quarantine too; expired
+     *     batches to the expired bucket. The last outcome completes the run. Needs
+     *     `inventory.dispatch.post` at the site.
+     */
+    post: operations["record_stop_outcome"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/delivery-runs/{run_id}/stops/{stop_no}/scan": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The kept scan of a stop. */
+    get: operations["get_stop_scan"];
+    /**
+     * Keeps the signed delivery note or a photo with a stop (G12), replacing any kept before. The
+     *     body is the file: a JPEG or PDF of up to 5 MiB. Needs `inventory.dispatch.post`.
+     */
+    put: operations["put_stop_scan"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/goods-receipts": {
     parameters: {
       query?: never;
@@ -2859,6 +2968,147 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/warehouse/board": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Order counts by stage at one site (to pick, picking, to pack, sent back, ready, on the
+     *     road), in total and by route; `date` narrows to orders requested for that day.
+     */
+    get: operations["get_dispatch_board"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/warehouse/orders/{order_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A confirmed sales order as the warehouse sees it: each line's stage (staged, packed, in
+     *     transit, delivered), the batches behind it and the packing checks. Readable by whoever works
+     *     the order at its site (picking, dispatch, issue, stock reading or selling there).
+     */
+    get: operations["get_warehouse_order"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/warehouse/orders/{order_id}/delivery-note": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The delivery note of an order. For a customer with the `plain` document style the
+     *     organization and site names and codes are left empty (G9).
+     */
+    get: operations["get_delivery_note"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/warehouse/orders/{order_id}/hand-over": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Counter hand-over of a collect order (G10): the stock its lines hold is picked and issued
+     *     from the shelf in one step, consuming the reservation. Needs `inventory.issue.post` at the
+     *     site (sales clerks hold it).
+     */
+    post: operations["hand_over_order"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/warehouse/orders/{order_id}/pack": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * The packing check: every line with picked stock counted (each count must equal what was
+     *     picked), the cartons and a note. The stock is then packed, ready for a run. The packer may
+     *     not have picked any of it (G4) unless a head of branch overrides with a reason. Needs
+     *     `inventory.pick` at the site (the override: `sales.order.approve_exception`).
+     */
+    post: operations["pack_order"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/warehouse/orders/{order_id}/send-back": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * The counts did not match: the check is recorded as sent back with the reason and the
+     *     picked stock stays in staging for the picker to put right. Needs `inventory.pick`.
+     */
+    post: operations["send_back_order"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/warehouse/ready": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Packed orders at one site waiting for a run, oldest check first. */
+    get: operations["list_ready_orders"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/health/live": {
     parameters: {
       query?: never;
@@ -3405,6 +3655,29 @@ export interface components {
       /** @description By expiry (soonest first), then batch and location. */
       items: components["schemas"]["BatchStockDto"][];
       next_cursor?: string | null;
+    };
+    /** @description Order counts by stage for one site, in total and by route. */
+    BoardDto: {
+      counts: components["schemas"]["StageCountsDto"];
+      /**
+       * Format: int64
+       * @description Orders with a delivery dated today (the site's day).
+       */
+      delivered_today: number;
+      routes: components["schemas"]["BoardRouteDto"][];
+      /** Format: int64 */
+      runs_on_the_road: number;
+      /** Format: uuid */
+      site_id: string;
+    };
+    BoardRouteDto: {
+      counts: components["schemas"]["StageCountsDto"];
+      /**
+       * Format: uuid
+       * @description `null`: orders without a route (and collect orders).
+       */
+      route_id?: string | null;
+      route_name?: string | null;
     };
     BranchAccessDto: {
       branch: components["schemas"]["BranchDto"];
@@ -4560,6 +4833,37 @@ export interface components {
       /** @description By code. */
       items: components["schemas"]["DeliveryRouteDto"][];
     };
+    DeliveryRunDto: {
+      /** Format: date-time */
+      completed_at?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      created_by_name: string;
+      /** Format: date-time */
+      dispatched_at?: string | null;
+      /** Format: uuid */
+      dispatched_by?: string | null;
+      dispatched_by_name?: string | null;
+      driver?: string | null;
+      /** Format: uuid */
+      id: string;
+      note?: string | null;
+      /** Format: int32 */
+      number: number;
+      /** Format: uuid */
+      route_id?: string | null;
+      route_name?: string | null;
+      run_date: string;
+      /** Format: uuid */
+      site_id: string;
+      status: components["schemas"]["RunStatusDto"];
+      stops: components["schemas"]["RunStopDto"][];
+      vehicle?: string | null;
+      /** Format: int32 */
+      version: number;
+    };
     DependencyCheckDto: {
       detail: string;
       name: string;
@@ -4603,6 +4907,10 @@ export interface components {
        *     not sent.
        */
       picks: components["schemas"]["PickRequest"][];
+    };
+    DispatchRunRequest: {
+      /** Format: int32 */
+      expected_version: number;
     };
     /**
      * @description What a document kept with a customer is.
@@ -4825,6 +5133,11 @@ export interface components {
      * @enum {string}
      */
     ExpiryWindowDto: "expired" | "within_30_days" | "within_31_to_90_days" | "short_dated";
+    /**
+     * @description Why nothing was delivered: `refused` goes to quarantine; the others back to staging.
+     * @enum {string}
+     */
+    FailureReasonDto: "closed" | "refused" | "wrong_address" | "other";
     /**
      * @description How a duplicate flag was answered.
      * @enum {string}
@@ -5121,6 +5434,10 @@ export interface components {
        * @example SYN-INV-0042
        */
       supplier_document: string;
+    };
+    HandOverRequest: {
+      /** Format: int32 */
+      expected_version: number;
     };
     /** @description How much each tab of the customer page holds. */
     HubCountsDto: {
@@ -5420,6 +5737,16 @@ export interface components {
       /** Format: int64 */
       would_short: number;
     };
+    LineReportRequest: {
+      /** Format: int64 */
+      damaged?: number;
+      /** Format: int64 */
+      delivered: number;
+      /** Format: int32 */
+      line_no: number;
+      /** Format: int64 */
+      refused?: number;
+    };
     LiveResponse: {
       /** @description Always `ok` when the process can answer. */
       status: string;
@@ -5635,7 +5962,14 @@ export interface components {
       cancel_reason?: string | null;
       /** Format: int64 */
       cancelled_quantity: number;
+      /** Format: int64 */
+      delivered_quantity: number;
       if_short: components["schemas"]["ShortActionDto"];
+      /**
+       * Format: int64
+       * @description On a dispatched delivery run.
+       */
+      in_transit_quantity: number;
       /** Format: int32 */
       line_no: number;
       /** @description Frozen price × units not cancelled. */
@@ -5645,12 +5979,17 @@ export interface components {
       override_reason?: string | null;
       /**
        * Format: int64
+       * @description Checked and ready for a delivery run (or the counter).
+       */
+      packed_quantity: number;
+      /**
+       * Format: int64
        * @description Base units in one unit.
        */
       per_unit: number;
       /**
        * Format: int64
-       * @description Picked into dispatch staging, waiting for packing (slice 3).
+       * @description Taken off the shelf (slice 3): staged + packed + in transit + delivered.
        */
       picked_quantity: number;
       /** @description `agreement`, `branch`, `organization` or `override`. */
@@ -5662,6 +6001,11 @@ export interface components {
       /** Format: uuid */
       sku_id: string;
       sku_label: string;
+      /**
+       * Format: int64
+       * @description Picked, waiting for the packing check.
+       */
+      staged_quantity: number;
       /** @example SKU-000004 */
       stock_code: string;
       unit_code: string;
@@ -5714,10 +6058,20 @@ export interface components {
       total: string;
     };
     /**
-     * @description Draft → awaiting approval → confirmed → picking; or cancelled.
+     * @description Draft → awaiting approval → confirmed → picking → packed → dispatched → delivered (or
+     *     partly delivered); or cancelled. After confirmation it follows the lines.
      * @enum {string}
      */
-    OrderStatusDto: "draft" | "awaiting_approval" | "confirmed" | "picking" | "cancelled";
+    OrderStatusDto:
+      | "draft"
+      | "awaiting_approval"
+      | "confirmed"
+      | "picking"
+      | "packed"
+      | "dispatched"
+      | "partly_delivered"
+      | "delivered"
+      | "cancelled";
     /**
      * @description A step on an order.
      * @enum {string}
@@ -5742,6 +6096,73 @@ export interface components {
       /** Format: uuid */
       id: string;
       name: string;
+    };
+    /**
+     * @description What happened at a stop. `delivered`: everything on the road for it was received;
+     *     `partly_delivered`: `lines` say what was delivered, refused or damaged, the rest comes back;
+     *     `failed`: nothing delivered, with `failure_reason`.
+     */
+    OutcomeRequest: {
+      /** @description `YYYY-MM-DD`; default the run's date. */
+      delivered_on?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+      failure_reason?: components["schemas"]["FailureReasonDto"] | null;
+      lines?: components["schemas"]["LineReportRequest"][];
+      /** @description Needed for `partly_delivered` and for the failure reason `other`. */
+      reason?: string | null;
+      /** @description Who signed for it (delivered or partly delivered). */
+      received_by?: string | null;
+      status: components["schemas"]["StopStatusDto"];
+    };
+    PackCountDto: {
+      /** Format: int32 */
+      line_no: number;
+      /** Format: int64 */
+      quantity: number;
+    };
+    PackLineRequest: {
+      /** Format: int32 */
+      line_no: number;
+      /**
+       * Format: int64
+       * @description Units counted, in the line's sale unit: must equal what was picked.
+       */
+      quantity: number;
+    };
+    /**
+     * @description `packed`: counted and checked; `sent_back`: the counts did not match, back to the picker.
+     * @enum {string}
+     */
+    PackOutcomeDto: "packed" | "sent_back";
+    PackRecordDto: {
+      /** Format: int32 */
+      cartons?: number | null;
+      counts: components["schemas"]["PackCountDto"][];
+      /** @description The packer's note; for `sent_back`, why. */
+      note?: string | null;
+      outcome: components["schemas"]["PackOutcomeDto"];
+      /** @description A head of branch packing what they picked themselves (one-person branch). */
+      override_reason?: string | null;
+      /** Format: date-time */
+      packed_at: string;
+      /** Format: uuid */
+      packed_by: string;
+      packed_by_name: string;
+    };
+    PackRequest: {
+      /**
+       * Format: int32
+       * @description 1-1000.
+       */
+      cartons: number;
+      /** Format: int32 */
+      expected_version: number;
+      /** @description Every line with picked stock waiting, counted. */
+      lines: components["schemas"]["PackLineRequest"][];
+      note?: string | null;
+      /** @description Only a head of branch packing what they picked (a one-person branch); needs a reason. */
+      override_reason?: string | null;
     };
     ParseSummaryDto: {
       /** Format: int64 */
@@ -5996,7 +6417,8 @@ export interface components {
       | "sales_pick"
       | "sales_dispatch"
       | "sales_delivery"
-      | "delivery_return";
+      | "delivery_return"
+      | "pick_return";
     PostingPage: {
       /** @description Newest first. */
       items: components["schemas"]["PostingSummaryDto"][];
@@ -7160,6 +7582,31 @@ export interface components {
     };
     /** @enum {string} */
     QualityOutcomeDto: "release" | "hold";
+    ReadyList: {
+      items: components["schemas"]["ReadyOrderDto"][];
+    };
+    ReadyOrderDto: {
+      /** Format: int32 */
+      cartons?: number | null;
+      customer_name: string;
+      delivery_town?: string | null;
+      fulfilment: components["schemas"]["FulfilmentDto"];
+      /** Format: int32 */
+      number: number;
+      /** Format: uuid */
+      order_id: string;
+      /** Format: date-time */
+      packed_at?: string | null;
+      requested_delivery_on?: string | null;
+      /** Format: uuid */
+      route_id?: string | null;
+      route_name?: string | null;
+      /**
+       * Format: int32
+       * @description The planned run it is on, if any (DR number).
+       */
+      run_number?: number | null;
+    };
     ReadyResponse: {
       checks: components["schemas"]["DependencyCheckDto"][];
       /** @description `ready` or `not_ready`. */
@@ -7628,6 +8075,10 @@ export interface components {
            */
           source: "staff" | "legacy_import" | "supplier";
         };
+    ReplaceRunRequest: components["schemas"]["RunRequest"] & {
+      /** Format: int32 */
+      expected_version: number;
+    };
     ReservedBatchDto: {
       /** Format: int64 */
       base_quantity: number;
@@ -7718,6 +8169,77 @@ export interface components {
       description: string;
       name: string;
       permissions: string[];
+    };
+    RunPage: {
+      items: components["schemas"]["RunSummaryDto"][];
+    };
+    RunRequest: {
+      driver?: string | null;
+      note?: string | null;
+      /** Format: uuid */
+      route_id?: string | null;
+      /** @description `YYYY-MM-DD`. */
+      run_date: string;
+      /** Format: uuid */
+      site_id: string;
+      /** @description In delivery order, 1-200. */
+      stops: components["schemas"]["StopRequest"][];
+      vehicle?: string | null;
+    };
+    /**
+     * @description Planned (stops can change), dispatched (on the road) or completed (every outcome in).
+     * @enum {string}
+     */
+    RunStatusDto: "planned" | "dispatched" | "completed";
+    RunStopDto: {
+      delivered_on?: string | null;
+      delivery_address?: string | null;
+      delivery_town?: string | null;
+      failure_reason?: components["schemas"]["FailureReasonDto"] | null;
+      /** @description A signed delivery note or photo is kept. */
+      has_scan: boolean;
+      kind: components["schemas"]["StopKindDto"];
+      lines: components["schemas"]["StopLineDto"][];
+      /** Format: uuid */
+      order_id?: string | null;
+      /** Format: int32 */
+      order_number?: number | null;
+      /** @description The customer, or the receiving branch. */
+      party: string;
+      reason?: string | null;
+      received_by?: string | null;
+      /** Format: date-time */
+      recorded_at?: string | null;
+      /** Format: uuid */
+      recorded_by?: string | null;
+      recorded_by_name?: string | null;
+      status: components["schemas"]["StopStatusDto"];
+      /** Format: int32 */
+      stop_no: number;
+      /** Format: uuid */
+      transfer_id?: string | null;
+      /** Format: int32 */
+      transfer_number?: number | null;
+    };
+    RunSummaryDto: {
+      driver?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: int32 */
+      number: number;
+      /**
+       * Format: int64
+       * @description Stops without an outcome yet.
+       */
+      pending_count: number;
+      route_name?: string | null;
+      run_date: string;
+      /** Format: uuid */
+      site_id: string;
+      status: components["schemas"]["RunStatusDto"];
+      /** Format: int64 */
+      stop_count: number;
+      vehicle?: string | null;
     };
     /** @description A unit the SKU is sold in (approved, `can_sell`). */
     SaleUnitDto: {
@@ -7943,6 +8465,12 @@ export interface components {
      * @enum {string}
      */
     SellerDto: "organization" | "branch";
+    SendBackRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /** @description What did not match. */
+      reason: string;
+    };
     SetAccessRequest: {
       all_branches?: boolean;
       branch_ids?: string[];
@@ -8227,6 +8755,56 @@ export interface components {
        */
       unit_code: string;
     };
+    StageBatchDto: {
+      /** Format: uuid */
+      batch_id: string;
+      /** Format: int64 */
+      delivered: number;
+      /** @description `YYYY-MM-DD`. */
+      expires_on: string;
+      /** Format: int64 */
+      in_transit: number;
+      location_code: string;
+      /**
+       * Format: uuid
+       * @description Where it was picked from (and goes back to if cancelled).
+       */
+      location_id: string;
+      lot_number: string;
+      /** Format: int64 */
+      packed: number;
+      /** Format: int64 */
+      staged: number;
+    };
+    StageCountsDto: {
+      /** Format: int64 */
+      on_the_road: number;
+      /**
+       * Format: int64
+       * @description Orders on an open pick list.
+       */
+      picking: number;
+      /**
+       * Format: int64
+       * @description Orders with packed stock waiting for a run.
+       */
+      ready: number;
+      /**
+       * Format: int64
+       * @description Of those, the ones whose last check sent them back.
+       */
+      sent_back: number;
+      /**
+       * Format: int64
+       * @description Orders with picked stock waiting for the packing check.
+       */
+      to_pack: number;
+      /**
+       * Format: int64
+       * @description Orders with reserved stock not yet on a pick list.
+       */
+      to_pick: number;
+    };
     /** @description One part of what is at stake; the screen words it. Amounts are exact decimal strings. */
     StakePartDto:
       | {
@@ -8387,6 +8965,44 @@ export interface components {
        */
       stock_value: string;
     };
+    /**
+     * @description A packed sales order, or a transfer already dispatched by its own command.
+     * @enum {string}
+     */
+    StopKindDto: "order" | "transfer";
+    StopLineDto: {
+      /**
+       * Format: int64
+       * @description Damaged: to quarantine, out of the order.
+       */
+      damaged: number;
+      /** Format: int64 */
+      delivered: number;
+      /** Format: int32 */
+      line_no: number;
+      /**
+       * Format: int64
+       * @description Refused by the customer: to quarantine, out of the order.
+       */
+      refused: number;
+      /**
+       * Format: int64
+       * @description Back to staging, ready to send again.
+       */
+      returned: number;
+    };
+    /** @description One stop: exactly one of `order_id` and `transfer_id`. */
+    StopRequest: {
+      /** Format: uuid */
+      order_id?: string | null;
+      /** Format: uuid */
+      transfer_id?: string | null;
+    };
+    /**
+     * @description A stop's outcome, recorded when the driver is back.
+     * @enum {string}
+     */
+    StopStatusDto: "pending" | "delivered" | "partly_delivered" | "failed";
     /** @description `500 mg`, or `250 mg` per `5 ml`. Amounts are decimal strings, kept exactly. */
     StrengthDto: {
       /** @example 250 */
@@ -8600,7 +9216,9 @@ export interface components {
       | "purchase_order"
       | "catalogue"
       | "quality_release"
-      | "sales_order";
+      | "sales_order"
+      | "short_pick"
+      | "delivery_run";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
     TransferDto: {
@@ -8948,6 +9566,73 @@ export interface components {
     VersionRequest: {
       /** Format: int32 */
       expected_version: number;
+    };
+    WarehouseLineDto: {
+      /** Format: int64 */
+      backordered: number;
+      batches: components["schemas"]["StageBatchDto"][];
+      /** Format: int64 */
+      cancelled: number;
+      /** Format: int64 */
+      delivered: number;
+      /** Format: int64 */
+      in_transit: number;
+      /** Format: int32 */
+      line_no: number;
+      /**
+       * Format: int64
+       * @description Checked and packed, ready for a run.
+       */
+      packed: number;
+      /** Format: int64 */
+      per_unit: number;
+      /** Format: int64 */
+      quantity: number;
+      /** Format: int64 */
+      reserved: number;
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      /**
+       * Format: int64
+       * @description Picked, waiting for the packing check.
+       */
+      staged: number;
+      stock_code: string;
+      unit_code: string;
+    };
+    /**
+     * @description A sales order as the warehouse sees it: each line's stage and the batches behind it. As a
+     *     delivery note, a `plain` customer's note leaves out the organization and site names.
+     */
+    WarehouseOrderDto: {
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      delivery_address?: string | null;
+      delivery_label?: string | null;
+      delivery_town?: string | null;
+      document_style: components["schemas"]["DocumentStyleDto"];
+      fulfilment: components["schemas"]["FulfilmentDto"];
+      /** Format: uuid */
+      id: string;
+      lines: components["schemas"]["WarehouseLineDto"][];
+      /** Format: int32 */
+      number: number;
+      organization_name: string;
+      packs: components["schemas"]["PackRecordDto"][];
+      requested_delivery_on?: string | null;
+      /** Format: uuid */
+      route_id?: string | null;
+      route_name?: string | null;
+      site_code: string;
+      /** Format: uuid */
+      site_id: string;
+      site_name: string;
+      status: components["schemas"]["OrderStatusDto"];
+      /** Format: int32 */
+      version: number;
     };
     /** @enum {string} */
     WeekdayDto: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
@@ -12245,6 +12930,392 @@ export interface operations {
         };
       };
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_delivery_runs: {
+    parameters: {
+      query?: {
+        site_id?: string;
+        status?: components["schemas"]["RunStatusDto"];
+        /** @description `YYYY-MM-DD`. */
+        run_date?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunPage"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_delivery_run: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RunRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeliveryRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (an order not packed, a transfer not dispatched, a stop on another run) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: stops, run_date, route_id, vehicle, driver, note */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_delivery_run: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeliveryRunDto"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  replace_delivery_run: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReplaceRunRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeliveryRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (not planned), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  dispatch_delivery_run: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DispatchRunRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeliveryRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (not planned, an order no longer packed, a transfer no longer dispatched), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  record_stop_outcome: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        run_id: string;
+        stop_no: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OutcomeRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeliveryRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (run not dispatched, stop already recorded), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: received_by, reason, failure_reason, lines, delivered_on */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_stop_scan: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+        stop_no: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file, as `image/jpeg` or `application/pdf` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": number[];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  put_stop_scan: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+        stop_no: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeliveryRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: file (not a JPEG or PDF) */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -17517,6 +18588,306 @@ export interface operations {
       };
       /** @description VERSION_CONFLICT or INVALID_STATE */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_dispatch_board: {
+    parameters: {
+      query: {
+        site_id: string;
+        /** @description `YYYY-MM-DD`: only orders requested for that day. */
+        date?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BoardDto"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_warehouse_order: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WarehouseOrderDto"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_delivery_note: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WarehouseOrderDto"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  hand_over_order: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HandOverRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WarehouseOrderDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (a delivery order, on a pick list, already picked, nothing held), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  pack_order: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PackRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WarehouseOrderDto"];
+        };
+      };
+      /** @description FORBIDDEN: no right at the site, or the packer picked it */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (nothing picked to check, still on a pick list), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: lines (a count that does not match), cartons, override_reason */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  send_back_order: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SendBackRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WarehouseOrderDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: reason */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_ready_orders: {
+    parameters: {
+      query: {
+        site_id: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReadyList"];
+        };
+      };
+      404: {
         headers: {
           [name: string]: unknown;
         };

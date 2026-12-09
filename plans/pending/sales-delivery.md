@@ -128,6 +128,10 @@ partly delivered and failed each leave ledger, line quantities and credit consis
 | Forgotten runs (G13) | No outcome within 24 h → My Tasks for head of branch | Product owner approved default 2026-12-09 |
 | Counter hand-over (G10) | Walk-in and collect orders picked and issued at once by the sales clerk | Product owner 2026-12-09 |
 | Credit after delivery (G11) | Delivered value stays in open orders until a balance upload dated on or after delivery | Product owner 2026-12-09 |
+| Cancelling picked stock | Staged and packed units go back to the shelf they were picked from (`pick_return`; expired batches to `expired`); in-transit units cannot be cancelled | Implementation choice 2026-12-09 (not a product-owner decision): staged stock with no order would be unsellable and unowned |
+| Hand-over postings | Shelf → staging → transit → out (`sales_pick`, `sales_dispatch`, `sales_delivery`) in one transaction, base units | Implementation choice 2026-12-09: keeps one ledger path for every sale and avoids `issue`'s sale-unit rule |
+| Refused or damaged at delivery | Quarantine at the location picked from, out of the order (cancelled with a reason); expired on the road → `expired` | Implementation of G8 |
+| Order status after confirmation | Follows the lines (`sales_order_progress`); `delivered` once nothing is left and something was delivered | Implementation choice 2026-12-09 |
 
 ## Not yet specified
 - Customer returns after delivery and credit notes: need finance.
@@ -144,7 +148,7 @@ partly delivered and failed each leave ledger, line quantities and credit consis
 | Phase | Status |
 | --- | --- |
 | 1 Pick and staging | done 2026-12-09 (steps 1.1, 1.2; see notes below) |
-| 2 Packing, runs, dispatch, delivery | pending gate |
+| 2 Packing, runs, dispatch, delivery | done 2026-12-09 (steps 2.1–2.4 and the two phase 1 gaps; see notes below) |
 | 3 Screens | pending gate |
 
 ### Phase 1 notes (2026-12-09)
@@ -158,3 +162,16 @@ partly delivered and failed each leave ledger, line quantities and credit consis
   - An order line on an open list cannot be allocated or cancelled. An order with picked stock cannot be cancelled as a whole until phase 2 returns staged stock.
   - Cost averaging still counts staged stock.
 
+### Phase 2 notes (2026-12-09)
+- Migrations `20261212000008_delivery_kinds.sql` (enum values) and `20261212000009_sales_delivery.sql`: posting kind `pick_return` and its rule, `delivery_return` may also land in `expired`; order statuses `packed`, `dispatched`, `partly_delivered`, `delivered` driven by `sales_order_progress`; line stage columns and `sales_order_stock`; `sales_order_packs` with the four-eyes trigger; `delivery_runs` (DR-00001) and `delivery_run_stops` (scan bytea); `sales_deliveries`; `customer_open_orders_except`.
+- Step 2.1: `GET /warehouse/orders/{id}`, `POST /warehouse/orders/{id}/pack`, `POST .../send-back`, `GET /warehouse/board?site_id&date`, `GET /warehouse/ready?site_id`.
+- Step 2.2: `GET/POST /delivery-runs`, `GET/PUT /delivery-runs/{id}`, `POST /delivery-runs/{id}/dispatch`, `GET /warehouse/orders/{id}/delivery-note` (Plain hides organization and site).
+- Step 2.3: `POST /delivery-runs/{id}/stops/{n}/outcome`, `PUT/GET /delivery-runs/{id}/stops/{n}/scan`; `customer_open_orders` per G11; My Tasks `delivery_run` (G13) as a query, no job.
+- Step 2.4: `POST /warehouse/orders/{id}/hand-over` (collect orders only).
+- Phase 1 gaps closed: My Tasks `short_pick` notice (G2); cancelling a picked or packed order or line returns the stock to the shelf (ADR 0016 section 6).
+- Tests: e2e `delivery.rs` (5: packing four eyes, send back and head override; run dispatch rollback after a cancel, delivered and failed stops, credit until a balance dated on the delivery day, plain delivery note, audit by seq; partial delivery with refused and damaged and refused outright; hand-over and replay; short-pick and open-run notices); `fulfilment.rs` cancel of picked stock now returns it.
+- Deviations:
+  - Packing needs every staged line counted in one check; a partial pack is not offered.
+  - Hand-over is refused once anything of the order was picked (use cancel, or the warehouse flow).
+  - The scan PUT takes no Idempotency-Key: it replaces the stop's file in place.
+  - A transfer stop's outcome posts nothing; the receiving branch still receives the transfer.

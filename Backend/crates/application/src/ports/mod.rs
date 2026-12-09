@@ -7,6 +7,7 @@ pub mod customer_hub;
 pub mod customer_import;
 pub mod customers;
 pub mod decimal_text;
+pub mod delivery;
 pub mod fulfilment;
 pub mod identity;
 pub mod imports;

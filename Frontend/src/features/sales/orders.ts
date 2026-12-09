@@ -24,6 +24,10 @@ export const ORDER_STATUSES: OrderStatus[] = [
   "awaiting_approval",
   "confirmed",
   "picking",
+  "packed",
+  "dispatched",
+  "partly_delivered",
+  "delivered",
   "cancelled",
 ];
 export const STATUS_LABEL: Record<OrderStatus, string> = {
@@ -31,6 +35,10 @@ export const STATUS_LABEL: Record<OrderStatus, string> = {
   awaiting_approval: "Awaiting approval",
   confirmed: "Confirmed",
   picking: "Picking",
+  packed: "Packed",
+  dispatched: "Dispatched",
+  partly_delivered: "Partly delivered",
+  delivered: "Delivered",
   cancelled: "Cancelled",
 };
 export const STATUS_TONE: Record<OrderStatus, string> = {
@@ -38,6 +46,10 @@ export const STATUS_TONE: Record<OrderStatus, string> = {
   awaiting_approval: "bg-warning-50 text-warning",
   confirmed: "bg-success-50 text-success",
   picking: "bg-info-50 text-brand-700",
+  packed: "bg-info-50 text-brand-700",
+  dispatched: "bg-info-50 text-brand-700",
+  partly_delivered: "bg-warning-50 text-warning",
+  delivered: "bg-success-50 text-success",
   cancelled: "bg-danger-50 text-danger",
 };
 

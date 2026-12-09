@@ -184,6 +184,16 @@ Nobody who created, edited or confirmed the order decides its exceptions; the da
 
 No new permission. Calls and callbacks at a site where the caller does not hold `sales.callback.manage` answer 404. Orders taken in a call are ordinary sales orders with their own checks (rule 7: telesales sell from the sites their branch grants allow).
 
+## Picking (plan `sales-delivery` phase 1, 2026-12-09)
+
+| What | Who |
+| --- | --- |
+| Create a pick list, pick or short a line | `inventory.pick` at the list's site (warehouse operator; super admin) |
+| Read pick lists | `inventory.pick` or `inventory.stock.read` at the site; lists at other sites answer 404 |
+| Post `sales_pick` (through a pick only) | `inventory.pick`; `sales_dispatch`, `sales_delivery`, `delivery_return` (phase 2) need `inventory.dispatch.post` |
+
+No new permission and no grant changed: `inventory.pick` already existed for the warehouse team. A sales clerk does not pick. The pick consumes the order's reservations as part of the pick, so it needs no `sales.order.confirm`.
+
 ## Safeguards
 
 - **No self-service escalation.** Users cannot change their own roles, branch scope or membership status.

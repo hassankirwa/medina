@@ -35,6 +35,10 @@ catalogue_enum!(
         TransferDispatch => "transfer_dispatch",
         TransitRelease => "transit_release",
         TransferReceipt => "transfer_receipt",
+        SalesPick => "sales_pick",
+        SalesDispatch => "sales_dispatch",
+        SalesDelivery => "sales_delivery",
+        DeliveryReturn => "delivery_return",
     }
 );
 
@@ -215,6 +219,24 @@ pub fn check_line(
             Err(invalid(
                 "bucket",
                 "a transfer receipt adds to available or damaged",
+            ))
+        }
+        PostingKind::SalesPick | PostingKind::SalesDispatch if bucket != StockBucket::Available => {
+            Err(invalid(
+                "bucket",
+                "picking and dispatch move available stock within the site",
+            ))
+        }
+        PostingKind::SalesDelivery if quantity > 0 || bucket != StockBucket::Available => {
+            Err(invalid(
+                "quantity",
+                "a delivery only takes available stock out of transit",
+            ))
+        }
+        PostingKind::DeliveryReturn if quantity < 0 && bucket != StockBucket::Available => {
+            Err(invalid(
+                "bucket",
+                "a delivery return takes available stock out of transit",
             ))
         }
         _ => Ok(()),

@@ -23,18 +23,21 @@ export const ORDER_STATUSES: OrderStatus[] = [
   "draft",
   "awaiting_approval",
   "confirmed",
+  "picking",
   "cancelled",
 ];
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   draft: "Draft",
   awaiting_approval: "Awaiting approval",
   confirmed: "Confirmed",
+  picking: "Picking",
   cancelled: "Cancelled",
 };
 export const STATUS_TONE: Record<OrderStatus, string> = {
   draft: "bg-line/60 text-ink-muted",
   awaiting_approval: "bg-warning-50 text-warning",
   confirmed: "bg-success-50 text-success",
+  picking: "bg-info-50 text-brand-700",
   cancelled: "bg-danger-50 text-danger",
 };
 

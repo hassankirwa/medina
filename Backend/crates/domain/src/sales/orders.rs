@@ -12,11 +12,12 @@ use crate::catalogue::catalogue_enum;
 use crate::shared::amount::PositiveAmount;
 
 catalogue_enum!(
-    /// Where an order is (slice 2; picking to delivery come in slice 3).
+    /// Where an order is. `picking`: on a pick list (slice 3); packing to delivery follow.
     OrderStatus, "status" {
         Draft => "draft",
         AwaitingApproval => "awaiting_approval",
         Confirmed => "confirmed",
+        Picking => "picking",
         Cancelled => "cancelled",
     }
 );

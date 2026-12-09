@@ -7,6 +7,7 @@ mod credit;
 mod customer_hub;
 mod customer_import;
 mod customers;
+mod fulfilment;
 mod identity;
 mod imports;
 mod inventory;

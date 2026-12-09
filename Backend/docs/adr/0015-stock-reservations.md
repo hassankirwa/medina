@@ -49,10 +49,18 @@ A confirmed order holds until released (`expires_at` null). An order awaiting ap
 
 ### 8. Permissions
 
-Reserving, releasing and changing a hold need `sales.order.confirm` at the selling site; consuming needs `inventory.issue.post`; reading availability needs `inventory.stock.read`. There is no reservation API of its own: sales orders (Phase 2) reserve, release and extend inside their own commands through `reserve_in`, `release_in`, `extend_in`, and picking (slice 3) consumes through `consume_in` before it posts the issue in the same transaction.
+Reserving, releasing and changing a hold need `sales.order.confirm` at the selling site; consuming needs `inventory.pick` (amended 2026-12-09, below); reading availability needs `inventory.stock.read`. There is no reservation API of its own: sales orders (Phase 2) reserve, release and extend inside their own commands through `reserve_in`, `release_in`, `extend_in`, and picking (slice 3) consumes through `consume_in` in the same transaction as its posting.
+
+## Amendment 2026-12-09: consumed at pick, stock moves to staging (sales slice 3)
+
+This ADR assumed the stock is issued at pick. Plan `sales-delivery` (decision G1) moves the issue to delivery; ADR 0016 has the posting kinds. For reservations:
+
+- **Consumed at pick.** A pick consumes the line's reservation on the batch picked (`consume_in`) and posts a `sales_pick` that moves the stock from the shelf into the site's DISPATCH staging location, in one transaction under the SKU's stock lock. Whatever the line still holds after the pick (a short pick, or a swap to another batch) is released in the same transaction with the reason "Picked on PL-x". A picked line holds nothing; its stock is in staging, owned by the order.
+- **Staging and transit are not sellable.** `location_sellable(location)` is false for `transit` and `dispatch` locations. Candidates for reserving, the `stock_reservations_guard` (a new `stock_reservations_not_staged` trigger refuses a claim at staging), the free-stock reads of sales orders, and every available figure (search, stock by branch, products list, balances' available to promise) leave both out. This settles the last consequence below: transit stock no longer shows as free.
+- **Swaps.** A picker may take a different batch than the one held. Stock claimed by another order is protected by the ledger check (`STOCK_RESERVED`); a batch expiring later than the one held needs a swap reason (G3).
 
 ## Consequences
 
 - Stock promised to a customer cannot be adjusted away, quarantined, transferred or issued to someone else until the order lets it go.
 - Every available-reducing posting pays one advisory lock and one indexed sum per entry; receipts pay nothing.
-- Stock in a supplying site's transit location still counts in that site's `available` in search (unchanged from ADR 0014); it is never reserved, so available to promise can show it as free until it is received. Separating transit from sellable stock is left for the dispatch slice.
+- Stock in a supplying site's transit location still counts in that site's `available` in search (unchanged from ADR 0014); it is never reserved, so available to promise can show it as free until it is received. Separating transit from sellable stock is left for the dispatch slice. (Settled 2026-12-09: transit and staging are left out of every available figure; see the amendment.)

@@ -5,6 +5,7 @@ pub mod credit;
 pub mod customer_hub;
 pub mod customer_import;
 pub mod customers;
+pub mod fulfilment;
 pub mod imports;
 pub mod inventory;
 pub mod price_agreements;
@@ -62,6 +63,7 @@ pub enum LocationTypeDto {
     Store,
     Bin,
     Transit,
+    Dispatch,
 }
 
 impl From<LocationType> for LocationTypeDto {
@@ -71,6 +73,7 @@ impl From<LocationType> for LocationTypeDto {
             LocationType::Store => Self::Store,
             LocationType::Bin => Self::Bin,
             LocationType::Transit => Self::Transit,
+            LocationType::Dispatch => Self::Dispatch,
         }
     }
 }
@@ -82,6 +85,7 @@ impl From<LocationTypeDto> for LocationType {
             LocationTypeDto::Store => Self::Store,
             LocationTypeDto::Bin => Self::Bin,
             LocationTypeDto::Transit => Self::Transit,
+            LocationTypeDto::Dispatch => Self::Dispatch,
         }
     }
 }

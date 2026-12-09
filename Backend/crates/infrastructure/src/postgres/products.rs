@@ -207,7 +207,7 @@ const PRODUCT_STOCK: &str = r#"
 sku_branch AS (
     SELECT s.sku_id, s.branch_id,
            COALESCE(sum(s.quantity) FILTER (
-               WHERE s.bucket = 'available'
+               WHERE s.bucket = 'available' AND location_sellable(s.location_id)
                  AND b.expires_on > (now() AT TIME ZONE br.timezone)::date), 0)::bigint AS usable,
            sum(s.quantity)::bigint AS on_hand,
            COALESCE((SELECT sum(r.reserved) FROM stock_reserved r
@@ -270,7 +270,8 @@ product_expiry AS (
     JOIN branches br ON br.id = s.branch_id
     JOIN skus k ON k.id = s.sku_id
     WHERE s.organization_id = $1 AND s.branch_id = ANY($3) AND s.quantity > 0
-      AND s.bucket = 'available' AND b.expires_on > (now() AT TIME ZONE br.timezone)::date
+      AND s.bucket = 'available' AND location_sellable(s.location_id)
+      AND b.expires_on > (now() AT TIME ZONE br.timezone)::date
     GROUP BY k.product_id
 )
 "#;
@@ -410,6 +411,7 @@ fn quantities(row: &PgRow) -> AppResult<BucketQuantities> {
 
 const BUCKET_SUMS: &str = "
     COALESCE(sum(s.quantity) FILTER (WHERE s.bucket = 'available'
+        AND location_sellable(s.location_id)
         AND b.expires_on > (now() AT TIME ZONE br.timezone)::date), 0)::bigint AS usable,
     COALESCE(sum(s.quantity) FILTER (WHERE s.bucket = 'available'), 0)::bigint AS available,
     COALESCE(sum(s.quantity) FILTER (WHERE s.bucket = 'quarantine'), 0)::bigint AS quarantine,

@@ -52,7 +52,8 @@ const ORDER_COLUMNS: &str = "id, number, customer_id, site_id, channel::text AS 
 const LINE_COLUMNS: &str = "line_no, sku_id, unit_code, per_unit, quantity, \
      if_short::text AS if_short, override_price::text AS override_price, override_reason, \
      unit_price::text AS unit_price, price_source, list_price::text AS list_price, below_minimum, \
-     reserved_quantity, backordered_quantity, cancelled_quantity, cancel_reason, backordered_at";
+     reserved_quantity, backordered_quantity, cancelled_quantity, picked_quantity, cancel_reason, \
+     backordered_at";
 
 const EXCEPTION_COLUMNS: &str = "id, number, kind::text AS kind, line_no, reason, detail, \
      status::text AS status, requested_by, requested_at, decided_by, decided_at, comment";
@@ -170,6 +171,7 @@ fn line_row(row: &PgRow) -> AppResult<OrderLine> {
         list_price: opt_decimal(row, "list_price")?,
         below_minimum: row.try_get("below_minimum").map_err(db)?,
         reserved_quantity: row.try_get("reserved_quantity").map_err(db)?,
+        picked_quantity: row.try_get("picked_quantity").map_err(db)?,
         backordered_quantity: row.try_get("backordered_quantity").map_err(db)?,
         cancelled_quantity: row.try_get("cancelled_quantity").map_err(db)?,
         cancel_reason: row.try_get("cancel_reason").map_err(db)?,
@@ -404,6 +406,25 @@ async fn lock_customer(
     Ok(())
 }
 
+/// The number of the pick list an order (or one of its lines) is waiting on, if any.
+async fn pending_pick(
+    conn: &mut PgConnection,
+    order: SalesOrderId,
+    line: Option<i32>,
+) -> AppResult<Option<i32>> {
+    sqlx::query_scalar(
+        "SELECT p.number FROM pick_list_lines pl JOIN pick_lists p ON p.id = pl.pick_list_id
+         WHERE pl.order_id = $1 AND pl.status = 'pending'
+           AND ($2::int IS NULL OR pl.order_line_no = $2)
+         ORDER BY p.number LIMIT 1",
+    )
+    .bind(order.as_uuid())
+    .bind(line)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)
+}
+
 async fn open_orders_in(
     conn: &mut PgConnection,
     org: OrganizationId,
@@ -414,7 +435,7 @@ async fn open_orders_in(
         "SELECT COALESCE(sum((l.quantity - l.cancelled_quantity) * l.unit_price), 0)::numeric(16,2)::text
          FROM sales_orders o JOIN sales_order_lines l ON l.order_id = o.id
          WHERE o.organization_id = $1 AND o.customer_id = $2
-           AND o.status IN ('awaiting_approval', 'confirmed')
+           AND o.status IN ('awaiting_approval', 'confirmed', 'picking')
            AND ($3::uuid IS NULL OR o.id <> $3)",
     )
     .bind(org.as_uuid())
@@ -1023,6 +1044,25 @@ impl SalesOrderStore for PgDirectory {
         if before.status == OrderStatus::Cancelled {
             return Err(not_status(&before, "cancelled"));
         }
+        if before.status == OrderStatus::Picking {
+            // What is being picked, or already picked into staging, is not cancelled here
+            // (returning staged stock to the shelf comes with packing, slice 3 phase 2).
+            if let Some(list) = pending_pick(&mut tx, id, input.line_no).await? {
+                return Err(AppError::InvalidState(format!(
+                    "{} is on pick list {} and being picked; cancel it once the pick is recorded",
+                    input
+                        .line_no
+                        .map_or_else(|| order_code(before.number), |n| format!("line {n}")),
+                    super::fulfilment::pick_list_code(list)
+                )));
+            }
+            if input.line_no.is_none() && before.lines.iter().any(|l| l.picked_quantity > 0) {
+                return Err(AppError::InvalidState(format!(
+                    "{} has picked stock in dispatch staging; cancel its unpicked lines one by one",
+                    order_code(before.number)
+                )));
+            }
+        }
         let whole = match input.line_no {
             None => true,
             Some(n) => {
@@ -1056,8 +1096,9 @@ impl SalesOrderStore for PgDirectory {
                 .execute(&mut *tx)
                 .await
                 .map_err(order_error)?;
-                // The last open line cancelled cancels the order.
+                // The last open line cancelled cancels the order, unless stock was picked.
                 before.lines.iter().all(|l| l.line_no == n || l.open() == 0)
+                    && before.lines.iter().all(|l| l.picked_quantity == 0)
             }
         };
         // A cancelled line's own exceptions (a price) go with it. If that leaves an order
@@ -1220,7 +1261,7 @@ impl SalesOrderStore for PgDirectory {
             return Ok(o);
         }
         let (before, _) = locked(&mut tx, org, id, expected_version).await?;
-        if before.status != OrderStatus::Confirmed {
+        if !matches!(before.status, OrderStatus::Confirmed | OrderStatus::Picking) {
             return Err(not_status(
                 &before,
                 "allocated (only a confirmed order's backorders are)",
@@ -1231,6 +1272,13 @@ impl SalesOrderStore for PgDirectory {
             .iter()
             .find(|l| l.line_no == line_no)
             .ok_or(AppError::NotFound("order line"))?;
+        if let Some(list) = pending_pick(&mut tx, id, Some(line_no)).await? {
+            return Err(AppError::InvalidState(format!(
+                "line {line_no} of {} is being picked on {}; allocate once the pick is recorded",
+                order_code(before.number),
+                super::fulfilment::pick_list_code(list)
+            )));
+        }
         if line.backordered_quantity == 0 {
             return Err(AppError::InvalidState(format!(
                 "line {line_no} of {} has nothing backordered",
@@ -1436,13 +1484,13 @@ impl SalesOrderStore for PgDirectory {
                         JOIN branches br ON br.id = s.branch_id
                         WHERE s.organization_id = o.organization_id AND s.branch_id = o.site_id
                           AND s.sku_id = l.sku_id AND s.bucket = 'available' AND s.quantity > 0
-                          AND loc.active AND loc.location_type <> 'transit'
+                          AND loc.active AND loc.location_type NOT IN ('transit', 'dispatch')
                           AND b.expires_on > (now() AT TIME ZONE br.timezone)::date
                     ), 0)::bigint AS free
              FROM sales_order_lines l
              JOIN sales_orders o ON o.id = l.order_id
              WHERE l.organization_id = $1 AND l.backordered_quantity > 0
-               AND o.status = 'confirmed'
+               AND o.status IN ('confirmed', 'picking')
                AND ($2::uuid IS NULL OR o.site_id = $2)
                AND ($3::uuid IS NULL OR l.sku_id = $3)
                AND ($4::uuid[] IS NULL OR o.site_id = ANY($4))

@@ -49,8 +49,8 @@ macro_rules! mirror {
 }
 
 mirror!(
-    /// Draft → awaiting approval → confirmed; or cancelled.
-    OrderStatusDto <=> OrderStatus { Draft, AwaitingApproval, Confirmed, Cancelled }
+    /// Draft → awaiting approval → confirmed → picking; or cancelled.
+    OrderStatusDto <=> OrderStatus { Draft, AwaitingApproval, Confirmed, Picking, Cancelled }
 );
 mirror!(
     /// How the order came in (recorded by hand).
@@ -222,6 +222,8 @@ pub struct OrderLineDto {
     pub reserved_quantity: i64,
     pub backordered_quantity: i64,
     pub cancelled_quantity: i64,
+    /// Picked into dispatch staging, waiting for packing (slice 3).
+    pub picked_quantity: i64,
     pub cancel_reason: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub backordered_at: Option<OffsetDateTime>,
@@ -264,6 +266,7 @@ impl OrderLineDto {
             reserved_quantity: l.reserved_quantity,
             backordered_quantity: l.backordered_quantity,
             cancelled_quantity: l.cancelled_quantity,
+            picked_quantity: l.picked_quantity,
             cancel_reason: l.cancel_reason.clone(),
             backordered_at: l.backordered_at,
             batches: l

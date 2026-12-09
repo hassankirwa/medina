@@ -6932,6 +6932,389 @@
         ]
       }
     },
+    "/api/v1/pick-lists": {
+      "get": {
+        "tags": [
+          "fulfilment"
+        ],
+        "summary": "Pick lists at the sites the caller may read (`inventory.pick` or `inventory.stock.read`),\nnewest first.",
+        "operationId": "list_pick_lists",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PickListStatusDto"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickListPage"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "fulfilment"
+        ],
+        "summary": "Makes a pick list of confirmed orders of one site: each order line still reserved and not\non another open list, in walking order. The orders become `picking`. Needs `inventory.pick`\nat the site.",
+        "operationId": "create_pick_list",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePickListRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickListDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (an order not confirmed, or nothing left to pick) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: order_ids",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/pick-lists/{pick_list_id}": {
+      "get": {
+        "tags": [
+          "fulfilment"
+        ],
+        "summary": "One pick list with what to take for each pending line and what was taken.",
+        "operationId": "get_pick_list",
+        "parameters": [
+          {
+            "name": "pick_list_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickListDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/pick-lists/{pick_list_id}/lines/{line_no}/pick": {
+      "post": {
+        "tags": [
+          "fulfilment"
+        ],
+        "summary": "Records one line as picked: the batches and units taken (a batch the line did not hold is\na swap, refused if another order holds it, and needing `swap_reason` when it expires later\nthan the earliest the line held). Fewer units than asked need `short_reason`; the rest is\nbackordered or cancelled as the order line says. Consumes the line's reservation and moves\nthe stock into dispatch staging. Needs `inventory.pick` at the site.",
+        "operationId": "record_pick",
+        "parameters": [
+          {
+            "name": "pick_list_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "line_no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PickLineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickListDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE, STOCK_RESERVED (another order holds the batch), INSUFFICIENT_STOCK, BATCH_EXPIRED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: picks, short_reason, short_note, swap_reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/pick-lists/{pick_list_id}/lines/{line_no}/short": {
+      "post": {
+        "tags": [
+          "fulfilment"
+        ],
+        "summary": "Records that nothing of a line was found: all of it is short, backordered or cancelled as\nthe order line says, and its reservation is released. Needs `inventory.pick` at the site.",
+        "operationId": "record_short_pick",
+        "parameters": [
+          {
+            "name": "pick_list_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "line_no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShortLineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickListDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: short_reason, short_note",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/price-agreements": {
       "get": {
         "tags": [
@@ -15902,6 +16285,27 @@
           }
         }
       },
+      "CreatePickListRequest": {
+        "type": "object",
+        "required": [
+          "site_id",
+          "order_ids"
+        ],
+        "properties": {
+          "order_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Confirmed orders of the site, 1-50, each once."
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "CreditControlPage": {
         "type": "object",
         "required": [
@@ -19951,7 +20355,8 @@
           "warehouse",
           "store",
           "bin",
-          "transit"
+          "transit",
+          "dispatch"
         ]
       },
       "ManufacturerDto": {
@@ -20478,6 +20883,7 @@
           "reserved_quantity",
           "backordered_quantity",
           "cancelled_quantity",
+          "picked_quantity",
           "batches"
         ],
         "properties": {
@@ -20551,6 +20957,11 @@
             "type": "integer",
             "format": "int64",
             "description": "Base units in one unit."
+          },
+          "picked_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Picked into dispatch staging, waiting for packing (slice 3)."
           },
           "price_source": {
             "type": [
@@ -20689,11 +21100,12 @@
       },
       "OrderStatusDto": {
         "type": "string",
-        "description": "Draft → awaiting approval → confirmed; or cancelled.",
+        "description": "Draft → awaiting approval → confirmed → picking; or cancelled.",
         "enum": [
           "draft",
           "awaiting_approval",
           "confirmed",
+          "picking",
           "cancelled"
         ]
       },
@@ -20834,6 +21246,348 @@
           }
         }
       },
+      "PickBatchDto": {
+        "type": "object",
+        "description": "Base units of one batch at one location: held for the line, or picked.",
+        "required": [
+          "location_id",
+          "location_code",
+          "batch_id",
+          "lot_number",
+          "expires_on",
+          "base_quantity"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_on": {
+            "type": "string",
+            "description": "YYYY-MM-DD."
+          },
+          "location_code": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lot_number": {
+            "type": "string"
+          }
+        }
+      },
+      "PickLineDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "order_id",
+          "order_reference",
+          "order_line_no",
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "unit_code",
+          "per_unit",
+          "if_short",
+          "quantity",
+          "status",
+          "picked_quantity",
+          "short_quantity",
+          "suggested",
+          "picked"
+        ],
+        "properties": {
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "if_short": {
+            "$ref": "#/components/schemas/ShortActionDto",
+            "description": "What happens to a short quantity: backordered or cancelled."
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "order_reference": {
+            "type": "string",
+            "description": "SO-00001."
+          },
+          "per_unit": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Base units in one unit."
+          },
+          "picked": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickBatchDto"
+            },
+            "description": "What was taken from the shelf."
+          },
+          "picked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "picked_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "picked_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units to pick."
+          },
+          "short_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "short_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "short_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ShortReasonDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PickLineStatusDto"
+          },
+          "stock_code": {
+            "type": "string"
+          },
+          "suggested": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickBatchDto"
+            },
+            "description": "Where to pick from (pending lines): the line's reserved batches, earliest expiry first."
+          },
+          "swap_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unit_code": {
+            "type": "string"
+          }
+        }
+      },
+      "PickLineRequest": {
+        "type": "object",
+        "description": "Records one line: the batches taken (a batch the line did not hold is a swap), and why\nless than asked was picked.",
+        "required": [
+          "expected_version",
+          "picks"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "picks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickTakeDto"
+            }
+          },
+          "short_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Needed when the reason is `other`."
+          },
+          "short_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ShortReasonDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "swap_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Needed when a swapped batch expires later than the earliest the line held."
+          }
+        }
+      },
+      "PickLineStatusDto": {
+        "type": "string",
+        "description": "`pending` to pick; `picked` in full; `short` with less than asked.",
+        "enum": [
+          "pending",
+          "picked",
+          "short"
+        ]
+      },
+      "PickListDto": {
+        "type": "object",
+        "description": "A pick list (PL-00001) with its lines in walking order.",
+        "required": [
+          "id",
+          "reference",
+          "site_id",
+          "status",
+          "created_by_name",
+          "created_at",
+          "version",
+          "lines"
+        ],
+        "properties": {
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickLineDto"
+            }
+          },
+          "reference": {
+            "type": "string"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PickListStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PickListPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickListSummaryDto"
+            }
+          }
+        }
+      },
+      "PickListStatusDto": {
+        "type": "string",
+        "description": "`open` while any line is still to pick, then `completed`.",
+        "enum": [
+          "open",
+          "completed"
+        ]
+      },
+      "PickListSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "site_id",
+          "status",
+          "created_at",
+          "order_count",
+          "line_count",
+          "pending_count"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "order_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pending_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PickListStatusDto"
+          }
+        }
+      },
       "PickRequest": {
         "type": "object",
         "required": [
@@ -20863,6 +21617,29 @@
           }
         },
         "additionalProperties": false
+      },
+      "PickTakeDto": {
+        "type": "object",
+        "description": "Units of one batch taken from one location, in the line's unit.",
+        "required": [
+          "location_id",
+          "batch_id",
+          "quantity"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "PostReceiptRequest": {
         "type": "object",
@@ -21033,7 +21810,11 @@
           "reversal",
           "transfer_dispatch",
           "transit_release",
-          "transfer_receipt"
+          "transfer_receipt",
+          "sales_pick",
+          "sales_dispatch",
+          "sales_delivery",
+          "delivery_return"
         ]
       },
       "PostingPage": {
@@ -25910,6 +26691,40 @@
           "cancel"
         ]
       },
+      "ShortLineRequest": {
+        "type": "object",
+        "description": "Nothing (or not all) of a line was found; the rest follows the order line's choice.",
+        "required": [
+          "expected_version",
+          "short_reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "short_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "short_reason": {
+            "$ref": "#/components/schemas/ShortReasonDto"
+          }
+        }
+      },
+      "ShortReasonDto": {
+        "type": "string",
+        "description": "Why less was picked than asked (G2).",
+        "enum": [
+          "not_found",
+          "damaged",
+          "expired",
+          "count_short",
+          "other"
+        ]
+      },
       "SiteDto": {
         "type": "object",
         "required": [
@@ -28584,6 +29399,10 @@
     {
       "name": "telesales",
       "description": "Telesales (sales module, slice 2): call records and callbacks entered by hand (no telephony). An agent starts a call record (CALL-00001), may take an order in it and ends it with an outcome; one call at a time per agent. Callbacks go open → in progress → completed (optionally scheduling the next) or cancelled. The call desk lists the agent's callbacks overdue, due now, later today and upcoming, their call in progress and recent calls. Everything needs sales.callback.manage at the site"
+    },
+    {
+      "name": "fulfilment",
+      "description": "Picking (sales module, slice 3): pick lists of confirmed orders at one site, in walking order. A pick takes the batches the order line holds (or swaps to another free batch, with a reason when it expires later), consumes the line's reservation and moves the stock into the site's dispatch staging location; stock leaves the ledger only at delivery. Less than asked needs a reason; the rest is backordered or cancelled as the line says"
     },
     {
       "name": "sales-orders",

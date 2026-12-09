@@ -57,6 +57,9 @@ pub struct OrderLine {
     pub reserved_quantity: i64,
     pub backordered_quantity: i64,
     pub cancelled_quantity: i64,
+    /// Picked into dispatch staging (slice 3); its reservation was consumed.
+    #[serde(default)]
+    pub picked_quantity: i64,
     pub cancel_reason: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub backordered_at: Option<OffsetDateTime>,

@@ -143,6 +143,18 @@ partly delivered and failed each leave ledger, line quantities and credit consis
 ## Progress
 | Phase | Status |
 | --- | --- |
-| 1 Pick and staging | pending gate |
+| 1 Pick and staging | done 2026-12-09 (steps 1.1, 1.2; see notes below) |
 | 2 Packing, runs, dispatch, delivery | pending gate |
 | 3 Screens | pending gate |
+
+### Phase 1 notes (2026-12-09)
+- Step 1.1: migrations `20261212000006_fulfilment_kinds.sql` (enum values) and `20261212000007_sales_fulfilment.sql`. Posting kinds `sales_pick`, `sales_dispatch`, `sales_delivery`, `delivery_return`, with their rules in the deferred `inventory_postings_rules`. Location type `dispatch`, one per site, made on first pick. `location_sellable()` leaves staging and transit out of every available figure. No claim can be made at staging. ADR 0016 is new, and ADR 0015 is amended (consumed at pick).
+- Step 1.2: pick lists (`PL-00001`) with lines, and order line `picked_quantity`; the order status becomes `picking`. Routes: `GET/POST /pick-lists`, `GET /pick-lists/{id}`, `POST /pick-lists/{id}/lines/{n}/pick` (takes, short reason, swap reason) and `POST .../short` (nothing found), all with an Idempotency-Key. Permission `inventory.pick`; no grant changed.
+- Tests: e2e `fulfilment.rs` has 5 tests (pick and staging, short pick, swap and `STOCK_RESERVED`, expired batch, pick racing a reservation). `ledger_schema.rs` has a per-kind rules test. Domain tests include a randomised property test on the line split.
+- Deviations:
+  - A swap does not reserve the swapped batch before consuming it. Under the SKU's stock lock it posts directly, and the ledger's reserved check protects other orders, so the effect is the same.
+  - There is no separate swap route: a swap is a pick from a batch the line does not hold.
+  - The My Tasks short-pick notice for supervisors is not built. The short reason and note are recorded on the pick line and in the audit.
+  - An order line on an open list cannot be allocated or cancelled. An order with picked stock cannot be cancelled as a whole until phase 2 returns staged stock.
+  - Cost averaging still counts staged stock.
+

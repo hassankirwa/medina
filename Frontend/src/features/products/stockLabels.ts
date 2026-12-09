@@ -170,6 +170,7 @@ const SOURCE_LABEL: Record<string, string> = {
   transfer_receipt: "Transfer received",
   transfer_resolution: "Transfer short settled",
   transfer_resolution_receipt: "Transfer short found",
+  pick_list_line: "Picked for an order",
 };
 
 /** "Goods receipt · batch PN-2411", "Stock adjustment · damaged in handling". */

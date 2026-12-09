@@ -10,6 +10,7 @@ pub mod customer_hub;
 pub mod customer_import;
 pub mod customers;
 pub mod error;
+pub mod fulfilment;
 pub mod health;
 pub mod identity;
 pub mod imports;

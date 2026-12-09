@@ -472,7 +472,7 @@ async fn batch_expired(conn: &mut PgConnection, batch: BatchId, site: BranchId) 
 
 /// Posts at one site in base units; lines keyed by (location, SKU, batch, bucket).
 #[allow(clippy::too_many_arguments)]
-async fn post(
+pub(super) async fn post(
     conn: &mut PgConnection,
     meta: &CommandMeta,
     user: UserId,
@@ -703,14 +703,18 @@ async fn receiving_location(
         .await
         .map_err(db)?;
         return match row {
-            Some((b, kind, true)) if b == branch.as_uuid() && kind != "transit" => Ok(location),
+            Some((b, kind, true))
+                if b == branch.as_uuid() && kind != "transit" && kind != "dispatch" =>
+            {
+                Ok(location)
+            }
             Some((b, _, _)) if b != branch.as_uuid() => Err(AppError::field(
                 "location_id",
                 "not a location of the receiving branch",
             )),
-            Some((_, kind, _)) if kind == "transit" => Err(AppError::field(
+            Some((_, kind, _)) if kind == "transit" || kind == "dispatch" => Err(AppError::field(
                 "location_id",
-                "stock is received outside transit",
+                "stock is received at a store location",
             )),
             Some(_) => Err(AppError::field("location_id", "the location is inactive")),
             None => Err(AppError::field("location_id", "no such location")),
@@ -719,7 +723,7 @@ async fn receiving_location(
     let found: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM locations
          WHERE organization_id = $1 AND branch_id = $2 AND active
-           AND location_type <> 'transit'
+           AND location_type NOT IN ('transit', 'dispatch')
          ORDER BY (location_type = 'store') DESC, code LIMIT 1",
     )
     .bind(org.as_uuid())
@@ -1018,7 +1022,7 @@ impl TransferStore for PgDirectory {
                         "not a location of the supplying site",
                     ));
                 }
-                Some((_, kind, _, _)) if kind == "transit" => {
+                Some((_, kind, _, _)) if kind == "transit" || kind == "dispatch" => {
                     return Err(pick_field(i, "location_id", "pick from a store location"));
                 }
                 Some((_, _, false, _)) => {

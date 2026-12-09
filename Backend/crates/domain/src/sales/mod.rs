@@ -3,4 +3,5 @@
 pub mod calls;
 pub mod credit;
 pub mod customers;
+pub mod fulfilment;
 pub mod orders;

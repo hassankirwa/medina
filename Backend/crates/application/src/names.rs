@@ -165,6 +165,23 @@ pub async fn for_sales_orders<S: NameStore>(
     fetch(store, principal, &request).await
 }
 
+/// The people and SKUs of pick lists.
+pub async fn for_pick_lists<S: NameStore>(
+    store: &S,
+    principal: &Principal,
+    lists: &[&crate::ports::fulfilment::PickList],
+) -> AppResult<Names> {
+    let mut request = NameRequest::default();
+    for l in lists {
+        request.users.insert(l.created_by);
+        for line in &l.lines {
+            request.skus.insert(line.sku_id);
+            request.users.extend(line.picked_by);
+        }
+    }
+    fetch(store, principal, &request).await
+}
+
 /// The SKUs named by IDs the caller already read through a checked use case.
 pub async fn for_skus<S: NameStore>(
     store: &S,

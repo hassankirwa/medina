@@ -1491,6 +1491,91 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/pick-lists": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Pick lists at the sites the caller may read (`inventory.pick` or `inventory.stock.read`),
+     *     newest first.
+     */
+    get: operations["list_pick_lists"];
+    put?: never;
+    /**
+     * Makes a pick list of confirmed orders of one site: each order line still reserved and not
+     *     on another open list, in walking order. The orders become `picking`. Needs `inventory.pick`
+     *     at the site.
+     */
+    post: operations["create_pick_list"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/pick-lists/{pick_list_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One pick list with what to take for each pending line and what was taken. */
+    get: operations["get_pick_list"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/pick-lists/{pick_list_id}/lines/{line_no}/pick": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Records one line as picked: the batches and units taken (a batch the line did not hold is
+     *     a swap, refused if another order holds it, and needing `swap_reason` when it expires later
+     *     than the earliest the line held). Fewer units than asked need `short_reason`; the rest is
+     *     backordered or cancelled as the order line says. Consumes the line's reservation and moves
+     *     the stock into dispatch staging. Needs `inventory.pick` at the site.
+     */
+    post: operations["record_pick"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/pick-lists/{pick_list_id}/lines/{line_no}/short": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Records that nothing of a line was found: all of it is short, backordered or cancelled as
+     *     the order line says, and its reservation is released. Needs `inventory.pick` at the site.
+     */
+    post: operations["record_short_pick"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/price-agreements": {
     parameters: {
       query?: never;
@@ -3825,6 +3910,12 @@ export interface components {
        */
       parent_location_id?: string | null;
     };
+    CreatePickListRequest: {
+      /** @description Confirmed orders of the site, 1-50, each once. */
+      order_ids: string[];
+      /** Format: uuid */
+      site_id: string;
+    };
     CreditControlPage: {
       /** @description By name. */
       items: components["schemas"]["CreditControlRowDto"][];
@@ -5351,7 +5442,7 @@ export interface components {
       version: number;
     };
     /** @enum {string} */
-    LocationTypeDto: "warehouse" | "store" | "bin" | "transit";
+    LocationTypeDto: "warehouse" | "store" | "bin" | "transit" | "dispatch";
     ManufacturerDto: components["schemas"]["ReviewStateDto"] & {
       country_code?: string | null;
       /** Format: uuid */
@@ -5557,6 +5648,11 @@ export interface components {
        * @description Base units in one unit.
        */
       per_unit: number;
+      /**
+       * Format: int64
+       * @description Picked into dispatch staging, waiting for packing (slice 3).
+       */
+      picked_quantity: number;
       /** @description `agreement`, `branch`, `organization` or `override`. */
       price_source?: string | null;
       /** Format: int64 */
@@ -5618,10 +5714,10 @@ export interface components {
       total: string;
     };
     /**
-     * @description Draft → awaiting approval → confirmed; or cancelled.
+     * @description Draft → awaiting approval → confirmed → picking; or cancelled.
      * @enum {string}
      */
-    OrderStatusDto: "draft" | "awaiting_approval" | "confirmed" | "cancelled";
+    OrderStatusDto: "draft" | "awaiting_approval" | "confirmed" | "picking" | "cancelled";
     /**
      * @description A step on an order.
      * @enum {string}
@@ -5673,6 +5769,122 @@ export interface components {
       /** @example 130000.00 */
       requested_limit: string;
     };
+    /** @description Base units of one batch at one location: held for the line, or picked. */
+    PickBatchDto: {
+      /** Format: int64 */
+      base_quantity: number;
+      /** Format: uuid */
+      batch_id: string;
+      /** @description YYYY-MM-DD. */
+      expires_on: string;
+      location_code: string;
+      /** Format: uuid */
+      location_id: string;
+      lot_number: string;
+    };
+    PickLineDto: {
+      customer_name?: string | null;
+      /** @description What happens to a short quantity: backordered or cancelled. */
+      if_short: components["schemas"]["ShortActionDto"];
+      /** Format: int32 */
+      line_no: number;
+      /** Format: uuid */
+      order_id: string;
+      /** Format: int32 */
+      order_line_no: number;
+      /** @description SO-00001. */
+      order_reference: string;
+      /**
+       * Format: int64
+       * @description Base units in one unit.
+       */
+      per_unit: number;
+      /** @description What was taken from the shelf. */
+      picked: components["schemas"]["PickBatchDto"][];
+      /** Format: date-time */
+      picked_at?: string | null;
+      picked_by_name?: string | null;
+      /** Format: int64 */
+      picked_quantity: number;
+      /**
+       * Format: int64
+       * @description Units to pick.
+       */
+      quantity: number;
+      short_note?: string | null;
+      /** Format: int64 */
+      short_quantity: number;
+      short_reason?: components["schemas"]["ShortReasonDto"] | null;
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      status: components["schemas"]["PickLineStatusDto"];
+      stock_code: string;
+      /** @description Where to pick from (pending lines): the line's reserved batches, earliest expiry first. */
+      suggested: components["schemas"]["PickBatchDto"][];
+      swap_reason?: string | null;
+      unit_code: string;
+    };
+    /**
+     * @description Records one line: the batches taken (a batch the line did not hold is a swap), and why
+     *     less than asked was picked.
+     */
+    PickLineRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      picks: components["schemas"]["PickTakeDto"][];
+      /** @description Needed when the reason is `other`. */
+      short_note?: string | null;
+      short_reason?: components["schemas"]["ShortReasonDto"] | null;
+      /** @description Needed when a swapped batch expires later than the earliest the line held. */
+      swap_reason?: string | null;
+    };
+    /**
+     * @description `pending` to pick; `picked` in full; `short` with less than asked.
+     * @enum {string}
+     */
+    PickLineStatusDto: "pending" | "picked" | "short";
+    /** @description A pick list (PL-00001) with its lines in walking order. */
+    PickListDto: {
+      /** Format: date-time */
+      completed_at?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      created_by_name: string;
+      /** Format: uuid */
+      id: string;
+      lines: components["schemas"]["PickLineDto"][];
+      reference: string;
+      /** Format: uuid */
+      site_id: string;
+      status: components["schemas"]["PickListStatusDto"];
+      /** Format: int32 */
+      version: number;
+    };
+    PickListPage: {
+      items: components["schemas"]["PickListSummaryDto"][];
+    };
+    /**
+     * @description `open` while any line is still to pick, then `completed`.
+     * @enum {string}
+     */
+    PickListStatusDto: "open" | "completed";
+    PickListSummaryDto: {
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: int64 */
+      line_count: number;
+      /** Format: int64 */
+      order_count: number;
+      /** Format: int64 */
+      pending_count: number;
+      reference: string;
+      /** Format: uuid */
+      site_id: string;
+      status: components["schemas"]["PickListStatusDto"];
+    };
     PickRequest: {
       /** Format: uuid */
       batch_id: string;
@@ -5687,6 +5899,15 @@ export interface components {
        * Format: int64
        * @description In the line's unit.
        */
+      quantity: number;
+    };
+    /** @description Units of one batch taken from one location, in the line's unit. */
+    PickTakeDto: {
+      /** Format: uuid */
+      batch_id: string;
+      /** Format: uuid */
+      location_id: string;
+      /** Format: int64 */
       quantity: number;
     };
     /** @description No body is needed to post a receipt. */
@@ -5771,7 +5992,11 @@ export interface components {
       | "reversal"
       | "transfer_dispatch"
       | "transit_release"
-      | "transfer_receipt";
+      | "transfer_receipt"
+      | "sales_pick"
+      | "sales_dispatch"
+      | "sales_delivery"
+      | "delivery_return";
     PostingPage: {
       /** @description Newest first. */
       items: components["schemas"]["PostingSummaryDto"][];
@@ -7730,6 +7955,18 @@ export interface components {
      * @enum {string}
      */
     ShortActionDto: "backorder" | "cancel";
+    /** @description Nothing (or not all) of a line was found; the rest follows the order line's choice. */
+    ShortLineRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      short_note?: string | null;
+      short_reason: components["schemas"]["ShortReasonDto"];
+    };
+    /**
+     * @description Why less was picked than asked (G2).
+     * @enum {string}
+     */
+    ShortReasonDto: "not_found" | "damaged" | "expired" | "count_short" | "other";
     SiteDto: {
       code: string;
       /** Format: uuid */
@@ -13134,6 +13371,242 @@ export interface operations {
           "application/json": components["schemas"]["TaskPageDto"];
         };
       };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_pick_lists: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["PickListStatusDto"];
+        site_id?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PickListPage"];
+        };
+      };
+    };
+  };
+  create_pick_list: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreatePickListRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PickListDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (an order not confirmed, or nothing left to pick) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: order_ids */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_pick_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        pick_list_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PickListDto"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  record_pick: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        pick_list_id: string;
+        line_no: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PickLineRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PickListDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, STOCK_RESERVED (another order holds the batch), INSUFFICIENT_STOCK, BATCH_EXPIRED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: picks, short_reason, short_note, swap_reason */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  record_short_pick: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        pick_list_id: string;
+        line_no: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ShortLineRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PickListDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: short_reason, short_note */
       422: {
         headers: {
           [name: string]: unknown;

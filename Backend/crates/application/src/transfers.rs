@@ -151,7 +151,13 @@ where
             .list_locations(org, transfer.to_branch)
             .await?
             .into_iter()
-            .filter(|l| l.active && l.location_type != LocationType::Transit)
+            .filter(|l| {
+                l.active
+                    && !matches!(
+                        l.location_type,
+                        LocationType::Transit | LocationType::Dispatch
+                    )
+            })
             .collect();
     }
     let costs = can_read_cost(principal);

@@ -960,3 +960,198 @@ async fn concurrent_issues_never_take_more_than_there_is(pool: PgPool) {
     assert_eq!(seqs, (1..=seqs.len() as i64).collect::<Vec<_>>(), "no gaps");
     assert_eq!(l.differences().await, 0);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn fulfilment_postings_move_stock_shelf_to_staging_to_transit_to_the_customer(pool: PgPool) {
+    // Plan `sales-delivery` G1 and ADR 0016: a pick moves available stock into the site's
+    // DISPATCH staging, a sales dispatch moves it into transit, a delivery issues it from
+    // transit, and a return brings it back to staging or to quarantine or damaged.
+    let l = Ledger::new(pool).await;
+    let lot = l.fresh_batch("SYN-PICK").await;
+    let location = |code: &'static str, kind: &'static str| {
+        let pool = l.pool.clone();
+        let (org, main) = (l.org, l.main);
+        async move {
+            let id = Uuid::now_v7();
+            sqlx::query(
+                "INSERT INTO locations (id, organization_id, branch_id, code, name, location_type)
+                 VALUES ($1, $2, $3, $4, $4, $5::location_type)",
+            )
+            .bind(id)
+            .bind(org)
+            .bind(main)
+            .bind(code)
+            .bind(kind)
+            .execute(&pool)
+            .await
+            .map(|_| id)
+        }
+    };
+    let staging = location("MAIN.DISPATCH", "dispatch")
+        .await
+        .expect("dispatch");
+    let transit = location("MAIN.TRANSIT", "transit").await.expect("transit");
+    let second = location("MAIN.DISPATCH2", "dispatch").await;
+    assert!(second.is_err(), "one staging location per site");
+    l.post("receipt", &[(l.main_store, lot, "available", 10)])
+        .await
+        .expect("receipt");
+
+    let rules = "inventory_postings_rules";
+    for (kind, lines) in [
+        // Staging is reached only by picking.
+        ("receipt", vec![(staging, lot, "available", 1)]),
+        (
+            "bucket_move",
+            vec![
+                (l.main_store, lot, "available", -1),
+                (staging, lot, "available", 1),
+            ],
+        ),
+        // A pick: available only, off the shelf, into staging, nothing lost.
+        (
+            "sales_pick",
+            vec![
+                (l.main_store, lot, "available", -2),
+                (staging, lot, "quarantine", 2),
+            ],
+        ),
+        (
+            "sales_pick",
+            vec![
+                (l.main_store, lot, "available", -2),
+                (l.main_bin, lot, "available", 2),
+            ],
+        ),
+        (
+            "sales_pick",
+            vec![
+                (l.main_store, lot, "available", -2),
+                (staging, lot, "available", 1),
+            ],
+        ),
+        (
+            "sales_pick",
+            vec![
+                (l.main_store, lot, "available", -1),
+                (transit, lot, "available", 1),
+            ],
+        ),
+        // A dispatch leaves from staging only.
+        (
+            "sales_dispatch",
+            vec![
+                (l.main_store, lot, "available", -1),
+                (transit, lot, "available", 1),
+            ],
+        ),
+        // A delivery issues from transit only.
+        ("sales_delivery", vec![(l.main_store, lot, "available", -1)]),
+    ] {
+        assert_eq!(
+            constraint(l.post(kind, &lines).await),
+            rules,
+            "{kind} {lines:?}"
+        );
+    }
+
+    let pick = l
+        .post(
+            "sales_pick",
+            &[
+                (l.main_store, lot, "available", -4),
+                (staging, lot, "available", 4),
+            ],
+        )
+        .await
+        .expect("pick");
+    assert_eq!(l.balance(staging, lot, "available").await, Some(4));
+    // Staging is not sellable, and nothing is reserved there.
+    let sellable: bool = sqlx::query_scalar("SELECT location_sellable($1)")
+        .bind(staging)
+        .fetch_one(&l.pool)
+        .await
+        .expect("sellable");
+    assert!(!sellable);
+    assert_eq!(
+        constraint(
+            l.post_full(
+                l.main,
+                "reversal",
+                Some("Picked in error"),
+                Some(pick),
+                &[
+                    (l.main_store, lot, "available", 4),
+                    (staging, lot, "available", -4),
+                ],
+            )
+            .await
+        ),
+        rules,
+        "a pick is settled through its order"
+    );
+    // An issue from staging is refused; staged stock leaves by dispatch.
+    assert_eq!(
+        constraint(l.post("issue", &[(staging, lot, "available", -1)]).await),
+        rules
+    );
+    l.post(
+        "sales_dispatch",
+        &[
+            (staging, lot, "available", -4),
+            (transit, lot, "available", 4),
+        ],
+    )
+    .await
+    .expect("dispatch");
+    // A return goes to staging as available, or to the store as quarantine or damaged.
+    for lines in [
+        vec![
+            (transit, lot, "available", -1),
+            (l.main_store, lot, "available", 1),
+        ],
+        vec![
+            (transit, lot, "available", -1),
+            (staging, lot, "damaged", 1),
+        ],
+    ] {
+        assert_eq!(
+            constraint(l.post("delivery_return", &lines).await),
+            rules,
+            "{lines:?}"
+        );
+    }
+    l.post(
+        "delivery_return",
+        &[
+            (transit, lot, "available", -1),
+            (staging, lot, "available", 1),
+        ],
+    )
+    .await
+    .expect("back to staging");
+    l.post(
+        "delivery_return",
+        &[
+            (transit, lot, "available", -1),
+            (l.main_store, lot, "damaged", 1),
+        ],
+    )
+    .await
+    .expect("damaged");
+    assert_eq!(
+        constraint(
+            l.post("sales_delivery", &[(transit, lot, "available", 1)])
+                .await
+        ),
+        rules
+    );
+    l.post("sales_delivery", &[(transit, lot, "available", -2)])
+        .await
+        .expect("delivered");
+    assert_eq!(l.balance(transit, lot, "available").await.unwrap_or(0), 0);
+    assert_eq!(l.balance(staging, lot, "available").await, Some(1));
+    assert_eq!(l.balance(l.main_store, lot, "damaged").await, Some(1));
+    assert_eq!(l.balance(l.main_store, lot, "available").await, Some(6));
+    assert_eq!(l.differences().await, 0);
+}

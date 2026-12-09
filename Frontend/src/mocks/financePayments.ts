@@ -522,6 +522,91 @@ export function resetFinancePayments(): void {
 // the bills seed keeps JE-2026-00007.
 resetFinancePayments();
 
+// ---- for the statement matching mock ----
+
+/** A payment recorded from an M-Pesa or bank line: the line's journal, date and reference. */
+export function statementPayment(p: {
+  customerId: string;
+  journalId: string;
+  method: Method;
+  date: string;
+  amount: string;
+  reference: string;
+  paidBy: string | null;
+  by: Me;
+  allocations: Array<{ line_id: string; amount: string }> | null;
+}): { id: string; code: string } {
+  const c = mockCustomer(p.customerId)!;
+  const r = record({
+    customerId: c.id,
+    branchId: c.home_branch_id ?? branches.main.id,
+    journalId: p.journalId,
+    method: p.method,
+    date: p.date,
+    amount: p.amount,
+    reference: p.reference,
+    paidBy: p.paidBy,
+    chequeBank: null,
+    chequeDate: null,
+    withholding: null,
+    note: null,
+    atCounter: false,
+    by: p.by,
+    at: new Date().toISOString(),
+    allocations:
+      p.allocations?.map((a) => ({ line_id: a.line_id, amount: cents(a.amount) })) ?? null,
+  });
+  return { id: r.id, code: r.code };
+}
+
+/** A recorded payment as the matching mock needs it. */
+export function mockPaymentBrief(id: string) {
+  const r = state.payments.find((p) => p.id === id);
+  if (!r) return null;
+  const c = mockCustomer(r.customer_id)!;
+  return {
+    id: r.id,
+    code: r.code,
+    customer_id: r.customer_id,
+    customer_code: c.code,
+    customer_name: c.name,
+    method: r.method,
+    date: r.date,
+    amount: r.amount,
+    reference: r.reference,
+    cheque_bank: r.cheque_bank,
+    reversed_at: r.reversal?.at ?? null,
+    version: r.version,
+  };
+}
+
+export function mockPaymentIds(): string[] {
+  return state.payments.map((p) => p.id);
+}
+
+/** Reverses a cheque payment its bank returned, as the bounce does. */
+export function bounceMockPayment(id: string, date: string, reason: string, by: Me): void {
+  const r = state.payments.find((p) => p.id === id)!;
+  if (r.reversal) return;
+  for (const m of activeMatches(r)) unmatchMock(m.id, `Payment ${r.code} reversed: ${reason}`);
+  const mirror = reverseMockEntry(r.entry_id, date < r.date ? r.date : date, reason);
+  r.reversal = {
+    by: by.display_name,
+    at: new Date().toISOString(),
+    reason,
+    entry_id: mirror.id,
+    entry_code: mirror.code,
+  };
+  r.version += 1;
+}
+
+/** The cheque register's steps change the payment's version, as the API's do. */
+export function bumpMockPayment(id: string): number {
+  const r = state.payments.find((p) => p.id === id)!;
+  r.version += 1;
+  return r.version;
+}
+
 // ---- requests ----
 
 function who(request: Request): Me | null {

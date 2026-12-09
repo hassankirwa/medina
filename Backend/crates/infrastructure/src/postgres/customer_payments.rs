@@ -43,7 +43,7 @@ fn payment_refused(e: sqlx::Error) -> AppError {
 }
 
 /// The receipt's code, as SQL, for search.
-const CODE_SQL: &str = "('RCP-' || p.year || '-' || CASE WHEN p.number < 100000
+pub(super) const CODE_SQL: &str = "('RCP-' || p.year || '-' || CASE WHEN p.number < 100000
                          THEN lpad(p.number::text, 5, '0') ELSE p.number::text END)";
 
 /// One payment row with its figures; `status` is worked out here so lists can filter on it.
@@ -542,6 +542,16 @@ impl CustomerPaymentStore for PgDirectory {
                     &payment.allocations,
                 )
                 .await?;
+                if let Some(link) = &payment.statement_line {
+                    super::statement_matching::match_line_in(
+                        &mut tx,
+                        meta,
+                        link,
+                        payment.id,
+                        payment.customer,
+                    )
+                    .await?;
+                }
                 audit_payment(
                     &mut tx,
                     meta,

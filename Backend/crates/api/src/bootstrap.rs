@@ -33,7 +33,7 @@ fn api_v1() -> Router<AppState> {
         audit, branches, catalogue, credit, customer_imports, customer_payments, customers,
         finance, finance_settings, goods_receipts, imports, me, opening_invoices, payables,
         payment_runs, price_agreements, prices, pricing, products, purchase_orders, receivables,
-        search, stock, supplier_bills, suppliers, tasks, transfers, users,
+        search, statements, stock, supplier_bills, suppliers, tasks, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -247,6 +247,40 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/finance/opening-imports/{import_id}/{step}",
             post(opening_invoices::step_import),
+        )
+        .route(
+            "/finance/statement-imports",
+            get(statements::list_imports)
+                .post(statements::import_statement)
+                .layer(DefaultBodyLimit::max(
+                    medina_application::price_import::MAX_IMPORT_BYTES,
+                )),
+        )
+        .route(
+            "/finance/statement-imports/{import_id}",
+            get(statements::get_import),
+        )
+        .route("/finance/statement-lines", get(statements::list_lines))
+        .route(
+            "/finance/statement-lines/{line_id}",
+            get(statements::get_line),
+        )
+        .route(
+            "/finance/statement-lines/{line_id}/match",
+            post(statements::match_line),
+        )
+        .route(
+            "/finance/statement-lines/{line_id}/bounce",
+            post(statements::bounce_line),
+        )
+        .route(
+            "/finance/statement-lines/{line_id}/set-aside",
+            post(statements::set_aside),
+        )
+        .route("/finance/cheques", get(statements::list_cheques))
+        .route(
+            "/finance/cheques/{payment_id}/{step}",
+            post(statements::step_cheque),
         )
         .route("/skus/{sku_id}/movements", get(products::movements))
         .route(

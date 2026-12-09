@@ -17,12 +17,16 @@ import {
 } from "./payments";
 import type { PaymentStatus } from "./paymentsApi";
 
-export type ReceiptsSection = "payments" | "record" | "counter" | "opening";
+export type ReceiptsSection =
+  "payments" | "record" | "counter" | "opening" | "mpesa" | "bank" | "cheques";
 
 const LINKS: Array<{ section: ReceiptsSection; to: string; label: string; finance: boolean }> = [
   { section: "payments", to: "/finance/payments", label: "Payments", finance: true },
   { section: "record", to: "/finance/payments/new", label: "Record payment", finance: true },
   { section: "counter", to: "/finance/counter", label: "Counter receipt", finance: false },
+  { section: "mpesa", to: "/finance/matching/mpesa", label: "M-Pesa matching", finance: true },
+  { section: "bank", to: "/finance/matching/bank", label: "Bank matching", finance: true },
+  { section: "cheques", to: "/finance/cheques", label: "Cheques", finance: true },
   { section: "opening", to: "/finance/opening-invoices", label: "Opening invoices", finance: true },
 ];
 

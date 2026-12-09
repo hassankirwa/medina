@@ -933,6 +933,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/cheques": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The cheque register, newest first: received, banked, cleared or bounced. Requires
+     *     `finance.read`.
+     */
+    get: operations["list_cheques"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/cheques/{payment_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Records that a cheque was `banked`, or `cleared` (after it was banked), on a date (blank:
+     *     today). Requires `finance.manage`.
+     */
+    post: operations["step_cheque"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/customers/{customer_id}/open-invoices": {
     parameters: {
       query?: never;
@@ -1404,6 +1444,151 @@ export interface paths {
     get: operations["customer_statement"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-imports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Statement files imported, newest first, without lines. Requires `finance.read`. */
+    get: operations["list_statement_imports"];
+    put?: never;
+    /**
+     * Imports an M-Pesa or bank statement into its journal (the body: .csv, .xlsx or .xls, up to
+     *     10 MiB and 5,000 lines; layouts in `docs/statement_files.md`). A line already imported on
+     *     the journal is skipped, so overlapping statements are fine. Each new line is matched:
+     *     a payment already recorded with its reference is linked; one naming a customer's code (the
+     *     M-Pesa account number, or `CUS-…` in the bank details) becomes that customer's payment at
+     *     once, oldest invoice first; a payer phone that is a customer contact, or a customer's name
+     *     in the bank details, is suggested; money out naming a cheque a customer paid with is
+     *     suggested as a bounce. Requires `finance.manage`.
+     */
+    post: operations["import_statement"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-imports/{import_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One statement file with the lines it brought in. Requires `finance.read`. */
+    get: operations["get_statement_import"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-lines": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Statement lines, newest first: the matching queue by journal and status. Requires
+     *     `finance.read`.
+     */
+    get: operations["list_statement_lines"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-lines/{line_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One statement line. Requires `finance.read`. */
+    get: operations["get_statement_line"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-lines/{line_id}/bounce": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirms that a line of money out returned the suggested cheque: the cheque payment is
+     *     reversed (dated the line's date) and the line marked bounced; the customer owes the
+     *     invoices again. Requires `finance.manage`; a retry returns the bounced line.
+     */
+    post: operations["bounce_statement_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-lines/{line_id}/match": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Matches a line of money in to a customer (blank: the suggested one). A payment recorded
+     *     earlier with the line's reference, amount and customer is linked; otherwise the customer's
+     *     payment is recorded in the statement's journal, dated the line's date, with its reference,
+     *     allocated to the invoices given (blank: oldest first). Requires `finance.manage` and an
+     *     `Idempotency-Key`; a retry returns the matched line.
+     */
+    post: operations["match_statement_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-lines/{line_id}/set-aside": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sets a line aside with a reason: it is no customer's money (bank charges, a transfer
+     *     between accounts). Requires `finance.manage`; a retry returns the line.
+     */
+    post: operations["set_aside_statement_line"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3998,6 +4183,41 @@ export interface components {
       id: string;
       name: string;
     };
+    ChequeDto: {
+      amount: string;
+      bank?: string | null;
+      banked_on?: string | null;
+      /**
+       * Format: date-time
+       * @description When the cheque payment was reversed because the cheque bounced.
+       */
+      bounced_at?: string | null;
+      cleared_on?: string | null;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** @description The cheque number. */
+      number: string;
+      payment_code: string;
+      /** Format: uuid */
+      payment_id: string;
+      received_on: string;
+      /** Format: int32 */
+      version: number;
+    };
+    ChequePage: {
+      items: components["schemas"]["ChequeDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @enum {string} */
+    ChequeStepDto: "banked" | "cleared";
+    ChequeStepRequest: {
+      /** @description Blank: today. Never in the future. */
+      date?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+    };
     /**
      * @description The kind of catalogue record a route works on.
      * @enum {string}
@@ -5804,6 +6024,9 @@ export interface components {
     MappingStep: "approve" | "retire";
     /** @enum {string} */
     MarkupBasisDto: "markup" | "margin";
+    /** @enum {string} */
+    MatchReasonDto:
+      "reference" | "account_ref" | "code_in_details" | "phone" | "name" | "bounce" | "by_hand";
     /**
      * @description How strongly a product matched, best first; results come in this order.
      * @enum {string}
@@ -8595,10 +8818,130 @@ export interface components {
       name: string;
       phone?: string | null;
     };
+    StatementFileLineDto: {
+      /** @description The M-Pesa account number the payer typed. */
+      account_ref?: string | null;
+      /**
+       * @description Money in above zero, money out below.
+       * @example 30000.00
+       */
+      amount: string;
+      /**
+       * Format: int32
+       * @description How sure the suggestion or match is, in percent.
+       */
+      confidence?: number | null;
+      customer_code?: string | null;
+      /** Format: uuid */
+      customer_id?: string | null;
+      customer_name?: string | null;
+      date: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      decided_by_name?: string | null;
+      details?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      journal_id: string;
+      journal_name: string;
+      payer_name?: string | null;
+      /** @description `+2547…`, when the file gives the whole number. */
+      payer_phone?: string | null;
+      payment_code?: string | null;
+      /**
+       * Format: uuid
+       * @description The payment that stands for it (matched), or the cheque it returns (bounce).
+       */
+      payment_id?: string | null;
+      reason?: components["schemas"]["MatchReasonDto"] | null;
+      /** @description The M-Pesa receipt or the bank's reference. */
+      reference: string;
+      /**
+       * Format: int32
+       * @description The file's row.
+       */
+      row: number;
+      set_aside_reason?: string | null;
+      source: components["schemas"]["StatementSourceDto"];
+      status: components["schemas"]["StatementLineStatusDto"];
+      /** @description `HH:MM:SS` when the file gives it. */
+      time?: string | null;
+      /** Format: int32 */
+      version: number;
+    };
+    StatementImportDto: {
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      imported_at: string;
+      imported_by_name: string;
+      /** Format: uuid */
+      journal_id: string;
+      journal_name: string;
+      /** @description The lines this file brought in, as matched. Empty in lists. */
+      lines: components["schemas"]["StatementFileLineDto"][];
+      /**
+       * Format: int32
+       * @description New lines kept.
+       */
+      lines_new: number;
+      /**
+       * Format: int32
+       * @description Lines read from the file.
+       */
+      lines_read: number;
+      /**
+       * Format: int32
+       * @description Lines imported before (an overlapping statement), skipped.
+       */
+      lines_skipped: number;
+      source: components["schemas"]["StatementSourceDto"];
+      /** @description Rows not read: not completed, or unreadable. */
+      unreadable: components["schemas"]["UnreadableRowDto"][];
+    };
+    StatementImportPage: {
+      items: components["schemas"]["StatementImportDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    StatementLineBounceRequest: {
+      /** Format: int32 */
+      expected_version: number;
+    };
     StatementLineDto: components["schemas"]["AccountLineDto"] & {
       /** @description The balance after this line. */
       balance: string;
     };
+    StatementLineMatchRequest: {
+      /** @description Blank: oldest invoice first. */
+      allocations?: components["schemas"]["PaymentAllocationRequest"][] | null;
+      /**
+       * Format: uuid
+       * @description Blank: the suggested customer.
+       */
+      customer_id?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+    };
+    StatementLinePage: {
+      items: components["schemas"]["StatementFileLineDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    StatementLineSetAsideRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /** @description Why it is no customer's money (bank charges, a transfer between accounts). Up to 500. */
+      reason?: string | null;
+    };
+    /** @enum {string} */
+    StatementLineStatusDto: "unmatched" | "suggested" | "matched" | "bounced" | "set_aside";
+    /** @enum {string} */
+    StatementSourceDto: "mpesa" | "bank";
     StatusChangeRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -9362,6 +9705,11 @@ export interface components {
       rows: number;
       /** @description As first seen in the file. */
       wording: string;
+    };
+    UnreadableRowDto: {
+      reason: string;
+      /** Format: int32 */
+      row: number;
     };
     UpdateBillRequest: {
       bill_date?: string | null;
@@ -12039,6 +12387,99 @@ export interface operations {
       };
     };
   };
+  list_cheques: {
+    parameters: {
+      query?: {
+        /** @description Only cheques not yet cleared nor bounced. */
+        open?: boolean;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChequePage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_cheque: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        payment_id: string;
+        step: components["schemas"]["ChequeStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChequeStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChequeDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (cleared or bounced) or NOT_BANKED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `date` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   customer_open_invoices: {
     parameters: {
       query?: never;
@@ -13198,6 +13639,373 @@ export interface operations {
         };
       };
       /** @description VALIDATION_FAILED: `from`, `to` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_statement_imports: {
+    parameters: {
+      query?: {
+        journal_id?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementImportPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  import_statement: {
+    parameters: {
+      query: {
+        /** @description The M-Pesa or bank journal the statement is for. */
+        journal_id: string;
+        /**
+         * @description `.csv`, `.xlsx` or `.xls` decides how it is read.
+         * @example mpesa-statement-10-dec-2026.csv
+         */
+        file_name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 10 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `journal_id`, `file_name`, `file`, or `columns.<field>` when a required column is missing */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_statement_import: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_statement_lines: {
+    parameters: {
+      query?: {
+        journal_id?: string;
+        import_id?: string;
+        status?: components["schemas"]["StatementLineStatusDto"];
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementLinePage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_statement_line: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        line_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementFileLineDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  bounce_statement_line: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        line_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StatementLineBounceRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementFileLineDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, NOT_A_BOUNCE or PERIOD_CLOSED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  match_statement_line: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        line_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StatementLineMatchRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementFileLineDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, DUPLICATE_REFERENCE, PAYMENT_ALREADY_MATCHED, MATCH_TOO_LARGE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `customer_id`, `allocations…` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  set_aside_statement_line: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        line_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StatementLineSetAsideRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementFileLineDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason` */
       422: {
         headers: {
           [name: string]: unknown;

@@ -4163,6 +4163,163 @@
         ]
       }
     },
+    "/api/v1/finance/cheques": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The cheque register, newest first: received, banked, cleared or bounced. Requires\n`finance.read`.",
+        "operationId": "list_cheques",
+        "parameters": [
+          {
+            "name": "open",
+            "in": "query",
+            "description": "Only cheques not yet cleared nor bounced.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChequePage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/cheques/{payment_id}/{step}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Records that a cheque was `banked`, or `cleared` (after it was banked), on a date (blank:\ntoday). Requires `finance.manage`.",
+        "operationId": "step_cheque",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ChequeStepDto"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChequeStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChequeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (cleared or bounced) or NOT_BANKED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `date`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/customers/{customer_id}/open-invoices": {
       "get": {
         "tags": [
@@ -6025,6 +6182,600 @@
           },
           "422": {
             "description": "VALIDATION_FAILED: `from`, `to`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/statement-imports": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Statement files imported, newest first, without lines. Requires `finance.read`.",
+        "operationId": "list_statement_imports",
+        "parameters": [
+          {
+            "name": "journal_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementImportPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Imports an M-Pesa or bank statement into its journal (the body: .csv, .xlsx or .xls, up to\n10 MiB and 5,000 lines; layouts in `docs/statement_files.md`). A line already imported on\nthe journal is skipped, so overlapping statements are fine. Each new line is matched:\na payment already recorded with its reference is linked; one naming a customer's code (the\nM-Pesa account number, or `CUS-…` in the bank details) becomes that customer's payment at\nonce, oldest invoice first; a payer phone that is a customer contact, or a customer's name\nin the bank details, is suggested; money out naming a cheque a customer paid with is\nsuggested as a bounce. Requires `finance.manage`.",
+        "operationId": "import_statement",
+        "parameters": [
+          {
+            "name": "journal_id",
+            "in": "query",
+            "description": "The M-Pesa or bank journal the statement is for.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "`.csv`, `.xlsx` or `.xls` decides how it is read.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "mpesa-statement-10-dec-2026.csv"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 10 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `journal_id`, `file_name`, `file`, or `columns.<field>` when a required column is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/statement-imports/{import_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One statement file with the lines it brought in. Requires `finance.read`.",
+        "operationId": "get_statement_import",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/statement-lines": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Statement lines, newest first: the matching queue by journal and status. Requires\n`finance.read`.",
+        "operationId": "list_statement_lines",
+        "parameters": [
+          {
+            "name": "journal_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "import_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StatementLineStatusDto"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementLinePage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/statement-lines/{line_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One statement line. Requires `finance.read`.",
+        "operationId": "get_statement_line",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementFileLineDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/statement-lines/{line_id}/bounce": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Confirms that a line of money out returned the suggested cheque: the cheque payment is\nreversed (dated the line's date) and the line marked bounced; the customer owes the\ninvoices again. Requires `finance.manage`; a retry returns the bounced line.",
+        "operationId": "bounce_statement_line",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementLineBounceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementFileLineDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE, NOT_A_BOUNCE or PERIOD_CLOSED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/statement-lines/{line_id}/match": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Matches a line of money in to a customer (blank: the suggested one). A payment recorded\nearlier with the line's reference, amount and customer is linked; otherwise the customer's\npayment is recorded in the statement's journal, dated the line's date, with its reference,\nallocated to the invoices given (blank: oldest first). Requires `finance.manage` and an\n`Idempotency-Key`; a retry returns the matched line.",
+        "operationId": "match_statement_line",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementLineMatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementFileLineDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, DUPLICATE_REFERENCE, PAYMENT_ALREADY_MATCHED, MATCH_TOO_LARGE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `customer_id`, `allocations…`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/statement-lines/{line_id}/set-aside": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Sets a line aside with a reason: it is no customer's money (bank charges, a transfer\nbetween accounts). Requires `finance.manage`; a retry returns the line.",
+        "operationId": "set_aside_statement_line",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementLineSetAsideRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementFileLineDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `reason`",
             "content": {
               "application/json": {
                 "schema": {
@@ -16406,6 +17157,123 @@
           }
         }
       },
+      "ChequeDto": {
+        "type": "object",
+        "required": [
+          "payment_id",
+          "payment_code",
+          "number",
+          "customer_id",
+          "customer_name",
+          "amount",
+          "received_on",
+          "version"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "bank": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "banked_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bounced_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the cheque payment was reversed because the cheque bounced."
+          },
+          "cleared_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string",
+            "description": "The cheque number."
+          },
+          "payment_code": {
+            "type": "string"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "received_on": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ChequePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChequeDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ChequeStepDto": {
+        "type": "string",
+        "enum": [
+          "banked",
+          "cleared"
+        ]
+      },
+      "ChequeStepRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Blank: today. Never in the future."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "Collection": {
         "type": "string",
         "description": "The kind of catalogue record a route works on.",
@@ -21231,6 +22099,18 @@
         "enum": [
           "markup",
           "margin"
+        ]
+      },
+      "MatchReasonDto": {
+        "type": "string",
+        "enum": [
+          "reference",
+          "account_ref",
+          "code_in_details",
+          "phone",
+          "name",
+          "bounce",
+          "by_hand"
         ]
       },
       "MatchTierDto": {
@@ -28386,6 +29266,279 @@
           }
         }
       },
+      "StatementFileLineDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "import_id",
+          "journal_id",
+          "journal_name",
+          "source",
+          "row",
+          "date",
+          "reference",
+          "amount",
+          "status",
+          "version"
+        ],
+        "properties": {
+          "account_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The M-Pesa account number the payer typed."
+          },
+          "amount": {
+            "type": "string",
+            "description": "Money in above zero, money out below.",
+            "example": "30000.00"
+          },
+          "confidence": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How sure the suggestion or match is, in percent."
+          },
+          "customer_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "date": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "details": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "import_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_name": {
+            "type": "string"
+          },
+          "payer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payer_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`+2547…`, when the file gives the whole number."
+          },
+          "payment_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The payment that stands for it (matched), or the cheque it returns (bounce)."
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MatchReasonDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reference": {
+            "type": "string",
+            "description": "The M-Pesa receipt or the bank's reference."
+          },
+          "row": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The file's row.",
+            "minimum": 0
+          },
+          "set_aside_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/StatementSourceDto"
+          },
+          "status": {
+            "$ref": "#/components/schemas/StatementLineStatusDto"
+          },
+          "time": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`HH:MM:SS` when the file gives it."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "StatementImportDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "source",
+          "journal_id",
+          "journal_name",
+          "file_name",
+          "lines_read",
+          "lines_new",
+          "lines_skipped",
+          "unreadable",
+          "imported_by_name",
+          "imported_at",
+          "lines"
+        ],
+        "properties": {
+          "file_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "imported_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "imported_by_name": {
+            "type": "string"
+          },
+          "journal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_name": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementFileLineDto"
+            },
+            "description": "The lines this file brought in, as matched. Empty in lists."
+          },
+          "lines_new": {
+            "type": "integer",
+            "format": "int32",
+            "description": "New lines kept.",
+            "minimum": 0
+          },
+          "lines_read": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lines read from the file.",
+            "minimum": 0
+          },
+          "lines_skipped": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lines imported before (an overlapping statement), skipped.",
+            "minimum": 0
+          },
+          "source": {
+            "$ref": "#/components/schemas/StatementSourceDto"
+          },
+          "unreadable": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnreadableRowDto"
+            },
+            "description": "Rows not read: not completed, or unreadable."
+          }
+        }
+      },
+      "StatementImportPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementImportDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "StatementLineBounceRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "StatementLineDto": {
         "allOf": [
           {
@@ -28403,6 +29556,95 @@
               }
             }
           }
+        ]
+      },
+      "StatementLineMatchRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "allocations": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PaymentAllocationRequest"
+            },
+            "description": "Blank: oldest invoice first."
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Blank: the suggested customer."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StatementLinePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementFileLineDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "StatementLineSetAsideRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it is no customer's money (bank charges, a transfer between accounts). Up to 500."
+          }
+        },
+        "additionalProperties": false
+      },
+      "StatementLineStatusDto": {
+        "type": "string",
+        "enum": [
+          "unmatched",
+          "suggested",
+          "matched",
+          "bounced",
+          "set_aside"
+        ]
+      },
+      "StatementSourceDto": {
+        "type": "string",
+        "enum": [
+          "mpesa",
+          "bank"
         ]
       },
       "StatusChangeRequest": {
@@ -30423,6 +31665,23 @@
           "wording": {
             "type": "string",
             "description": "As first seen in the file."
+          }
+        }
+      },
+      "UnreadableRowDto": {
+        "type": "object",
+        "required": [
+          "row",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "row": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
           }
         }
       },

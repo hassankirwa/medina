@@ -9,7 +9,7 @@ use crate::routes::{
     audit, branches, catalogue, credit, customer_imports, customer_payments, customers, finance,
     finance_settings, goods_receipts, health, imports, me, opening_invoices, payables,
     payment_runs, price_agreements, prices, pricing, products, purchase_orders, receivables,
-    search, stock, supplier_bills, suppliers, tasks, transfers, users,
+    search, statements, stock, supplier_bills, suppliers, tasks, transfers, users,
 };
 
 struct BearerAuth;
@@ -98,9 +98,13 @@ impl Modify for BearerAuth {
         customer_payments::open_invoices,
         opening_invoices::check_import, opening_invoices::list_imports,
         opening_invoices::get_import, opening_invoices::step_import, opening_invoices::template,
+        statements::import_statement, statements::list_imports, statements::get_import,
+        statements::list_lines, statements::get_line, statements::match_line,
+        statements::bounce_line, statements::set_aside, statements::list_cheques,
+        statements::step_cheque,
     ),
     components(schemas(
-        ErrorBody, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, crate::dto::opening_invoices::OpeningImportStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
+        ErrorBody, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, crate::dto::opening_invoices::OpeningImportStepDto, crate::dto::statements::ChequeStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
         imports::MappingStep, crate::dto::purchase_orders::OrderStepPath,
         crate::dto::products::ExpiryWindowDto, crate::dto::products::ProductStockStatusDto,
         crate::dto::products::ScheduleDto, crate::dto::pricing::ProposalStepPath,

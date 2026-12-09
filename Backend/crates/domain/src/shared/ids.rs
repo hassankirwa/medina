@@ -271,3 +271,11 @@ typed_id!(
     /// A payment from a customer (RCP-2026-00891): money, a withholding certificate, or both.
     CustomerPaymentId
 );
+typed_id!(
+    /// One M-Pesa or bank statement file imported for matching.
+    StatementImportId
+);
+typed_id!(
+    /// One line of an imported M-Pesa or bank statement.
+    StatementLineId
+);

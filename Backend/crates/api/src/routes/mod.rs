@@ -21,6 +21,7 @@ pub mod products;
 pub mod purchase_orders;
 pub mod receivables;
 pub mod search;
+pub mod statements;
 pub mod stock;
 pub mod supplier_bills;
 pub mod suppliers;

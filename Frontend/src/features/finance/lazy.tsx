@@ -63,3 +63,10 @@ export const StatementPrintPage = lazy(() =>
 export const AgeingPage = lazy(() =>
   import("./statements/AgeingPage").then((m) => ({ default: m.AgeingPage })),
 );
+
+export const MatchingPage = lazy(() =>
+  import("./matching/MatchingPage").then((m) => ({ default: m.MatchingPage })),
+);
+export const ChequesPage = lazy(() =>
+  import("./matching/ChequesPage").then((m) => ({ default: m.ChequesPage })),
+);

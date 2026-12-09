@@ -24,6 +24,7 @@ pub mod receivables;
 pub mod receiving;
 pub mod search;
 pub mod settings;
+pub mod statement_matching;
 pub mod store;
 pub mod supplier_bills;
 pub mod tasks;

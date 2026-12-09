@@ -26,6 +26,7 @@ mod receivables;
 mod receiving;
 mod search;
 mod settings;
+mod statement_matching;
 mod supplier_bills;
 mod support;
 mod tasks;

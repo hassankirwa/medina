@@ -64,6 +64,8 @@ pub struct PaymentInput {
     pub at_counter: bool,
     /// The caller has seen the earlier payment with this reference: it is a different one.
     pub confirm_duplicate: bool,
+    /// Recorded from an imported statement line (phase 6).
+    pub statement_line: Option<crate::ports::customer_payments::StatementLink>,
 }
 
 /// Matches `total` to the invoices in order (oldest first), each up to its balance.
@@ -550,6 +552,7 @@ pub async fn record_payment<S: CustomerPaymentStore + FinanceStore>(
                 at_counter: input.at_counter,
                 entry,
                 allocations,
+                statement_line: input.statement_line,
             },
         )
         .await

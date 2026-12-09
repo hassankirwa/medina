@@ -6,7 +6,7 @@ use medina_domain::finance::entry::EntryDraft;
 use medina_domain::finance::money::Money;
 use medina_domain::shared::ids::{
     BranchId, CustomerId, CustomerPaymentId, FinanceEntryId, FinanceJournalId, FinanceLineId,
-    FinanceMatchId, OrganizationId, UserId,
+    FinanceMatchId, OrganizationId, StatementLineId, UserId,
 };
 use time::{Date, OffsetDateTime};
 
@@ -116,6 +116,17 @@ pub struct NewPayment {
     /// Its customer line (Receivables, credit) is the last line.
     pub entry: EntryDraft,
     pub allocations: Vec<Allocation>,
+    /// The statement line it is recorded from (phase 6), at the version read: matched in the
+    /// same transaction.
+    pub statement_line: Option<StatementLink>,
+}
+
+/// A statement line a payment is recorded from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StatementLink {
+    pub id: StatementLineId,
+    pub expected_version: i32,
+    pub reason: crate::ports::statement_matching::MatchReason,
 }
 
 /// A live match of a payment to an invoice.

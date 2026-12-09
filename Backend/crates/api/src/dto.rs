@@ -21,6 +21,7 @@ pub mod purchase_orders;
 pub mod receivables;
 pub mod receiving;
 pub mod search;
+pub mod statements;
 pub mod supplier_bills;
 pub mod tasks;
 pub mod transfers;

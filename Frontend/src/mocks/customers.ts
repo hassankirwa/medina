@@ -206,6 +206,11 @@ export function customerForPricing(id: string): {
     : null;
 }
 
+/** Every customer, for the statement matching mock (codes, phones, names). */
+export function mockCustomers(): Customer[] {
+  return state().customers;
+}
+
 /** A customer for the finance mocks (payments, opening invoices), by id or code. */
 export function mockCustomer(idOrCode: string): Customer | undefined {
   const key = idOrCode.trim().toUpperCase();

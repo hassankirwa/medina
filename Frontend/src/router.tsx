@@ -63,6 +63,7 @@ import type { AgeingSearch } from "./features/finance/payables/SupplierAgeingPag
 import type { ReceivablesSearch } from "./features/finance/statements/AgeingPage";
 import type { StatementSearch } from "./features/finance/statements/StatementPage";
 import type { OpeningSearch } from "./features/finance/receipts/OpeningInvoicesPage";
+import type { MatchingSearch } from "./features/finance/matching/MatchingPage";
 import type { PaymentsSearch } from "./features/finance/receipts/PaymentsPage";
 import { isMethod, isPaymentStatus } from "./features/finance/receipts/payments";
 import type { CustomersSearch } from "./features/customers/CustomersPage";
@@ -1239,6 +1240,51 @@ const openingInvoices = createRoute({
   },
 });
 
+// M-Pesa and bank matching, the cheque register (plan `finance` phase 6, designs F7, F8).
+const QUEUE_NAMES = ["suggested", "unmatched", "matched", "set_aside", "bounced"] as const;
+const matchingSearch = (s: Record<string, unknown>): MatchingSearch => ({
+  journal: str(s.journal),
+  queue: QUEUE_NAMES.find((q) => q === s.queue),
+});
+
+const mpesaMatching = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/matching/mpesa",
+  validateSearch: matchingSearch,
+  component: function MpesaMatchingRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.MatchingPage {...mpesaMatching.useSearch()} source="mpesa" />
+      </Loading>
+    );
+  },
+});
+
+const bankMatching = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/matching/bank",
+  validateSearch: matchingSearch,
+  component: function BankMatchingRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.MatchingPage {...bankMatching.useSearch()} source="bank" />
+      </Loading>
+    );
+  },
+});
+
+const cheques = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/cheques",
+  component: function ChequesRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.ChequesPage />
+      </Loading>
+    );
+  },
+});
+
 // Statements and receivables ageing (plan `finance` phase 5.4, designs F9, F9p, F10).
 const flag = (v: unknown) => (v === true || v === "true" ? true : undefined);
 
@@ -1395,6 +1441,9 @@ const routeTree = root.addChildren([
     paymentReceipt,
     counter,
     openingInvoices,
+    mpesaMatching,
+    bankMatching,
+    cheques,
     statements,
     statementPrint,
     receivablesAgeing,

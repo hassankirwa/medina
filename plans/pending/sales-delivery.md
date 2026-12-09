@@ -1,6 +1,6 @@
 # Sales module, slice 3: picking, packing, dispatch, delivery
 
-Status: draft; gate answered 2026-12-09 (G1, G4, G10, G11); awaiting approval. Builds on slice 2 (`plans/pending/sales-orders.md`, PR #21).
+Status: approved 2026-12-09 ("approved all": G1, G4, G10, G11 as answered and defaults G2, G3, G5–G9, G12, G13 below). Builds on slice 2 (`plans/pending/sales-orders.md`, PR #21).
 Designs: `Frontend/assets/Designs/sales-module/` W1, W2, W2p1, W2p2, W3, D1, D2, D3, D4a–d (D4 becomes a
 desktop form: the warehouse records proof of delivery, BD-49). Decisions in force: BD-08, BD-15, BD-27,
 BD-43, BD-49, BD-56, BD-57, BD-58, ADR 0012, 0014, 0015, `Backend/docs/finance_later.md`.
@@ -117,6 +117,15 @@ partly delivered and failed each leave ledger, line quantities and credit consis
 | Permissions | Existing `inventory.pick`, `inventory.dispatch.post`, `inventory.issue.post`, `transfers.dispatch` | Held by the warehouse operator and sales clerk already |
 | Where stock leaves (G1) | Pick → staging, dispatch → transit, delivery → issue | Product owner 2026-12-09; supersedes ADR 0015's assumption of issue at pick |
 | Packing check (G4) | Always a second person, never the picker; head of branch overrides in a one-person branch | Product owner 2026-12-09 |
+| Short pick (G2) | Follows the line's short choice (backorder default), reason from a list, supervisor told in My Tasks | Product owner approved default 2026-12-09 |
+| Batch swap rule (G3) | Any eligible batch not claimed by another order; reason when not FEFO | Product owner approved default 2026-12-09 |
+| Dispatch (G5) | Only packed orders join a run; backordered remainder ships later as its own pick | Product owner approved default 2026-12-09 |
+| Transfers on runs (G6) | Transfer dispatched by its own command first; run records vehicle and stop; branch still receives | Product owner approved default 2026-12-09 |
+| POD (G7) | Warehouse operator records after the driver returns, desktop form (BD-49) | Product owner approved default 2026-12-09 |
+| Failed goods (G8) | Failed → staging, order re-sent or cancelled by sales; refused or damaged → quarantine | Product owner approved default 2026-12-09 |
+| Delivery note (G9) | Batch and expiry, signature box, backorder note, no prices; Plain variant per BD-58 | Product owner approved default 2026-12-09 |
+| Scans (G12) | Postgres bytea, 5 MB, JPEG or PDF | Product owner approved default 2026-12-09 |
+| Forgotten runs (G13) | No outcome within 24 h → My Tasks for head of branch | Product owner approved default 2026-12-09 |
 | Counter hand-over (G10) | Walk-in and collect orders picked and issued at once by the sales clerk | Product owner 2026-12-09 |
 | Credit after delivery (G11) | Delivered value stays in open orders until a balance upload dated on or after delivery | Product owner 2026-12-09 |
 

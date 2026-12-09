@@ -65,6 +65,7 @@ import type { StatementSearch } from "./features/finance/statements/StatementPag
 import type { OpeningSearch } from "./features/finance/receipts/OpeningInvoicesPage";
 import type { MatchingSearch } from "./features/finance/matching/MatchingPage";
 import type { PaymentsSearch } from "./features/finance/receipts/PaymentsPage";
+import { isAdjustmentStatus } from "./features/finance/close/close";
 import { isMethod, isPaymentStatus } from "./features/finance/receipts/payments";
 import type { CustomersSearch } from "./features/customers/CustomersPage";
 import type { CustomerImportSearch } from "./features/customers/CustomerImportPage";
@@ -1285,6 +1286,78 @@ const cheques = createRoute({
   },
 });
 
+// Month end: close, journal export, manual adjustments (plan `finance` phase 9, A1, A2, J3).
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const monthSearch = (s: Record<string, unknown>) => ({
+  month: typeof s.month === "string" && MONTH.test(s.month) ? s.month : undefined,
+});
+
+const monthEnd = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/close",
+  validateSearch: monthSearch,
+  component: function MonthEndRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.MonthEndPage {...monthEnd.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const journalExport = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/export",
+  validateSearch: monthSearch,
+  component: function JournalExportRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.JournalExportPage {...journalExport.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const manualAdjustments = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/adjustments",
+  validateSearch: (s: Record<string, unknown>) => ({
+    status: isAdjustmentStatus(s.status) ? s.status : undefined,
+  }),
+  component: function AdjustmentsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.AdjustmentsPage {...manualAdjustments.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newManualAdjustment = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/adjustments/new",
+  validateSearch: (s: Record<string, unknown>) => ({ line: str(s.line) }),
+  component: function NewAdjustmentRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.NewAdjustmentPage {...newManualAdjustment.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const manualAdjustment = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/adjustments/$adjustmentId",
+  component: function AdjustmentRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.AdjustmentPage {...manualAdjustment.useParams()} />
+      </Loading>
+    );
+  },
+});
+
 // Statements and receivables ageing (plan `finance` phase 5.4, designs F9, F9p, F10).
 const flag = (v: unknown) => (v === true || v === "true" ? true : undefined);
 
@@ -1444,6 +1517,11 @@ const routeTree = root.addChildren([
     mpesaMatching,
     bankMatching,
     cheques,
+    monthEnd,
+    journalExport,
+    manualAdjustments,
+    newManualAdjustment,
+    manualAdjustment,
     statements,
     statementPrint,
     receivablesAgeing,

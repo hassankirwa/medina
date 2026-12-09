@@ -175,6 +175,11 @@ function dto(p: Proposal) {
   };
 }
 
+/** The account mapping in force, for the journal export mock; null until one is approved. */
+export function effectiveMapping(): Mapping | null {
+  return (effective("accounts")?.value as Mapping | undefined) ?? null;
+}
+
 /** The tax codes in force, for the supplier bills mock; null until some are approved. */
 export function effectiveTax(): Tax | null {
   return (effective("tax")?.value as Tax | undefined) ?? null;

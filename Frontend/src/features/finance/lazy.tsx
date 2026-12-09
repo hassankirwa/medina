@@ -70,3 +70,18 @@ export const MatchingPage = lazy(() =>
 export const ChequesPage = lazy(() =>
   import("./matching/ChequesPage").then((m) => ({ default: m.ChequesPage })),
 );
+export const MonthEndPage = lazy(() =>
+  import("./close/MonthEndPage").then((m) => ({ default: m.MonthEndPage })),
+);
+export const JournalExportPage = lazy(() =>
+  import("./close/JournalExportPage").then((m) => ({ default: m.JournalExportPage })),
+);
+export const AdjustmentsPage = lazy(() =>
+  import("./close/AdjustmentsPage").then((m) => ({ default: m.AdjustmentsPage })),
+);
+export const NewAdjustmentPage = lazy(() =>
+  import("./close/NewAdjustmentPage").then((m) => ({ default: m.NewAdjustmentPage })),
+);
+export const AdjustmentPage = lazy(() =>
+  import("./close/AdjustmentPage").then((m) => ({ default: m.AdjustmentPage })),
+);

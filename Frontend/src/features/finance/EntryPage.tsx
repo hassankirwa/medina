@@ -72,6 +72,11 @@ function EntryView({ entry, canReverse }: { entry: Entry; canReverse: boolean })
           <p className="mt-1 text-ink-subtle">
             {entry.journal_name} · {sourceLabel(entry)} · KES {amount(entry.total)}
           </p>
+          {reversible && (
+            <p className="mt-1 text-sm text-ink-subtle">
+              Posted entries can't be edited. Reverse it instead.
+            </p>
+          )}
         </div>
         {reversible && (
           <button type="button" className="btn btn-outline" onClick={() => setReversing(true)}>

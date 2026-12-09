@@ -9,6 +9,7 @@ pub mod finance;
 pub mod finance_settings;
 pub mod imports;
 pub mod inventory;
+pub mod month_end;
 pub mod opening_invoices;
 pub mod payables;
 pub mod payment_runs;

@@ -28,10 +28,12 @@ pub enum TaskType {
     SupplierBill,
     /// A supplier payment run waiting for approval (plan `finance` 4.4).
     PaymentRun,
+    /// A manual adjustment waiting for approval (plan `finance` phase 9, X1f).
+    ManualAdjustment,
 }
 
 impl TaskType {
-    pub const ALL: [TaskType; 9] = [
+    pub const ALL: [TaskType; 10] = [
         TaskType::PriceChange,
         TaskType::PriceAgreement,
         TaskType::CreditLimit,
@@ -41,6 +43,7 @@ impl TaskType {
         TaskType::QualityRelease,
         TaskType::SupplierBill,
         TaskType::PaymentRun,
+        TaskType::ManualAdjustment,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -54,6 +57,7 @@ impl TaskType {
             Self::QualityRelease => "quality_release",
             Self::SupplierBill => "supplier_bill",
             Self::PaymentRun => "payment_run",
+            Self::ManualAdjustment => "manual_adjustment",
         }
     }
 }

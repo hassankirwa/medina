@@ -31,9 +31,9 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 fn api_v1() -> Router<AppState> {
     use routes::{
         audit, branches, catalogue, credit, customer_imports, customer_payments, customers,
-        finance, finance_settings, goods_receipts, imports, me, opening_invoices, payables,
-        payment_runs, price_agreements, prices, pricing, products, purchase_orders, receivables,
-        search, statements, stock, supplier_bills, suppliers, tasks, transfers, users,
+        finance, finance_settings, goods_receipts, imports, me, month_end, opening_invoices,
+        payables, payment_runs, price_agreements, prices, pricing, products, purchase_orders,
+        receivables, search, statements, stock, supplier_bills, suppliers, tasks, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -281,6 +281,32 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/finance/cheques/{payment_id}/{step}",
             post(statements::step_cheque),
+        )
+        .route("/finance/periods", get(month_end::list_periods))
+        .route("/finance/periods/{month}", get(month_end::get_period))
+        .route(
+            "/finance/periods/{month}/summary",
+            get(month_end::journal_summary),
+        )
+        .route(
+            "/finance/periods/{month}/exports",
+            get(month_end::list_exports).post(month_end::export_journals),
+        )
+        .route(
+            "/finance/periods/{month}/{step}",
+            post(month_end::step_period),
+        )
+        .route(
+            "/finance/adjustments",
+            get(month_end::list_adjustments).post(month_end::create_adjustment),
+        )
+        .route(
+            "/finance/adjustments/{adjustment_id}",
+            get(month_end::get_adjustment),
+        )
+        .route(
+            "/finance/adjustments/{adjustment_id}/{step}",
+            post(month_end::step_adjustment),
         )
         .route("/skus/{sku_id}/movements", get(products::movements))
         .route(

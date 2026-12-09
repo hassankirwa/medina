@@ -413,6 +413,11 @@ export function resetFinanceMatching(): void {
 // Seeded on load like the other finance mocks, after the payments mock it links to.
 resetFinanceMatching();
 
+/** Every statement line, live: the month-end checklist counts those still open. */
+export function mockStatementLines(): Line[] {
+  return state.lines;
+}
+
 // ---- requests ----
 
 function who(request: Request): Me | null {

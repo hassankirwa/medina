@@ -31,6 +31,7 @@ pub enum TaskTypeDto {
     SupplierBill,
     /// A supplier payment run (PR number) waiting for finance approval.
     PaymentRun,
+    ManualAdjustment,
 }
 
 impl From<TaskType> for TaskTypeDto {
@@ -45,6 +46,7 @@ impl From<TaskType> for TaskTypeDto {
             TaskType::QualityRelease => Self::QualityRelease,
             TaskType::SupplierBill => Self::SupplierBill,
             TaskType::PaymentRun => Self::PaymentRun,
+            TaskType::ManualAdjustment => Self::ManualAdjustment,
         }
     }
 }
@@ -61,6 +63,7 @@ impl From<TaskTypeDto> for TaskType {
             TaskTypeDto::QualityRelease => Self::QualityRelease,
             TaskTypeDto::SupplierBill => Self::SupplierBill,
             TaskTypeDto::PaymentRun => Self::PaymentRun,
+            TaskTypeDto::ManualAdjustment => Self::ManualAdjustment,
         }
     }
 }

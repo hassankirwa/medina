@@ -345,7 +345,19 @@ function LineItem({
           </Link>
         )}
       </div>
-      {l.set_aside_reason && <p className="text-sm">Set aside: {l.set_aside_reason}</p>}
+      {l.set_aside_reason && (
+        <p className="text-sm">
+          Set aside: {l.set_aside_reason}
+          {manage && l.status === "set_aside" && (
+            <>
+              {" · "}
+              <Link to="/finance/adjustments/new" search={{ line: l.id }}>
+                Make an adjustment
+              </Link>
+            </>
+          )}
+        </p>
+      )}
       {l.decided_by_name && l.decided_at && (
         <p className="text-xs text-ink-subtle">
           {l.decided_by_name}, {formatDateTime(l.decided_at)}

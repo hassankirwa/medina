@@ -835,6 +835,66 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/adjustments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Manual adjustments, newest first, without lines. Requires `finance.read`. */
+    get: operations["list_adjustments"];
+    put?: never;
+    /**
+     * Sends a manual adjustment for approval. Debits must equal credits; the ledger's rules
+     *     (active accounts, a customer on receivable lines, a supplier on payable lines, the month
+     *     open) are checked now. Requires `finance.manage` and an `Idempotency-Key`.
+     */
+    post: operations["create_adjustment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/adjustments/{adjustment_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One manual adjustment with its lines. Requires `finance.read`. */
+    get: operations["get_adjustment"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/adjustments/{adjustment_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approve or send back (the director, never the maker); post to the Adjustments journal
+     *     (finance, never the approver); cancel (finance, until posted). Requires an
+     *     `Idempotency-Key`; a retry returns the adjustment.
+     */
+    post: operations["step_adjustment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/bills": {
     parameters: {
       query?: never;
@@ -1403,6 +1463,112 @@ export interface paths {
      *     and an `Idempotency-Key`.
      */
     post: operations["reverse_customer_payment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/periods": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The months from this one back to the first with an entry (at most three years), newest
+     *     first, with their status. Requires `finance.read`.
+     */
+    get: operations["list_periods"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/periods/{month}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One month (`YYYY-MM`): its status, history, figures and the close checklist. Requires
+     *     `finance.read`.
+     */
+    get: operations["get_period"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/periods/{month}/exports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The month's exports, newest first. Requires `finance.read`. */
+    get: operations["list_journal_exports"];
+    put?: never;
+    /**
+     * Downloads the month's summary journals for the accounting package (columns: month,
+     *     journal_code, journal_name, account_code, account_name, package_code, debit, credit,
+     *     entries) and keeps the export in the history. An open month's file is a preview, and the
+     *     history says so. Requires `finance.read`.
+     */
+    post: operations["export_journals"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/periods/{month}/summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The month's summary journals: debits and credits per journal and account, with each
+     *     account's code in the accounting package. Requires `finance.read`.
+     */
+    get: operations["journal_summary"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/periods/{month}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Moves a month on. `request-close` (finance) needs every blocking check passing;
+     *     `close` (the director, never the one who asked) checks again and stops postings into the
+     *     month; `send-back` (comment) returns it to open; `reopen` (reason) opens a closed month
+     *     when no later month is closed. A month never touched is at version 0. Requires an
+     *     `Idempotency-Key`; a retry returns the month.
+     */
+    post: operations["step_period"];
     delete?: never;
     options?: never;
     head?: never;
@@ -4183,6 +4349,18 @@ export interface components {
       id: string;
       name: string;
     };
+    CheckItemDto: {
+      /** @description A failing blocking item stops the close. */
+      blocking: boolean;
+      detail?: string | null;
+      /**
+       * @description `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines` (blocking);
+       *     `transfers_in_transit`, `deliveries_invoiced`, `stock_valuation` (for information).
+       */
+      key: string;
+      label: string;
+      ok: boolean;
+    };
     ChequeDto: {
       amount: string;
       bank?: string | null;
@@ -5372,6 +5550,8 @@ export interface components {
      * @enum {string}
      */
     ExpiryWindowDto: "expired" | "within_30_days" | "within_31_to_90_days" | "short_dated";
+    /** @enum {string} */
+    ExportFormatDto: "csv" | "xlsx";
     FinanceAccountDto: {
       active: boolean;
       /**
@@ -5387,6 +5567,26 @@ export interface components {
       kind: string;
       /** @example Receivables control */
       name: string;
+    };
+    FinanceExportDto: {
+      credits: string;
+      debits: string;
+      /** Format: date-time */
+      exported_at: string;
+      exported_by_name: string;
+      /** @description `csv` or `xlsx`. */
+      format: string;
+      /** Format: uuid */
+      id: string;
+      month: string;
+      /** @description The month's status when exported: an open month's file is a preview. */
+      period_status: components["schemas"]["PeriodStatusDto"];
+      /** Format: int32 */
+      rows: number;
+    };
+    FinanceExportList: {
+      /** @description Newest first, at most 100. */
+      items: components["schemas"]["FinanceExportDto"][];
     };
     FinanceJournalDto: {
       active: boolean;
@@ -5882,6 +6082,18 @@ export interface components {
      * @enum {string}
      */
     IssueMethodDto: "email" | "phone" | "in_person" | "portal" | "other";
+    JournalSummaryDto: {
+      credits: string;
+      debits: string;
+      /** @description By journal code, then account code. */
+      lines: components["schemas"]["SummaryLineDto"][];
+      /** @description False while no account mapping is approved. */
+      mapping_approved: boolean;
+      month: string;
+      period_status: components["schemas"]["PeriodStatusDto"];
+      /** @description Account codes used in the month with no package code. */
+      unmapped: string[];
+    };
     LandedCostDto: {
       /**
        * @description KES, 2 places.
@@ -5990,6 +6202,110 @@ export interface components {
     };
     /** @enum {string} */
     LocationTypeDto: "warehouse" | "store" | "bin" | "transit";
+    ManualAdjustmentDto: {
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** @description `MA-YYYY-NNNNN`. */
+      code: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      created_by_name: string;
+      date: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      /** Format: uuid */
+      decided_by?: string | null;
+      decided_by_name?: string | null;
+      decision_comment?: string | null;
+      description: string;
+      entry_code?: string | null;
+      /**
+       * Format: uuid
+       * @description The ledger entry, once posted.
+       */
+      entry_id?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** @description Empty in the list. */
+      lines: components["schemas"]["ManualAdjustmentLineDto"][];
+      /** Format: date-time */
+      posted_at?: string | null;
+      posted_by_name?: string | null;
+      /** Format: uuid */
+      statement_line_id?: string | null;
+      statement_reference?: string | null;
+      status: components["schemas"]["ManualAdjustmentStatusDto"];
+      total: string;
+      /** Format: int32 */
+      version: number;
+    };
+    ManualAdjustmentLineDto: {
+      account_code: string;
+      /** Format: uuid */
+      account_id: string;
+      account_name: string;
+      credit?: string | null;
+      /** Format: uuid */
+      customer_id?: string | null;
+      customer_name?: string | null;
+      /** @description Exactly one of debit and credit is set. */
+      debit?: string | null;
+      description?: string | null;
+      /** Format: uuid */
+      supplier_id?: string | null;
+      supplier_name?: string | null;
+    };
+    ManualAdjustmentLineRequest: {
+      /** Format: uuid */
+      account_id?: string | null;
+      credit?: string | null;
+      /**
+       * Format: uuid
+       * @description Required on a receivable account line.
+       */
+      customer_id?: string | null;
+      /** @description A debit or a credit, not both: `"1500.00"`. */
+      debit?: string | null;
+      description?: string | null;
+      /**
+       * Format: uuid
+       * @description Required on a payable account line.
+       */
+      supplier_id?: string | null;
+    };
+    ManualAdjustmentPage: {
+      items: components["schemas"]["ManualAdjustmentDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    ManualAdjustmentRequest: {
+      /** Format: uuid */
+      branch_id?: string | null;
+      /** @description Blank: today. Never in the future; its month must be open. */
+      date?: string | null;
+      description?: string | null;
+      /** @description 2 to 200 lines; debits must equal credits. */
+      lines: components["schemas"]["ManualAdjustmentLineRequest"][];
+      /**
+       * Format: uuid
+       * @description The statement line set aside that this adjustment accounts for.
+       */
+      statement_line_id?: string | null;
+    };
+    /** @enum {string} */
+    ManualAdjustmentStatusDto:
+      "awaiting_approval" | "approved" | "posted" | "rejected" | "cancelled";
+    /** @enum {string} */
+    ManualAdjustmentStepDto: "approve" | "reject" | "post" | "cancel";
+    ManualAdjustmentStepRequest: {
+      /** @description Required to send back; at most 1000 characters. */
+      comment?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+    };
     ManufacturerDto: components["schemas"]["ReviewStateDto"] & {
       country_code?: string | null;
       /** Format: uuid */
@@ -6091,6 +6407,26 @@ export interface components {
     };
     /** @enum {string} */
     MembershipStatusDto: "active" | "suspended";
+    MonthFiguresDto: {
+      /** Format: int64 */
+      adjustments_not_posted: number;
+      /** Format: int64 */
+      bills_not_posted: number;
+      credits: string;
+      debits: string;
+      /** @description `YYYY-MM`: the earliest earlier month with entries that is not closed. */
+      earlier_open?: string | null;
+      /** Format: int64 */
+      entries: number;
+      /** @description `YYYY-MM`: the latest later month that is closed. */
+      later_closed?: string | null;
+      /** Format: int64 */
+      runs_not_paid: number;
+      /** Format: int64 */
+      statement_lines_open: number;
+      /** Format: int64 */
+      transfers_in_transit: number;
+    };
     /** @description A posting that moved the SKU, with its lines for that SKU. */
     MovementDto: {
       branch_code: string;
@@ -6395,6 +6731,57 @@ export interface components {
       id: string;
       /** @example 130000.00 */
       requested_limit: string;
+    };
+    PeriodDto: {
+      /** Format: date-time */
+      changed_at?: string | null;
+      changed_by_name?: string | null;
+      /** @description Oldest first; empty in the list. */
+      events: components["schemas"]["PeriodEventDto"][];
+      /** @description `YYYY-MM`. */
+      month: string;
+      /** Format: date-time */
+      requested_at?: string | null;
+      /**
+       * Format: uuid
+       * @description Who asked to close, while the month is closing.
+       */
+      requested_by?: string | null;
+      requested_by_name?: string | null;
+      status: components["schemas"]["PeriodStatusDto"];
+      /**
+       * Format: int32
+       * @description 0 for a month nobody has touched yet.
+       */
+      version: number;
+    };
+    PeriodEventDto: {
+      /** @description `close_requested`, `closed`, `sent_back` or `reopened`. */
+      action: string;
+      /** Format: date-time */
+      at: string;
+      by_name: string;
+      /** @description The director's comment (sent back) or reason (re-opened). */
+      comment?: string | null;
+    };
+    PeriodList: {
+      /** @description This month first, back to the first month with an entry (at most three years). */
+      items: components["schemas"]["PeriodDto"][];
+    };
+    /** @enum {string} */
+    PeriodStatusDto: "open" | "closing" | "closed";
+    /** @enum {string} */
+    PeriodStepDto: "request-close" | "close" | "send-back" | "reopen";
+    PeriodStepRequest: {
+      /** @description Required to send back or re-open; at most 500 characters. */
+      comment?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+    };
+    PeriodViewDto: {
+      checks: components["schemas"]["CheckItemDto"][];
+      figures: components["schemas"]["MonthFiguresDto"];
+      period: components["schemas"]["PeriodDto"];
     };
     PickRequest: {
       /** Format: uuid */
@@ -9038,6 +9425,22 @@ export interface components {
        */
       unit: "mcg" | "mg" | "g" | "ml" | "iu" | "mmol" | "percent";
     };
+    SummaryLineDto: {
+      account_code: string;
+      /** Format: uuid */
+      account_id: string;
+      account_name: string;
+      credit: string;
+      debit: string;
+      /** Format: int64 */
+      entries: number;
+      journal_code: string;
+      /** Format: uuid */
+      journal_id: string;
+      journal_name: string;
+      /** @description The accounting package's code from the approved mapping; null when unmapped. */
+      package_code?: string | null;
+    };
     SupplierAgeingDto: {
       as_of: string;
       rows: components["schemas"]["SupplierAgeingRowDto"][];
@@ -9280,7 +9683,8 @@ export interface components {
       | "catalogue"
       | "quality_release"
       | "supplier_bill"
-      | "payment_run";
+      | "payment_run"
+      | "manual_adjustment";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
     TaxCodeDto: {
@@ -12091,6 +12495,188 @@ export interface operations {
       };
     };
   };
+  list_adjustments: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["ManualAdjustmentStatusDto"];
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManualAdjustmentPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_adjustment: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ManualAdjustmentRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManualAdjustmentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description PERIOD_CLOSED, ENTRY_RULES, ADJUSTMENT_JOURNAL or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `branch_id`, `date`, `description`, `lines` ("not balanced: debits KES …, credits KES …"), `lines[n].…` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_adjustment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        adjustment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManualAdjustmentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_adjustment: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        adjustment_id: string;
+        step: components["schemas"]["ManualAdjustmentStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ManualAdjustmentStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManualAdjustmentDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, ENTRY_RULES or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_supplier_bills: {
     parameters: {
       query?: {
@@ -13547,6 +14133,248 @@ export interface operations {
         };
       };
       /** @description VALIDATION_FAILED: `reason` or `date` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_periods: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PeriodList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_period: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `YYYY-MM` */
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PeriodViewDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `month` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_journal_exports: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `YYYY-MM` */
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FinanceExportList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `month` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  export_journals: {
+    parameters: {
+      query: {
+        format: components["schemas"]["ExportFormatDto"];
+      };
+      header?: never;
+      path: {
+        /** @description `YYYY-MM` */
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The summary journals (.csv or .xlsx) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `month` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  journal_summary: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `YYYY-MM` */
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournalSummaryDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `month` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_period: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        /** @description `YYYY-MM` */
+        month: string;
+        step: components["schemas"]["PeriodStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PeriodStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PeriodViewDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL (closing a month you asked to close) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, CLOSE_CHECKS (a blocking check fails), LATER_MONTH_CLOSED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `month`, `comment` */
       422: {
         headers: {
           [name: string]: unknown;

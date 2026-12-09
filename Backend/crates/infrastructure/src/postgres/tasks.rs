@@ -847,6 +847,81 @@ async fn runs(
     rows.iter().map(|r| run_row(r, decided.is_some())).collect()
 }
 
+const ADJUSTMENTS: &str = "
+    SELECT a.id, a.number, a.created_by, a.created_by AS requested_by,
+           u.display_name AS requested_by_name, a.created_at AS requested_at,
+           a.decided_at, a.branch_id, b.name AS branch_name, a.total::text AS total,
+           a.description, a.year, a.status::text AS status,
+           (SELECT count(*) FROM manual_adjustment_lines l WHERE l.adjustment_id = a.id)
+               AS line_count
+    FROM manual_adjustments a
+    JOIN branches b ON b.id = a.branch_id
+    JOIN users u ON u.id = a.created_by
+    WHERE a.organization_id = $1";
+
+fn adjustment_row(row: &PgRow, decided: bool) -> AppResult<TaskRow> {
+    let year: i16 = row.try_get("year").map_err(db)?;
+    let number: i64 = row.try_get("number").map_err(db)?;
+    let code = medina_domain::finance::entry::document_code("MA", i32::from(year), number);
+    let mut t = base(row, TaskType::ManualAdjustment, code)?;
+    t.number = Some(number);
+    t.makers = makers(row, &["created_by"])?;
+    t.stake.push(StakePart::Total {
+        amount: row.try_get("total").map_err(db)?,
+    });
+    t.stake.push(StakePart::Party {
+        name: row.try_get("description").map_err(db)?,
+    });
+    t.stake.push(StakePart::Lines {
+        count: row.try_get("line_count").map_err(db)?,
+    });
+    if decided {
+        let status: String = row.try_get("status").map_err(db)?;
+        t.decision = Some(if status == "rejected" {
+            TaskDecision::Rejected
+        } else {
+            TaskDecision::Approved
+        });
+        t.decided_at = decided_at(row)?;
+    }
+    Ok(t)
+}
+
+async fn adjustments(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = match decided {
+        None => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{ADJUSTMENTS} AND a.status = 'awaiting_approval'
+                 ORDER BY a.created_at, a.id LIMIT $2"
+            )))
+            .bind(org.as_uuid())
+            .bind(WAITING_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+        Some((by, since)) => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{ADJUSTMENTS} AND a.decided_by = $2 AND a.decided_at >= $3
+                 ORDER BY a.decided_at DESC, a.id LIMIT $4"
+            )))
+            .bind(org.as_uuid())
+            .bind(by.as_uuid())
+            .bind(since)
+            .bind(DONE_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+    }
+    .map_err(db)?;
+    rows.iter()
+        .map(|r| adjustment_row(r, decided.is_some()))
+        .collect()
+}
+
 impl TaskStore for PgDirectory {
     async fn waiting_tasks(
         &self,
@@ -884,6 +959,9 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::PaymentRun) {
             out.extend(runs(self, organization, None).await?);
+        }
+        if wants(TaskType::ManualAdjustment) {
+            out.extend(adjustments(self, organization, None).await?);
         }
         Ok(out)
     }
@@ -926,6 +1004,9 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::PaymentRun) {
             out.extend(runs(self, organization, by).await?);
+        }
+        if wants(TaskType::ManualAdjustment) {
+            out.extend(adjustments(self, organization, by).await?);
         }
         Ok(out)
     }

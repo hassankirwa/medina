@@ -150,6 +150,10 @@ describe("taskLink", () => {
       to: "/finance/payment-runs/$runId",
       params: { runId: "doc-1" },
     });
+    expect(taskLink(task({ type: "manual_adjustment" }))).toEqual({
+      to: "/finance/adjustments/$adjustmentId",
+      params: { adjustmentId: "doc-1" },
+    });
   });
 });
 

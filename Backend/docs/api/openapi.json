@@ -3685,6 +3685,296 @@
         ]
       }
     },
+    "/api/v1/finance/adjustments": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Manual adjustments, newest first, without lines. Requires `finance.read`.",
+        "operationId": "list_adjustments",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ManualAdjustmentStatusDto"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualAdjustmentPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Sends a manual adjustment for approval. Debits must equal credits; the ledger's rules\n(active accounts, a customer on receivable lines, a supplier on payable lines, the month\nopen) are checked now. Requires `finance.manage` and an `Idempotency-Key`.",
+        "operationId": "create_adjustment",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualAdjustmentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualAdjustmentDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PERIOD_CLOSED, ENTRY_RULES, ADJUSTMENT_JOURNAL or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `branch_id`, `date`, `description`, `lines` (\"not balanced: debits KES …, credits KES …\"), `lines[n].…`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/adjustments/{adjustment_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One manual adjustment with its lines. Requires `finance.read`.",
+        "operationId": "get_adjustment",
+        "parameters": [
+          {
+            "name": "adjustment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualAdjustmentDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/adjustments/{adjustment_id}/{step}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Approve or send back (the director, never the maker); post to the Adjustments journal\n(finance, never the approver); cancel (finance, until posted). Requires an\n`Idempotency-Key`; a retry returns the adjustment.",
+        "operationId": "step_adjustment",
+        "parameters": [
+          {
+            "name": "adjustment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ManualAdjustmentStepDto"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManualAdjustmentStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManualAdjustmentDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, ENTRY_RULES or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `comment`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/bills": {
       "get": {
         "tags": [
@@ -6035,6 +6325,364 @@
           },
           "422": {
             "description": "VALIDATION_FAILED: `reason` or `date`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/periods": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The months from this one back to the first with an entry (at most three years), newest\nfirst, with their status. Requires `finance.read`.",
+        "operationId": "list_periods",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeriodList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/periods/{month}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One month (`YYYY-MM`): its status, history, figures and the close checklist. Requires\n`finance.read`.",
+        "operationId": "get_period",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "description": "`YYYY-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeriodViewDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `month`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/periods/{month}/exports": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The month's exports, newest first. Requires `finance.read`.",
+        "operationId": "list_journal_exports",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "description": "`YYYY-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceExportList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `month`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Downloads the month's summary journals for the accounting package (columns: month,\njournal_code, journal_name, account_code, account_name, package_code, debit, credit,\nentries) and keeps the export in the history. An open month's file is a preview, and the\nhistory says so. Requires `finance.read`.",
+        "operationId": "export_journals",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "description": "`YYYY-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ExportFormatDto"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The summary journals (.csv or .xlsx)",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `month`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/periods/{month}/summary": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The month's summary journals: debits and credits per journal and account, with each\naccount's code in the accounting package. Requires `finance.read`.",
+        "operationId": "journal_summary",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "description": "`YYYY-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalSummaryDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `month`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/periods/{month}/{step}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Moves a month on. `request-close` (finance) needs every blocking check passing;\n`close` (the director, never the one who asked) checks again and stops postings into the\nmonth; `send-back` (comment) returns it to open; `reopen` (reason) opens a closed month\nwhen no later month is closed. A month never touched is at version 0. Requires an\n`Idempotency-Key`; a retry returns the month.",
+        "operationId": "step_period",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "path",
+            "description": "`YYYY-MM`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PeriodStepDto"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeriodViewDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL (closing a month you asked to close)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE, CLOSE_CHECKS (a blocking check fails), LATER_MONTH_CLOSED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `month`, `comment`",
             "content": {
               "application/json": {
                 "schema": {
@@ -17157,6 +17805,37 @@
           }
         }
       },
+      "CheckItemDto": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "ok",
+          "blocking"
+        ],
+        "properties": {
+          "blocking": {
+            "type": "boolean",
+            "description": "A failing blocking item stops the close."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "type": "string",
+            "description": "`month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines` (blocking);\n`transfers_in_transit`, `deliveries_invoiced`, `stock_valuation` (for information)."
+          },
+          "label": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
       "ChequeDto": {
         "type": "object",
         "required": [
@@ -20521,6 +21200,13 @@
           "short_dated"
         ]
       },
+      "ExportFormatDto": {
+        "type": "string",
+        "enum": [
+          "csv",
+          "xlsx"
+        ]
+      },
       "FinanceAccountDto": {
         "type": "object",
         "required": [
@@ -20557,6 +21243,69 @@
           "name": {
             "type": "string",
             "example": "Receivables control"
+          }
+        }
+      },
+      "FinanceExportDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "month",
+          "format",
+          "period_status",
+          "rows",
+          "debits",
+          "credits",
+          "exported_by_name",
+          "exported_at"
+        ],
+        "properties": {
+          "credits": {
+            "type": "string"
+          },
+          "debits": {
+            "type": "string"
+          },
+          "exported_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exported_by_name": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "description": "`csv` or `xlsx`."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "month": {
+            "type": "string"
+          },
+          "period_status": {
+            "$ref": "#/components/schemas/PeriodStatusDto",
+            "description": "The month's status when exported: an open month's file is a preview."
+          },
+          "rows": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "FinanceExportList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FinanceExportDto"
+            },
+            "description": "Newest first, at most 100."
           }
         }
       },
@@ -21748,6 +22497,50 @@
           "other"
         ]
       },
+      "JournalSummaryDto": {
+        "type": "object",
+        "required": [
+          "month",
+          "period_status",
+          "lines",
+          "debits",
+          "credits",
+          "unmapped",
+          "mapping_approved"
+        ],
+        "properties": {
+          "credits": {
+            "type": "string"
+          },
+          "debits": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SummaryLineDto"
+            },
+            "description": "By journal code, then account code."
+          },
+          "mapping_approved": {
+            "type": "boolean",
+            "description": "False while no account mapping is approved."
+          },
+          "month": {
+            "type": "string"
+          },
+          "period_status": {
+            "$ref": "#/components/schemas/PeriodStatusDto"
+          },
+          "unmapped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Account codes used in the month with no package code."
+          }
+        }
+      },
       "LandedCostDto": {
         "type": "object",
         "required": [
@@ -22015,6 +22808,358 @@
           "bin",
           "transit"
         ]
+      },
+      "ManualAdjustmentDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "branch_id",
+          "branch_name",
+          "date",
+          "description",
+          "total",
+          "status",
+          "created_by",
+          "created_by_name",
+          "created_at",
+          "lines",
+          "version"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "`MA-YYYY-NNNNN`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision_comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "entry_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The ledger entry, once posted."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManualAdjustmentLineDto"
+            },
+            "description": "Empty in the list."
+          },
+          "posted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "posted_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "statement_line_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "statement_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ManualAdjustmentStatusDto"
+          },
+          "total": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ManualAdjustmentLineDto": {
+        "type": "object",
+        "required": [
+          "account_id",
+          "account_code",
+          "account_name"
+        ],
+        "properties": {
+          "account_code": {
+            "type": "string"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_name": {
+            "type": "string"
+          },
+          "credit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "debit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Exactly one of debit and credit is set."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplier_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "supplier_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ManualAdjustmentLineRequest": {
+        "type": "object",
+        "properties": {
+          "account_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "credit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required on a receivable account line."
+          },
+          "debit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A debit or a credit, not both: `\"1500.00\"`."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplier_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required on a payable account line."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ManualAdjustmentPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManualAdjustmentDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ManualAdjustmentRequest": {
+        "type": "object",
+        "required": [
+          "lines"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Blank: today. Never in the future; its month must be open."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ManualAdjustmentLineRequest"
+            },
+            "description": "2 to 200 lines; debits must equal credits."
+          },
+          "statement_line_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The statement line set aside that this adjustment accounts for."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ManualAdjustmentStatusDto": {
+        "type": "string",
+        "enum": [
+          "awaiting_approval",
+          "approved",
+          "posted",
+          "rejected",
+          "cancelled"
+        ]
+      },
+      "ManualAdjustmentStepDto": {
+        "type": "string",
+        "enum": [
+          "approve",
+          "reject",
+          "post",
+          "cancel"
+        ]
+      },
+      "ManualAdjustmentStepRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to send back; at most 1000 characters."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
       },
       "ManufacturerDto": {
         "allOf": [
@@ -22289,6 +23434,65 @@
           "active",
           "suspended"
         ]
+      },
+      "MonthFiguresDto": {
+        "type": "object",
+        "required": [
+          "entries",
+          "debits",
+          "credits",
+          "statement_lines_open",
+          "bills_not_posted",
+          "runs_not_paid",
+          "adjustments_not_posted",
+          "transfers_in_transit"
+        ],
+        "properties": {
+          "adjustments_not_posted": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bills_not_posted": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "credits": {
+            "type": "string"
+          },
+          "debits": {
+            "type": "string"
+          },
+          "earlier_open": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM`: the earliest earlier month with entries that is not closed."
+          },
+          "entries": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "later_closed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM`: the latest later month that is closed."
+          },
+          "runs_not_paid": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "statement_lines_open": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "transfers_in_transit": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "MovementDto": {
         "type": "object",
@@ -23197,6 +24401,172 @@
           "requested_limit": {
             "type": "string",
             "example": "130000.00"
+          }
+        }
+      },
+      "PeriodDto": {
+        "type": "object",
+        "required": [
+          "month",
+          "status",
+          "events",
+          "version"
+        ],
+        "properties": {
+          "changed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "changed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PeriodEventDto"
+            },
+            "description": "Oldest first; empty in the list."
+          },
+          "month": {
+            "type": "string",
+            "description": "`YYYY-MM`."
+          },
+          "requested_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "requested_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who asked to close, while the month is closing."
+          },
+          "requested_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/PeriodStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 for a month nobody has touched yet."
+          }
+        }
+      },
+      "PeriodEventDto": {
+        "type": "object",
+        "required": [
+          "action",
+          "by_name",
+          "at"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "`close_requested`, `closed`, `sent_back` or `reopened`."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "by_name": {
+            "type": "string"
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The director's comment (sent back) or reason (re-opened)."
+          }
+        }
+      },
+      "PeriodList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PeriodDto"
+            },
+            "description": "This month first, back to the first month with an entry (at most three years)."
+          }
+        }
+      },
+      "PeriodStatusDto": {
+        "type": "string",
+        "enum": [
+          "open",
+          "closing",
+          "closed"
+        ]
+      },
+      "PeriodStepDto": {
+        "type": "string",
+        "enum": [
+          "request-close",
+          "close",
+          "send-back",
+          "reopen"
+        ]
+      },
+      "PeriodStepRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to send back or re-open; at most 500 characters."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PeriodViewDto": {
+        "type": "object",
+        "required": [
+          "period",
+          "figures",
+          "checks"
+        ],
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckItemDto"
+            }
+          },
+          "figures": {
+            "$ref": "#/components/schemas/MonthFiguresDto"
+          },
+          "period": {
+            "$ref": "#/components/schemas/PeriodDto"
           }
         }
       },
@@ -29854,6 +31224,59 @@
         },
         "additionalProperties": false
       },
+      "SummaryLineDto": {
+        "type": "object",
+        "required": [
+          "journal_id",
+          "journal_code",
+          "journal_name",
+          "account_id",
+          "account_code",
+          "account_name",
+          "debit",
+          "credit",
+          "entries"
+        ],
+        "properties": {
+          "account_code": {
+            "type": "string"
+          },
+          "account_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "account_name": {
+            "type": "string"
+          },
+          "credit": {
+            "type": "string"
+          },
+          "debit": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "journal_code": {
+            "type": "string"
+          },
+          "journal_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "journal_name": {
+            "type": "string"
+          },
+          "package_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The accounting package's code from the approved mapping; null when unmapped."
+          }
+        }
+      },
       "SupplierAgeingDto": {
         "type": "object",
         "required": [
@@ -30541,7 +31964,8 @@
           "catalogue",
           "quality_release",
           "supplier_bill",
-          "payment_run"
+          "payment_run",
+          "manual_adjustment"
         ]
       },
       "TaskViewDto": {

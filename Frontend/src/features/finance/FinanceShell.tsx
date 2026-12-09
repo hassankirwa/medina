@@ -14,7 +14,7 @@ import { financeAccess } from "./finance";
 import { paymentAccess } from "./receipts/payments";
 
 export type FinanceTab =
-  "overview" | "journals" | "payments" | "statements" | "credit" | "bills" | "settings";
+  "overview" | "journals" | "payments" | "statements" | "credit" | "bills" | "close" | "settings";
 
 export function FinanceShell({
   crumbs,
@@ -62,6 +62,9 @@ export function FinanceShell({
                 </ModuleTab>
                 <ModuleTab to="/finance/bills" active={tab === "bills"}>
                   Bills
+                </ModuleTab>
+                <ModuleTab to="/finance/close" active={tab === "close"}>
+                  Month end
                 </ModuleTab>
                 <ModuleTab to="/finance/settings/accounts" active={tab === "settings"}>
                   Settings

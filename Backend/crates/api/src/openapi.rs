@@ -7,7 +7,7 @@ use utoipa::{Modify, OpenApi};
 use crate::errors::ErrorBody;
 use crate::routes::{
     audit, branches, catalogue, credit, customer_imports, customer_payments, customers, finance,
-    finance_settings, goods_receipts, health, imports, me, opening_invoices, payables,
+    finance_settings, goods_receipts, health, imports, me, month_end, opening_invoices, payables,
     payment_runs, price_agreements, prices, pricing, products, purchase_orders, receivables,
     search, statements, stock, supplier_bills, suppliers, tasks, transfers, users,
 };
@@ -102,9 +102,13 @@ impl Modify for BearerAuth {
         statements::list_lines, statements::get_line, statements::match_line,
         statements::bounce_line, statements::set_aside, statements::list_cheques,
         statements::step_cheque,
+        month_end::list_periods, month_end::get_period, month_end::step_period,
+        month_end::journal_summary, month_end::export_journals, month_end::list_exports,
+        month_end::create_adjustment, month_end::list_adjustments, month_end::get_adjustment,
+        month_end::step_adjustment,
     ),
     components(schemas(
-        ErrorBody, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, crate::dto::opening_invoices::OpeningImportStepDto, crate::dto::statements::ChequeStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
+        ErrorBody, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, crate::dto::opening_invoices::OpeningImportStepDto, crate::dto::statements::ChequeStepDto, crate::dto::month_end::PeriodStepDto, crate::dto::month_end::ExportFormatDto, crate::dto::month_end::ManualAdjustmentStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
         imports::MappingStep, crate::dto::purchase_orders::OrderStepPath,
         crate::dto::products::ExpiryWindowDto, crate::dto::products::ProductStockStatusDto,
         crate::dto::products::ScheduleDto, crate::dto::pricing::ProposalStepPath,

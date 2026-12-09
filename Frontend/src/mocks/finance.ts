@@ -29,6 +29,8 @@ export const ACCOUNTS: Account[] = [
   ["4000", "Sales, standard-rated", "revenue"],
   ["5000", "Purchases (goods received)", "expense"],
   ["5100", "Purchase price variance", "expense"],
+  ["6100", "Bad debts", "expense"],
+  ["6200", "Bank charges", "expense"],
 ].map(([code, name, kind], i) => ({
   id: uid(0x100 + i),
   code: code!,
@@ -344,6 +346,11 @@ export function postMockEntry(p: {
   );
   entries.push(e);
   return { id: e.id, code: e.code };
+}
+
+/** Every posted entry, live: the month-end mock totals them. */
+export function mockEntries(): Entry[] {
+  return entries;
 }
 
 /** One posted entry, live: other mocks read its lines' balances due and matches. */

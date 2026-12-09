@@ -279,3 +279,15 @@ typed_id!(
     /// One line of an imported M-Pesa or bank statement.
     StatementLineId
 );
+typed_id!(
+    /// A manual adjustment (MA-2026-00001): balanced lines posted in the Adjustments journal.
+    ManualAdjustmentId
+);
+typed_id!(
+    /// One journal export of a month (A2).
+    FinanceExportId
+);
+typed_id!(
+    /// One step in a month's close (asked, closed, sent back, re-opened).
+    PeriodEventId
+);

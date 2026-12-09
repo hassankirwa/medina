@@ -14,6 +14,7 @@ import { financeHandlers, resetFinance } from "./finance";
 import { financeBillsHandlers, resetFinanceBills } from "./financeBills";
 import { financeOpeningHandlers, resetFinanceOpening } from "./financeOpening";
 import { financeMatchingHandlers, resetFinanceMatching } from "./financeMatching";
+import { financeMonthEndHandlers, resetFinanceMonthEnd } from "./financeMonthEnd";
 import { financePaymentsHandlers, resetFinancePayments } from "./financePayments";
 import { financeRunsHandlers, resetFinanceRuns } from "./financeRuns";
 import { financeSettingsHandlers, resetFinanceSettings } from "./financeSettings";
@@ -49,6 +50,8 @@ export function resetMockState(): void {
   resetFinanceOpening();
   // Last: statement lines link the seeded payments and record none of their own.
   resetFinanceMatching();
+  // Last: the seeded adjustment waits for approval and posts nothing.
+  resetFinanceMonthEnd();
 }
 
 function err(status: number, code: string, message: string) {
@@ -119,6 +122,7 @@ export const handlers = [
   ...financeRunsHandlers,
   ...financePaymentsHandlers,
   ...financeMatchingHandlers,
+  ...financeMonthEndHandlers,
   ...financeOpeningHandlers,
   ...financeStatementHandlers,
 ];

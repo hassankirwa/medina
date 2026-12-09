@@ -4467,6 +4467,337 @@
         ]
       }
     },
+    "/api/v1/finance/opening-imports": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Opening invoice files, newest first, without rows. Requires `finance.read`.",
+        "operationId": "list_opening_imports",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningImportPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Reads a file of invoices still open in the old system (the body: .xlsx, .xls or UTF-8\n.csv, up to 10 MiB and 5,000 rows) and checks every row: the customer by code or old code,\nthe invoice number (once), its date (not in the future), the due date (blank: the\ncustomer's payment terms), what is still owed, and the branch (blank: the customer's home\nbranch). The check is kept; nothing is posted until the file is approved and applied.\nRequires `finance.manage`.",
+        "operationId": "check_opening_import",
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "open-invoices-2026-12-31.xlsx"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 10 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `file_name`, `file`, or `columns.<field>` when a required column is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/opening-imports/template": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "A CSV with the columns an opening invoice file reads and one synthetic example row.\nRequires `finance.manage`.",
+        "operationId": "opening_import_template",
+        "responses": {
+          "200": {
+            "description": "The template (.csv)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/opening-imports/{import_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One opening invoice file with every row. Requires `finance.read`.",
+        "operationId": "get_opening_import",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/opening-imports/{import_id}/{step}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Moves a file on:\n- `approve` it, or `reject` it (send it back) with a `comment` (`finance.approve`, never\n  whoever checked it);\n- `apply` an approved file (`finance.manage`, never whoever approved it): one entry per ok\n  row, dated the invoice's date in the Adjustments journal, Receivables debited for the\n  customer with the due date, Opening balances credited. A file is applied once; an old\n  invoice number is brought in once. A retry with the same key returns the applied file.",
+        "description": "Requires an `Idempotency-Key`.",
+        "operationId": "step_opening_import",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/OpeningImportStepDto"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OpeningImportStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OpeningImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE, NOTHING_TO_APPLY, IMPORT_NEEDS_APPROVAL, OPENING_ACCOUNTS, PERIOD_CLOSED, FILE_ALREADY_IMPORTED, INVOICE_ALREADY_IMPORTED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `comment`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/payables/ageing": {
       "get": {
         "tags": [
@@ -19970,6 +20301,314 @@
             ],
             "format": "uuid",
             "description": "Pass as `before` for older movements; absent on the last page."
+          }
+        }
+      },
+      "OpeningImportDto": {
+        "type": "object",
+        "description": "A checked opening invoice file, with every row.",
+        "required": [
+          "id",
+          "file_name",
+          "status",
+          "columns",
+          "rows",
+          "total_rows",
+          "ok_rows",
+          "error_rows",
+          "total",
+          "checked_by_id",
+          "checked_by_name",
+          "checked_at",
+          "version"
+        ],
+        "properties": {
+          "applied_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "applied_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "applied_rows": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Invoices posted, once applied.",
+            "minimum": 0
+          },
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "approved_by_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "approved_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checked_by_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "checked_by_name": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BalanceUploadColumnDto"
+            },
+            "description": "Empty in the list."
+          },
+          "decision_comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The approver's comment, or why the file was sent back."
+          },
+          "error_rows": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ok_rows": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "rejected_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "rejected_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpeningInvoiceRowDto"
+            },
+            "description": "Empty in the list."
+          },
+          "sheet": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sheet read, for a workbook."
+          },
+          "status": {
+            "$ref": "#/components/schemas/OpeningImportStatusDto"
+          },
+          "total": {
+            "type": "string",
+            "description": "What the ok rows add up to."
+          },
+          "total_rows": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "OpeningImportPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OpeningImportDto"
+            },
+            "description": "Newest first, without columns and rows."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "OpeningImportStatusDto": {
+        "type": "string",
+        "enum": [
+          "checked",
+          "approved",
+          "applied",
+          "rejected"
+        ]
+      },
+      "OpeningImportStepDto": {
+        "type": "string",
+        "description": "A step on an opening invoice file.",
+        "enum": [
+          "approve",
+          "reject",
+          "apply"
+        ]
+      },
+      "OpeningImportStepRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Approving: optional. Sending back (`reject`): required, the reason."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OpeningInvoiceCheckedDto": {
+        "type": "object",
+        "description": "What an ok row brings in.",
+        "required": [
+          "invoice_number",
+          "invoice_date",
+          "due_date",
+          "amount",
+          "branch_id",
+          "branch_name"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": "string",
+            "description": "The file's, or the invoice date plus the customer's payment terms."
+          },
+          "invoice_date": {
+            "type": "string"
+          },
+          "invoice_number": {
+            "type": "string"
+          }
+        }
+      },
+      "OpeningInvoiceRowDto": {
+        "type": "object",
+        "required": [
+          "row",
+          "values",
+          "status",
+          "errors"
+        ],
+        "properties": {
+          "checked": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OpeningInvoiceCheckedDto",
+                "description": "Ok rows only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "customer_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BalanceUploadRowErrorDto"
+            }
+          },
+          "row": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The file's row number (the header is row 1).",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/BalanceUploadRowStatusDto"
+          },
+          "values": {
+            "type": "object",
+            "description": "The values read, by field, as typed.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },

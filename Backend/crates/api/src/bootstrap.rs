@@ -31,9 +31,9 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 fn api_v1() -> Router<AppState> {
     use routes::{
         audit, branches, catalogue, credit, customer_imports, customers, finance, finance_settings,
-        goods_receipts, imports, me, payables, payment_runs, price_agreements, prices, pricing,
-        products, purchase_orders, search, stock, supplier_bills, suppliers, tasks, transfers,
-        users,
+        goods_receipts, imports, me, opening_invoices, payables, payment_runs, price_agreements,
+        prices, pricing, products, purchase_orders, search, stock, supplier_bills, suppliers,
+        tasks, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -202,6 +202,22 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/finance/payment-runs/{run_id}/{step}",
             post(payment_runs::step_run),
+        )
+        .route(
+            "/finance/opening-imports",
+            get(opening_invoices::list_imports).post(opening_invoices::check_import),
+        )
+        .route(
+            "/finance/opening-imports/template",
+            get(opening_invoices::template),
+        )
+        .route(
+            "/finance/opening-imports/{import_id}",
+            get(opening_invoices::get_import),
+        )
+        .route(
+            "/finance/opening-imports/{import_id}/{step}",
+            post(opening_invoices::step_import),
         )
         .route("/skus/{sku_id}/movements", get(products::movements))
         .route(

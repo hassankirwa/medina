@@ -259,3 +259,11 @@ typed_id!(
     /// A supplier payment run: bills paid together from one bank journal (PR-2026-00003).
     PaymentRunId
 );
+typed_id!(
+    /// A file of invoices still open in the old system, checked, approved and applied once.
+    OpeningImportId
+);
+typed_id!(
+    /// One invoice brought in from the old system: the source of its entry.
+    OpeningInvoiceId
+);

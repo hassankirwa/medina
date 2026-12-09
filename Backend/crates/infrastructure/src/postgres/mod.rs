@@ -12,6 +12,7 @@ mod imports;
 mod inventory;
 pub mod jobs;
 mod names;
+mod opening_invoices;
 mod organization;
 mod payables;
 mod payment_runs;

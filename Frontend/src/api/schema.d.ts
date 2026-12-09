@@ -1011,6 +1011,94 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/opening-imports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Opening invoice files, newest first, without rows. Requires `finance.read`. */
+    get: operations["list_opening_imports"];
+    put?: never;
+    /**
+     * Reads a file of invoices still open in the old system (the body: .xlsx, .xls or UTF-8
+     *     .csv, up to 10 MiB and 5,000 rows) and checks every row: the customer by code or old code,
+     *     the invoice number (once), its date (not in the future), the due date (blank: the
+     *     customer's payment terms), what is still owed, and the branch (blank: the customer's home
+     *     branch). The check is kept; nothing is posted until the file is approved and applied.
+     *     Requires `finance.manage`.
+     */
+    post: operations["check_opening_import"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/opening-imports/template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A CSV with the columns an opening invoice file reads and one synthetic example row.
+     *     Requires `finance.manage`.
+     */
+    get: operations["opening_import_template"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/opening-imports/{import_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One opening invoice file with every row. Requires `finance.read`. */
+    get: operations["get_opening_import"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/opening-imports/{import_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Moves a file on:
+     *     - `approve` it, or `reject` it (send it back) with a `comment` (`finance.approve`, never
+     *       whoever checked it);
+     *     - `apply` an approved file (`finance.manage`, never whoever approved it): one entry per ok
+     *       row, dated the invoice's date in the Adjustments journal, Receivables debited for the
+     *       customer with the due date, Opening balances credited. A file is applied once; an old
+     *       invoice number is brought in once. A retry with the same key returns the applied file.
+     * @description Requires an `Idempotency-Key`.
+     */
+    post: operations["step_opening_import"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/payables/ageing": {
     parameters: {
       query?: never;
@@ -5490,6 +5578,100 @@ export interface components {
        * @description Pass as `before` for older movements; absent on the last page.
        */
       next_before?: string | null;
+    };
+    /** @description A checked opening invoice file, with every row. */
+    OpeningImportDto: {
+      /** Format: date-time */
+      applied_at?: string | null;
+      applied_by_name?: string | null;
+      /**
+       * Format: int32
+       * @description Invoices posted, once applied.
+       */
+      applied_rows?: number | null;
+      /** Format: date-time */
+      approved_at?: string | null;
+      /** Format: uuid */
+      approved_by_id?: string | null;
+      approved_by_name?: string | null;
+      /** Format: date-time */
+      checked_at: string;
+      /** Format: uuid */
+      checked_by_id: string;
+      checked_by_name: string;
+      /** @description Empty in the list. */
+      columns: components["schemas"]["BalanceUploadColumnDto"][];
+      /** @description The approver's comment, or why the file was sent back. */
+      decision_comment?: string | null;
+      /** Format: int32 */
+      error_rows: number;
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: int32 */
+      ok_rows: number;
+      /** Format: date-time */
+      rejected_at?: string | null;
+      rejected_by_name?: string | null;
+      /** @description Empty in the list. */
+      rows: components["schemas"]["OpeningInvoiceRowDto"][];
+      /** @description The sheet read, for a workbook. */
+      sheet?: string | null;
+      status: components["schemas"]["OpeningImportStatusDto"];
+      /** @description What the ok rows add up to. */
+      total: string;
+      /** Format: int32 */
+      total_rows: number;
+      /** Format: int32 */
+      version: number;
+    };
+    OpeningImportPage: {
+      /** @description Newest first, without columns and rows. */
+      items: components["schemas"]["OpeningImportDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @enum {string} */
+    OpeningImportStatusDto: "checked" | "approved" | "applied" | "rejected";
+    /**
+     * @description A step on an opening invoice file.
+     * @enum {string}
+     */
+    OpeningImportStepDto: "approve" | "reject" | "apply";
+    OpeningImportStepRequest: {
+      /** @description Approving: optional. Sending back (`reject`): required, the reason. */
+      comment?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+    };
+    /** @description What an ok row brings in. */
+    OpeningInvoiceCheckedDto: {
+      amount: string;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** @description The file's, or the invoice date plus the customer's payment terms. */
+      due_date: string;
+      invoice_date: string;
+      invoice_number: string;
+    };
+    OpeningInvoiceRowDto: {
+      checked?: components["schemas"]["OpeningInvoiceCheckedDto"] | null;
+      customer_code?: string | null;
+      /** Format: uuid */
+      customer_id?: string | null;
+      customer_name?: string | null;
+      errors: components["schemas"]["BalanceUploadRowErrorDto"][];
+      /**
+       * Format: int32
+       * @description The file's row number (the header is row 1).
+       */
+      row: number;
+      status: components["schemas"]["BalanceUploadRowStatusDto"];
+      /** @description The values read, by field, as typed. */
+      values: {
+        [key: string]: string;
+      };
     };
     OrderLineRequest: {
       /**
@@ -11592,6 +11774,220 @@ export interface operations {
         };
       };
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_opening_imports: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpeningImportPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  check_opening_import: {
+    parameters: {
+      query: {
+        /**
+         * @description The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.
+         * @example open-invoices-2026-12-31.xlsx
+         */
+        file_name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpeningImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 10 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `file_name`, `file`, or `columns.<field>` when a required column is missing */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  opening_import_template: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template (.csv) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_opening_import: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpeningImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_opening_import: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        import_id: string;
+        step: components["schemas"]["OpeningImportStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OpeningImportStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpeningImportDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, NOTHING_TO_APPLY, IMPORT_NEEDS_APPROVAL, OPENING_ACCOUNTS, PERIOD_CLOSED, FILE_ALREADY_IMPORTED, INVOICE_ALREADY_IMPORTED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment` */
+      422: {
         headers: {
           [name: string]: unknown;
         };

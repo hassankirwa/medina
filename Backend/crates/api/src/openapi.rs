@@ -7,8 +7,9 @@ use utoipa::{Modify, OpenApi};
 use crate::errors::ErrorBody;
 use crate::routes::{
     audit, branches, catalogue, credit, customer_imports, customers, finance, finance_settings,
-    goods_receipts, health, imports, me, payables, payment_runs, price_agreements, prices, pricing,
-    products, purchase_orders, search, stock, supplier_bills, suppliers, tasks, transfers, users,
+    goods_receipts, health, imports, me, opening_invoices, payables, payment_runs,
+    price_agreements, prices, pricing, products, purchase_orders, search, stock, supplier_bills,
+    suppliers, tasks, transfers, users,
 };
 
 struct BearerAuth;
@@ -91,9 +92,11 @@ impl Modify for BearerAuth {
         payment_runs::payable_bills, payment_runs::list_runs, payment_runs::create_run,
         payment_runs::get_run, payment_runs::step_run, payment_runs::remittance,
         payables::ageing, payables::statement_check,
+        opening_invoices::check_import, opening_invoices::list_imports,
+        opening_invoices::get_import, opening_invoices::step_import, opening_invoices::template,
     ),
     components(schemas(
-        ErrorBody, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
+        ErrorBody, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, crate::dto::opening_invoices::OpeningImportStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
         imports::MappingStep, crate::dto::purchase_orders::OrderStepPath,
         crate::dto::products::ExpiryWindowDto, crate::dto::products::ProductStockStatusDto,
         crate::dto::products::ScheduleDto, crate::dto::pricing::ProposalStepPath,

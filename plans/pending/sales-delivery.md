@@ -149,7 +149,7 @@ partly delivered and failed each leave ledger, line quantities and credit consis
 | --- | --- |
 | 1 Pick and staging | done 2026-12-09 (steps 1.1, 1.2; see notes below) |
 | 2 Packing, runs, dispatch, delivery | done 2026-12-09 (steps 2.1–2.4 and the two phase 1 gaps; see notes below) |
-| 3 Screens | pending gate |
+| 3 Screens | done 2026-12-09 (steps 3.1, 3.2; see notes below) |
 
 ### Phase 1 notes (2026-12-09)
 - Step 1.1: migrations `20261212000006_fulfilment_kinds.sql` (enum values) and `20261212000007_sales_fulfilment.sql`. Posting kinds `sales_pick`, `sales_dispatch`, `sales_delivery`, `delivery_return`, with their rules in the deferred `inventory_postings_rules`. Location type `dispatch`, one per site, made on first pick. `location_sellable()` leaves staging and transit out of every available figure. No claim can be made at staging. ADR 0016 is new, and ADR 0015 is amended (consumed at pick).
@@ -175,3 +175,32 @@ partly delivered and failed each leave ledger, line quantities and credit consis
   - Hand-over is refused once anything of the order was picked (use cancel, or the warehouse flow).
   - The scan PUT takes no Idempotency-Key: it replaces the stop's file in place.
   - A transfer stop's outcome posts nothing; the receiving branch still receives the transfer.
+
+### Phase 3 notes (2026-12-09)
+- Step 3.1, Warehouse screens:
+  - W1 board at `/warehouse?site&date`: stage tiles, counts by route, orders to pick with a "Make a pick list" action, and the pick lists.
+  - W2/W2p pick list at `/warehouse/pick-lists/{id}`: phone-first line cards. The lot is scanned as a text field. "Nothing found" records a short with a reason. A swap reason is asked for when the batch expires later.
+  - W3 packing check at `/warehouse/orders/{id}/pack`: counts per line, cartons, send back with a reason, and a head-of-branch override reason.
+  - O4: the tracker steps from Picked to Delivered, plus Picked, Dispatched and Delivered columns once anything is picked. It also gets a "Hand over at the counter" button for a confirmed collect order with nothing picked (`inventory.issue.post`), and a delivery-note link.
+  - Workspace: the Warehouse tile opens `/warehouse`, the Dispatch tile opens `/dispatch`, and `/m/warehouse` and `/m/dispatch` redirect.
+  - My Tasks: `delivery_run` links to the run, and `short_pick` links to the order.
+- Step 3.2, Dispatch screens:
+  - D1 Ready at `/dispatch?site`: packed orders grouped by route, with a "plan a run" form (date, vehicle, driver).
+  - Runs list at `/dispatch/runs?site&status`.
+  - D2/D4 run at `/dispatch/runs/{id}`:
+    - dispatch, and a per-stop outcome form recorded at a desk (BD-49): delivered, partly delivered per line, or not delivered with a reason;
+    - the signed note uploaded as a PDF or JPEG of at most 5 MB, checked in the browser before sending, with a download.
+  - D3 delivery note at `/warehouse/orders/{id}/delivery-note`: batch and expiry, a signature box and what follows on back order, no prices. A Plain customer's note leaves out the seller.
+- Backend:
+  - New endpoint `GET /warehouse/to-pick?site_id`. Without it a warehouse operator could not list the orders to pick, because the sales-order list needs order or pricing permissions and carries prices.
+  - Two more e2e tests in `delivery.rs`: scan upload and download (size, type, replace, 404), and board counts by route and by date.
+- Mocks: `src/mocks/warehouse.ts` and `src/mocks/dispatch.ts` cover every endpoint. They seed SO-00031 delivered on DR-00001, SO-00032 packed for Neema Mini Mart (Plain), SO-00033 on the road on DR-00002 (overdue), and SO-00034 picked one box short by a synthetic picker.
+- Tests:
+  - Playwright `warehouse.spec.ts` (2 tests) and `dispatch.spec.ts` (2 tests), each on phone, tablet and desktop.
+  - The sales-orders, sales-orders-approval, my-tasks and workspace specs were rerun and pass.
+  - Unit tests for the warehouse helpers and the O4 steps.
+- Deviations:
+  - The O4 steps after Confirmed show no time, because the order carries no pick, pack or dispatch timestamps.
+  - A lot that is scanned but not held is looked up among the site's available batches (`/stock/batches`). There is no barcode decoding; the scan is a text field.
+  - A planned run's stops are not edited on screen. `PUT /delivery-runs/{id}` is wired in the API layer only.
+  - Steps 3.1 and 3.2 share the router, API hooks and mocks, so the screens are one commit. The backend additions are a separate commit.

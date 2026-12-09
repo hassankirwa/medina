@@ -158,7 +158,7 @@ export type TaskLink =
   | { to: "/procurement/quarantine" }
   | { to: "/sales/orders/$orderId/approval"; params: { orderId: string } }
   | { to: "/sales/orders/$orderId"; params: { orderId: string } }
-  | { to: "/sales/orders" };
+  | { to: "/dispatch/runs/$runId"; params: { runId: string } };
 
 export function taskLink(t: Task): TaskLink {
   switch (t.type) {
@@ -197,8 +197,7 @@ export function taskLink(t: Task): TaskLink {
     case "short_pick":
       return { to: "/sales/orders/$orderId", params: { orderId: t.document_id } };
     case "delivery_run":
-      // The run screens come with phase 3; until then the list of orders.
-      return { to: "/sales/orders" };
+      return { to: "/dispatch/runs/$runId", params: { runId: t.document_id } };
   }
 }
 

@@ -757,6 +757,55 @@ function state(): State {
       lines: [line(1, para, "box", 2)],
     }),
   );
+  // Through the warehouse (plan `sales-delivery`; the warehouse mock holds their pick lists,
+  // packs and runs): delivered on DR-00001, packed for a plain customer, on the road on
+  // DR-00002, and picked one short.
+  const neema = customerRecord("c2000000-0000-4000-8000-000000000156");
+  const priced = {
+    unit_price: "380.00",
+    list_price: "380.00",
+    price_source: "organization",
+  } as const;
+  const confirmed = (when: number) => ({
+    confirmed_at: ago(when),
+    confirmed_by_name: nameOf(HEAD_MAIN),
+    version: 4,
+  });
+  db.orders.push(
+    order(31, uhuru, branches.main, HEAD_MAIN, "phone", ago(5 * day), {
+      status: "delivered",
+      ...confirmed(5 * day - 600_000),
+      lines: [line(1, para, "box", 1, { ...priced, picked_quantity: 1, delivered_quantity: 1 })],
+    }),
+    ...(neema
+      ? [
+          order(32, neema, branches.main, HEAD_MAIN, "phone", ago(day), {
+            status: "packed",
+            ...confirmed(day - 600_000),
+            delivery: { label: "Shop", address: "Moi Avenue", town: "Nairobi", route_id: null },
+            lines: [line(1, para, "box", 2, { ...priced, picked_quantity: 2, packed_quantity: 2 })],
+          }),
+        ]
+      : []),
+    order(33, coast, branches.main, AGENT, "phone", ago(3 * day), {
+      status: "dispatched",
+      ...confirmed(3 * day - 600_000),
+      lines: [line(1, para, "box", 1, { ...priced, picked_quantity: 1, in_transit_quantity: 1 })],
+    }),
+    order(34, uhuru, branches.main, HEAD_MAIN, "phone", ago(day), {
+      status: "picking",
+      ...confirmed(day - 600_000),
+      lines: [
+        line(1, para, "box", 2, {
+          ...priced,
+          picked_quantity: 1,
+          staged_quantity: 1,
+          backordered_quantity: 1,
+          backordered_at: ago(20 * 3_600_000),
+        }),
+      ],
+    }),
+  );
   return db;
 }
 
@@ -808,6 +857,15 @@ function find(id: unknown): Stored | null {
 }
 
 /** An order's reference and customer, for the telesales mock's linked orders. */
+/** The stored orders, for the warehouse mock: picking, packing and delivery move their
+ *  quantities and status here, so the order screens follow. */
+export type StoredOrder = Stored;
+export function salesOrderRecords(): Stored[] {
+  return state().orders;
+}
+/** The signed-in persona of a request, and a write's version bump. */
+export { persona as orderPersona, touch as touchOrder, nameOf as personaName };
+
 export function orderRef(id: string): { reference: string; customer_id: string } | null {
   const o = find(id);
   return o ? { reference: o.reference, customer_id: o.customer_id } : null;

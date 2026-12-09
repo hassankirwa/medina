@@ -162,7 +162,7 @@ export const modules: ModuleDef[] = [
       "inventory.quality.release",
     ],
     keywords: ["pick", "receive", "grn", "putaway", "scan"],
-    arrivesWith: "Increment 6 (picking and dispatch) and increment 7 (receiving)",
+    arrivesWith: "Sales slice 3 (picking and packing) and procurement (receiving)",
     planned: ["Warehouse board", "Pick list", "Goods receiving (phone)", "Packing check"],
   },
   {
@@ -228,7 +228,7 @@ export const modules: ModuleDef[] = [
     description: "Orders ready to leave, delivery runs, delivery notes and proof of delivery.",
     permissions: ["inventory.dispatch.post", "inventory.issue.post"],
     keywords: ["delivery", "dispatch", "vehicle", "route"],
-    arrivesWith: "Increment 6 (picking and dispatch)",
+    arrivesWith: "Sales slice 3 (dispatch and delivery)",
     planned: ["Dispatch queue", "Delivery run", "Proof of delivery"],
   },
   {
@@ -321,7 +321,8 @@ const BUILT = {
   telesales: "/telesales",
   procurement: "/procurement",
   suppliers: "/procurement/suppliers",
-  warehouse: "/procurement/receipts",
+  warehouse: "/warehouse",
+  dispatch: "/dispatch",
   quality: "/procurement/quarantine",
 } as const;
 

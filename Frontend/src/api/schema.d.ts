@@ -4327,8 +4327,7 @@ export interface components {
       /** @description Up to 200, in order. */
       contacts?: components["schemas"]["CustomerContactRequest"][];
       customer_type: components["schemas"]["CustomerTypeDto"];
-      /** @description Branded unless sent; an edit replaces every field, so send the current value. */
-      document_style?: components["schemas"]["DocumentStyleDto"];
+      document_style?: components["schemas"]["DocumentStyleDto"] | null;
       /**
        * Format: int32
        * @description Only on an edit: the `version` you last read.

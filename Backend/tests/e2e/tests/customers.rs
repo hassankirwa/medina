@@ -289,8 +289,26 @@ async fn edits_need_the_home_branch_and_the_current_version(pool: PgPool) {
         (StatusCode::CONFLICT, "VERSION_CONFLICT")
     );
 
+    // An edit that leaves the document style out keeps it as it is.
+    let mut without_style = edit.clone();
+    without_style["expected_version"] = json!(2);
+    without_style
+        .as_object_mut()
+        .expect("object")
+        .remove("document_style");
+    let (status, kept) = Call::put(path(&c))
+        .token(&d.supervisor.token)
+        .json(without_style)
+        .send(&d.w.app)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    assert_eq!(
+        (&kept["version"], &kept["document_style"]),
+        (&json!(3), &json!("plain"))
+    );
+
     // Moving it to MAIN needs manage at MAIN too.
-    edit["expected_version"] = json!(2);
+    edit["expected_version"] = json!(3);
     edit["home_branch_id"] = json!(d.w.main.id);
     let (status, _) = Call::put(path(&c))
         .token(&d.supervisor.token)

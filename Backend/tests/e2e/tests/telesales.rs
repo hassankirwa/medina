@@ -241,7 +241,7 @@ async fn a_call_is_started_ended_with_its_order_and_listed(pool: PgPool) {
 
     // Audit trail.
     let actions: Vec<String> = sqlx::query_scalar(
-        "SELECT action FROM audit_events WHERE object_type = 'sales_call' ORDER BY occurred_at, id",
+        "SELECT action FROM audit_events WHERE object_type = 'sales_call' ORDER BY seq",
     )
     .fetch_all(&d.w.pool)
     .await

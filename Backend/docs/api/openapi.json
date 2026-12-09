@@ -17395,8 +17395,15 @@
             "$ref": "#/components/schemas/CustomerTypeDto"
           },
           "document_style": {
-            "$ref": "#/components/schemas/DocumentStyleDto",
-            "description": "Branded unless sent; an edit replaces every field, so send the current value."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DocumentStyleDto",
+                "description": "Branded or plain documents (BD-58). Left out: branded on creation, kept as it is on\nan edit."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "expected_version": {
             "type": [

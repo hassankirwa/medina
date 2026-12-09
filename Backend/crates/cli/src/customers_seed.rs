@@ -218,7 +218,7 @@ pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> 
             home_branch_id: c.branch.map(branch).transpose()?,
             price_level: c.level,
             payment_terms: c.terms,
-            document_style: DocumentStyle::Branded,
+            document_style: Some(DocumentStyle::Branded),
             notes: None,
             legacy_code: None,
             contacts: c

@@ -148,9 +148,10 @@ pub struct CustomerRequest {
     pub home_branch_id: Option<Uuid>,
     pub price_level: PriceLevelDto,
     pub payment_terms: PaymentTermsDto,
-    /// Branded unless sent; an edit replaces every field, so send the current value.
-    #[serde(default = "branded")]
-    pub document_style: DocumentStyleDto,
+    /// Branded or plain documents (BD-58). Left out: branded on creation, kept as it is on
+    /// an edit.
+    #[serde(default)]
+    pub document_style: Option<DocumentStyleDto>,
     pub notes: Option<String>,
     /// The customer's code in the previous system.
     pub legacy_code: Option<String>,
@@ -165,10 +166,6 @@ pub struct CustomerRequest {
     pub confirm_not_duplicate: bool,
 }
 
-fn branded() -> DocumentStyleDto {
-    DocumentStyleDto::Branded
-}
-
 impl From<&CustomerRequest> for CustomerInput {
     fn from(r: &CustomerRequest) -> Self {
         Self {
@@ -180,7 +177,7 @@ impl From<&CustomerRequest> for CustomerInput {
             home_branch_id: r.home_branch_id.map(BranchId::from_uuid),
             price_level: r.price_level.into(),
             payment_terms: r.payment_terms.into(),
-            document_style: r.document_style.into(),
+            document_style: r.document_style.map(Into::into),
             notes: r.notes.clone(),
             legacy_code: r.legacy_code.clone(),
             contacts: r.contacts.iter().map(Into::into).collect(),

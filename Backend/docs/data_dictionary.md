@@ -95,6 +95,8 @@ UPDATE, DELETE and TRUNCATE are rejected by triggers.
 | reason | text | Operator-supplied reason, where the command takes one |
 | changes | jsonb | Safe before/after values. Never tokens or secrets |
 | request_id | text | Correlates with the `x-request-id` response header and logs |
+| occurred_at | timestamptz | Start of the writing transaction (database clock). Not an ordering key: events of one transaction share it, and a database clock in a VM can step back |
+| seq | bigint identity | Insertion order (migration `20261212000005`). Order one object's events by this |
 
 ### idempotency_records
 | Column | Type | Meaning |

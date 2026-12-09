@@ -455,7 +455,7 @@ fn read_row(values: &BTreeMap<String, String>, lookups: &Lookups<'_>) -> ReadRow
         },
         price_level,
         payment_terms,
-        document_style,
+        document_style: Some(document_style),
         notes: Some(get("notes").to_string()),
         legacy_code: Some(get("legacy_code").to_string()),
         contacts,

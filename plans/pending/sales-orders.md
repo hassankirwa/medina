@@ -158,6 +158,13 @@ callback that appears on their desk when due; the customer Calls tab lists calls
 | Cancelling a waiting line | Cancelling a line voids its own pending exceptions (a price); an order awaiting approval left with none is confirmed as confirmation would have done, its stock held until picked or cancelled; after the hold ran out it stays waiting and is confirmed again | Implementation choice after review 2026-12-09 (not a product-owner decision) |
 | Retries | A retried confirm, decision, cancel, extension or allocation with the same key replays its stored result before any check on the order's or customer's current state (the caller must still read the order; the key is theirs) | Implementation choice after review 2026-12-09 |
 
+### Follow-up: Plain documents and retail outlets (BD-58)
+
+#### Step 5.1: Document style, Retail outlet, General sale (Size: M)
+- Acceptance criteria: customer `document_style` branded | plain (default branded, set with customers.manage, audited, on S3 form and customer header); customer type `retail_outlet` (no licence required, no licence block); product profile flag `general_sale` (catalogue.draft holders, audited); confirmation (and draft preview as a blocker) refuses non-general-sale lines for retail outlets; the order print page and WhatsApp share text render Plain (no Medina name, logo, contacts) for plain customers.
+- Verification command: `./scripts/check.sh && ./scripts/openapi.sh`; frontend `npm run gen:api && npm run check`; Playwright sales-orders specs
+- Blocked by: none (Phases 1–4 done)
+
 ## Not yet specified
 - Slice 3 (picking, packing, dispatch, delivery recorded by warehouse per BD-49): fog until its pickup.
 - Walk-in counter sale hand-over (immediate issue at the counter): needs slice 3's issue posting.

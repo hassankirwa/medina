@@ -131,17 +131,27 @@ pub struct TaskRow {
     pub decided_at: Option<OffsetDateTime>,
 }
 
+/// Which sales order exceptions the caller may decide, so a waiting queue is narrowed before
+/// its bound: `at_sites` kinds (`price`, `credit`, `licence`) at the caller's sites, and credit
+/// exceptions anywhere when `credit_everywhere` (the director).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OrderExceptionReach {
+    pub at_sites: Vec<String>,
+    pub credit_everywhere: bool,
+}
+
 pub trait TaskStore: Send + Sync {
     /// Every document of these types waiting for a decision in the organization, oldest
     /// first within each type. Bounded per type (the inbox is a work queue, not an archive).
     /// Documents decided at a site (transfers, quality releases) are limited to `sites`
     /// before the bound (`None`: every site), so a branch approver's queue is not crowded
-    /// out by other sites' documents.
+    /// out by other sites' documents; sales order exceptions also to `orders`.
     fn waiting_tasks(
         &self,
         organization: OrganizationId,
         types: &[TaskType],
         sites: Option<&[BranchId]>,
+        orders: &OrderExceptionReach,
     ) -> impl Future<Output = AppResult<Vec<TaskRow>>> + Send;
 
     /// The decisions `user` took since `since`, of these types.

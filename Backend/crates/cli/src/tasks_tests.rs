@@ -237,7 +237,12 @@ async fn transfers_wait_at_the_supplying_site(pool: PgPool) {
     use medina_application::ports::tasks::TaskStore;
     let at_a = w
         .store
-        .waiting_tasks(w.org.id, &[TaskType::Transfer], Some(&[w.branch_a]))
+        .waiting_tasks(
+            w.org.id,
+            &[TaskType::Transfer],
+            Some(&[w.branch_a]),
+            &Default::default(),
+        )
         .await
         .expect("BR-A's sites");
     assert!(
@@ -246,13 +251,18 @@ async fn transfers_wait_at_the_supplying_site(pool: PgPool) {
     );
     let at_main = w
         .store
-        .waiting_tasks(w.org.id, &[TaskType::Transfer], Some(&[w.main]))
+        .waiting_tasks(
+            w.org.id,
+            &[TaskType::Transfer],
+            Some(&[w.main]),
+            &Default::default(),
+        )
         .await
         .expect("MAIN's sites");
     assert_eq!(at_main.len(), 1);
     let everywhere = w
         .store
-        .waiting_tasks(w.org.id, &[TaskType::Transfer], None)
+        .waiting_tasks(w.org.id, &[TaskType::Transfer], None, &Default::default())
         .await
         .expect("every site");
     assert_eq!(everywhere.len(), 1);

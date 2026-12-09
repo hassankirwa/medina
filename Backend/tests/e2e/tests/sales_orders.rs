@@ -977,3 +977,139 @@ async fn two_confirmations_never_reserve_more_than_there_is(pool: PgPool) {
     assert_eq!((reserved, backordered), (1, 1));
     assert_eq!(c.reserved().await, 100);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_approval_or_extension_after_the_stock_was_let_go_is_refused(pool: PgPool) {
+    // The expiry job let the stock go between the approver's start and their update (review
+    // 2026-12-09): the order's own hold time has not passed, but nothing is held any more.
+    let c = Counter::new(pool).await;
+    c.prices().await;
+    c.limit("100").await;
+    c.receive("LOT-1", "2031-06-30", 1).await;
+    let o = c
+        .create(
+            &c.seller,
+            "draft",
+            json!([{"sku_id": c.sku, "unit_code": "box", "quantity": 1}]),
+        )
+        .await;
+    let (_, waiting) = c
+        .confirm(
+            &c.seller,
+            &o,
+            "confirm",
+            json!({"credit_reason": "First order"}),
+        )
+        .await;
+    assert_eq!(waiting["status"], "awaiting_approval");
+    sqlx::query(
+        "UPDATE stock_reservations SET status = 'expired', released_at = now(),
+             release_reason = 'the hold ran out' WHERE status = 'active'",
+    )
+    .execute(&c.w.pool)
+    .await
+    .expect("expire stock");
+
+    let (s, body) = c.decide(&c.head, &waiting, 0, "approve", Some("ok")).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "HOLD_EXPIRED");
+    let (s, body) = c
+        .post(
+            &c.seller,
+            &format!("{ORDERS}/{}/extend-hold", id(&o)),
+            "extend",
+            json!({"expected_version": version(&waiting)}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "HOLD_EXPIRED");
+    let after = c.get(&c.seller, &format!("{ORDERS}/{}", id(&o))).await;
+    assert_eq!(after["status"], "awaiting_approval");
+    assert_eq!(after["version"], waiting["version"]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn retries_replay_even_after_the_order_or_customer_moved_on(pool: PgPool) {
+    let c = Counter::new(pool).await;
+    c.prices().await;
+
+    // A confirmation that cancelled the order (nothing in stock, short lines cancelled).
+    let o = c
+        .create(
+            &c.seller,
+            "draft-empty",
+            json!([{"sku_id": c.sku, "unit_code": "box", "quantity": 1, "if_short": "cancel"}]),
+        )
+        .await;
+    let (s, first) = c.confirm(&c.seller, &o, "confirm-empty", json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{first}");
+    assert_eq!(first["status"], "cancelled");
+    let (s, again) = c.confirm(&c.seller, &o, "confirm-empty", json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{again}");
+    assert_eq!(again["version"], first["version"]);
+
+    // An approval retried after the customer was put on hold.
+    c.limit("100").await;
+    c.receive("LOT-1", "2031-06-30", 1).await;
+    let o = c
+        .create(
+            &c.seller,
+            "draft",
+            json!([{"sku_id": c.sku, "unit_code": "box", "quantity": 1}]),
+        )
+        .await;
+    let (_, waiting) = c
+        .confirm(
+            &c.seller,
+            &o,
+            "confirm",
+            json!({"credit_reason": "First order"}),
+        )
+        .await;
+    let (s, confirmed) = c
+        .decide(&c.head, &waiting, 0, "approve", Some("Pays well"))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{confirmed}");
+    assert_eq!(confirmed["status"], "confirmed");
+    c.set_status(&c.head, "on_hold").await;
+    let (s, replayed) = c
+        .decide(&c.head, &waiting, 0, "approve", Some("Pays well"))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{replayed}");
+    assert_eq!(replayed["version"], confirmed["version"]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn cancelling_the_line_that_waits_for_a_price_confirms_the_rest(pool: PgPool) {
+    let c = Counter::new(pool).await;
+    c.prices().await;
+    c.receive("LOT-1", "2031-06-30", 2).await;
+    let o = c
+        .create(
+            &c.seller,
+            "draft",
+            json!([{"sku_id": c.sku, "unit_code": "box", "quantity": 1},
+                   {"sku_id": c.sku, "unit_code": "strip", "quantity": 1,
+                    "override_price": "1", "override_reason": "Sample"}]),
+        )
+        .await;
+    let (s, waiting) = c.confirm(&c.seller, &o, "confirm", json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{waiting}");
+    assert_eq!(waiting["status"], "awaiting_approval");
+    assert_eq!(waiting["exceptions"][0]["kind"], "price");
+    assert_eq!(c.reserved().await, 110);
+    let (s, after) = c
+        .post(
+            &c.seller,
+            &format!("{ORDERS}/{}/cancel", id(&o)),
+            "cancel-line",
+            json!({"expected_version": version(&waiting), "line_no": 2,
+                   "reason": "Customer dropped the sample"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{after}");
+    assert_eq!(after["status"], "confirmed");
+    assert_eq!(after["exceptions"][0]["status"], "void");
+    assert_eq!(after["hold_expires_at"], Value::Null);
+    assert_eq!(c.reserved().await, 100);
+}

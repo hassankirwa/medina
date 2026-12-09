@@ -147,6 +147,39 @@ pub(crate) async fn claim<T: DeserializeOwned>(
         .map_err(AppError::internal)
 }
 
+/// The stored result of `meta.idempotency` in `scope`, read without claiming the key: `None`
+/// when no key was sent, the key is unused, or its command has not finished. Same checks as
+/// [`claim`]: another actor's key, or another request under the key, is a conflict.
+pub(crate) async fn peek<T: DeserializeOwned>(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    scope: &str,
+) -> Result<Option<T>, AppError> {
+    let Some(key) = &meta.idempotency else {
+        return Ok(None);
+    };
+    let actor = meta.actor.user_id().map(|u| u.as_uuid());
+    let found: Option<(String, Option<Uuid>, Option<serde_json::Value>)> = sqlx::query_as(
+        "SELECT request_hash, actor_user_id, response FROM idempotency_records
+         WHERE organization_id = $1 AND scope = $2 AND key = $3",
+    )
+    .bind(meta.organization_id.as_uuid())
+    .bind(scope)
+    .bind(&key.key)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let Some((hash, stored_actor, response)) = found else {
+        return Ok(None);
+    };
+    if hash != key.request_hash || stored_actor != actor {
+        return Err(AppError::IdempotencyConflict);
+    }
+    response
+        .map(|r| serde_json::from_value(r).map_err(AppError::internal))
+        .transpose()
+}
+
 /// Store the command's result against its idempotency key (same transaction).
 pub(crate) async fn complete<T: Serialize>(
     conn: &mut PgConnection,

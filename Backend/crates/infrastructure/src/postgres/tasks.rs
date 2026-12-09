@@ -3,7 +3,9 @@
 //! Nothing here decides access; the application keeps what the caller may decide.
 
 use medina_application::AppResult;
-use medina_application::ports::tasks::{StakePart, TaskDecision, TaskRow, TaskStore, TaskType};
+use medina_application::ports::tasks::{
+    OrderExceptionReach, StakePart, TaskDecision, TaskRow, TaskStore, TaskType,
+};
 use medina_domain::shared::ids::{BranchId, OrganizationId, UserId};
 use sqlx::Row;
 use sqlx::postgres::PgRow;
@@ -752,24 +754,30 @@ fn order_exception_row(row: &PgRow) -> AppResult<TaskRow> {
     Ok(t)
 }
 
-/// `sites` limits waiting price and licence exceptions to the selling sites the caller decides
-/// at; credit exceptions are listed everywhere (the director decides them without a branch).
+/// Waiting exceptions are narrowed to what the caller may decide before the bound: the kinds in
+/// `reach.at_sites` at `sites` (the selling sites they decide at), and credit exceptions at
+/// every site for the director, so a head of branch's queue is not crowded out by others'.
 async fn order_exceptions(
     store: &PgDirectory,
     org: OrganizationId,
     decided: Option<(UserId, OffsetDateTime)>,
     sites: Option<&[BranchId]>,
+    reach: &OrderExceptionReach,
 ) -> AppResult<Vec<TaskRow>> {
     let rows = match decided {
         None => {
             sqlx::query(sqlx::AssertSqlSafe(format!(
                 "{ORDER_EXCEPTIONS} AND e.status = 'pending' AND o.status = 'awaiting_approval'
-                   AND ($3::uuid[] IS NULL OR o.site_id = ANY($3) OR e.kind = 'credit')
+                   AND ((e.kind::text = ANY($4)
+                         AND ($3::uuid[] IS NULL OR o.site_id = ANY($3)))
+                        OR (e.kind = 'credit' AND $5))
                  ORDER BY e.requested_at, e.id LIMIT $2"
             )))
             .bind(org.as_uuid())
             .bind(WAITING_CAP)
             .bind(site_ids(sites))
+            .bind(&reach.at_sites)
+            .bind(reach.credit_everywhere)
             .fetch_all(&store.pool)
             .await
         }
@@ -796,6 +804,7 @@ impl TaskStore for PgDirectory {
         organization: OrganizationId,
         types: &[TaskType],
         sites: Option<&[BranchId]>,
+        reach: &OrderExceptionReach,
     ) -> AppResult<Vec<TaskRow>> {
         let wants = |t: TaskType| types.contains(&t);
         let mut out = Vec::new();
@@ -823,7 +832,7 @@ impl TaskStore for PgDirectory {
             out.extend(quality_waiting(self, organization, sites).await?);
         }
         if wants(TaskType::SalesOrder) {
-            out.extend(order_exceptions(self, organization, None, sites).await?);
+            out.extend(order_exceptions(self, organization, None, sites, reach).await?);
         }
         Ok(out)
     }
@@ -862,7 +871,16 @@ impl TaskStore for PgDirectory {
             out.extend(quality_decided(self, organization, user, since).await?);
         }
         if wants(TaskType::SalesOrder) {
-            out.extend(order_exceptions(self, organization, by, None).await?);
+            out.extend(
+                order_exceptions(
+                    self,
+                    organization,
+                    by,
+                    None,
+                    &OrderExceptionReach::default(),
+                )
+                .await?,
+            );
         }
         Ok(out)
     }

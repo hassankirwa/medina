@@ -48,8 +48,8 @@ use crate::ports::pricing::{PriceSource, PriceStore};
 use crate::ports::reservations::ReservationStore;
 use crate::ports::sales_orders::{
     BackorderFilter, BackorderRow, CancelInput, ConfirmPlan, CreditCheck, DeliverySnapshot,
-    DraftLine, DraftOrder, ExceptionDecisionInput, NewException, OrderFilter, PricedLine,
-    SalesOrder, SalesOrderStore, SalesOrderSummary,
+    DraftLine, DraftOrder, ExceptionDecisionInput, NewException, OrderCommand, OrderFilter,
+    PricedLine, SalesOrder, SalesOrderStore, SalesOrderSummary,
 };
 use crate::ports::settings::SettingsStore;
 use crate::ports::store::{Branch, OrganizationStore};
@@ -477,6 +477,22 @@ pub async fn get<S: OrderStores>(
     view(store, principal, o).await
 }
 
+/// A retry of a command that already went through returns its stored result before any check
+/// that depends on the order's state now (its status, the customer's status): the order may
+/// have moved on since. The caller must still read the order ([`load`]) and the key must be
+/// their own (the store refuses another actor's).
+async fn replay<S: OrderStores>(
+    store: &S,
+    principal: &Principal,
+    meta: &CommandMeta,
+    command: OrderCommand,
+) -> AppResult<Option<OrderView>> {
+    match store.replayed(meta, command).await? {
+        Some(o) => Ok(Some(view(store, principal, o).await?)),
+        None => Ok(None),
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 // Drafts
 // ---------------------------------------------------------------------------------------
@@ -765,14 +781,12 @@ pub async fn confirm<S: OrderStores>(
 ) -> AppResult<OrderView> {
     let o = load(store, principal, id).await?;
     principal.require_at(Permission::OrderConfirm, o.site_id)?;
+    if let Some(v) = replay(store, principal, meta, OrderCommand::Confirm).await? {
+        return Ok(v);
+    }
     let now = OffsetDateTime::now_utc();
     let again = hold_expired(&o, now);
     if o.status != OrderStatus::Draft && !again {
-        // A retry of a confirmation that went through replays from the store.
-        if meta.idempotency.is_some() && o.status != OrderStatus::Cancelled {
-            let o = store.confirm_order(meta, id, &replay_plan(&o)).await?;
-            return view(store, principal, o).await;
-        }
         return Err(AppError::InvalidState(format!(
             "{} is {}; only a draft, or an order whose approval hold ran out, is confirmed",
             order_code(o.number),
@@ -906,22 +920,6 @@ pub async fn confirm<S: OrderStores>(
     view(store, principal, o).await
 }
 
-/// A plan that only lets the store replay a stored result (a retried confirmation).
-fn replay_plan(o: &SalesOrder) -> ConfirmPlan {
-    ConfirmPlan {
-        expected_version: o.version,
-        customer_code: o.customer_code.clone().unwrap_or_default(),
-        customer_name: o.customer_name.clone().unwrap_or_default(),
-        price_level: o
-            .price_level
-            .unwrap_or(medina_domain::pricing::PriceLevel::Wholesale),
-        lines: Vec::new(),
-        exceptions: Vec::new(),
-        credit: None,
-        hold_until: OffsetDateTime::now_utc(),
-    }
-}
-
 /// Approves or rejects one exception. Needs the kind's permission at the site (see the module
 /// notes), never by a maker of the order; a rejection and a credit or licence approval need a
 /// comment.
@@ -933,6 +931,9 @@ pub async fn decide<S: OrderStores>(
     input: &ExceptionDecisionInput,
 ) -> AppResult<OrderView> {
     let o = load(store, principal, id).await?;
+    if let Some(v) = replay(store, principal, meta, OrderCommand::Decide).await? {
+        return Ok(v);
+    }
     let exception = o
         .exceptions
         .iter()
@@ -992,6 +993,9 @@ pub async fn cancel<S: OrderStores>(
     input: &CancelInput,
 ) -> AppResult<OrderView> {
     let o = load(store, principal, id).await?;
+    if let Some(v) = replay(store, principal, meta, OrderCommand::Cancel).await? {
+        return Ok(v);
+    }
     let permission = if o.status == OrderStatus::Draft {
         Permission::OrderCreate
     } else {
@@ -1024,6 +1028,9 @@ pub async fn extend_hold<S: OrderStores>(
 ) -> AppResult<OrderView> {
     let o = load(store, principal, id).await?;
     principal.require_at(Permission::OrderConfirm, o.site_id)?;
+    if let Some(v) = replay(store, principal, meta, OrderCommand::ExtendHold).await? {
+        return Ok(v);
+    }
     let until = OffsetDateTime::now_utc() + AWAITING_APPROVAL_HOLD;
     let o = store.extend_hold(meta, id, expected_version, until).await?;
     view(store, principal, o).await
@@ -1042,6 +1049,9 @@ pub async fn allocate<S: OrderStores>(
 ) -> AppResult<OrderView> {
     let o = load(store, principal, id).await?;
     principal.require_at(Permission::OrderConfirm, o.site_id)?;
+    if let Some(v) = replay(store, principal, meta, OrderCommand::Allocate).await? {
+        return Ok(v);
+    }
     if let Some(q) = quantity {
         rules::quantity(q).map_err(|e| order_field(e, ""))?;
     }

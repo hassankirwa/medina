@@ -2,8 +2,8 @@
 //!
 //! The stock lock ([`lock_stock`]: organization, site, SKU) is taken by reserving, consuming and
 //! by every posting that takes available stock (`inventory::write_entries`), always in SKU order
-//! and before any balance row lock. Reserving then locks the SKU's available balances at the
-//! site (key order), reads what is already claimed on them, allocates FEFO and inserts the claims;
+//! and all of them before any balance row lock. Reserving then locks the SKUs' available balances
+//! at the site in balance key order (location, SKU, batch, as postings and receipts do), reads what is already claimed on them, allocates FEFO and inserts the claims;
 //! the database re-checks every claim against its balance (`stock_reservations_within_available`)
 //! and every posting against the claims (`stock_reserved`).
 
@@ -160,64 +160,79 @@ async fn check_site(conn: &mut PgConnection, org: OrganizationId, site: BranchId
     }
 }
 
-/// Locks the SKU's sellable balances at the site (key order) and reads what each holds and
-/// has claimed: the available bucket, of batches not expired at the site's local date, at
-/// active store locations.
+/// Locks the SKUs' sellable balances at the site and reads what each holds: the available
+/// bucket, of batches not expired at the site's local date, at active store locations. One
+/// statement locks them in balance key order (location, SKU, batch), the order every posting
+/// locks balances in, so reserving never waits for a balance row out of that order.
 async fn candidates(
     conn: &mut PgConnection,
     org: OrganizationId,
     site: BranchId,
-    sku: SkuId,
-) -> AppResult<Vec<Candidate>> {
-    sqlx::query(
-        "SELECT s.location_id, l.code AS location_code, s.batch_id, b.expires_on, s.quantity
+    skus: &BTreeSet<SkuId>,
+) -> AppResult<BTreeMap<SkuId, Vec<Candidate>>> {
+    let rows = sqlx::query(
+        "SELECT s.location_id, l.code AS location_code, s.sku_id, s.batch_id, b.expires_on,
+                s.quantity
          FROM stock_balances s
          JOIN locations l ON l.id = s.location_id
          JOIN batches b ON b.id = s.batch_id
          JOIN branches br ON br.id = s.branch_id
-         WHERE s.organization_id = $1 AND s.branch_id = $2 AND s.sku_id = $3
+         WHERE s.organization_id = $1 AND s.branch_id = $2 AND s.sku_id = ANY($3)
            AND s.bucket = 'available' AND s.quantity > 0
            AND l.active AND l.location_type <> 'transit'
            AND b.expires_on > (now() AT TIME ZONE br.timezone)::date
-         ORDER BY s.location_id, s.batch_id
+         ORDER BY s.location_id, s.sku_id, s.batch_id
          FOR UPDATE OF s",
     )
     .bind(org.as_uuid())
     .bind(site.as_uuid())
-    .bind(sku.as_uuid())
+    .bind(skus.iter().map(|s| s.as_uuid()).collect::<Vec<_>>())
     .fetch_all(&mut *conn)
     .await
-    .map_err(db)?
-    .iter()
-    .map(|r| {
-        Ok(Candidate {
-            location: LocationId::from_uuid(r.try_get("location_id").map_err(db)?),
+    .map_err(db)?;
+    let mut out: BTreeMap<SkuId, Vec<Candidate>> = skus.iter().map(|s| (*s, Vec::new())).collect();
+    for r in &rows {
+        let sku = SkuId::from_uuid(r.try_get("sku_id").map_err(db)?);
+        let location = LocationId::from_uuid(r.try_get("location_id").map_err(db)?);
+        let batch = BatchId::from_uuid(r.try_get("batch_id").map_err(db)?);
+        // Claims are read once the balances are locked, so none is added meanwhile.
+        let reserved = balance_reserved(&mut *conn, org, location, sku, batch).await?;
+        out.entry(sku).or_default().push(Candidate {
+            location,
             location_code: r.try_get("location_code").map_err(db)?,
-            batch: BatchId::from_uuid(r.try_get("batch_id").map_err(db)?),
+            batch,
             expires_on: r.try_get("expires_on").map_err(db)?,
             available: r.try_get("quantity").map_err(db)?,
-            reserved: 0,
-        })
-    })
-    .collect()
+            reserved,
+        });
+    }
+    Ok(out)
 }
 
-/// Takes the stock lock of `sku` at the site and returns the base units free to reserve there
-/// now (sellable balances less what is claimed). The caller keeps the lock until it commits, so
-/// a reservation made next in the same transaction gets exactly this.
+/// Takes the stock locks of `skus` at the site (SKU order, before any balance row) and returns
+/// the base units free to reserve of each now (sellable balances less what is claimed). The
+/// caller keeps the locks until it commits, so a reservation made next in the same transaction
+/// gets exactly this.
 pub(crate) async fn lock_and_free(
     conn: &mut PgConnection,
     org: OrganizationId,
     site: BranchId,
-    sku: SkuId,
-) -> AppResult<i64> {
-    lock_stock(&mut *conn, org, site, sku).await?;
-    let mut free = 0;
-    for c in candidates(&mut *conn, org, site, sku).await? {
-        let reserved = balance_reserved(&mut *conn, org, c.location, sku, c.batch).await?;
-        free += (c.available - reserved).max(0);
+    skus: &BTreeSet<SkuId>,
+) -> AppResult<BTreeMap<SkuId, i64>> {
+    for sku in skus {
+        lock_stock(&mut *conn, org, site, *sku).await?;
     }
-    Ok(free)
+    Ok(candidates(&mut *conn, org, site, skus)
+        .await?
+        .into_iter()
+        .map(|(sku, found)| {
+            let free = found
+                .iter()
+                .map(|c| (c.available - c.reserved).max(0))
+                .sum();
+            (sku, free)
+        })
+        .collect())
 }
 
 /// Schedules the expiry job for a hold that ends at `at` (once per source and time).
@@ -274,17 +289,12 @@ pub(crate) async fn reserve_in(
         return Err(AppError::field(format!("lines[{i}].sku_id"), "no such SKU"));
     }
 
-    // Stock locks in SKU order, then each SKU's balances in key order.
-    let mut stock: BTreeMap<SkuId, Vec<Candidate>> = BTreeMap::new();
+    // Every stock lock first (SKU order), then the balances in key order: a SKU's stock lock is
+    // never awaited while a balance row is held.
     for sku in &skus {
         lock_stock(&mut *conn, org, request.site, *sku).await?;
-        let mut found = candidates(&mut *conn, org, request.site, *sku).await?;
-        // Claims are read once the balances are locked, so none is added meanwhile.
-        for c in &mut found {
-            c.reserved = balance_reserved(&mut *conn, org, c.location, *sku, c.batch).await?;
-        }
-        stock.insert(*sku, found);
     }
+    let mut stock = candidates(&mut *conn, org, request.site, &skus).await?;
 
     let expires_at = request.hold.expires_at();
     let mut out = Vec::with_capacity(request.lines.len());

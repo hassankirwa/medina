@@ -24,7 +24,9 @@ use crate::ports::costing::CostStore;
 use crate::ports::pricing::PriceStore;
 use crate::ports::settings::SettingsStore;
 use crate::ports::store::OrganizationStore;
-use crate::ports::tasks::{StakePart, TaskDecision, TaskRow, TaskStore, TaskType};
+use crate::ports::tasks::{
+    OrderExceptionReach, StakePart, TaskDecision, TaskRow, TaskStore, TaskType,
+};
 use crate::ports::transfers::TransferStore;
 use crate::pricing;
 use crate::sales_orders;
@@ -105,6 +107,23 @@ fn permission(t: TaskType) -> Permission {
 /// The sales order exception kind of a task.
 fn exception_kind(row: &TaskRow) -> Option<ExceptionKind> {
     row.collection.as_deref().and_then(|c| c.parse().ok())
+}
+
+/// The sales order exceptions the caller may decide (see `sales_orders::may_decide_kind`), for
+/// narrowing the waiting queue before its bound; `may_decide` still checks each row's site.
+fn order_reach(p: &Principal) -> OrderExceptionReach {
+    let mut at_sites = Vec::new();
+    if p.access.has(Permission::PriceOverride) {
+        at_sites.push(ExceptionKind::Price.as_str().to_owned());
+    }
+    if p.access.has(Permission::OrderApproveException) {
+        at_sites.push(ExceptionKind::Credit.as_str().to_owned());
+        at_sites.push(ExceptionKind::Licence.as_str().to_owned());
+    }
+    OrderExceptionReach {
+        at_sites,
+        credit_everywhere: p.access.has(Permission::CustomersCreditApprove),
+    }
 }
 
 /// Whether the caller may decide this task where it is decided.
@@ -191,7 +210,7 @@ where
                     BranchScope::Only(set) => Some(set.iter().copied().collect()),
                 };
                 store
-                    .waiting_tasks(org, &types, sites.as_deref())
+                    .waiting_tasks(org, &types, sites.as_deref(), &order_reach(p))
                     .await?
                     .into_iter()
                     .filter(|r| may_decide(p, r))

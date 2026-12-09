@@ -23,7 +23,9 @@ Every command that claims or takes available stock of a SKU at a site takes the 
 - consuming a reservation;
 - every posting with an entry that takes from `available` (`write_entries`: issues, adjustments, bucket moves, transfer dispatch, reversals), in SKU order, before it locks its balance rows.
 
-So a reservation and an issue can never both take the last units, and two reservations are serialized. Positive entries take no lock: adding stock cannot break a claim. Locks are always taken in the same order (stock lock by SKU, then balance rows by key), so these paths do not deadlock each other.
+So a reservation and an issue can never both take the last units, and two reservations are serialized. Positive entries take no lock: adding stock cannot break a claim. Locks are always taken in the same order: every stock lock a command needs first, in SKU order, and only then balance rows, in balance key order (location, SKU, batch), which is the order postings and receipts lock them in. Reserving locks the balances of all its SKUs in one statement in that key order. Receipts take no stock lock, so they never wait for one while holding a row, and no path waits for a stock lock while holding a balance row; these paths therefore do not deadlock each other. (Before 2026-12-09 reserving locked one SKU's balances before the next SKU's stock lock, which a receipt locking rows in key order could turn into a three-way deadlock; found in review.)
+
+Approving the last exception and extending a hold move the reservations' hold and refuse with `HOLD_EXPIRED` unless every unit the order's lines say is reserved is still active. The expiry job does not lock the order, so it can expire the claims between an approver's start and their update; the update then waits for the job, sees fewer active claims, and the command rolls back. Whether a hold has run out is judged on `clock_timestamp()`, not the transaction's start.
 
 ### 4. The database re-checks both sides
 

@@ -155,6 +155,8 @@ callback that appears on their desk when due; the customer Calls tab lists calls
 | Exception reasons | Credit and licence exceptions need a reason at confirm (422 without) | Product owner 2026-12-08 |
 | Reject and hold expiry | Rejection returns the order to draft and releases stock; an expired 4 h hold refuses approval (409 `HOLD_EXPIRED`) and the order is confirmed again | Product owner 2026-12-08 |
 | Credit and backorders | Backordered quantities count against credit (quantity minus cancelled, at frozen prices) | Product owner 2026-12-08 |
+| Cancelling a waiting line | Cancelling a line voids its own pending exceptions (a price); an order awaiting approval left with none is confirmed as confirmation would have done, its stock held until picked or cancelled; after the hold ran out it stays waiting and is confirmed again | Implementation choice after review 2026-12-09 (not a product-owner decision) |
+| Retries | A retried confirm, decision, cancel, extension or allocation with the same key replays its stored result before any check on the order's or customer's current state (the caller must still read the order; the key is theirs) | Implementation choice after review 2026-12-09 |
 
 ## Not yet specified
 - Slice 3 (picking, packing, dispatch, delivery recorded by warehouse per BD-49): fog until its pickup.

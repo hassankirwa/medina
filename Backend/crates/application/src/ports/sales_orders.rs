@@ -316,7 +316,27 @@ pub struct BackorderFilter {
     pub limit: u32,
 }
 
+/// An order command that takes an `Idempotency-Key`, for replaying a retry before any check that
+/// depends on the order's current state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderCommand {
+    Confirm,
+    Decide,
+    Cancel,
+    ExtendHold,
+    Allocate,
+}
+
 pub trait SalesOrderStore: Send + Sync {
+    /// The order a completed command returned for this request's idempotency key, if any. The
+    /// key must be the same actor's, for the same request (else a conflict); a key not used yet,
+    /// or one whose command is still running, gives `None`.
+    fn replayed(
+        &self,
+        meta: &CommandMeta,
+        command: OrderCommand,
+    ) -> impl Future<Output = AppResult<Option<SalesOrder>>> + Send;
+
     fn create_order(
         &self,
         meta: &CommandMeta,

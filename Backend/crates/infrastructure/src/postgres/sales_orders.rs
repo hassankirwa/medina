@@ -6,7 +6,7 @@
 //! (`reservations::lock_and_free`, then `reserve_in`), so two confirmations can never both take
 //! the last units, nor both pass the credit limit.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use medina_application::context::CommandMeta;
 use medina_application::error::FieldError;
@@ -15,8 +15,8 @@ use medina_application::ports::reservations::{
 };
 use medina_application::ports::sales_orders::{
     BackorderFilter, BackorderRow, CancelInput, ConfirmPlan, DeliverySnapshot, DraftLine,
-    DraftOrder, ExceptionDecisionInput, OrderException, OrderFilter, OrderLine, ReservedBatch,
-    SalesOrder, SalesOrderStore, SalesOrderSummary,
+    DraftOrder, ExceptionDecisionInput, OrderCommand, OrderException, OrderFilter, OrderLine,
+    ReservedBatch, SalesOrder, SalesOrderStore, SalesOrderSummary,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::inventory::reservations::ReservationHold;
@@ -38,7 +38,7 @@ use uuid::Uuid;
 use super::PgDirectory;
 use super::reservations::{extend_in, lock_and_free, release_in, reserve_in};
 use super::support::{
-    AuditEntry, Claim, audit_meta, check_version, claim, complete, constraint, db,
+    AuditEntry, Claim, audit_meta, check_version, claim, complete, constraint, db, peek,
 };
 
 const ORDER_COLUMNS: &str = "id, number, customer_id, site_id, channel::text AS channel, \
@@ -47,7 +47,7 @@ const ORDER_COLUMNS: &str = "id, number, customer_id, site_id, channel::text AS 
      makers, created_by, created_at, updated_by, updated_at, confirmed_by, confirmed_at, \
      customer_code, customer_name, price_level::text AS price_level, hold_expires_at, \
      approved_at, cancelled_by, cancelled_at, cancel_reason, version, \
-     (hold_expires_at IS NOT NULL AND hold_expires_at <= now()) AS hold_over";
+     (hold_expires_at IS NOT NULL AND hold_expires_at <= clock_timestamp()) AS hold_over";
 
 const LINE_COLUMNS: &str = "line_no, sku_id, unit_code, per_unit, quantity, \
      if_short::text AS if_short, override_price::text AS override_price, override_reason, \
@@ -200,7 +200,8 @@ fn exception_row(row: &PgRow) -> AppResult<OrderException> {
     })
 }
 
-/// The order with its lines and exceptions, and whether its hold has run out (database clock).
+/// The order with its lines and exceptions, and whether its hold has run out (database clock
+/// at the moment of reading, not the transaction's start).
 async fn load_order(
     conn: &mut PgConnection,
     org: OrganizationId,
@@ -455,7 +456,60 @@ async fn void_pending(conn: &mut PgConnection, id: SalesOrderId) -> AppResult<()
     Ok(())
 }
 
+/// Moves the hold of an order awaiting approval, and refuses with `HOLD_EXPIRED` unless every
+/// unit its lines say is reserved is still held. The expiry job may expire the reservations
+/// between this transaction's start and its update (it does not lock the order); the update
+/// then waits for it, sees them expired and changes fewer rows, and the whole command rolls
+/// back instead of confirming or extending an order that holds nothing.
+async fn extend_held(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    order: &SalesOrder,
+    hold: ReservationHold,
+) -> AppResult<()> {
+    let expected: i64 = order
+        .lines
+        .iter()
+        .map(|l| l.reserved_quantity * l.per_unit)
+        .sum();
+    let held: i64 = extend_in(conn, meta, &source(order.id), hold)
+        .await?
+        .iter()
+        .map(|r| r.base_quantity - r.consumed_quantity)
+        .sum();
+    if held != expected {
+        return Err(hold_expired(order));
+    }
+    Ok(())
+}
+
+fn hold_expired(order: &SalesOrder) -> AppError {
+    AppError::Precondition {
+        code: "HOLD_EXPIRED",
+        message: format!(
+            "the 4-hour hold on {}'s stock ran out: the order must be confirmed again",
+            order_code(order.number)
+        ),
+    }
+}
+
 impl SalesOrderStore for PgDirectory {
+    async fn replayed(
+        &self,
+        meta: &CommandMeta,
+        command: OrderCommand,
+    ) -> AppResult<Option<SalesOrder>> {
+        let scope = match command {
+            OrderCommand::Confirm => "sales.orders.confirm",
+            OrderCommand::Decide => "sales.orders.decide",
+            OrderCommand::Cancel => "sales.orders.cancel",
+            OrderCommand::ExtendHold => "sales.orders.extend_hold",
+            OrderCommand::Allocate => "sales.orders.allocate",
+        };
+        let mut conn = self.pool.acquire().await.map_err(db)?;
+        peek(&mut conn, meta, scope).await
+    }
+
     async fn create_order(&self, meta: &CommandMeta, draft: &DraftOrder) -> AppResult<SalesOrder> {
         const SCOPE: &str = "sales.orders.create";
         let user = actor(meta)?;
@@ -622,13 +676,7 @@ impl SalesOrderStore for PgDirectory {
 
         // What each line can reserve now: whole units, lines of one SKU in line order.
         let skus: BTreeSet<SkuId> = before.lines.iter().map(|l| l.sku_id).collect();
-        let mut free: BTreeMap<SkuId, i64> = BTreeMap::new();
-        for sku in &skus {
-            free.insert(
-                *sku,
-                lock_and_free(&mut tx, org, before.site_id, *sku).await?,
-            );
-        }
+        let mut free = lock_and_free(&mut tx, org, before.site_id, &skus).await?;
         let mut splits = Vec::with_capacity(before.lines.len());
         let mut requests = Vec::new();
         let mut total = Decimal::ZERO;
@@ -860,13 +908,7 @@ impl SalesOrderStore for PgDirectory {
             )));
         }
         if hold_over && input.decision == ExceptionDecision::Approve {
-            return Err(AppError::Precondition {
-                code: "HOLD_EXPIRED",
-                message: format!(
-                    "the 4-hour hold on {}'s stock ran out: the order must be confirmed again",
-                    order_code(before.number)
-                ),
-            });
+            return Err(hold_expired(&before));
         }
         let status = match input.decision {
             ExceptionDecision::Approve => "approved",
@@ -915,7 +957,7 @@ impl SalesOrderStore for PgDirectory {
                 "sales.order.exception_rejected"
             }
             ExceptionDecision::Approve if pending_left == 0 => {
-                extend_in(&mut tx, meta, &source(id), ReservationHold::UntilReleased).await?;
+                extend_held(&mut tx, meta, &before, ReservationHold::UntilReleased).await?;
                 sqlx::query(
                     "UPDATE sales_orders SET status = 'confirmed', hold_expires_at = NULL,
                          approved_at = now(), updated_by = $3, updated_at = now(),
@@ -977,7 +1019,7 @@ impl SalesOrderStore for PgDirectory {
         if let Claim::Replay(o) = claim(&mut tx, meta, SCOPE).await? {
             return Ok(o);
         }
-        let (before, _) = locked(&mut tx, org, id, input.expected_version).await?;
+        let (before, hold_over) = locked(&mut tx, org, id, input.expected_version).await?;
         if before.status == OrderStatus::Cancelled {
             return Err(not_status(&before, "cancelled"));
         }
@@ -1018,6 +1060,33 @@ impl SalesOrderStore for PgDirectory {
                 before.lines.iter().all(|l| l.line_no == n || l.open() == 0)
             }
         };
+        // A cancelled line's own exceptions (a price) go with it. If that leaves an order
+        // awaiting approval with nothing to decide, it is confirmed as confirmation would have
+        // done, its stock then held until picked or cancelled; after the hold ran out it stays
+        // waiting and is confirmed again (BD-08).
+        let mut confirms = false;
+        if let (false, Some(n)) = (whole, input.line_no) {
+            sqlx::query(
+                "UPDATE sales_order_exceptions SET status = 'void'
+                 WHERE order_id = $1 AND line_no = $2 AND status = 'pending'",
+            )
+            .bind(id.as_uuid())
+            .bind(n)
+            .execute(&mut *tx)
+            .await
+            .map_err(order_error)?;
+            let pending_left = before
+                .exceptions
+                .iter()
+                .filter(|e| e.status == ExceptionStatus::Pending && e.line_no != Some(n))
+                .count();
+            if before.status == OrderStatus::AwaitingApproval && pending_left == 0 && !hold_over {
+                let mut rest = before.clone();
+                rest.lines.retain(|l| l.line_no != n);
+                extend_held(&mut tx, meta, &rest, ReservationHold::UntilReleased).await?;
+                confirms = true;
+            }
+        }
         if whole {
             if before.status != OrderStatus::Draft {
                 release_in(&mut tx, meta, user, &source(id), None, &input.reason).await?;
@@ -1051,12 +1120,17 @@ impl SalesOrderStore for PgDirectory {
             .map_err(order_error)?;
         } else {
             sqlx::query(
-                "UPDATE sales_orders SET updated_by = $3, updated_at = now(), version = version + 1
+                "UPDATE sales_orders
+                 SET status = CASE WHEN $4 THEN 'confirmed'::sales_order_status ELSE status END,
+                     hold_expires_at = CASE WHEN $4 THEN NULL ELSE hold_expires_at END,
+                     approved_at = CASE WHEN $4 THEN now() ELSE approved_at END,
+                     updated_by = $3, updated_at = now(), version = version + 1
                  WHERE organization_id = $1 AND id = $2",
             )
             .bind(org.as_uuid())
             .bind(id.as_uuid())
             .bind(user.as_uuid())
+            .bind(confirms)
             .execute(&mut *tx)
             .await
             .map_err(order_error)?;
@@ -1099,15 +1173,9 @@ impl SalesOrderStore for PgDirectory {
             return Err(not_status(&before, "held longer"));
         }
         if hold_over {
-            return Err(AppError::Precondition {
-                code: "HOLD_EXPIRED",
-                message: format!(
-                    "the hold on {}'s stock already ran out: confirm the order again",
-                    order_code(before.number)
-                ),
-            });
+            return Err(hold_expired(&before));
         }
-        extend_in(&mut tx, meta, &source(id), ReservationHold::Until(until)).await?;
+        extend_held(&mut tx, meta, &before, ReservationHold::Until(until)).await?;
         sqlx::query(
             "UPDATE sales_orders SET hold_expires_at = $3, updated_by = $4, updated_at = now(),
                  version = version + 1
@@ -1179,7 +1247,11 @@ impl SalesOrderStore for PgDirectory {
                 ),
             ));
         }
-        let free = lock_and_free(&mut tx, org, before.site_id, line.sku_id).await?;
+        let free = lock_and_free(&mut tx, org, before.site_id, &BTreeSet::from([line.sku_id]))
+            .await?
+            .get(&line.sku_id)
+            .copied()
+            .unwrap_or(0);
         let units = rules::reservable_units(free, line.per_unit, wanted);
         if units == 0 {
             return Err(AppError::Precondition {

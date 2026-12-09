@@ -205,6 +205,14 @@ export function customerForPricing(id: string): {
     : null;
 }
 
+/** A customer for the finance mocks (payments, opening invoices), by id or code. */
+export function mockCustomer(idOrCode: string): Customer | undefined {
+  const key = idOrCode.trim().toUpperCase();
+  return state().customers.find(
+    (x) => x.id === idOrCode || x.code === key || x.legacy_code?.toUpperCase() === key,
+  );
+}
+
 // ------------------------------------------------------------------- helpers
 
 const code = (n: number) => `CUS-${String(n).padStart(5, "0")}`;

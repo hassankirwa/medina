@@ -25,6 +25,7 @@ export const ACCOUNTS: Account[] = [
   ["1300", "VAT input", "tax"],
   ["2100", "Payables control", "payable"],
   ["2200", "VAT output", "tax"],
+  ["3900", "Opening balances", "equity"],
   ["4000", "Sales, standard-rated", "revenue"],
   ["5000", "Purchases (goods received)", "expense"],
   ["5100", "Purchase price variance", "expense"],
@@ -38,6 +39,7 @@ export const ACCOUNTS: Account[] = [
 }));
 
 const JOURNALS: Journal[] = [
+  ["ADJ", "Adjustments", "adjustment"],
   ["BANK", "Bank: KCB", "bank"],
   ["CASH-MSA", "Cash: Mombasa", "cash"],
   ["MPESA", "M-Pesa", "mpesa"],
@@ -61,9 +63,10 @@ const account = (code: string) => ACCOUNTS.find((a) => a.code === code)!;
 const journal = (code: string) => JOURNALS.find((j) => j.code === code)!;
 
 const FINANCE = personas.find((p) => p.id === "finance")!.me as Me;
+// The customers mock's ids (CUS-00118, CUS-00131), so receipts and statements meet.
 const CUSTOMERS = {
-  coast: { id: uid(0x301), name: "Coast Care Pharmacy" },
-  lakeview: { id: uid(0x302), name: "Lakeview Chemists" },
+  coast: { id: "c2000000-0000-4000-8000-000000000118", name: "Coast Care Pharmacy" },
+  lakeview: { id: "c2000000-0000-4000-8000-000000000131", name: "Lakeview Chemists" },
 };
 const SUPPLIER = { id: uid(0x401), name: "Cosmos Pharma (synthetic)" };
 
@@ -78,6 +81,8 @@ export const SEEDED_BILL_ENTRY = {
 };
 
 let entries: Entry[] = [];
+/** Entry id → the invoice number people know it by (an opening invoice's old number). */
+let documents = new Map<string, string>();
 let lineSeq = 0;
 let matchSeq = 0;
 
@@ -238,6 +243,7 @@ function mirror(original: Entry, n: number, date: string, reason: string): Entry
 
 export function resetFinance(): void {
   entries = [];
+  documents = new Map();
   lineSeq = 0;
   matchSeq = 0;
   const main = { id: branches.main.id, name: branches.main.name };
@@ -264,6 +270,8 @@ export function resetFinance(): void {
     line("1100", "credit", "5000.00", { partner: CUSTOMERS.coast }),
   ]);
   entries.push(bill, cheque, lakeviewInvoice, coastInvoice, cash);
+  documents.set(lakeviewInvoice.id, "INV-0160");
+  documents.set(coastInvoice.id, "INV-0231");
   const chequeMatch = match(
     lakeviewInvoice.lines[0]!,
     lakeviewInvoice,
@@ -292,6 +300,7 @@ export interface PostedLine {
   amount: string;
   tax_code?: string | null;
   supplier?: { id: string; name: string };
+  customer?: { id: string; name: string };
   due?: string;
   text?: string;
 }
@@ -305,6 +314,8 @@ export function postMockEntry(p: {
   sourceId: string;
   by: Me;
   lines: PostedLine[];
+  description?: string;
+  postedAt?: string;
 }): { id: string; code: string } {
   const n = entries.length + 1;
   const e = entry(
@@ -315,7 +326,7 @@ export function postMockEntry(p: {
     p.source,
     p.lines.map((l) => ({
       ...line(l.account_code, l.side, l.amount, {
-        partner: l.supplier,
+        partner: l.supplier ?? l.customer,
         supplier: !!l.supplier,
         due: l.due,
         text: l.text,
@@ -326,12 +337,66 @@ export function postMockEntry(p: {
   e.source = { kind: p.source, id: p.sourceId };
   e.posted_by = p.by.user_id;
   e.posted_by_name = p.by.display_name;
-  e.posted_at = new Date().toISOString();
+  e.posted_at = p.postedAt ?? new Date().toISOString();
+  e.description = p.description ?? null;
   e.total = money(
     e.lines.filter((l) => l.side === "debit").reduce((t, l) => t + cents(l.amount), 0n),
   );
   entries.push(e);
   return { id: e.id, code: e.code };
+}
+
+/** One posted entry, live: other mocks read its lines' balances due and matches. */
+export function mockEntry(id: string): Entry | undefined {
+  return entries.find((e) => e.id === id);
+}
+
+/** Names an invoice entry for receipts and statements (an opening invoice's old number). */
+export function setMockDocument(entryId: string, document: string): void {
+  documents.set(entryId, document);
+}
+
+export function mockDocument(entryId: string): string {
+  return documents.get(entryId) ?? entries.find((e) => e.id === entryId)?.code ?? "";
+}
+
+/** A customer's Receivables debits still owed on posted entries: their invoices. */
+export function openCustomerLines(customerId: string): Array<{ entry: Entry; line: Line }> {
+  return entries.flatMap((e) =>
+    e.status !== "posted"
+      ? []
+      : e.lines
+          .filter(
+            (l) =>
+              l.customer_id === customerId &&
+              l.side === "debit" &&
+              l.balance_due != null &&
+              cents(l.balance_due) > 0n,
+          )
+          .map((line) => ({ entry: e, line })),
+  );
+}
+
+function findLine(id: string): { e: Entry; l: Line } {
+  for (const e of entries) for (const l of e.lines) if (l.id === id) return { e, l };
+  throw new Error(`mock line ${id} not found`);
+}
+
+/** Matches an invoice's debit line with a payment's credit line, as the API's matching does. */
+export function matchMockLines(debitLineId: string, creditLineId: string, amount: string): string {
+  const d = findLine(debitLineId);
+  const c = findLine(creditLineId);
+  return match(d.l, d.e, c.l, c.e, amount, new Date().toISOString());
+}
+
+export function unmatchMock(matchId: string, reason: string): void {
+  unmatch(matchId, new Date().toISOString(), reason);
+}
+
+/** Posts the mirror of an entry (nothing may be matched to it but its own leftovers). */
+export function reverseMockEntry(id: string, date: string, reason: string): Entry {
+  const original = entries.find((e) => e.id === id)!;
+  return mirror(original, entries.length + 1, date, reason);
 }
 
 function who(request: Request): Me | null {

@@ -5,8 +5,9 @@ import { expectNoHorizontalScroll, signInAs } from "./helpers";
 // first: JE-2026-00006 reverses the bounced Lakeview cheque JE-2026-00002 (whose match to the
 // Lakeview invoice JE-2026-00003 was undone); JE-2026-00005 is a Mombasa cash payment matched
 // to Coast Care's invoice JE-2026-00004; JE-2026-00001 and JE-2026-00007 (dated weeks back)
-// are supplier bills. Every sign-in
-// reloads the page and so the mock data: each test signs in once.
+// are supplier bills; JE-2026-00008 to JE-2026-00013 (dated earlier) are the payments mock's
+// opening invoices and payments. Every sign-in reloads the page and so the mock data: each
+// test signs in once.
 
 const main = (page: Page) => page.getByRole("main");
 const entries = (page: Page) => main(page).getByRole("table", { name: /Journal entries/ });
@@ -22,7 +23,7 @@ test("finance filters entries, follows a reversal and reverses an entry", async 
 
   await expect(page.getByRole("heading", { level: 1, name: "Journal entries" })).toBeVisible();
   const rows = entries(page).getByRole("row");
-  await expect(rows).toHaveCount(8);
+  await expect(rows).toHaveCount(14);
   await expect(rows.nth(1)).toContainText("JE-2026-00006");
   await expect(rows.nth(1)).toContainText("Reverses JE-2026-00002");
   await expect(entries(page)).toContainText("7,900.60");
@@ -60,7 +61,7 @@ test("finance filters entries, follows a reversal and reverses an entry", async 
   await main(page).getByRole("button", { name: "Reverse…" }).click();
   await page.getByRole("dialog").getByLabel("Reason").fill("Bill entered twice");
   await page.getByRole("dialog").getByRole("button", { name: "Reverse entry" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /JE-2026-00008/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: /JE-2026-00014/ })).toBeVisible();
   await expect(
     main(page)
       .getByText(/Reverses/)
@@ -81,12 +82,17 @@ test("the auditor reads entries but cannot reverse them", async ({ page }) => {
 });
 
 test("those without finance access get no Finance module", async ({ page }) => {
-  // A head of branch takes payments at the till (finance.counter) but keeps no books.
-  await signInAs(page, "Mary Achieng");
+  await signInAs(page, "Peter Mwangi");
   await expect(page.getByRole("list", { name: "Modules" })).toBeVisible();
   await expect(
     page.getByRole("list", { name: "Modules" }).getByRole("link", { name: "Finance" }),
   ).toHaveCount(0);
   await page.goto("/finance/journals");
+  await expect(page.getByText("No access to Finance")).toBeVisible();
+});
+
+test("a head of branch reaches the counter but not the books", async ({ page }) => {
+  // Heads of branch take payments at the till (finance.counter) but keep no books.
+  await signInAs(page, "Mary Achieng", "/finance/journals");
   await expect(page.getByText("No access to Finance")).toBeVisible();
 });

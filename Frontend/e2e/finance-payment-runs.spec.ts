@@ -41,7 +41,7 @@ test("finance pays an approved run, cancels one and proposes the next", async ({
   await expect(main(page).locator("header").getByText("Paid", { exact: true })).toBeVisible();
   const suppliers = region(page, "Suppliers and bills");
   await expect(suppliers).toContainText("reference FT26344");
-  await expect(suppliers.getByRole("link", { name: "JE-2026-00008" })).toBeVisible();
+  await expect(suppliers.getByRole("link", { name: "JE-2026-00014" })).toBeVisible();
   await expectNoHorizontalScroll(page);
 
   // The remittance advice: the PDF downloads; the printable page shows the same facts.

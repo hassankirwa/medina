@@ -86,8 +86,8 @@ test("finance pays for what was received and posts the bill", async ({ page }) =
   await nextStep(page).getByRole("button", { name: "Post bill" }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "BILL-2026-00003" })).toBeVisible();
-  await page.getByRole("link", { name: "JE-2026-00008" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: /JE-2026-00008/ })).toBeVisible();
+  await page.getByRole("link", { name: "JE-2026-00014" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: /JE-2026-00014/ })).toBeVisible();
   await expect(main(page)).toContainText("Synthetic Supplies Ltd");
   await expect(main(page)).toContainText("18,908.00");
   await expectNoHorizontalScroll(page);

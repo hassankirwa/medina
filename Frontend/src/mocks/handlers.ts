@@ -12,6 +12,8 @@ import {
 } from "./customers";
 import { financeHandlers, resetFinance } from "./finance";
 import { financeBillsHandlers, resetFinanceBills } from "./financeBills";
+import { financeOpeningHandlers, resetFinanceOpening } from "./financeOpening";
+import { financePaymentsHandlers, resetFinancePayments } from "./financePayments";
 import { financeRunsHandlers, resetFinanceRuns } from "./financeRuns";
 import { financeSettingsHandlers, resetFinanceSettings } from "./financeSettings";
 import { importHandlers, resetImports } from "./imports";
@@ -40,6 +42,9 @@ export function resetMockState(): void {
   resetFinanceBills();
   // After the bills: the seeded runs pay its posted bills.
   resetFinanceRuns();
+  // After the runs, so the earlier seeds keep their entry numbers: receipts and opening files.
+  resetFinancePayments();
+  resetFinanceOpening();
 }
 
 function err(status: number, code: string, message: string) {
@@ -108,4 +113,6 @@ export const handlers = [
   ...financeSettingsHandlers,
   ...financeBillsHandlers,
   ...financeRunsHandlers,
+  ...financePaymentsHandlers,
+  ...financeOpeningHandlers,
 ];

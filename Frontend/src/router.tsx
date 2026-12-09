@@ -60,6 +60,9 @@ import { isBillStatus } from "./features/finance/payables/bills";
 import type { RunsSearch } from "./features/finance/payables/PaymentRunsPage";
 import { isRunStatus } from "./features/finance/payables/runs";
 import type { AgeingSearch } from "./features/finance/payables/SupplierAgeingPage";
+import type { OpeningSearch } from "./features/finance/receipts/OpeningInvoicesPage";
+import type { PaymentsSearch } from "./features/finance/receipts/PaymentsPage";
+import { isMethod, isPaymentStatus } from "./features/finance/receipts/payments";
 import type { CustomersSearch } from "./features/customers/CustomersPage";
 import type { CustomerImportSearch } from "./features/customers/CustomerImportPage";
 import type { CreditControlSearch } from "./features/customers/CreditControlPage";
@@ -1157,6 +1160,80 @@ const supplierAgeing = createRoute({
   },
 });
 
+// Customer payments, the counter and opening invoices (plan `finance` phase 5.3, designs F5,
+// F5s, F5c, F6).
+const payments = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payments",
+  validateSearch: (s: Record<string, unknown>): PaymentsSearch => ({
+    search: str(s.search),
+    method: isMethod(s.method) ? s.method : undefined,
+    status: isPaymentStatus(s.status) ? s.status : undefined,
+    branch: str(s.branch),
+    from: str(s.from),
+    to: str(s.to),
+    after: str(s.after),
+    payment: str(s.payment),
+  }),
+  component: function PaymentsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.PaymentsPage {...payments.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newPayment = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payments/new",
+  component: function NewPaymentRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.RecordPaymentPage />
+      </Loading>
+    );
+  },
+});
+
+const paymentReceipt = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payments/$paymentId/receipt",
+  component: function PaymentReceiptRoute() {
+    const { paymentId } = paymentReceipt.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.ReceiptPage key={paymentId} paymentId={paymentId} />
+      </Loading>
+    );
+  },
+});
+
+const counter = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/counter",
+  component: function CounterRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.CounterPage />
+      </Loading>
+    );
+  },
+});
+
+const openingInvoices = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/opening-invoices",
+  validateSearch: (s: Record<string, unknown>): OpeningSearch => ({ file: str(s.file) }),
+  component: function OpeningInvoicesRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.OpeningInvoicesPage {...openingInvoices.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
 const tasks = createRoute({
   getParentRoute: () => app,
   path: "/tasks",
@@ -1251,6 +1328,11 @@ const routeTree = root.addChildren([
     paymentRun,
     remittance,
     supplierAgeing,
+    payments,
+    newPayment,
+    paymentReceipt,
+    counter,
+    openingInvoices,
     tasks,
   ]),
 ]);

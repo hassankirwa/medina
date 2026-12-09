@@ -2,8 +2,8 @@
 //! Receivables, payments, matching, bills and the close join it as their phases land; until
 //! then they are listed as coming, so nobody looks for figures Medina does not keep yet.
 
-import { Link } from "@tanstack/react-router";
-import { ArrowRight, BookOpen, CalendarRange, Clock } from "lucide-react";
+import { Link, Navigate } from "@tanstack/react-router";
+import { ArrowRight, BookOpen, CalendarRange, Clock, Wallet } from "lucide-react";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { useCurrentMe } from "../me/MeContext";
 import { Loading } from "../products/ProductsShell";
@@ -19,22 +19,65 @@ import {
   sourceLabel,
 } from "./finance";
 import { FinanceShell } from "./FinanceShell";
+import { paymentAccess, plus } from "./receipts/payments";
+import { usePayments } from "./receipts/paymentsApi";
+
+/** Payments not (fully) matched to an invoice: money finance still has to allocate. */
+function OnAccountTile({ enabled }: { enabled: boolean }) {
+  const on = usePayments({ status: "on_account", limit: 200 }, enabled);
+  const part = usePayments({ status: "part_allocated", limit: 200 }, enabled);
+  const items = [...(on.data?.items ?? []), ...(part.data?.items ?? [])];
+  const pending = on.isPending || part.isPending;
+  const error = on.error ?? part.error;
+  return (
+    <section aria-labelledby="on-account-heading" className="glass flex flex-col px-5 py-5">
+      <h2 id="on-account-heading" className="flex items-center gap-2 text-lg font-bold">
+        <Wallet aria-hidden className="size-5 text-brand-600" /> Payments on account
+      </h2>
+      {pending ? (
+        <Loading />
+      ) : error ? (
+        <ErrorNotice error={error} className="mt-3" friendly={FINANCE_ERROR} />
+      ) : (
+        <p className="mt-3">
+          <span className="text-3xl font-extrabold tabular-nums">
+            KES {amount(plus(...items.map((p) => p.on_account)))}
+          </span>{" "}
+          <span className="text-ink-subtle">
+            in {items.length} {items.length === 1 ? "payment" : "payments"} not matched to an
+            invoice
+          </span>
+        </p>
+      )}
+      <Link
+        to="/finance/payments"
+        search={{ status: "on_account" }}
+        className="mt-auto inline-flex items-center gap-1 pt-4 font-semibold"
+      >
+        Open payments <ArrowRight aria-hidden className="size-4" />
+      </Link>
+    </section>
+  );
+}
 
 const COMING: Array<[string, string]> = [
-  ["Supplier bills and payment runs", "Bills matched to goods received, paid in approved runs"],
-  ["Invoices and payments", "Opening invoices, counter receipts, M-Pesa and bank payments"],
+  ["Invoices and credit notes", "Invoices from deliveries, credit notes and write-offs"],
   ["Matching", "M-Pesa and bank statement lines matched to invoices"],
   ["Statements and credit control", "Customer statements, ageing and collections"],
   ["Close", "Month-end checklist and the journal export to the accounting package"],
 ];
 
 export function FinanceOverviewPage() {
-  const access = financeAccess(useCurrentMe());
+  const me = useCurrentMe();
+  const access = financeAccess(me);
   const today = localToday();
   const month = monthOf(today);
   const recent = useEntries({ limit: 5 }, access.read);
   const thisMonth = useEntries({ period: month, limit: 200 }, access.read);
   const monthCount = thisMonth.data?.items.length ?? 0;
+  // A branch counter reaches only the counter screens.
+  if (!access.read && paymentAccess(me).counterBranches.length > 0)
+    return <Navigate to="/finance/counter" replace />;
 
   return (
     <FinanceShell tab="overview" crumbs={[{ label: "Overview" }]}>
@@ -121,6 +164,8 @@ export function FinanceOverviewPage() {
             </Link>
           </section>
         </div>
+
+        <OnAccountTile enabled={access.read} />
 
         <section aria-labelledby="coming-heading" className="glass px-5 py-5 sm:px-7">
           <h2 id="coming-heading" className="flex items-center gap-2 text-lg font-bold">

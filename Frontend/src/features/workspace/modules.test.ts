@@ -45,13 +45,15 @@ describe("visibleModules", () => {
     expect(moduleLink("my-tasks")).toEqual({ to: "/tasks" });
   });
 
-  it("shows Finance to those who read or keep the books, and to no one else", () => {
+  it("shows Finance to those who read or keep the books, the counter, and no one else", () => {
     for (const reader of ["finance", "director", "auditor", "superadmin"]) {
       expect(ids(reader)).toContain("finance");
     }
+    // Heads of branch take payments at the counter (finance.counter).
+    expect(ids("head")).toContain("finance");
     // Telesales follow up balances (finance.collections) but have no Finance module yet.
     expect(ids("agent")).not.toContain("finance");
-    expect(ids("head")).not.toContain("finance");
+    expect(ids("warehouse")).not.toContain("finance");
     expect(moduleLink("finance")).toEqual({ to: "/finance" });
   });
 });

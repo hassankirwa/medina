@@ -236,7 +236,8 @@ export const modules: ModuleDef[] = [
     icon: Calculator,
     description:
       "Receivables and payables: journals, invoices, payments, statements and supplier bills.",
-    permissions: ["finance.read", "finance.manage"],
+    // A branch counter (finance.counter) opens it for the counter receipt only.
+    permissions: ["finance.read", "finance.manage", "finance.counter"],
     keywords: [
       "accounts",
       "receivables",

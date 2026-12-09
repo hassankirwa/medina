@@ -39,3 +39,18 @@ export const RemittancePage = lazy(() =>
 export const SupplierAgeingPage = lazy(() =>
   import("./payables/SupplierAgeingPage").then((m) => ({ default: m.SupplierAgeingPage })),
 );
+export const PaymentsPage = lazy(() =>
+  import("./receipts/PaymentsPage").then((m) => ({ default: m.PaymentsPage })),
+);
+export const RecordPaymentPage = lazy(() =>
+  import("./receipts/RecordPaymentPage").then((m) => ({ default: m.RecordPaymentPage })),
+);
+export const CounterPage = lazy(() =>
+  import("./receipts/CounterPage").then((m) => ({ default: m.CounterPage })),
+);
+export const ReceiptPage = lazy(() =>
+  import("./receipts/ReceiptPage").then((m) => ({ default: m.ReceiptPage })),
+);
+export const OpeningInvoicesPage = lazy(() =>
+  import("./receipts/OpeningInvoicesPage").then((m) => ({ default: m.OpeningInvoicesPage })),
+);

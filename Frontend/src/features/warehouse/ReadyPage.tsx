@@ -12,7 +12,7 @@ import { useIdempotencyKey } from "../../lib/idempotency";
 import { useCurrentMe } from "../me/MeContext";
 import { Loading } from "../products/ProductsShell";
 import { formatDate } from "../products/stockLabels";
-import { useCreateRun, useReady, useRuns, type ReadyOrder } from "./api";
+import { useCreateRun, useHandOver, useReady, useRuns, type ReadyOrder } from "./api";
 import { DispatchShell, SitePicker } from "./shells";
 import {
   orderReference,
@@ -20,6 +20,7 @@ import {
   RUN_STATUS_LABEL,
   RUN_STATUS_TONE,
   runReference,
+  siteToday,
   WAREHOUSE_ERROR,
   warehouseAccess,
   type DispatchSearch,
@@ -36,7 +37,7 @@ export function ReadyPage(search: DispatchSearch) {
   const create = useCreateRun();
   const createKey = useIdempotencyKey();
   const [chosen, setChosen] = useState<Set<string>>(new Set());
-  const today = new Date().toISOString().slice(0, 10);
+  const today = siteToday();
   const [date, setDate] = useState(today);
   const [vehicle, setVehicle] = useState("");
   const [driver, setDriver] = useState("");
@@ -158,6 +159,9 @@ export function ReadyPage(search: DispatchSearch) {
                                 .join(" · ")}
                             </span>
                           </span>
+                          {collect && site && access.handOver(site.id) && (
+                            <HandOverButton order={o} />
+                          )}
                           {onRun && (
                             <span className="chip bg-info-50 px-2.5 py-0.5 text-xs text-brand-700">
                               On {runReference(o.run_number!)}
@@ -317,5 +321,34 @@ export function RunsPage(search: DispatchSearch) {
         </section>
       </div>
     </DispatchShell>
+  );
+}
+
+/** A packed collect order goes over the counter from staging (G10); the page reloads after. */
+function HandOverButton({ order: o }: { order: ReadyOrder }) {
+  const hand = useHandOver(o.order_id);
+  const k = useIdempotencyKey();
+  return (
+    <span className="flex flex-col items-end gap-1">
+      <button
+        type="button"
+        className="btn btn-primary min-h-9 px-3 text-sm"
+        disabled={hand.isPending}
+        onClick={() =>
+          hand.mutate(
+            { expected_version: o.version, key: k.key() },
+            {
+              onSuccess: () => k.renew(),
+              onError: (e) => {
+                if (e.status >= 400 && e.status < 500) k.renew();
+              },
+            },
+          )
+        }
+      >
+        {hand.isPending ? "Handing over…" : "Hand over"}
+      </button>
+      {hand.error && <ErrorNotice error={hand.error} friendly={WAREHOUSE_ERROR} />}
+    </span>
   );
 }

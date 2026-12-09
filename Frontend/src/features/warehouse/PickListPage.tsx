@@ -27,6 +27,7 @@ import {
 } from "./api";
 import { WarehouseShell } from "./shells";
 import {
+  isStoreShelf,
   SHORT_REASON_LABEL,
   SHORT_REASONS,
   toPick,
@@ -256,8 +257,14 @@ function PickForm({
     { sku_id: l.sku_id, branch_id: list.site_id, limit: 50 },
     !!typed && !heldMatch,
   );
+  // Only a shelf in the store with free stock: never dispatch staging or transit (stock
+  // already picked or on the road), never units held for another order.
   const otherMatch = lookup.data?.items.find(
-    (b) => b.lot_number.toUpperCase() === typed && !b.expired && b.quantities.available > 0,
+    (b) =>
+      b.lot_number.toUpperCase() === typed &&
+      !b.expired &&
+      isStoreShelf(b.location_code) &&
+      b.quantities.available_to_promise > 0,
   );
   const chosen: Chosen | null = heldMatch
     ? { ...heldMatch, held: true }

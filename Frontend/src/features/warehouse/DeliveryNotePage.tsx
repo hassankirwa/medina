@@ -9,7 +9,7 @@ import { ErrorNotice } from "../../components/ErrorNotice";
 import { Loading } from "../products/ProductsShell";
 import { formatDate } from "../products/stockLabels";
 import { useDeliveryNote, type WarehouseOrder } from "./api";
-import { orderReference, WAREHOUSE_ERROR } from "./warehouse";
+import { orderReference, shipmentLines, siteToday, WAREHOUSE_ERROR } from "./warehouse";
 
 export function DeliveryNotePage({ id }: { id: string }) {
   const note = useDeliveryNote(id);
@@ -26,14 +26,11 @@ export function DeliveryNotePage({ id }: { id: string }) {
   return <Note o={note.data} />;
 }
 
-/** Units going out on a line: on the road, or packed and waiting for the vehicle. */
-const goingOut = (l: WarehouseOrder["lines"][number]) => l.in_transit + l.packed;
-
 function Note({ o }: { o: WarehouseOrder }) {
   const plain = o.document_style === "plain";
   const ref = orderReference(o.number);
-  const today = new Date().toISOString().slice(0, 10);
-  const lines = o.lines.filter((l) => goingOut(l) + l.delivered > 0);
+  const today = siteToday();
+  const lines = shipmentLines(o.lines);
   const backordered = o.lines.filter((l) => l.backordered > 0);
   return (
     <div className="min-h-dvh bg-white text-ink">
@@ -104,28 +101,25 @@ function Note({ o }: { o: WarehouseOrder }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
-            {lines.map((l) => {
-              const batches = l.batches.filter((b) => b.packed + b.in_transit + b.delivered > 0);
-              return (
-                <tr key={l.line_no} data-testid="note-line" className="align-top">
-                  <td className="py-2 pr-3">{l.line_no}</td>
-                  <td className="py-2 pr-3">
-                    {l.sku_label}
-                    <span className="block text-xs text-ink-subtle">{l.stock_code}</span>
-                  </td>
-                  <td className="py-2 pr-3">
-                    {batches.map((b) => (
-                      <span key={b.batch_id} className="block">
-                        {b.lot_number} · exp {formatDate(b.expires_on)}
-                      </span>
-                    ))}
-                  </td>
-                  <td className="py-2 text-right tabular-nums">
-                    {goingOut(l) + l.delivered} {l.unit_code}
-                  </td>
-                </tr>
-              );
-            })}
+            {lines.map(({ line: l, quantity, batches }) => (
+              <tr key={l.line_no} data-testid="note-line" className="align-top">
+                <td className="py-2 pr-3">{l.line_no}</td>
+                <td className="py-2 pr-3">
+                  {l.sku_label}
+                  <span className="block text-xs text-ink-subtle">{l.stock_code}</span>
+                </td>
+                <td className="py-2 pr-3">
+                  {batches.map((b) => (
+                    <span key={b.batch_id} className="block">
+                      {b.lot_number} · exp {formatDate(b.expires_on)}
+                    </span>
+                  ))}
+                </td>
+                <td className="py-2 text-right tabular-nums">
+                  {quantity} {l.unit_code}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
 

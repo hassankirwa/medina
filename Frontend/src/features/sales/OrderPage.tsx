@@ -95,12 +95,13 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
   const cancelLabel = draft || waiting ? "Cancel order…" : "Cancel remainder…";
   const handOver = useHandOver(o.id);
   const handOverKey = useIdempotencyKey();
-  // A collect order goes over the counter in one step (G10): confirmed, nothing picked yet.
+  // A collect order goes over the counter (G10): in one step when nothing is picked yet, or
+  // from staging once the warehouse has picked and checked it (nothing staged or on the road).
   const mayHandOver =
     o.fulfilment === "collect" &&
-    o.status === "confirmed" &&
-    o.lines.every((l) => l.picked_quantity === 0) &&
-    o.lines.some((l) => l.reserved_quantity > 0) &&
+    ["confirmed", "picking", "packed"].includes(o.status) &&
+    o.lines.every((l) => l.staged_quantity === 0 && l.in_transit_quantity === 0) &&
+    o.lines.some((l) => l.reserved_quantity + l.packed_quantity > 0) &&
     warehouseAccess(me).handOver(o.site.id);
   const stale =
     error?.code === "VERSION_CONFLICT" ||

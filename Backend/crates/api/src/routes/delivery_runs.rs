@@ -20,8 +20,8 @@ use uuid::Uuid;
 
 use crate::bootstrap::AppState;
 use crate::dto::delivery::{
-    DeliveryRunDto, DispatchRunRequest, OutcomeRequest, ReplaceRunRequest, RunPage, RunQuery,
-    RunRequest, RunSummaryDto,
+    CancelRunRequest, DeliveryRunDto, DispatchRunRequest, OutcomeRequest, ReplaceRunRequest,
+    RunPage, RunQuery, RunRequest, RunSummaryDto,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
@@ -88,6 +88,7 @@ pub async fn list(
         &state.directory,
         &p,
         &RunFilter {
+            sites: None,
             site: q.site_id.map(BranchId::from_uuid),
             status: q.status.map(Into::into),
             run_date,
@@ -225,6 +226,47 @@ pub async fn dispatch(
         &meta,
         DeliveryRunId::from_uuid(id),
         req.expected_version,
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(named(&state, &ctx, &p, &run).await?))
+}
+
+/// Cancels a planned run with a reason: its stops are released and their orders stay packed,
+/// ready for another run. Needs `inventory.dispatch.post` at the site.
+#[utoipa::path(post, path = "/api/v1/delivery-runs/{run_id}/cancel", operation_id = "cancel_delivery_run", tag = "warehouse", security(("bearer" = [])),
+    params(("run_id" = Uuid, Path), ("Idempotency-Key" = String, Header)),
+    request_body = CancelRunRequest,
+    responses(
+        (status = 200, body = DeliveryRunDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE (not planned), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn cancel(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<CancelRunRequest>,
+) -> Result<Json<DeliveryRunDto>, ApiError> {
+    let key = idempotency_key(
+        &headers,
+        &ctx,
+        "delivery_runs.cancel",
+        &id.to_string(),
+        &req,
+    )?;
+    let meta = p.command(ctx.request_id.clone(), Some(key));
+    let run = delivery::cancel_run(
+        &state.directory,
+        &p,
+        &meta,
+        DeliveryRunId::from_uuid(id),
+        req.expected_version,
+        &req.reason,
     )
     .await
     .map_err(|e| ctx.err(e))?;

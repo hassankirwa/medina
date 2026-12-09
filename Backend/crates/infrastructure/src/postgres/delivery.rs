@@ -908,24 +908,38 @@ impl DeliveryStore for PgDirectory {
                 super::fulfilment::pick_list_code(list)
             )));
         }
-        if o.lines
-            .iter()
-            .any(|l| l.staged + l.packed + l.in_transit > 0)
-        {
+        if o.lines.iter().any(|l| l.staged > 0) {
             return Err(AppError::InvalidState(format!(
-                "{} was picked into dispatch staging; cancel the picked part or hand it over \
-                 from the warehouse",
+                "{} was picked but not yet checked; pack it first, then hand it over",
+                order_code(o.number)
+            )));
+        }
+        if o.lines.iter().any(|l| l.in_transit > 0) {
+            return Err(AppError::InvalidState(format!(
+                "{} has units on the road",
                 order_code(o.number)
             )));
         }
         let lines: Vec<&WarehouseLine> = o.lines.iter().filter(|l| l.reserved > 0).collect();
-        if lines.is_empty() {
+        // Units the warehouse already picked and checked: they leave staging → transit → out.
+        let packed: Vec<(i32, Uuid, Uuid, Uuid, i64)> = sqlx::query_as(
+            "SELECT s.line_no, l.sku_id, s.batch_id, s.location_id, s.packed
+             FROM sales_order_stock s
+             JOIN sales_order_lines l ON l.order_id = s.order_id AND l.line_no = s.line_no
+             WHERE s.order_id = $1 AND s.packed > 0",
+        )
+        .bind(id.as_uuid())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        if lines.is_empty() && packed.is_empty() {
             return Err(AppError::InvalidState(format!(
                 "{} has no stock held to hand over",
                 order_code(o.number)
             )));
         }
-        let skus: BTreeSet<SkuId> = lines.iter().map(|l| l.sku_id).collect();
+        let mut skus: BTreeSet<SkuId> = lines.iter().map(|l| l.sku_id).collect();
+        skus.extend(packed.iter().map(|r| SkuId::from_uuid(r.1)));
         lock_skus(&mut tx, org, o.site_id, &skus).await?;
         let source = ReservationSource {
             kind: "sales_order".into(),
@@ -970,6 +984,17 @@ impl DeliveryStore for PgDirectory {
         let mut to_staging = entries.clone();
         let mut to_transit = BTreeMap::new();
         let mut out = BTreeMap::new();
+        for (_, sku, batch, _, n) in &packed {
+            let (sku, batch) = (SkuId::from_uuid(*sku), BatchId::from_uuid(*batch));
+            *to_transit
+                .entry((staging, sku, batch, StockBucket::Available))
+                .or_default() -= n;
+            *to_transit
+                .entry((transit, sku, batch, StockBucket::Available))
+                .or_default() += n;
+            *out.entry((transit, sku, batch, StockBucket::Available))
+                .or_default() -= n;
+        }
         for ((_, sku, batch, _), n) in &entries {
             *to_staging
                 .entry((staging, *sku, *batch, StockBucket::Available))
@@ -985,6 +1010,9 @@ impl DeliveryStore for PgDirectory {
         }
         let hand_over = Uuid::now_v7();
         let mut posting_ids = Vec::new();
+        to_staging.retain(|_, n| *n != 0);
+        to_transit.retain(|_, n| *n != 0);
+        out.retain(|_, n| *n != 0);
         for (kind, source, lines) in [
             (PostingKind::SalesPick, "hand_over_pick", &to_staging),
             (
@@ -994,6 +1022,9 @@ impl DeliveryStore for PgDirectory {
             ),
             (PostingKind::SalesDelivery, "hand_over_issue", &out),
         ] {
+            if lines.is_empty() {
+                continue;
+            }
             let posted = post(
                 &mut tx,
                 meta,
@@ -1026,7 +1057,20 @@ impl DeliveryStore for PgDirectory {
             .await
             .map_err(db)?;
         }
-        for l in &lines {
+        sqlx::query(
+            "UPDATE sales_order_stock SET delivered = delivered + packed, packed = 0
+             WHERE order_id = $1 AND packed > 0",
+        )
+        .bind(id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        let mut handed: BTreeMap<i32, i64> =
+            lines.iter().map(|l| (l.line_no, l.reserved)).collect();
+        for l in o.lines.iter().filter(|l| l.packed > 0) {
+            *handed.entry(l.line_no).or_default() += l.packed;
+        }
+        for (line_no, quantity) in &handed {
             sqlx::query(
                 "INSERT INTO sales_deliveries
                      (id, organization_id, order_id, line_no, quantity, delivered_on, recorded_by)
@@ -1036,8 +1080,8 @@ impl DeliveryStore for PgDirectory {
             .bind(Uuid::now_v7())
             .bind(org.as_uuid())
             .bind(id.as_uuid())
-            .bind(l.line_no)
-            .bind(l.reserved)
+            .bind(line_no)
+            .bind(quantity)
             .bind(user.as_uuid())
             .bind(o.site_id.as_uuid())
             .execute(&mut *tx)
@@ -1047,9 +1091,9 @@ impl DeliveryStore for PgDirectory {
         sqlx::query(
             "UPDATE sales_order_lines
              SET picked_quantity = picked_quantity + reserved_quantity,
-                 delivered_quantity = delivered_quantity + reserved_quantity,
-                 reserved_quantity = 0
-             WHERE order_id = $1 AND reserved_quantity > 0",
+                 delivered_quantity = delivered_quantity + reserved_quantity + packed_quantity,
+                 reserved_quantity = 0, packed_quantity = 0
+             WHERE order_id = $1 AND reserved_quantity + packed_quantity > 0",
         )
         .bind(id.as_uuid())
         .execute(&mut *tx)
@@ -1064,7 +1108,7 @@ impl DeliveryStore for PgDirectory {
             None,
             json!({
                 "postings": posting_ids,
-                "lines": lines.iter().map(|l| json!({"line_no": l.line_no, "quantity": l.reserved}))
+                "lines": handed.iter().map(|(n, q)| json!({"line_no": n, "quantity": q}))
                     .collect::<Vec<_>>(),
             }),
         )
@@ -1194,7 +1238,8 @@ impl DeliveryStore for PgDirectory {
                      WHERE p.order_id = o.id AND p.outcome = 'packed') AS packed_at,
                     (SELECT dr.number FROM delivery_run_stops s
                      JOIN delivery_runs dr ON dr.id = s.run_id
-                     WHERE s.order_id = o.id AND s.status = 'pending' LIMIT 1) AS run_number
+                     WHERE s.order_id = o.id AND s.status = 'pending' LIMIT 1) AS run_number,
+                    o.version
              FROM sales_orders o
              JOIN customers c ON c.id = o.customer_id
              LEFT JOIN delivery_routes r
@@ -1224,6 +1269,7 @@ impl DeliveryStore for PgDirectory {
                 cartons: r.try_get("cartons").map_err(db)?,
                 packed_at: r.try_get("packed_at").map_err(db)?,
                 run_number: r.try_get("run_number").map_err(db)?,
+                version: r.try_get("version").map_err(db)?,
             })
         })
         .collect()
@@ -1250,7 +1296,7 @@ impl DeliveryStore for PgDirectory {
              LEFT JOIN delivery_routes r
                     ON r.organization_id = o.organization_id AND r.id = o.delivery_route_id
              WHERE o.organization_id = $1 AND o.site_id = $2
-               AND o.status IN ('confirmed', 'picking', 'packed', 'partly_delivered')
+               AND o.status IN ('confirmed', 'picking', 'packed', 'dispatched', 'partly_delivered')
                AND EXISTS (SELECT 1 FROM sales_order_lines l
                            WHERE l.order_id = o.id AND l.reserved_quantity > 0
                              AND NOT EXISTS (
@@ -1431,6 +1477,7 @@ impl DeliveryStore for PgDirectory {
                AND ($2::uuid IS NULL OR dr.site_id = $2)
                AND ($3::text IS NULL OR dr.status::text = $3)
                AND ($4::date IS NULL OR dr.run_date = $4)
+               AND ($6::uuid[] IS NULL OR dr.site_id = ANY($6))
              ORDER BY dr.run_date DESC, dr.number DESC LIMIT $5",
         )
         .bind(organization.as_uuid())
@@ -1438,6 +1485,12 @@ impl DeliveryStore for PgDirectory {
         .bind(filter.status.map(|s| s.as_str().to_owned()))
         .bind(filter.run_date)
         .bind(filter.limit)
+        .bind(
+            filter
+                .sites
+                .as_ref()
+                .map(|s| s.iter().map(|b| b.as_uuid()).collect::<Vec<_>>()),
+        )
         .fetch_all(&self.pool)
         .await
         .map_err(db)?
@@ -1460,6 +1513,62 @@ impl DeliveryStore for PgDirectory {
     }
 
     #[allow(clippy::too_many_lines)]
+    async fn cancel_run(
+        &self,
+        meta: &CommandMeta,
+        id: DeliveryRunId,
+        expected_version: i32,
+        reason: &str,
+    ) -> AppResult<DeliveryRun> {
+        const SCOPE: &str = "delivery.runs.cancel";
+        let user = actor(meta)?;
+        let org = meta.organization_id;
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        if let Claim::Replay(found) = claim(&mut tx, meta, SCOPE).await? {
+            return Ok(found);
+        }
+        let run = locked_run(&mut tx, org, id, expected_version).await?;
+        if run.status != RunStatus::Planned {
+            return Err(AppError::InvalidState(format!(
+                "{} is {}; only a planned run is cancelled",
+                run_code(run.number),
+                run.status.as_str()
+            )));
+        }
+        sqlx::query("DELETE FROM delivery_run_stops WHERE run_id = $1")
+            .bind(id.as_uuid())
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        sqlx::query(
+            "UPDATE delivery_runs
+             SET status = 'cancelled', cancelled_by = $2, cancelled_at = now(),
+                 cancel_reason = $3, updated_by = $2, updated_at = now(), version = version + 1
+             WHERE id = $1",
+        )
+        .bind(id.as_uuid())
+        .bind(user.as_uuid())
+        .bind(reason)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        audit_run(
+            &mut tx,
+            meta,
+            "delivery.run.cancelled",
+            id,
+            Some(reason),
+            json!({"stops": run.stops.iter().map(|s| json!({
+                "stop_no": s.stop_no, "order_id": s.order_id, "transfer_id": s.transfer_id,
+            })).collect::<Vec<_>>()}),
+        )
+        .await?;
+        let after = reload_run(&mut tx, org, id).await?;
+        complete(&mut tx, meta, SCOPE, &after).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(after)
+    }
+
     async fn dispatch_run(
         &self,
         meta: &CommandMeta,
@@ -1479,6 +1588,12 @@ impl DeliveryStore for PgDirectory {
                 "{} is already {}",
                 run_code(run.number),
                 run.status.as_str()
+            )));
+        }
+        if run.stops.is_empty() {
+            return Err(AppError::InvalidState(format!(
+                "{} has no stops left; add stops or cancel it",
+                run_code(run.number)
             )));
         }
         // Stop ids (each posting's source) and the orders, locked in id order.
@@ -1668,7 +1783,27 @@ impl DeliveryStore for PgDirectory {
         .fetch_one(&mut *tx)
         .await
         .map_err(db)?;
-        let delivered_on = input.delivered_on.unwrap_or(run.run_date);
+        // A delivery is dated no earlier than the day the run left (the site's local date):
+        // an earlier date would let a balance that predates the delivery cover it (G11).
+        let dispatched_on: time::Date = sqlx::query_scalar(
+            "SELECT (dr.dispatched_at AT TIME ZONE b.timezone)::date
+             FROM delivery_runs dr
+             JOIN branches b ON b.organization_id = dr.organization_id AND b.id = dr.site_id
+             WHERE dr.id = $1",
+        )
+        .bind(id.as_uuid())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        let delivered_on = input
+            .delivered_on
+            .unwrap_or_else(|| run.run_date.max(dispatched_on));
+        if delivered_on < dispatched_on {
+            return Err(AppError::field(
+                "delivered_on",
+                format!("not before the run left on {dispatched_on}"),
+            ));
+        }
         let mut stop_lines: Vec<StopLine> = Vec::new();
         let mut changes = json!({"stop_no": stop_no, "outcome": input.status.as_str()});
         match (stop.kind, stop.order_id) {
@@ -2132,5 +2267,42 @@ pub(crate) async fn return_picked(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
+    release_planned_stop(conn, meta, order).await?;
     Ok(units_by_line)
+}
+
+/// Takes an order off a planned run once nothing of it is packed any more (a cancel), so the
+/// run can still be dispatched and the order can join another. The run row is not locked
+/// (dispatch locks the run before its orders; this runs under the order's lock), so the run's
+/// version does not change; dispatch re-reads its stops under its own lock.
+pub(crate) async fn release_planned_stop(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    order: SalesOrderId,
+) -> AppResult<()> {
+    let removed: Vec<(Uuid, i32)> = sqlx::query_as(
+        "DELETE FROM delivery_run_stops s
+         USING delivery_runs r
+         WHERE r.id = s.run_id AND r.status = 'planned'
+           AND s.order_id = $1 AND s.status = 'pending'
+           AND NOT EXISTS (SELECT 1 FROM sales_order_lines l
+                           WHERE l.order_id = $1 AND l.packed_quantity > 0)
+         RETURNING s.run_id, s.stop_no",
+    )
+    .bind(order.as_uuid())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    for (run, stop_no) in removed {
+        audit_run(
+            conn,
+            meta,
+            "delivery.run.stop_removed",
+            DeliveryRunId::from_uuid(run),
+            Some("order cancelled"),
+            json!({"stop_no": stop_no, "order_id": order}),
+        )
+        .await?;
+    }
+    Ok(())
 }

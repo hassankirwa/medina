@@ -594,25 +594,16 @@ async fn a_run_is_dispatched_all_or_nothing_and_each_stop_settles_the_ledger(poo
     assert_eq!(f.at("store", "available").await, 700);
     assert_eq!(f.postings("pick_return").await, 1);
 
-    // Dispatching the run with C on it fails and moves nothing.
-    let (s, body) = f.dispatch("dispatch-1", &run).await;
-    assert_eq!(s, StatusCode::CONFLICT, "{body}");
-    assert_eq!(f.postings("sales_dispatch").await, 0);
-    assert_eq!(f.at("dispatch", "available").await, 300);
-    assert_eq!(f.order_now(&a).await["status"], "packed");
-
-    // Without C it goes: every packed unit into transit.
-    let (s, run) = Call::put(format!("{RUNS}/{}", id(&run)))
-        .token(&f.packer.token)
-        .idempotency("replace-1")
-        .json(
-            json!({"expected_version": version(&run), "site_id": f.w.main.id,
-                     "run_date": f.today().await, "vehicle": "KAA 001A",
-                     "stops": [{"order_id": a["id"]}, {"order_id": b["id"]}]}),
-        )
-        .send(&f.w.app)
-        .await;
-    assert_eq!(s, StatusCode::OK, "{run}");
+    // Cancelling C took its stop off the planned run, so the run still goes.
+    let planned = f.get(&f.packer, &format!("{RUNS}/{}", id(&run))).await;
+    assert_eq!(planned["stops"].as_array().map(Vec::len), Some(2));
+    assert!(
+        planned["stops"]
+            .as_array()
+            .expect("stops")
+            .iter()
+            .all(|s| s["order_id"] != c["id"])
+    );
     let (s, run) = f.dispatch("dispatch-2", &run).await;
     assert_eq!(s, StatusCode::OK, "{run}");
     assert_eq!(run["status"], "dispatched");
@@ -749,7 +740,7 @@ async fn a_run_is_dispatched_all_or_nothing_and_each_stop_settles_the_ledger(poo
         actions,
         [
             "delivery.run.created",
-            "delivery.run.updated",
+            "delivery.run.stop_removed",
             "delivery.run.dispatched",
             "delivery.run.stop_recorded",
             "delivery.run.stop_recorded"
@@ -1169,4 +1160,173 @@ async fn the_board_counts_orders_by_stage_route_and_requested_date(pool: PgPool)
     assert_eq!(board["counts"]["to_pack"], 1);
     assert_eq!(board["routes"].as_array().map(Vec::len), Some(1));
     assert_eq!(c["status"], "confirmed");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_collect_order_packed_in_the_warehouse_is_handed_over_from_staging(pool: PgPool) {
+    let f = Floor::new(pool).await;
+    f.receive("LOT-1", 3).await;
+    let o = f.order("order-1", 2, "collect").await;
+    f.pick(&f.picker, "list-1", &[&o]).await;
+
+    // Picked but not yet checked: pack it first.
+    let now = f.wh(&f.seller, &o).await;
+    let (s, body) = f
+        .post(
+            &f.seller,
+            &format!("{WH}/orders/{}/hand-over", id(&o)),
+            "hand-staged",
+            json!({"expected_version": version(&now)}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+
+    let (s, body) = f.pack(&f.packer, "pack-1", &o, None).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(f.at("dispatch", "available").await, 200);
+    let now = f.wh(&f.seller, &o).await;
+    let (s, handed) = f
+        .post(
+            &f.seller,
+            &format!("{WH}/orders/{}/hand-over", id(&o)),
+            "hand-1",
+            json!({"expected_version": version(&now)}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{handed}");
+    assert_eq!(handed["status"], "delivered");
+    assert_eq!(handed["lines"][0]["delivered"], 2);
+    assert_eq!(handed["lines"][0]["packed"], 0);
+    assert_eq!(f.at("dispatch", "available").await, 0);
+    assert_eq!(f.at("transit", "available").await, 0);
+    assert_eq!(f.at("store", "available").await, 100);
+    assert_eq!(f.postings("sales_delivery").await, 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_planned_run_is_cancelled_and_an_emptied_run_does_not_go(pool: PgPool) {
+    let f = Floor::new(pool).await;
+    f.receive("LOT-1", 5).await;
+    let a = f.order("order-a", 1, "delivery").await;
+    let b = f.order("order-b", 1, "delivery").await;
+    f.pick(&f.picker, "list-1", &[&a, &b]).await;
+    for (o, key) in [(&a, "pack-a"), (&b, "pack-b")] {
+        let (s, body) = f.pack(&f.packer, key, o, None).await;
+        assert_eq!(s, StatusCode::OK, "{body}");
+    }
+    let (s, run) = f.run("run-1", &[&a]).await;
+    assert_eq!(s, StatusCode::CREATED, "{run}");
+
+    // Cancelling needs a reason; then its stops are free for another run.
+    let (s, body) = f
+        .post(
+            &f.packer,
+            &format!("{RUNS}/{}/cancel", id(&run)),
+            "cancel-no-reason",
+            json!({"expected_version": version(&run), "reason": " "}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (s, cancelled) = f
+        .post(
+            &f.packer,
+            &format!("{RUNS}/{}/cancel", id(&run)),
+            "cancel-1",
+            json!({"expected_version": version(&run), "reason": "Vehicle broke down"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{cancelled}");
+    assert_eq!(cancelled["status"], "cancelled");
+    assert_eq!(cancelled["stops"].as_array().map(Vec::len), Some(0));
+    let (s, body) = f.dispatch("dispatch-cancelled", &cancelled).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    let (s, run2) = f.run("run-2", &[&b]).await;
+    assert_eq!(s, StatusCode::CREATED, "{run2}");
+    let (s, run3) = f.run("run-3", &[&a]).await;
+    assert_eq!(s, StatusCode::CREATED, "{run3}");
+
+    // B is cancelled: run 2 has no stops left and does not go.
+    let now_b = f.order_now(&b).await;
+    let (s, body) = f
+        .post(
+            &f.seller,
+            &format!("{ORDERS}/{}/cancel", id(&b)),
+            "cancel-b",
+            json!({"expected_version": version(&now_b), "reason": "Ordered elsewhere"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    let (s, body) = f.dispatch("dispatch-empty", &run2).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert!(body.to_string().contains("no stops"), "{body}");
+    assert_eq!(f.postings("sales_dispatch").await, 0);
+    let (s, body) = f.dispatch("dispatch-3", &run3).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_delivery_is_not_dated_before_the_run_left_and_the_last_outcome_replays(pool: PgPool) {
+    let f = Floor::new(pool).await;
+    f.receive("LOT-1", 2).await;
+    let a = f.order("order-a", 1, "delivery").await;
+    f.pick(&f.picker, "list-1", &[&a]).await;
+    let (s, body) = f.pack(&f.packer, "pack-a", &a, None).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    let (s, run) = f.run("run-1", &[&a]).await;
+    assert_eq!(s, StatusCode::CREATED, "{run}");
+    let (s, run) = f.dispatch("dispatch-1", &run).await;
+    assert_eq!(s, StatusCode::OK, "{run}");
+
+    let (s, body) = f
+        .outcome(
+            "backdated",
+            &run,
+            1,
+            json!({"status": "delivered", "received_by": "Example Receiver",
+                   "delivered_on": "2020-01-01"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(f.postings("sales_delivery").await, 0);
+
+    let body = json!({"status": "delivered", "received_by": "Example Receiver"});
+    let (s, done) = f.outcome("last", &run, 1, body.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{done}");
+    assert_eq!(done["status"], "completed");
+    // The response was lost: the same key gives the same result, not a conflict.
+    let (s, again) = f.outcome("last", &run, 1, body).await;
+    assert_eq!(s, StatusCode::OK, "{again}");
+    assert_eq!(again["status"], "completed");
+    assert_eq!(f.postings("sales_delivery").await, 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn only_a_head_of_branch_overrides_the_packing_check_even_in_the_database(pool: PgPool) {
+    let f = Floor::new(pool).await;
+    f.receive("LOT-1", 1).await;
+    let a = f.order("order-a", 1, "delivery").await;
+    f.pick(&f.picker, "list-1", &[&a]).await;
+    let picker: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE lower(email) = lower($1)")
+        .bind(&f.picker.email)
+        .fetch_one(&f.w.pool)
+        .await
+        .expect("picker");
+    let refused = sqlx::query(
+        "INSERT INTO sales_order_packs
+             (id, organization_id, order_id, outcome, cartons, override_reason, packed_by)
+         VALUES ($1, $2, $3, 'packed', 1, 'No one else here', $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(f.w.org.id.as_uuid())
+    .bind(Uuid::parse_str(&id(&a)).expect("uuid"))
+    .bind(picker)
+    .execute(&f.w.pool)
+    .await;
+    let err = refused.expect_err("a warehouse operator cannot override");
+    assert!(err.to_string().contains("head of branch"), "{err}");
+    // The head of branch may, with a reason.
+    let (s, body) = f
+        .pack(&f.head, "pack-head", &a, Some("No one else on shift"))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
 }

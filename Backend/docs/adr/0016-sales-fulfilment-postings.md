@@ -80,6 +80,25 @@ A collect order with stock held and nothing picked is handed over by `inventory.
 
 Two task types read from the tables, with nothing to decide: `short_pick` (order lines picked short in the last three days, for `pricing.override` at the selling site: sales supervisors and heads of branch) and `delivery_run` (runs dispatched over 24 hours ago with a stop still pending, for `sales.order.approve_exception` at the run's site: the head of branch). No job is needed.
 
+### 12. Review fixes (implementation choices, 2026-12-09)
+- **Packed collect orders:** a collect order the warehouse picked and packed is handed over
+  from staging (staging → transit → out, the same three kinds as the counter hand-over). Staged
+  but unchecked units wait for the packing check.
+- **Cancelled orders and planned runs:** cancelling an order's last packed units deletes its
+  pending stop from a planned run (audited as `delivery.run.stop_removed`). The run row is not
+  locked or re-versioned, keeping the lock order run → orders; dispatch re-reads its stops under
+  its own lock and refuses a run with no stops. A planned run can be cancelled with a reason
+  (`cancelled`, migrations `20261212000010`/`11`), releasing its stops.
+- **Delivery date:** an outcome's `delivered_on` is never before the site-local date the run
+  left, so a backdated delivery cannot fall under an older balance (G11).
+- **Idempotency:** the outcome use case checks the run's state only after the key is claimed, so
+  a retried last outcome replays.
+- **Packing override in the database:** `guard_sales_order_pack` (migration `20261212000012`)
+  honours an override reason only from an active member holding
+  `sales.order.approve_exception` with the order's site granted.
+- **Lists:** pick lists and runs are filtered to readable sites in SQL before the limit;
+  orders to pick include dispatched orders with newly reserved lines.
+
 ## Consequences
 
 - Stock on hand is the shelf plus staging plus transit. Stock available to sell is the shelf only.

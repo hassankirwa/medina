@@ -304,6 +304,24 @@ export function useDispatchRun(runId: string) {
   });
 }
 
+export function useCancelRun(runId: string) {
+  const saved = useRunSaved();
+  return useMutation<
+    DeliveryRun,
+    ApiError,
+    { expected_version: number; reason: string; key: string }
+  >({
+    mutationFn: (v) =>
+      call(
+        api.POST("/api/v1/delivery-runs/{run_id}/cancel", {
+          params: { path: { run_id: runId }, header: key(v.key) },
+          body: { expected_version: v.expected_version, reason: v.reason },
+        }),
+      ),
+    onSuccess: saved,
+  });
+}
+
 export function useStopOutcome(runId: string) {
   const saved = useRunSaved();
   return useMutation<DeliveryRun, ApiError, { stopNo: number; body: OutcomeRequest; key: string }>({

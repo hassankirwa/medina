@@ -110,3 +110,26 @@ test("a run left open is closed with a failed stop, and the order is ready again
     timeout: 15_000,
   });
 });
+
+test("a planned run is cancelled with a reason and its order is ready again", async ({ page }) => {
+  await signInAs(page, "Peter Mwangi", "/dispatch");
+  await main(page).getByRole("checkbox", { name: "Add SO-00032 to the run" }).check({
+    timeout: 15_000,
+  });
+  await main(page).getByLabel("Vehicle").fill("KDB 221C");
+  await main(page).getByLabel("Driver").fill("Joseph Otieno");
+  await main(page).getByRole("button", { name: "Plan the run" }).click();
+  await expect(main(page).getByTestId("run-status")).toHaveText("Planned", { timeout: 15_000 });
+
+  await main(page).getByRole("button", { name: "Cancel run" }).click();
+  const form = main(page).getByRole("form", { name: "Cancel the run" });
+  await expect(form.getByRole("button", { name: "Cancel the run" })).toBeDisabled();
+  await form.getByLabel("Why is the run not going out?").fill("Vehicle broke down");
+  await form.getByRole("button", { name: "Cancel the run" }).click();
+  await expect(main(page).getByTestId("run-status")).toHaveText("Cancelled", { timeout: 15_000 });
+
+  await page.getByRole("link", { name: "Ready to dispatch" }).first().click();
+  await expect(main(page).getByTestId("ready-order").filter({ hasText: "SO-00032" })).toBeVisible({
+    timeout: 15_000,
+  });
+});

@@ -13,7 +13,7 @@
 
 use medina_domain::identity::Permission;
 use medina_domain::sales::customers::DocumentStyle;
-use medina_domain::sales::delivery::{MAX_SCAN_BYTES, MAX_STOPS, RunStatus, StopStatus};
+use medina_domain::sales::delivery::{MAX_SCAN_BYTES, MAX_STOPS, StopStatus};
 use medina_domain::shared::ids::{BranchId, DeliveryRunId, SalesOrderId};
 use time::{Date, Duration, OffsetDateTime};
 
@@ -230,12 +230,13 @@ pub async fn get_run<S: DeliveryStore>(
     }
 }
 
-pub async fn list_runs<S: DeliveryStore>(
+pub async fn list_runs<S: DeliveryStore + OrganizationStore>(
     store: &S,
     p: &Principal,
     filter: &RunFilter,
 ) -> AppResult<Vec<RunSummary>> {
     let filter = RunFilter {
+        sites: Some(readable_sites(store, p).await?),
         limit: filter.limit.clamp(1, 200),
         ..filter.clone()
     };
@@ -244,6 +245,20 @@ pub async fn list_runs<S: DeliveryStore>(
         .await?
         .into_iter()
         .filter(|r| may_read(p, r.site_id))
+        .collect())
+}
+
+/// The sites whose warehouse work the caller may read, so lists filter before their limit.
+pub async fn readable_sites<S: OrganizationStore>(
+    store: &S,
+    p: &Principal,
+) -> AppResult<Vec<BranchId>> {
+    Ok(store
+        .list_branches(p.organization_id())
+        .await?
+        .into_iter()
+        .map(|b| b.id)
+        .filter(|b| may_read(p, *b))
         .collect())
 }
 
@@ -264,6 +279,22 @@ pub async fn replace_run<S: DeliveryStore>(
     store
         .replace_run(meta, id, expected_version, &check_run(input)?)
         .await
+}
+
+/// Cancels a planned run with a reason: its orders stay packed and ready for another run.
+pub async fn cancel_run<S: DeliveryStore>(
+    store: &S,
+    p: &Principal,
+    meta: &CommandMeta,
+    id: DeliveryRunId,
+    expected_version: i32,
+    reason: &str,
+) -> AppResult<DeliveryRun> {
+    let run = get_run(store, p, id).await?;
+    p.require_at(Permission::DispatchPost, run.site_id)?;
+    let reason = text("reason", Some(reason), 500)?
+        .ok_or_else(|| AppError::field("reason", "say why the run is cancelled"))?;
+    store.cancel_run(meta, id, expected_version, &reason).await
 }
 
 /// Dispatches a planned run: every order's packed stock goes into transit, all or nothing.
@@ -290,11 +321,8 @@ pub async fn record_outcome<S: DeliveryStore>(
 ) -> AppResult<DeliveryRun> {
     let run = get_run(store, p, id).await?;
     p.require_at(Permission::DispatchPost, run.site_id)?;
-    if run.status != RunStatus::Dispatched {
-        return Err(AppError::InvalidState(
-            "outcomes are recorded once the run is dispatched".into(),
-        ));
-    }
+    // The run's state is checked by the store after the Idempotency-Key is claimed, so a
+    // retried last outcome replays instead of failing on the now completed run.
     let received_by = text("received_by", input.received_by.as_deref(), 100)?;
     if matches!(
         input.status,

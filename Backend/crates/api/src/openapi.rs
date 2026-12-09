@@ -75,7 +75,7 @@ impl Modify for BearerAuth {
         warehouse::get, warehouse::delivery_note, warehouse::pack, warehouse::send_back,
         warehouse::hand_over, warehouse::board, warehouse::ready, warehouse::to_pick,
         delivery_runs::list, delivery_runs::create, delivery_runs::get, delivery_runs::replace,
-        delivery_runs::dispatch, delivery_runs::outcome, delivery_runs::put_scan,
+        delivery_runs::dispatch, delivery_runs::cancel, delivery_runs::outcome, delivery_runs::put_scan,
         delivery_runs::get_scan,
         telesales::list_calls, telesales::start_call, telesales::get_call, telesales::end_call,
         telesales::list_callbacks, telesales::create_callback, telesales::get_callback,

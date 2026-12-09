@@ -151,6 +151,8 @@ pub struct ReadyOrder {
     pub packed_at: Option<OffsetDateTime>,
     /// The planned or dispatched run it is on, if any.
     pub run_number: Option<i32>,
+    /// The order's version, for a counter hand-over from this list.
+    pub version: i32,
 }
 
 /// A confirmed order with held stock not yet on a pick list: what the warehouse picks next.
@@ -263,6 +265,8 @@ pub struct RunSummary {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RunFilter {
     pub site: Option<BranchId>,
+    /// Sites the caller may read; `None` for every site (filtered before the limit).
+    pub sites: Option<Vec<BranchId>>,
     pub status: Option<RunStatus>,
     pub run_date: Option<Date>,
     pub limit: i64,
@@ -356,6 +360,15 @@ pub trait DeliveryStore: Send + Sync {
         organization: OrganizationId,
         filter: &RunFilter,
     ) -> impl Future<Output = AppResult<Vec<RunSummary>>> + Send;
+
+    /// Cancels a planned run with a reason; its stops are released.
+    fn cancel_run(
+        &self,
+        meta: &CommandMeta,
+        id: DeliveryRunId,
+        expected_version: i32,
+        reason: &str,
+    ) -> impl Future<Output = AppResult<DeliveryRun>> + Send;
 
     /// Moves every order stop's packed stock into transit, all or nothing.
     fn dispatch_run(

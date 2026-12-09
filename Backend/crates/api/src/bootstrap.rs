@@ -351,6 +351,10 @@ fn api_v1() -> Router<AppState> {
             post(delivery_runs::dispatch),
         )
         .route(
+            "/delivery-runs/{run_id}/cancel",
+            post(delivery_runs::cancel),
+        )
+        .route(
             "/delivery-runs/{run_id}/stops/{stop_no}/outcome",
             post(delivery_runs::outcome),
         )

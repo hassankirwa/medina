@@ -452,7 +452,13 @@ const onOpenList = (o: StoredOrder, lineNo: number) =>
     ),
   );
 
-const LIVE: StoredOrder["status"][] = ["confirmed", "picking", "packed", "partly_delivered"];
+const LIVE: StoredOrder["status"][] = [
+  "confirmed",
+  "picking",
+  "packed",
+  "dispatched",
+  "partly_delivered",
+];
 
 function toPick(o: StoredOrder): boolean {
   return (
@@ -762,6 +768,7 @@ export const warehouseHandlers = [
           cartons: last?.cartons ?? null,
           packed_at: last?.packed_at ?? null,
           run_number: plannedRunOf(o.id)?.number ?? null,
+          version: o.version,
         };
       });
     return reply(ok({ items }));
@@ -885,14 +892,21 @@ export const warehouseHandlers = [
         return fail(409, "VERSION_CONFLICT", "the order changed");
       if (
         o.fulfilment !== "collect" ||
-        o.status !== "confirmed" ||
-        o.lines.some((l) => l.picked_quantity > 0)
+        !["confirmed", "picking", "packed"].includes(o.status) ||
+        o.lines.some((l) => l.staged_quantity > 0 || l.in_transit_quantity > 0)
       )
         return fail(
           409,
           "INVALID_STATE",
-          "only a confirmed collect order with nothing picked is handed over",
+          "a collect order is handed over when nothing is waiting for the packing check",
         );
+      // Packed in the warehouse: staging → out.
+      for (const l of o.lines) {
+        if (l.packed_quantity === 0) continue;
+        move(o, l, l.packed_quantity, "packed", "delivered");
+        l.delivered_quantity += l.packed_quantity;
+        l.packed_quantity = 0;
+      }
       for (const l of o.lines) {
         const q = l.reserved_quantity;
         if (q === 0) continue;

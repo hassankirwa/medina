@@ -6,7 +6,7 @@
 
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import { Download, Truck, Upload } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Pencil, Trash2, Truck, Upload, X } from "lucide-react";
 import { useState } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { useIdempotencyKey } from "../../lib/idempotency";
@@ -14,8 +14,10 @@ import { useCurrentMe } from "../me/MeContext";
 import { Loading } from "../products/ProductsShell";
 import { formatDate } from "../products/stockLabels";
 import {
+  useCancelRun,
   useDispatchRun,
   useDownloadScan,
+  useReplaceRun,
   useRun,
   useStopOutcome,
   useStopScan,
@@ -125,12 +127,212 @@ function Run({ run: r }: { run: DeliveryRun }) {
         )}
       </header>
       {dispatch.error && <ErrorNotice error={dispatch.error} friendly={WAREHOUSE_ERROR} />}
+      {may && r.status === "planned" && <PlannedRunTools key={r.version} run={r} />}
       <ol className="flex flex-col gap-3">
         {r.stops.map((s) => (
           <Stop key={s.stop_no} run={r} stop={s} may={may} />
         ))}
       </ol>
     </>
+  );
+}
+
+/** Changes a planned run (stops, order, date, vehicle, driver) or cancels it with a reason. */
+function PlannedRunTools({ run: r }: { run: DeliveryRun }) {
+  const replace = useReplaceRun(r.id);
+  const replaceKey = useIdempotencyKey();
+  const cancel = useCancelRun(r.id);
+  const cancelKey = useIdempotencyKey();
+  const [editing, setEditing] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [reason, setReason] = useState("");
+  const [date, setDate] = useState(r.run_date);
+  const [vehicle, setVehicle] = useState(r.vehicle ?? "");
+  const [driver, setDriver] = useState(r.driver ?? "");
+  const [stops, setStops] = useState<RunStop[]>(r.stops);
+  const move = (i: number, by: number) =>
+    setStops((xs) => {
+      const n = [...xs];
+      const j = i + by;
+      if (j < 0 || j >= n.length) return xs;
+      [n[i], n[j]] = [n[j]!, n[i]!];
+      return n;
+    });
+  const renewOn = (k: { renew: () => void }) => ({
+    onSuccess: () => k.renew(),
+    onError: (e: { status: number }) => {
+      if (e.status >= 400 && e.status < 500) k.renew();
+    },
+  });
+  const save = () =>
+    replace.mutate(
+      {
+        key: replaceKey.key(),
+        body: {
+          expected_version: r.version,
+          site_id: r.site_id,
+          route_id: r.route_id ?? null,
+          run_date: date,
+          vehicle: vehicle.trim() || null,
+          driver: driver.trim() || null,
+          note: r.note ?? null,
+          stops: stops.map((s) =>
+            s.order_id ? { order_id: s.order_id } : { transfer_id: s.transfer_id ?? null },
+          ),
+        },
+      },
+      { ...renewOn(replaceKey), onSuccess: () => (replaceKey.renew(), setEditing(false)) },
+    );
+  return (
+    <section aria-label="Change the planned run" className="glass flex flex-col gap-3 px-5 py-4">
+      <div className="flex flex-wrap gap-2">
+        {!editing && (
+          <button type="button" className="btn btn-outline" onClick={() => setEditing(true)}>
+            <Pencil aria-hidden className="size-4" /> Change run
+          </button>
+        )}
+        {!cancelling && (
+          <button
+            type="button"
+            className="btn btn-danger-outline"
+            onClick={() => setCancelling(true)}
+          >
+            <X aria-hidden className="size-4" /> Cancel run
+          </button>
+        )}
+      </div>
+      {editing && (
+        <form
+          aria-label="Run details and stops"
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save();
+          }}
+        >
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="flex flex-col gap-1 text-sm font-semibold">
+              Run date
+              <input
+                type="date"
+                className={input}
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-semibold">
+              Vehicle
+              <input
+                className={input}
+                value={vehicle}
+                onChange={(e) => setVehicle(e.target.value)}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-sm font-semibold">
+              Driver
+              <input className={input} value={driver} onChange={(e) => setDriver(e.target.value)} />
+            </label>
+          </div>
+          <ol className="flex flex-col divide-y divide-line" aria-label="Stops in order">
+            {stops.map((s, i) => (
+              <li
+                key={s.order_id ?? s.transfer_id ?? s.stop_no}
+                data-testid="edit-stop"
+                className="flex items-center gap-2 py-2"
+              >
+                <span className="min-w-0 flex-1">
+                  {i + 1}. {s.party} ·{" "}
+                  {s.order_number != null
+                    ? orderReference(s.order_number)
+                    : `TR-${s.transfer_number ?? ""}`}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-ghost min-h-9 px-2"
+                  aria-label={`Move ${s.party} up`}
+                  disabled={i === 0}
+                  onClick={() => move(i, -1)}
+                >
+                  <ArrowUp aria-hidden className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost min-h-9 px-2"
+                  aria-label={`Move ${s.party} down`}
+                  disabled={i === stops.length - 1}
+                  onClick={() => move(i, 1)}
+                >
+                  <ArrowDown aria-hidden className="size-4" />
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost min-h-9 px-2"
+                  aria-label={`Take ${s.party} off the run`}
+                  onClick={() => setStops((xs) => xs.filter((_, j) => j !== i))}
+                >
+                  <Trash2 aria-hidden className="size-4" />
+                </button>
+              </li>
+            ))}
+          </ol>
+          {stops.length === 0 && (
+            <p className="text-sm text-ink-subtle">No stops left: cancel the run instead.</p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={replace.isPending || stops.length === 0}
+            >
+              {replace.isPending ? "Saving…" : "Save run"}
+            </button>
+            <button type="button" className="btn btn-outline" onClick={() => setEditing(false)}>
+              Keep as it was
+            </button>
+          </div>
+          {replace.error && <ErrorNotice error={replace.error} friendly={WAREHOUSE_ERROR} />}
+        </form>
+      )}
+      {cancelling && (
+        <form
+          aria-label="Cancel the run"
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            cancel.mutate(
+              { expected_version: r.version, reason: reason.trim(), key: cancelKey.key() },
+              renewOn(cancelKey),
+            );
+          }}
+        >
+          <label className="flex flex-col gap-1 text-sm font-semibold">
+            Why is the run not going out?
+            <input
+              className={input}
+              value={reason}
+              maxLength={500}
+              onChange={(e) => setReason(e.target.value)}
+            />
+          </label>
+          <p className="text-sm text-ink-subtle">
+            Its orders stay packed and can go on another run.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="submit"
+              className="btn btn-danger-outline"
+              disabled={cancel.isPending || !reason.trim()}
+            >
+              {cancel.isPending ? "Cancelling…" : "Cancel the run"}
+            </button>
+            <button type="button" className="btn btn-outline" onClick={() => setCancelling(false)}>
+              Keep the run
+            </button>
+          </div>
+          {cancel.error && <ErrorNotice error={cancel.error} friendly={WAREHOUSE_ERROR} />}
+        </form>
+      )}
+    </section>
   );
 }
 

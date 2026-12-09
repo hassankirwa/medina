@@ -205,6 +205,24 @@ export const dispatchHandlers = [
     }),
   ),
 
+  http.post(`${RUNS}/:id/cancel`, ({ request, params }) =>
+    withKey(request, async () => {
+      const me = signedIn(request);
+      if (isResult(me)) return me;
+      const r = findRun(me, params.id);
+      if (isResult(r)) return r;
+      if (!at(me, r.site_id, "inventory.dispatch.post"))
+        return fail(403, "FORBIDDEN", "you may not plan runs at this branch");
+      const b = await json<Schemas["CancelRunRequest"]>(request);
+      if (b.expected_version !== r.version) return fail(409, "VERSION_CONFLICT", "the run changed");
+      if (r.status !== "planned")
+        return fail(409, "INVALID_STATE", "only a planned run is cancelled");
+      if (!b.reason?.trim()) return fail(422, "VALIDATION_FAILED", "say why the run is cancelled");
+      Object.assign(r, { status: "cancelled", stops: [], version: r.version + 1 });
+      return ok(r);
+    }),
+  ),
+
   http.post(`${RUNS}/:id/dispatch`, ({ request, params }) =>
     withKey(request, async () => {
       const me = signedIn(request);
@@ -216,6 +234,8 @@ export const dispatchHandlers = [
       const b = await json<Schemas["DispatchRunRequest"]>(request);
       if (b.expected_version !== r.version) return fail(409, "VERSION_CONFLICT", "the run changed");
       if (r.status !== "planned") return fail(409, "INVALID_STATE", "the run has already left");
+      if (r.stops.length === 0)
+        return fail(409, "INVALID_STATE", "the run has no stops left; add stops or cancel it");
       for (const s of r.stops) {
         const o = s.order_id ? findOrder(s.order_id) : null;
         if (!o) continue;

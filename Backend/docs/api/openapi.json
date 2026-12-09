@@ -5472,6 +5472,97 @@
         ]
       }
     },
+    "/api/v1/delivery-runs/{run_id}/cancel": {
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Cancels a planned run with a reason: its stops are released and their orders stay packed,\nready for another run. Needs `inventory.dispatch.post` at the site.",
+        "operationId": "cancel_delivery_run",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (not planned), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/delivery-runs/{run_id}/dispatch": {
       "post": {
         "tags": [
@@ -16792,6 +16883,23 @@
           }
         }
       },
+      "CancelRunRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the run is not going out (1 to 500 characters)."
+          }
+        }
+      },
       "CataloguePage": {
         "type": "object",
         "required": [
@@ -26582,7 +26690,8 @@
           "order_id",
           "number",
           "customer_name",
-          "fulfilment"
+          "fulfilment",
+          "version"
         ],
         "properties": {
           "cartons": {
@@ -26645,6 +26754,11 @@
             ],
             "format": "int32",
             "description": "The planned run it is on, if any (DR number)."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The order's version, for a counter hand-over from this list."
           }
         }
       },
@@ -27817,11 +27931,12 @@
       },
       "RunStatusDto": {
         "type": "string",
-        "description": "Planned (stops can change), dispatched (on the road) or completed (every outcome in).",
+        "description": "Planned (stops can change), dispatched (on the road), completed (every outcome in) or\ncancelled (while planned; its stops released).",
         "enum": [
           "planned",
           "dispatched",
-          "completed"
+          "completed",
+          "cancelled"
         ]
       },
       "RunStopDto": {

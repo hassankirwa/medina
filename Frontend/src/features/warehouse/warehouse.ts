@@ -67,11 +67,13 @@ export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
   planned: "Planned",
   dispatched: "On the road",
   completed: "Completed",
+  cancelled: "Cancelled",
 };
 export const RUN_STATUS_TONE: Record<RunStatus, string> = {
   planned: "bg-line/60 text-ink-muted",
   dispatched: "bg-info-50 text-brand-700",
   completed: "bg-success-50 text-success",
+  cancelled: "bg-line/60 text-ink-subtle",
 };
 
 export const STOP_STATUS_LABEL: Record<StopStatus, string> = {
@@ -162,4 +164,56 @@ export function pickSite(
   wanted: string | undefined,
 ): { id: string; name: string } | undefined {
   return sites.find((s) => s.id === wanted) ?? sites[0];
+}
+
+/** Today's date (YYYY-MM-DD) where the site is, not in UTC: Medina's sites keep Nairobi time. */
+export function siteToday(timeZone = "Africa/Nairobi", now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
+export interface NoteBatch {
+  batch_id: string;
+  lot_number: string;
+  expires_on: string;
+}
+export interface NoteLine {
+  line: WarehouseLine;
+  quantity: number;
+  batches: NoteBatch[];
+}
+
+/**
+ * What one delivery note covers. While anything is packed or on the road, the note is for that
+ * shipment only (earlier deliveries are not counted again); once everything is out, a reprint
+ * shows what was delivered. A batch picked from two shelves is one row.
+ */
+export function shipmentLines(lines: WarehouseLine[]): NoteLine[] {
+  const going = (l: WarehouseLine) => l.packed + l.in_transit;
+  const out = lines.some((l) => going(l) > 0);
+  return lines
+    .map((l) => {
+      const batches = new Map<string, NoteBatch>();
+      for (const b of l.batches) {
+        const here = out ? b.packed + b.in_transit : b.delivered;
+        if (here > 0 && !batches.has(b.batch_id))
+          batches.set(b.batch_id, {
+            batch_id: b.batch_id,
+            lot_number: b.lot_number,
+            expires_on: b.expires_on,
+          });
+      }
+      return { line: l, quantity: out ? going(l) : l.delivered, batches: [...batches.values()] };
+    })
+    .filter((n) => n.quantity > 0);
+}
+
+/** A store shelf, not the system's dispatch staging (`MAIN.DISPATCH`) or transit location. */
+export function isStoreShelf(locationCode: string): boolean {
+  const code = locationCode.toUpperCase();
+  return !code.endsWith(".DISPATCH") && !code.endsWith(".TRANSIT");
 }

@@ -16,12 +16,13 @@ catalogue_enum!(
 );
 
 catalogue_enum!(
-    /// A run is planned (stops can change), dispatched (on the road) or completed (every
-    /// stop's outcome recorded).
+    /// A run is planned (stops can change), dispatched (on the road), completed (every
+    /// stop's outcome recorded) or cancelled (while planned; its stops released).
     RunStatus, "status" {
         Planned => "planned",
         Dispatched => "dispatched",
         Completed => "completed",
+        Cancelled => "cancelled",
     }
 );
 

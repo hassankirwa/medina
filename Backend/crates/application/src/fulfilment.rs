@@ -39,7 +39,7 @@ pub async fn get_pick_list<S: FulfilmentStore>(
 }
 
 /// Pick lists at the sites the caller may read, newest first.
-pub async fn list_pick_lists<S: FulfilmentStore>(
+pub async fn list_pick_lists<S: FulfilmentStore + OrganizationStore>(
     store: &S,
     principal: &Principal,
     status: Option<PickListStatus>,
@@ -49,7 +49,7 @@ pub async fn list_pick_lists<S: FulfilmentStore>(
     let filter = PickListFilter {
         status,
         site,
-        sites: None,
+        sites: Some(crate::delivery::readable_sites(store, principal).await?),
         limit: limit.clamp(1, 200),
     };
     Ok(store

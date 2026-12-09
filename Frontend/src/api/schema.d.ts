@@ -1136,6 +1136,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/delivery-runs/{run_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancels a planned run with a reason: its stops are released and their orders stay packed,
+     *     ready for another run. Needs `inventory.dispatch.post` at the site.
+     */
+    post: operations["cancel_delivery_run"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/delivery-runs/{run_id}/dispatch": {
     parameters: {
       query?: never;
@@ -3949,6 +3969,12 @@ export interface components {
        * @description Cancel only what is left of this line; leave out to cancel the order.
        */
       line_no?: number | null;
+      reason: string;
+    };
+    CancelRunRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /** @description Why the run is not going out (1 to 500 characters). */
       reason: string;
     };
     CataloguePage: {
@@ -7626,6 +7652,11 @@ export interface components {
        * @description The planned run it is on, if any (DR number).
        */
       run_number?: number | null;
+      /**
+       * Format: int32
+       * @description The order's version, for a counter hand-over from this list.
+       */
+      version: number;
     };
     ReadyResponse: {
       checks: components["schemas"]["DependencyCheckDto"][];
@@ -8207,10 +8238,11 @@ export interface components {
       vehicle?: string | null;
     };
     /**
-     * @description Planned (stops can change), dispatched (on the road) or completed (every outcome in).
+     * @description Planned (stops can change), dispatched (on the road), completed (every outcome in) or
+     *     cancelled (while planned; its stops released).
      * @enum {string}
      */
-    RunStatusDto: "planned" | "dispatched" | "completed";
+    RunStatusDto: "planned" | "dispatched" | "completed" | "cancelled";
     RunStopDto: {
       delivered_on?: string | null;
       delivery_address?: string | null;
@@ -13120,6 +13152,66 @@ export interface operations {
     requestBody: {
       content: {
         "application/json": components["schemas"]["ReplaceRunRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeliveryRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (not planned), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  cancel_delivery_run: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CancelRunRequest"];
       };
     };
     responses: {

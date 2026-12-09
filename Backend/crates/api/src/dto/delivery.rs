@@ -41,8 +41,9 @@ mirror!(
     PackOutcomeDto <=> PackOutcome { Packed, SentBack }
 );
 mirror!(
-    /// Planned (stops can change), dispatched (on the road) or completed (every outcome in).
-    RunStatusDto <=> RunStatus { Planned, Dispatched, Completed }
+    /// Planned (stops can change), dispatched (on the road), completed (every outcome in) or
+    /// cancelled (while planned; its stops released).
+    RunStatusDto <=> RunStatus { Planned, Dispatched, Completed, Cancelled }
 );
 mirror!(
     /// A packed sales order, or a transfer already dispatched by its own command.
@@ -361,6 +362,8 @@ pub struct ReadyOrderDto {
     pub packed_at: Option<OffsetDateTime>,
     /// The planned run it is on, if any (DR number).
     pub run_number: Option<i32>,
+    /// The order's version, for a counter hand-over from this list.
+    pub version: i32,
 }
 
 impl From<&ReadyOrder> for ReadyOrderDto {
@@ -377,6 +380,7 @@ impl From<&ReadyOrder> for ReadyOrderDto {
             cartons: r.cartons,
             packed_at: r.packed_at,
             run_number: r.run_number,
+            version: r.version,
         }
     }
 }
@@ -416,6 +420,13 @@ pub struct ReplaceRunRequest {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 pub struct DispatchRunRequest {
     pub expected_version: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct CancelRunRequest {
+    pub expected_version: i32,
+    /// Why the run is not going out (1 to 500 characters).
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

@@ -132,6 +132,12 @@ partly delivered and failed each leave ledger, line quantities and credit consis
 | Hand-over postings | Shelf → staging → transit → out (`sales_pick`, `sales_dispatch`, `sales_delivery`) in one transaction, base units | Implementation choice 2026-12-09: keeps one ledger path for every sale and avoids `issue`'s sale-unit rule |
 | Refused or damaged at delivery | Quarantine at the location picked from, out of the order (cancelled with a reason); expired on the road → `expired` | Implementation of G8 |
 | Order status after confirmation | Follows the lines (`sales_order_progress`); `delivered` once nothing is left and something was delivered | Implementation choice 2026-12-09 |
+| Packed collect orders | A collect order the warehouse picked is handed over once packed (staging → transit → out); while only staged it waits for the packing check | Implementation choice 2026-12-09 (review fix): picked collect orders had no way out |
+| Cancelled order on a planned run | Cancelling an order's last packed units removes its pending stop from a planned run (audited `delivery.run.stop_removed`, run version unchanged to keep the run-before-order lock order); an emptied run cannot be dispatched | Implementation choice 2026-12-09 (review fix) |
+| Cancelling a run | A planned run can be cancelled with a reason (status `cancelled`); its stops are released and its orders stay packed | Implementation choice 2026-12-09 (review fix) |
+| Delivery date | Not before the site-local date the run left, not after tomorrow; default is the later of run date and dispatch date | Implementation choice 2026-12-09 (review fix): keeps G11 from being bypassed by a backdated delivery |
+| Pack override in the database | The trigger honours an override only from an active member holding `sales.order.approve_exception` with the site granted | Implementation choice 2026-12-09 (review fix) |
+
 
 ## Not yet specified
 - Customer returns after delivery and credit notes: need finance.

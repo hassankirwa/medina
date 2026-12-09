@@ -73,7 +73,7 @@ impl Modify for BearerAuth {
         sales_orders::extend_hold, sales_orders::allocate, sales_orders::backorders,
         pick_lists::list, pick_lists::create, pick_lists::get, pick_lists::pick, pick_lists::short,
         warehouse::get, warehouse::delivery_note, warehouse::pack, warehouse::send_back,
-        warehouse::hand_over, warehouse::board, warehouse::ready,
+        warehouse::hand_over, warehouse::board, warehouse::ready, warehouse::to_pick,
         delivery_runs::list, delivery_runs::create, delivery_runs::get, delivery_runs::replace,
         delivery_runs::dispatch, delivery_runs::outcome, delivery_runs::put_scan,
         delivery_runs::get_scan,

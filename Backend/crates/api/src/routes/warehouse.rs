@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::bootstrap::AppState;
 use crate::dto::delivery::{
     BoardDto, BoardQuery, HandOverRequest, PackRequest, ReadyList, ReadyOrderDto, SendBackRequest,
-    SiteQuery, WarehouseOrderDto,
+    SiteQuery, ToPickList, ToPickOrderDto, WarehouseOrderDto,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
@@ -217,5 +217,24 @@ pub async fn ready(
         .map_err(|e| ctx.err(e))?;
     Ok(Json(ReadyList {
         items: items.iter().map(ReadyOrderDto::from).collect(),
+    }))
+}
+
+/// Confirmed orders at one site with held stock not yet on a pick list: what to pick next,
+/// requested delivery date first. No prices.
+#[utoipa::path(get, path = "/api/v1/warehouse/to-pick", operation_id = "list_orders_to_pick", tag = "warehouse", security(("bearer" = [])),
+    params(SiteQuery),
+    responses((status = 200, body = ToPickList), (status = 404, body = ErrorBody)))]
+pub async fn to_pick(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<SiteQuery>,
+) -> Result<Json<ToPickList>, ApiError> {
+    let items = delivery::to_pick(&state.directory, &p, BranchId::from_uuid(q.site_id))
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(ToPickList {
+        items: items.iter().map(ToPickOrderDto::from).collect(),
     }))
 }

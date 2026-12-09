@@ -3,7 +3,7 @@
 
 use medina_application::ports::delivery::{
     Board, BoardRoute, DeliveryRun, PackRecord, ReadyOrder, RunStop, RunSummary, StageBatch,
-    StageCounts, StopLine, WarehouseLine, WarehouseOrder,
+    StageCounts, StopLine, ToPickOrder, WarehouseLine, WarehouseOrder,
 };
 use medina_application::ports::names::Names;
 use medina_domain::sales::delivery::{FailureReason, PackOutcome, RunStatus, StopKind, StopStatus};
@@ -624,4 +624,44 @@ pub struct OutcomeRequest {
     pub delivered_on: Option<String>,
     #[serde(default)]
     pub lines: Vec<LineReportRequest>,
+}
+
+/// A confirmed order with held stock not yet on a pick list.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ToPickOrderDto {
+    pub order_id: Uuid,
+    pub number: i32,
+    pub customer_name: String,
+    pub fulfilment: FulfilmentDto,
+    pub delivery_town: Option<String>,
+    pub route_id: Option<Uuid>,
+    pub route_name: Option<String>,
+    pub requested_delivery_on: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub confirmed_at: Option<OffsetDateTime>,
+    /// Lines with held stock not on an open pick list.
+    pub line_count: i64,
+}
+
+impl From<&ToPickOrder> for ToPickOrderDto {
+    fn from(r: &ToPickOrder) -> Self {
+        Self {
+            order_id: r.order_id.as_uuid(),
+            number: r.number,
+            customer_name: r.customer_name.clone(),
+            fulfilment: r.fulfilment.into(),
+            delivery_town: r.delivery_town.clone(),
+            route_id: r.route_id,
+            route_name: r.route_name.clone(),
+            requested_delivery_on: r.requested_delivery_on.map(|d| d.to_string()),
+            confirmed_at: r.confirmed_at,
+            line_count: r.line_count,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct ToPickList {
+    /// Requested delivery date first, then the oldest confirmation.
+    pub items: Vec<ToPickOrderDto>,
 }

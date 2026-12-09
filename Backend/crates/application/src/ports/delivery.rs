@@ -153,6 +153,23 @@ pub struct ReadyOrder {
     pub run_number: Option<i32>,
 }
 
+/// A confirmed order with held stock not yet on a pick list: what the warehouse picks next.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToPickOrder {
+    pub order_id: SalesOrderId,
+    pub number: i32,
+    pub customer_name: String,
+    pub fulfilment: Fulfilment,
+    pub delivery_town: Option<String>,
+    pub route_id: Option<uuid::Uuid>,
+    pub route_name: Option<String>,
+    pub requested_delivery_on: Option<Date>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub confirmed_at: Option<OffsetDateTime>,
+    /// Lines with held stock not on an open pick list.
+    pub line_count: i64,
+}
+
 /// What a run's stop is, as written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopRef {
@@ -307,6 +324,12 @@ pub trait DeliveryStore: Send + Sync {
         organization: OrganizationId,
         site: BranchId,
     ) -> impl Future<Output = AppResult<Vec<ReadyOrder>>> + Send;
+
+    fn to_pick(
+        &self,
+        organization: OrganizationId,
+        site: BranchId,
+    ) -> impl Future<Output = AppResult<Vec<ToPickOrder>>> + Send;
 
     fn create_run(
         &self,

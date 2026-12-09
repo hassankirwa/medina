@@ -14630,6 +14630,51 @@
         ]
       }
     },
+    "/api/v1/warehouse/to-pick": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Confirmed orders at one site with held stock not yet on a pick list: what to pick next,\nrequested delivery date first. No prices.",
+        "operationId": "list_orders_to_pick",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToPickList"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/health/live": {
       "get": {
         "tags": [
@@ -30441,6 +30486,85 @@
           "waiting",
           "done"
         ]
+      },
+      "ToPickList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToPickOrderDto"
+            },
+            "description": "Requested delivery date first, then the oldest confirmation."
+          }
+        }
+      },
+      "ToPickOrderDto": {
+        "type": "object",
+        "description": "A confirmed order with held stock not yet on a pick list.",
+        "required": [
+          "order_id",
+          "number",
+          "customer_name",
+          "fulfilment",
+          "line_count"
+        ],
+        "properties": {
+          "confirmed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "delivery_town": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fulfilment": {
+            "$ref": "#/components/schemas/FulfilmentDto"
+          },
+          "line_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Lines with held stock not on an open pick list."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_delivery_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "route_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "TransferDto": {
         "type": "object",

@@ -967,3 +967,206 @@ async fn short_picks_and_runs_left_open_reach_my_tasks(pool: PgPool) {
     assert_eq!(tasks[0]["document_id"], run["id"]);
     assert_eq!(tasks[0]["number"], 1);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_stop_keeps_one_jpeg_or_pdf_scan_of_up_to_5_mib(pool: PgPool) {
+    let f = Floor::new(pool).await;
+    f.receive("LOT-1", 5).await;
+    let o = f.order("order-1", 1, "delivery").await;
+    f.pick(&f.picker, "list-1", &[&o]).await;
+    let (s, body) = f.pack(&f.packer, "pack-1", &o, None).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    let (s, run) = f.run("run-1", &[&o]).await;
+    assert_eq!(s, StatusCode::CREATED, "{run}");
+    let (s, run) = f.dispatch("dispatch-1", &run).await;
+    assert_eq!(s, StatusCode::OK, "{run}");
+    assert_eq!(run["stops"][0]["has_scan"], false);
+    let path = format!("{RUNS}/{}/stops/1/scan", id(&run));
+
+    let mut pdf = b"%PDF-1.7\n".to_vec();
+    pdf.resize(4 * 1024 * 1024, b' ');
+    // Not a JPEG or PDF, empty, too large, the wrong person, a stop that does not exist.
+    let (s, body) = Call::put(&path)
+        .token(&f.packer.token)
+        .bytes("application/octet-stream", b"\x89PNG\r\n\x1a\n rest")
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (s, body) = Call::put(&path)
+        .token(&f.packer.token)
+        .bytes("application/octet-stream", b"")
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let mut big = b"%PDF-1.7\n".to_vec();
+    big.resize(5 * 1024 * 1024 + 1, b' ');
+    let (s, body) = Call::put(&path)
+        .token(&f.packer.token)
+        .bytes("application/octet-stream", &big)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE, "{body}");
+    let (s, body) = Call::put(&path)
+        .token(&f.seller.token)
+        .bytes("application/octet-stream", &pdf)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{body}");
+    let (s, body) = Call::put(format!("{RUNS}/{}/stops/9/scan", id(&run)))
+        .token(&f.packer.token)
+        .bytes("application/octet-stream", &pdf)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{body}");
+    let (s, _, _) = Call::get(&path)
+        .token(&f.packer.token)
+        .send_raw(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // A 4 MiB PDF is kept and read back as it was sent.
+    let (s, kept) = Call::put(&path)
+        .token(&f.packer.token)
+        .bytes("application/octet-stream", &pdf)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{kept}");
+    assert_eq!(kept["stops"][0]["has_scan"], true);
+    let (s, headers, bytes) = Call::get(&path)
+        .token(&f.packer.token)
+        .send_raw(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(headers["content-type"], "application/pdf");
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+    assert_eq!(bytes, pdf);
+
+    // A photo replaces it.
+    let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, b'J', b'F', b'I', b'F'];
+    let (s, body) = Call::put(&path)
+        .token(&f.packer.token)
+        .bytes("application/octet-stream", &jpeg)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    let (s, headers, bytes) = Call::get(&path)
+        .token(&f.packer.token)
+        .send_raw(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(headers["content-type"], "image/jpeg");
+    assert_eq!(bytes, jpeg);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_board_counts_orders_by_stage_route_and_requested_date(pool: PgPool) {
+    let f = Floor::new(pool).await;
+    f.receive("LOT-1", 10).await;
+    // A and B are on route R1 for tomorrow; C has no route and no date.
+    let route = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO delivery_routes (id, organization_id, branch_id, code, name)
+         VALUES ($1, $2, $3, 'R1', 'Example route')",
+    )
+    .bind(route)
+    .bind(f.w.org.id.as_uuid())
+    .bind(f.w.main.id.as_uuid())
+    .execute(&f.w.pool)
+    .await
+    .expect("route");
+    let tomorrow: String = sqlx::query_scalar(
+        "SELECT ((now() AT TIME ZONE timezone)::date + 1)::text FROM branches WHERE id = $1",
+    )
+    .bind(f.w.main.id.as_uuid())
+    .fetch_one(&f.w.pool)
+    .await
+    .expect("tomorrow");
+    let set_route = |r: Option<Uuid>| {
+        sqlx::query("UPDATE customer_addresses SET route_id = $2 WHERE customer_id = $1")
+            .bind(Uuid::parse_str(&f.customer).expect("uuid"))
+            .bind(r)
+            .execute(&f.w.pool)
+    };
+    set_route(Some(route)).await.expect("address on the route");
+    let mut routed = Vec::new();
+    for key in ["order-a", "order-b"] {
+        let (s, o) = f
+            .post(
+                &f.seller,
+                ORDERS,
+                key,
+                json!({"customer_id": f.customer, "site_id": f.w.main.id,
+                       "channel": "phone", "fulfilment": "delivery",
+                       "requested_delivery_on": tomorrow,
+                       "lines": [{"sku_id": f.sku, "unit_code": "box", "quantity": 1}]}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{o}");
+        let (s, o) = f
+            .post(
+                &f.seller,
+                &format!("{ORDERS}/{}/confirm", id(&o)),
+                &format!("{key}-confirm"),
+                json!({"expected_version": version(&o)}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{o}");
+        routed.push(o);
+    }
+    set_route(None).await.expect("address off the route");
+    let (a, b) = (&routed[0], &routed[1]);
+    let c = f.order("order-c", 1, "delivery").await;
+    // A is picked (waiting for the check); B and C wait to be picked.
+    f.pick(&f.picker, "list-a", &[a]).await;
+    assert_eq!(b["status"], "confirmed");
+
+    let board = f
+        .get(&f.packer, &format!("{WH}/board?site_id={}", f.w.main.id))
+        .await;
+    assert_eq!(board["counts"]["to_pick"], 2, "{board}");
+    assert_eq!(board["counts"]["to_pack"], 1);
+    let routes = board["routes"].as_array().expect("routes");
+    assert_eq!(routes.len(), 2, "{board}");
+    assert_eq!(routes[0]["route_name"], "Example route");
+    assert_eq!(routes[0]["counts"]["to_pick"], 1);
+    assert_eq!(routes[0]["counts"]["to_pack"], 1);
+    assert_eq!(routes[1]["route_id"], Value::Null);
+    assert_eq!(routes[1]["counts"]["to_pick"], 1);
+    assert_eq!(routes[1]["counts"]["to_pack"], 0);
+
+    // What to pick next: B (tomorrow) before C (no date); A is on a pick list. No prices.
+    let to_pick = f
+        .get(&f.picker, &format!("{WH}/to-pick?site_id={}", f.w.main.id))
+        .await;
+    let numbers: Vec<i64> = to_pick["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|o| o["number"].as_i64().expect("number"))
+        .collect();
+    assert_eq!(
+        numbers,
+        [b["number"].as_i64().unwrap(), c["number"].as_i64().unwrap()]
+    );
+    assert_eq!(to_pick["items"][0]["route_name"], "Example route");
+    assert_eq!(to_pick["items"][0]["line_count"], 1);
+    assert!(to_pick["items"][0].get("total").is_none());
+    // A seller reads it too (orders at the site); another site's is not found.
+    let (s, _) = Call::get(format!("{WH}/to-pick?site_id={}", Uuid::now_v7()))
+        .token(&f.picker.token)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // By requested date: tomorrow holds A and B only.
+    let board = f
+        .get(
+            &f.packer,
+            &format!("{WH}/board?site_id={}&date={tomorrow}", f.w.main.id),
+        )
+        .await;
+    assert_eq!(board["counts"]["to_pick"], 1, "{board}");
+    assert_eq!(board["counts"]["to_pack"], 1);
+    assert_eq!(board["routes"].as_array().map(Vec::len), Some(1));
+    assert_eq!(c["status"], "confirmed");
+}

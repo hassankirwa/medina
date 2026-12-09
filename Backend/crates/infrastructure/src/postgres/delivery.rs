@@ -12,7 +12,7 @@ use medina_application::context::CommandMeta;
 use medina_application::ports::delivery::{
     Board, BoardRoute, DeliveryRun, DeliveryStore, OutcomeInput, PackInput, PackRecord, ReadyOrder,
     RunFilter, RunInput, RunStop, RunSummary, StageBatch, StageCounts, StopLine, StopRef,
-    WarehouseLine, WarehouseOrder,
+    ToPickOrder, WarehouseLine, WarehouseOrder,
 };
 use medina_application::ports::reservations::ReservationSource;
 use medina_application::{AppError, AppResult};
@@ -1224,6 +1224,60 @@ impl DeliveryStore for PgDirectory {
                 cartons: r.try_get("cartons").map_err(db)?,
                 packed_at: r.try_get("packed_at").map_err(db)?,
                 run_number: r.try_get("run_number").map_err(db)?,
+            })
+        })
+        .collect()
+    }
+
+    async fn to_pick(
+        &self,
+        organization: OrganizationId,
+        site: BranchId,
+    ) -> AppResult<Vec<ToPickOrder>> {
+        sqlx::query(
+            "SELECT o.id, o.number, COALESCE(o.customer_name, c.name) AS customer_name,
+                    o.fulfilment::text AS fulfilment, o.delivery_town, o.delivery_route_id,
+                    r.name AS route_name, o.requested_delivery_on,
+                    COALESCE(o.approved_at, o.confirmed_at) AS confirmed_at,
+                    (SELECT count(*) FROM sales_order_lines l
+                     WHERE l.order_id = o.id AND l.reserved_quantity > 0
+                       AND NOT EXISTS (
+                           SELECT 1 FROM pick_list_lines pl
+                           WHERE pl.order_id = o.id AND pl.order_line_no = l.line_no
+                             AND pl.status = 'pending')) AS line_count
+             FROM sales_orders o
+             JOIN customers c ON c.id = o.customer_id
+             LEFT JOIN delivery_routes r
+                    ON r.organization_id = o.organization_id AND r.id = o.delivery_route_id
+             WHERE o.organization_id = $1 AND o.site_id = $2
+               AND o.status IN ('confirmed', 'picking', 'packed', 'partly_delivered')
+               AND EXISTS (SELECT 1 FROM sales_order_lines l
+                           WHERE l.order_id = o.id AND l.reserved_quantity > 0
+                             AND NOT EXISTS (
+                                 SELECT 1 FROM pick_list_lines pl
+                                 WHERE pl.order_id = o.id AND pl.order_line_no = l.line_no
+                                   AND pl.status = 'pending'))
+             ORDER BY o.requested_delivery_on NULLS LAST, confirmed_at NULLS LAST, o.number
+             LIMIT 500",
+        )
+        .bind(organization.as_uuid())
+        .bind(site.as_uuid())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(|r| {
+            Ok(ToPickOrder {
+                order_id: SalesOrderId::from_uuid(r.try_get("id").map_err(db)?),
+                number: r.try_get("number").map_err(db)?,
+                customer_name: r.try_get("customer_name").map_err(db)?,
+                fulfilment: stored(&r.try_get::<String, _>("fulfilment").map_err(db)?)?,
+                delivery_town: r.try_get("delivery_town").map_err(db)?,
+                route_id: r.try_get("delivery_route_id").map_err(db)?,
+                route_name: r.try_get("route_name").map_err(db)?,
+                requested_delivery_on: r.try_get("requested_delivery_on").map_err(db)?,
+                confirmed_at: r.try_get("confirmed_at").map_err(db)?,
+                line_count: r.try_get("line_count").map_err(db)?,
             })
         })
         .collect()

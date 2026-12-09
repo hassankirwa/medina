@@ -23,7 +23,7 @@ use crate::identity::Principal;
 use crate::organization::get_branch;
 use crate::ports::delivery::{
     Board, DeliveryRun, DeliveryStore, OutcomeInput, PackInput, ReadyOrder, RunFilter, RunInput,
-    RunSummary, WarehouseOrder,
+    RunSummary, ToPickOrder, WarehouseOrder,
 };
 use crate::ports::store::OrganizationStore;
 
@@ -167,6 +167,20 @@ pub async fn ready<S: DeliveryStore + OrganizationStore>(
         return Err(AppError::NotFound("branch"));
     }
     store.ready(p.organization_id(), site).await
+}
+
+/// Confirmed orders at one site with held stock not yet on a pick list, oldest first: what the
+/// warehouse picks next. Read like the board; no prices.
+pub async fn to_pick<S: DeliveryStore + OrganizationStore>(
+    store: &S,
+    p: &Principal,
+    site: BranchId,
+) -> AppResult<Vec<ToPickOrder>> {
+    get_branch(store, p, site).await?;
+    if !may_read(p, site) {
+        return Err(AppError::NotFound("branch"));
+    }
+    store.to_pick(p.organization_id(), site).await
 }
 
 fn check_run(input: &RunInput) -> AppResult<RunInput> {

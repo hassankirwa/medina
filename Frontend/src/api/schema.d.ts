@@ -3109,6 +3109,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/warehouse/to-pick": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Confirmed orders at one site with held stock not yet on a pick list: what to pick next,
+     *     requested delivery date first. No prices.
+     */
+    get: operations["list_orders_to_pick"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/health/live": {
     parameters: {
       query?: never;
@@ -9221,6 +9241,31 @@ export interface components {
       | "delivery_run";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
+    ToPickList: {
+      /** @description Requested delivery date first, then the oldest confirmation. */
+      items: components["schemas"]["ToPickOrderDto"][];
+    };
+    /** @description A confirmed order with held stock not yet on a pick list. */
+    ToPickOrderDto: {
+      /** Format: date-time */
+      confirmed_at?: string | null;
+      customer_name: string;
+      delivery_town?: string | null;
+      fulfilment: components["schemas"]["FulfilmentDto"];
+      /**
+       * Format: int64
+       * @description Lines with held stock not on an open pick list.
+       */
+      line_count: number;
+      /** Format: int32 */
+      number: number;
+      /** Format: uuid */
+      order_id: string;
+      requested_delivery_on?: string | null;
+      /** Format: uuid */
+      route_id?: string | null;
+      route_name?: string | null;
+    };
     TransferDto: {
       /** @description For a dispatcher of an approved transfer: stock to pick from. */
       available_stock: components["schemas"]["TransferStockDto"][];
@@ -18885,6 +18930,35 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ReadyList"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_orders_to_pick: {
+    parameters: {
+      query: {
+        site_id: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ToPickList"];
         };
       };
       404: {

@@ -337,6 +337,7 @@ fn api_v1() -> Router<AppState> {
         )
         .route("/warehouse/board", get(warehouse::board))
         .route("/warehouse/ready", get(warehouse::ready))
+        .route("/warehouse/to-pick", get(warehouse::to_pick))
         .route(
             "/delivery-runs",
             get(delivery_runs::list).post(delivery_runs::create),

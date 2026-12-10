@@ -47,6 +47,7 @@ Other roles kept from the PRD: `system_admin` (users, branches and sessions only
 | Replenishment suggestions | Stock planner | Director |
 | Catalogue record (product, SKU, packaging) | Procurement, warehouse, head of branch | Head of branch, super admin (never the one who drafted it) |
 | Legacy import | Procurement, warehouse or head of branch stages it; a head of branch approves the mapping | Director commits |
+| Credit note | Finance (any reason); sales supervisor (damage, short delivery, at their sites) | Director (`finance.approve`), never the maker (also a check in the database) |
 
 Where one role holds both sides (e.g. a head of branch can record a count and approve counts), the workflow refuses approval by the same person who recorded the document. That is the no-self-approval rule in ADR 0007, enforced per document.
 
@@ -214,6 +215,22 @@ No new permission and no grant changed: `inventory.pick` already existed for the
 | My Tasks `delivery_run` notice (G13) | `sales.order.approve_exception` at the run's site (head of branch) |
 
 No new permission and no grant changed. Posting kind `pick_return` maps to `inventory.pick` in the posting service, like `sales_pick`.
+
+## Invoices and credit notes (plan `finance` phase 7, 2026-12-10)
+
+| What | Who |
+| --- | --- |
+| Read invoices, deliveries ready to invoice, invoice PDFs and share links | `finance.read`, `finance.manage` or `finance.approve`; a holder of `finance.credit_note.raise` reads one invoice at their site |
+| Generate drafts, issue (one or in bulk), cancel a draft | `finance.manage` (gate Q1: no second approver) |
+| Invoicing settings and product tax overrides | Propose with `finance.manage`; approve or send back with `finance.approve`, never the maker (governed settings) |
+| Raise, edit, submit a credit note | `finance.manage` for any reason; `finance.credit_note.raise` at the invoice's site for damage or short delivery only (Q2); only the maker edits and submits |
+| Approve (posts it) or send back a credit note | `finance.approve`, never the maker |
+| Cancel a credit note before posting | Its maker, or `finance.manage` |
+| Read credit notes | Finance readers all; `finance.credit_note.raise` the notes of their sites (others answer 404) |
+| My Tasks `credit_note` | `finance.approve` (director) |
+| My Tasks `deliveries_to_invoice` notice | `finance.manage` (finance officer) |
+
+New permission `finance.credit_note.raise` (branch scope), granted to `sales_supervisor` (and super admin through the grant trigger), migration `20261221000003_credit_notes.sql`.
 
 ## Safeguards
 

@@ -1295,4 +1295,16 @@ One delivery each: `invoice_id`, `line_no`, `delivery_id`, `order_id`, `order_li
 
 Reversing an issued invoice's entry (J2 or `reverse_in`) reverses the invoice and releases its lines in the same transaction (trigger `finance_entries_reverse_sales_invoice`).
 
-Audit actions (object `sales_invoice`): `finance.sales_invoice_drafted` (order, lines, net, VAT, gross), `finance.sales_invoice_issued` (code, entry), `finance.sales_invoice_cancelled` (reason). Idempotency scopes `finance.sales_invoice.generate`, `finance.sales_invoice.issue`.
+Audit actions (object `sales_invoice`): `finance.sales_invoice_drafted` (order, lines, net, VAT, gross), `finance.sales_invoice_issued` (code, entry), `finance.sales_invoice_cancelled` (reason). Idempotency scopes `finance.sales_invoice.generate`, `finance.sales_invoice.issue` (a bulk issue uses `<key>:<invoice id>` per invoice), `finance.sales_invoice.cancel`.
+
+## Credit notes (plan `finance` phase 7.5, design F4, ADR 0017, 2026-12-10)
+
+Migration `20261221000003_credit_notes.sql`. Enums `credit_note_reason` (`price_correction`, `damage`, `short_delivery`) and `credit_note_status` (`draft`, `awaiting_approval`, `sent_back`, `posted`, `cancelled`). New permission `finance.credit_note.raise` (branch) for `sales_supervisor`.
+
+### credit_notes
+One note on one issued invoice: `invoice_id`, `customer_id`, `site_id` (the invoice's), `reason`, `note` (what happened, 1–1000), `net`, `vat`, `gross` (sums of the lines, gross = net + vat), `status`, `created_by`/`at`, `submitted_at`, `decided_by`/`at` and `decision_comment` (the approver, or who sent it back and why), when posted `credit_date`, `year` and `number` (`CN-<year>-<number>` from `next_finance_number(org, 'CN', year)`), `entry_id` (its Sales entry, source `credit_note`) and `applied` (matched to the invoice; the rest of the gross is on account), `cancelled_by`/`at`, `cancel_reason`, `version`. Checks: posted exactly when numbered, dated, posted and applied; decided for posted and sent back; sent back needs a comment; `credit_notes_four_eyes` (the approver is never the maker); cancelled with who, when and why. Trigger `credit_notes_fixed`: a posted or cancelled note never changes, and no note is deleted.
+
+### credit_note_lines
+`credit_note_id`, `line_no`, `invoice_id`, `invoice_line_no` (once per note), `quantity` (units for damage or short delivery; 0 for a price correction), `net`, `vat`, `gross`, and the invoice line's frozen `tax_code`, `tax_kind`, `tax_rate`. Constraint trigger `credit_note_lines_within`: per invoice line, the quantity and net of every note not cancelled never pass what was invoiced. Lines are replaced as a set only while the note is a draft or sent back (`credit_note_lines_fixed`), never updated.
+
+Audit actions (object `credit_note`): `finance.credit_note_raised`, `finance.credit_note_edited`, `finance.credit_note_submitted`, `finance.credit_note_sent_back` (comment), `finance.credit_note_cancelled` (reason), `finance.credit_note_posted` (code, entry, applied, on account). Idempotency scopes `finance.credit_note.create`, `finance.credit_note.step`.

@@ -2394,6 +2394,106 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/write-offs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Write-offs, newest first, by status or customer. Requires `finance.read`, `finance.manage`
+     *     or `finance.approve`.
+     */
+    get: operations["list_write_offs"];
+    put?: never;
+    /**
+     * Requests a write-off of open invoices of one customer, each up to what is still due, with a
+     *     reason. The director approves it. Requires `finance.manage` and an `Idempotency-Key`.
+     */
+    post: operations["create_write_off"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/write-offs/{write_off_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One write-off with its invoices and evidence. Requires a finance reader. */
+    get: operations["get_write_off"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/write-offs/{write_off_id}/evidence": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Keeps a piece of evidence with a requested write-off: the body is the file (PDF, JPEG or
+     *     PNG, read from its bytes; up to 10 MiB); at most 5. Requires `finance.manage`.
+     */
+    post: operations["upload_write_off_evidence"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/write-offs/{write_off_id}/evidence/{evidence_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Downloads a piece of evidence. Requires a finance reader. */
+    get: operations["download_write_off_evidence"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/write-offs/{write_off_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approves and posts or rejects (the director, never the requester), withdraws (the requester
+     *     or finance) or reverses (finance, with the reason in `comment`) a write-off. Approval posts
+     *     WO-YYYY-NNNNN in the Adjustments journal on today's date: Dr 6100 Bad debts, Cr 1100
+     *     Receivables per invoice, each matched; a reversal re-opens the invoices.
+     */
+    post: operations["step_write_off"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/goods-receipts": {
     parameters: {
       query?: never;
@@ -3587,6 +3687,106 @@ export interface paths {
      *     needs a `comment`. Requires an `Idempotency-Key`. An approved proposal is in force at once.
      */
     post: operations["step_account_mapping_proposal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-credit-control": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The credit control rules in force (`null` until approved: the rules do not run), the
+     *     proposal under way, and the sample defaults to prefill the first proposal.
+     *     Requires `finance.read`, `finance.manage` or `finance.approve`.
+     */
+    get: operations["get_credit_control"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-credit-control/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Every credit control proposal, newest first. Same permissions as reading the setting. */
+    get: operations["list_credit_control_history"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-credit-control/proposals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Drafts a change to the credit control rules, with a comment. Each exempt customer must
+     *     exist. Requires `finance.manage` and an `Idempotency-Key`; one change at a time.
+     */
+    post: operations["propose_credit_control"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-credit-control/proposals/{proposal_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One credit control proposal. Same permissions as reading the setting. */
+    get: operations["get_credit_control_proposal"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer
+     *     decide it.
+     */
+    patch: operations["update_credit_control_proposal"];
+    trace?: never;
+  };
+  "/api/v1/settings/finance-credit-control/proposals/{proposal_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Submits, approves, rejects (sends back) or withdraws a credit control proposal: finance
+     *     proposes, the director (`finance.approve`) decides, never the maker. In force at once; the
+     *     next run uses it.
+     */
+    post: operations["step_credit_control_proposal"];
     delete?: never;
     options?: never;
     head?: never;
@@ -5577,6 +5777,15 @@ export interface components {
       route_id?: string | null;
       route_name?: string | null;
     };
+    BouncedChequeRuleDto: {
+      /**
+       * Format: int64
+       * @description A cheque bounced within this many days (1-365).
+       * @example 90
+       */
+      days: number;
+      mode: components["schemas"]["RuleModeDto"];
+    };
     BranchAccessDto: {
       branch: components["schemas"]["BranchDto"];
       /**
@@ -5649,6 +5858,9 @@ export interface components {
       manufacturer_id?: string | null;
       /** @example Amoxil */
       name: string;
+    };
+    BrokenPromiseRuleDto: {
+      mode: components["schemas"]["RuleModeDto"];
     };
     /** @description Stock in base units, by bucket. */
     BucketQuantitiesDto: {
@@ -6232,11 +6444,47 @@ export interface components {
       /** @description `YYYY-MM-DD`: the day the payments are dated. */
       pay_date: string;
     };
+    CreateWriteOffRequest: {
+      /** Format: uuid */
+      customer_id: string;
+      lines: components["schemas"]["WriteOffLineRequest"][];
+      /**
+       * @description Why the debt is lost, 1-1000 characters.
+       * @example Pharmacy closed in March; owner cannot be traced
+       */
+      reason: string;
+    };
     CreditControlPage: {
       /** @description By name. */
       items: components["schemas"]["CreditControlRowDto"][];
       /** Format: uuid */
       next_cursor?: string | null;
+    };
+    CreditControlProposalDto: components["schemas"]["ProposalFieldsDto"] & {
+      value: components["schemas"]["CreditControlValueDto"];
+    };
+    CreditControlProposalPage: {
+      /** @description Newest first. */
+      items: components["schemas"]["CreditControlProposalDto"][];
+      /** Format: uuid */
+      next_before?: string | null;
+    };
+    CreditControlProposalPatch: {
+      comment?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      value?: components["schemas"]["CreditControlValueDto"] | null;
+    };
+    CreditControlProposalRequest: {
+      /**
+       * @description Why, 1-1000 characters (required).
+       * @example Director's thresholds for go-live
+       */
+      comment: string;
+      value: components["schemas"]["CreditControlValueDto"];
     };
     /** @description One customer in credit control. */
     CreditControlRowDto: {
@@ -6251,6 +6499,37 @@ export interface components {
       name: string;
       status: components["schemas"]["CustomerStatusDto"];
       status_reason?: string | null;
+    };
+    CreditControlSettingsDto: {
+      effective?: components["schemas"]["CreditControlProposalDto"] | null;
+      /** @description The draft or submitted proposal, if any (at most one at a time). */
+      pending: components["schemas"]["CreditControlProposalDto"][];
+      /** @description The product owner's sample defaults, to prefill the first proposal. */
+      sample: components["schemas"]["CreditControlValueDto"];
+    };
+    /**
+     * @description The credit control rules: each rule's mode and threshold, exempt customers, the daily run
+     *     (Nairobi), the grace after a person releases an auto-hold, write-off VAT, the suggested limit.
+     */
+    CreditControlValueDto: {
+      bounced_cheque: components["schemas"]["BouncedChequeRuleDto"];
+      broken_promise: components["schemas"]["BrokenPromiseRuleDto"];
+      exempt?: components["schemas"]["ExemptCustomerDto"][];
+      over_limit: components["schemas"]["OverLimitRuleDto"];
+      overdue: components["schemas"]["OverdueRuleDto"];
+      /**
+       * Format: int64
+       * @description After a person releases an auto-hold, only a new fact holds again within this many days
+       *     (0-90).
+       * @example 7
+       */
+      release_grace_days: number;
+      /** @description Release the rules' own hold when nothing holds any more. */
+      release_when_clear: boolean;
+      /** @example 06:00 */
+      run_at: string;
+      suggested_limit: components["schemas"]["SuggestedLimitRuleDto"];
+      write_off_vat: components["schemas"]["WriteOffVatDto"];
     };
     /** @description Approve, reject or withdraw an open request. */
     CreditLimitDecisionRequest: {
@@ -6679,6 +6958,8 @@ export interface components {
       status: components["schemas"]["CustomerStatusDto"];
       /** @description Why it is on hold or blocked. */
       status_reason?: string | null;
+      /** @description Who set the status: a person, or the finance credit rules (`credit_rule`). */
+      status_source: components["schemas"]["StatusSourceDto"];
       /** @description Made up: screens should say so. */
       synthetic: boolean;
       /** Format: date-time */
@@ -7632,6 +7913,12 @@ export interface components {
     ExceptionKindDto: "price" | "credit" | "licence";
     /** @enum {string} */
     ExceptionStatusDto: "pending" | "approved" | "rejected" | "void";
+    ExemptCustomerDto: {
+      /** Format: uuid */
+      customer_id: string;
+      /** @description Why the rules never hold this customer (1-500 characters). */
+      reason: string;
+    };
     ExistingCustomerDto: {
       /** @example CUS-00118 */
       code: string;
@@ -9163,6 +9450,29 @@ export interface components {
       /** @description Who signed for it (delivered or partly delivered). */
       received_by?: string | null;
       status: components["schemas"]["StopStatusDto"];
+    };
+    OverLimitRuleDto: {
+      mode: components["schemas"]["RuleModeDto"];
+      /**
+       * Format: int64
+       * @description Credit used above this percent of the limit (50-500).
+       * @example 110
+       */
+      percent: number;
+    };
+    OverdueRuleDto: {
+      /**
+       * Format: int64
+       * @description An invoice more than this many days past its due date (1-365).
+       * @example 60
+       */
+      days: number;
+      /**
+       * @description Invoices with less than this still due are ignored.
+       * @example 1000.00
+       */
+      ignore_under: string;
+      mode: components["schemas"]["RuleModeDto"];
     };
     PackCountDto: {
       /** Format: int32 */
@@ -11509,6 +11819,12 @@ export interface components {
      * @enum {string}
      */
     RoundingDto: "per_line" | "per_invoice";
+    /**
+     * @description What a credit rule does when it finds something: nothing, a notice (no status change), or
+     *     a hold through the customer's status.
+     * @enum {string}
+     */
+    RuleModeDto: "off" | "warn" | "hold";
     RunBillDto: {
       /** @description What the run pays on the bill. */
       amount: string;
@@ -12415,6 +12731,11 @@ export interface components {
       /** @description Recorded on the audit event. */
       reason?: string | null;
     };
+    /**
+     * @description Who set a customer's status: a person, or the finance credit rules.
+     * @enum {string}
+     */
+    StatusSourceDto: "person" | "credit_rule";
     /** @description Why a step failed: the code and message the request would have had, had it run then. */
     StepErrorDto: {
       /** @description As for any request: `VERSION_CONFLICT`, `INVALID_STATE`, `INTERNAL`… */
@@ -12542,6 +12863,36 @@ export interface components {
        * @enum {string}
        */
       unit: "mcg" | "mg" | "g" | "ml" | "iu" | "mmol" | "percent";
+    };
+    SuggestedLimitRuleDto: {
+      /**
+       * @description Times the expected exposure (1-3).
+       * @example 1.2
+       */
+      cover: string;
+      /**
+       * Format: int64
+       * @description Fewer months of history than this: "not enough history".
+       * @example 3
+       */
+      min_months: number;
+      /**
+       * Format: int64
+       * @description Months of sales looked at (1-36).
+       * @example 12
+       */
+      months: number;
+      /**
+       * @description Rounded up to a multiple of this.
+       * @example 10000
+       */
+      round_to: string;
+      /**
+       * Format: int64
+       * @description One step lower when the average days to pay pass the terms by more than this.
+       * @example 15
+       */
+      slow_days: number;
     };
     SummaryLineDto: {
       account_code: string;
@@ -13416,6 +13767,122 @@ export interface components {
       date: string;
       number: string;
     };
+    WriteOffDto: {
+      /** @description The total written off: Dr 6100 Bad debts, Cr 1100 Receivables. */
+      amount: string;
+      /** Format: uuid */
+      branch_id: string;
+      /** @description WO-2026-00001, once posted. */
+      code?: string | null;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      /** Format: uuid */
+      decided_by?: string | null;
+      decided_by_name?: string | null;
+      decision_comment?: string | null;
+      /** Format: uuid */
+      entry_id?: string | null;
+      evidence: components["schemas"]["WriteOffEvidenceDto"][];
+      /** Format: uuid */
+      id: string;
+      lines: components["schemas"]["WriteOffLineDto"][];
+      reason: string;
+      /** Format: date-time */
+      requested_at: string;
+      /** Format: uuid */
+      requested_by: string;
+      requested_by_name: string;
+      /** Format: uuid */
+      reversal_entry_id?: string | null;
+      reverse_reason?: string | null;
+      /** Format: date-time */
+      reversed_at?: string | null;
+      /** Format: uuid */
+      reversed_by?: string | null;
+      status: components["schemas"]["WriteOffStatusDto"];
+      /** Format: int32 */
+      version: number;
+      write_off_date?: string | null;
+    };
+    WriteOffEvidenceDto: {
+      /** @description `application/pdf`, `image/jpeg` or `image/png`. */
+      content_type: string;
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: int32 */
+      size_bytes: number;
+      /** Format: date-time */
+      uploaded_at: string;
+      /** Format: uuid */
+      uploaded_by: string;
+      uploaded_by_name: string;
+    };
+    WriteOffLineDto: {
+      amount: string;
+      /** @description Still due on the invoice now. */
+      balance_due?: string | null;
+      /** @description INV-2026-00141, an opening invoice's number or the entry's code. */
+      document: string;
+      /** Format: uuid */
+      line_id: string;
+      /** Format: int32 */
+      line_no: number;
+    };
+    WriteOffLineRequest: {
+      /**
+       * @description At most what is still due.
+       * @example 1856.00
+       */
+      amount: string;
+      /**
+       * Format: uuid
+       * @description The invoice's receivable line, as the customer's open invoices list it.
+       */
+      line_id: string;
+    };
+    WriteOffPage: {
+      /** @description Newest first. */
+      items: components["schemas"]["WriteOffDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /**
+     * @description Where a write-off stands: requested (waiting for the director), posted, rejected,
+     *     withdrawn, or reversed (the invoices are open again).
+     * @enum {string}
+     */
+    WriteOffStatusDto: "requested" | "posted" | "rejected" | "withdrawn" | "reversed";
+    /**
+     * @description A step on a write-off: the director approves (posts) or rejects; the requester or finance
+     *     withdraws; finance reverses a posted one.
+     * @enum {string}
+     */
+    WriteOffStepDto: "approve" | "reject" | "withdraw" | "reverse";
+    WriteOffStepRequest: {
+      /** @description Required to reject (why) and to reverse (the reason); optional otherwise. */
+      comment?: string | null;
+      /**
+       * @description A reversal's date (2026-12-10); today when absent.
+       * @example 2026-12-10
+       */
+      date?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+    };
+    /**
+     * @description How a write-off treats VAT: the full amount to bad debts (now), or claiming the relief by
+     *     adjustment (later, BD-05).
+     * @enum {string}
+     */
+    WriteOffVatDto: "gross" | "claim_relief";
   };
   responses: never;
   parameters: never;
@@ -20139,6 +20606,316 @@ export interface operations {
       };
     };
   };
+  list_write_offs: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["WriteOffStatusDto"];
+        customer_id?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WriteOffPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_write_off: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateWriteOffRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WriteOffDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason`, `lines`, `lines[i].line_id` (not an open invoice of the customer, or twice), `lines[i].amount` (zero or more than is due) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_write_off: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        write_off_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WriteOffDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  upload_write_off_evidence: {
+    parameters: {
+      query: {
+        /** @description The file's name, as the person's computer had it. */
+        file_name: string;
+      };
+      header?: never;
+      path: {
+        write_off_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WriteOffDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (not requested any more) or EVIDENCE_LIMIT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 10 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `file` (empty, or not PDF, JPEG or PNG), `file_name` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  download_write_off_evidence: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        write_off_id: string;
+        evidence_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file, as `application/pdf`, `image/jpeg` or `image/png` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_write_off: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        write_off_id: string;
+        step: components["schemas"]["WriteOffStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["WriteOffStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WriteOffDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, WRITE_OFF_EXCEEDS_DUE, WRITE_OFF_ACCOUNTS, VAT_RELIEF_NOT_READY or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment` (required to reject or reverse), `date` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_goods_receipts: {
     parameters: {
       query?: {
@@ -23648,6 +24425,281 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AccountMappingProposalDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_credit_control: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditControlSettingsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_credit_control_history: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_before` from the previous page. */
+        before?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditControlProposalPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  propose_credit_control: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreditControlProposalRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditControlProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description PROPOSAL_PENDING or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each field (`value.overdue.days`), or a missing comment */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_credit_control_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditControlProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_credit_control_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreditControlProposalPatch"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditControlProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_credit_control_proposal: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        proposal_id: string;
+        step: components["schemas"]["ProposalStepPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProposalStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditControlProposalDto"];
         };
       };
       /** @description FORBIDDEN or SELF_APPROVAL */

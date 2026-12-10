@@ -10731,6 +10731,501 @@
         ]
       }
     },
+    "/api/v1/finance/write-offs": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Write-offs, newest first, by status or customer. Requires `finance.read`, `finance.manage`\nor `finance.approve`.",
+        "operationId": "list_write_offs",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/WriteOffStatusDto"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteOffPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Requests a write-off of open invoices of one customer, each up to what is still due, with a\nreason. The director approves it. Requires `finance.manage` and an `Idempotency-Key`.",
+        "operationId": "create_write_off",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWriteOffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteOffDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `reason`, `lines`, `lines[i].line_id` (not an open invoice of the customer, or twice), `lines[i].amount` (zero or more than is due)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/write-offs/{write_off_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One write-off with its invoices and evidence. Requires a finance reader.",
+        "operationId": "get_write_off",
+        "parameters": [
+          {
+            "name": "write_off_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteOffDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/write-offs/{write_off_id}/evidence": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Keeps a piece of evidence with a requested write-off: the body is the file (PDF, JPEG or\nPNG, read from its bytes; up to 10 MiB); at most 5. Requires `finance.manage`.",
+        "operationId": "upload_write_off_evidence",
+        "parameters": [
+          {
+            "name": "write_off_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "The file's name, as the person's computer had it.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteOffDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (not requested any more) or EVIDENCE_LIMIT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 10 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `file` (empty, or not PDF, JPEG or PNG), `file_name`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/write-offs/{write_off_id}/evidence/{evidence_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Downloads a piece of evidence. Requires a finance reader.",
+        "operationId": "download_write_off_evidence",
+        "parameters": [
+          {
+            "name": "write_off_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "evidence_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, as `application/pdf`, `image/jpeg` or `image/png`",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/write-offs/{write_off_id}/{step}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Approves and posts or rejects (the director, never the requester), withdraws (the requester\nor finance) or reverses (finance, with the reason in `comment`) a write-off. Approval posts\nWO-YYYY-NNNNN in the Adjustments journal on today's date: Dr 6100 Bad debts, Cr 1100\nReceivables per invoice, each matched; a reversal re-opens the invoices.",
+        "operationId": "step_write_off",
+        "parameters": [
+          {
+            "name": "write_off_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/WriteOffStepDto"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteOffStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteOffDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, WRITE_OFF_EXCEEDS_DUE, WRITE_OFF_ACCOUNTS, VAT_RELIEF_NOT_READY or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `comment` (required to reject or reverse), `date`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/goods-receipts": {
       "get": {
         "tags": [
@@ -16300,6 +16795,415 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AccountMappingProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/finance-credit-control": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The credit control rules in force (`null` until approved: the rules do not run), the\nproposal under way, and the sample defaults to prefill the first proposal.\nRequires `finance.read`, `finance.manage` or `finance.approve`.",
+        "operationId": "get_credit_control",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditControlSettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/finance-credit-control/history": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Every credit control proposal, newest first. Same permissions as reading the setting.",
+        "operationId": "list_credit_control_history",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "`next_before` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditControlProposalPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/finance-credit-control/proposals": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Drafts a change to the credit control rules, with a comment. Each exempt customer must\nexist. Requires `finance.manage` and an `Idempotency-Key`; one change at a time.",
+        "operationId": "propose_credit_control",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditControlProposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditControlProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PROPOSAL_PENDING or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED naming each field (`value.overdue.days`), or a missing comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/finance-credit-control/proposals/{proposal_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One credit control proposal. Same permissions as reading the setting.",
+        "operationId": "get_credit_control_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditControlProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer\ndecide it.",
+        "operationId": "update_credit_control_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditControlProposalPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditControlProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/finance-credit-control/proposals/{proposal_id}/{step}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Submits, approves, rejects (sends back) or withdraws a credit control proposal: finance\nproposes, the director (`finance.approve`) decides, never the maker. In force at once; the\nnext run uses it.",
+        "operationId": "step_credit_control_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProposalStepPath"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditControlProposalDto"
                 }
               }
             }
@@ -23511,6 +24415,25 @@
           }
         }
       },
+      "BouncedChequeRuleDto": {
+        "type": "object",
+        "required": [
+          "mode",
+          "days"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A cheque bounced within this many days (1-365).",
+            "example": 90
+          },
+          "mode": {
+            "$ref": "#/components/schemas/RuleModeDto"
+          }
+        },
+        "additionalProperties": false
+      },
       "BranchAccessDto": {
         "type": "object",
         "required": [
@@ -23727,6 +24650,18 @@
           "name": {
             "type": "string",
             "example": "Amoxil"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BrokenPromiseRuleDto": {
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/RuleModeDto"
           }
         },
         "additionalProperties": false
@@ -25306,6 +26241,32 @@
         },
         "additionalProperties": false
       },
+      "CreateWriteOffRequest": {
+        "type": "object",
+        "required": [
+          "customer_id",
+          "reason",
+          "lines"
+        ],
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WriteOffLineRequest"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the debt is lost, 1-1000 characters.",
+            "example": "Pharmacy closed in March; owner cannot be traced"
+          }
+        },
+        "additionalProperties": false
+      },
       "CreditControlPage": {
         "type": "object",
         "required": [
@@ -25327,6 +26288,94 @@
             "format": "uuid"
           }
         }
+      },
+      "CreditControlProposalDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProposalFieldsDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "$ref": "#/components/schemas/CreditControlValueDto"
+              }
+            }
+          }
+        ]
+      },
+      "CreditControlProposalPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditControlProposalDto"
+            },
+            "description": "Newest first."
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CreditControlProposalPatch": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CreditControlValueDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreditControlProposalRequest": {
+        "type": "object",
+        "required": [
+          "value",
+          "comment"
+        ],
+        "properties": {
+          "comment": {
+            "type": "string",
+            "description": "Why, 1-1000 characters (required).",
+            "example": "Director's thresholds for go-live"
+          },
+          "value": {
+            "$ref": "#/components/schemas/CreditControlValueDto"
+          }
+        },
+        "additionalProperties": false
       },
       "CreditControlRowDto": {
         "type": "object",
@@ -25376,6 +26425,93 @@
             ]
           }
         }
+      },
+      "CreditControlSettingsDto": {
+        "type": "object",
+        "required": [
+          "pending",
+          "sample"
+        ],
+        "properties": {
+          "effective": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CreditControlProposalDto",
+                "description": "The approved version in force; `null` until one is approved (the rules do not run)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditControlProposalDto"
+            },
+            "description": "The draft or submitted proposal, if any (at most one at a time)."
+          },
+          "sample": {
+            "$ref": "#/components/schemas/CreditControlValueDto",
+            "description": "The product owner's sample defaults, to prefill the first proposal."
+          }
+        }
+      },
+      "CreditControlValueDto": {
+        "type": "object",
+        "description": "The credit control rules: each rule's mode and threshold, exempt customers, the daily run\n(Nairobi), the grace after a person releases an auto-hold, write-off VAT, the suggested limit.",
+        "required": [
+          "overdue",
+          "over_limit",
+          "bounced_cheque",
+          "broken_promise",
+          "release_when_clear",
+          "run_at",
+          "release_grace_days",
+          "write_off_vat",
+          "suggested_limit"
+        ],
+        "properties": {
+          "bounced_cheque": {
+            "$ref": "#/components/schemas/BouncedChequeRuleDto"
+          },
+          "broken_promise": {
+            "$ref": "#/components/schemas/BrokenPromiseRuleDto"
+          },
+          "exempt": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExemptCustomerDto"
+            }
+          },
+          "over_limit": {
+            "$ref": "#/components/schemas/OverLimitRuleDto"
+          },
+          "overdue": {
+            "$ref": "#/components/schemas/OverdueRuleDto"
+          },
+          "release_grace_days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "After a person releases an auto-hold, only a new fact holds again within this many days\n(0-90).",
+            "example": 7
+          },
+          "release_when_clear": {
+            "type": "boolean",
+            "description": "Release the rules' own hold when nothing holds any more."
+          },
+          "run_at": {
+            "type": "string",
+            "example": "06:00"
+          },
+          "suggested_limit": {
+            "$ref": "#/components/schemas/SuggestedLimitRuleDto"
+          },
+          "write_off_vat": {
+            "$ref": "#/components/schemas/WriteOffVatDto"
+          }
+        },
+        "additionalProperties": false
       },
       "CreditLimitDecisionRequest": {
         "type": "object",
@@ -26440,6 +27576,7 @@
           "payment_terms",
           "document_style",
           "status",
+          "status_source",
           "synthetic",
           "contacts",
           "addresses",
@@ -26546,6 +27683,10 @@
               "null"
             ],
             "description": "Why it is on hold or blocked."
+          },
+          "status_source": {
+            "$ref": "#/components/schemas/StatusSourceDto",
+            "description": "Who set the status: a person, or the finance credit rules (`credit_rule`)."
           },
           "synthetic": {
             "type": "boolean",
@@ -29422,6 +30563,24 @@
           "rejected",
           "void"
         ]
+      },
+      "ExemptCustomerDto": {
+        "type": "object",
+        "required": [
+          "customer_id",
+          "reason"
+        ],
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the rules never hold this customer (1-500 characters)."
+          }
+        },
+        "additionalProperties": false
       },
       "ExistingCustomerDto": {
         "type": "object",
@@ -33536,6 +34695,50 @@
             "$ref": "#/components/schemas/StopStatusDto"
           }
         }
+      },
+      "OverLimitRuleDto": {
+        "type": "object",
+        "required": [
+          "mode",
+          "percent"
+        ],
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/RuleModeDto"
+          },
+          "percent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Credit used above this percent of the limit (50-500).",
+            "example": 110
+          }
+        },
+        "additionalProperties": false
+      },
+      "OverdueRuleDto": {
+        "type": "object",
+        "required": [
+          "mode",
+          "days",
+          "ignore_under"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "An invoice more than this many days past its due date (1-365).",
+            "example": 60
+          },
+          "ignore_under": {
+            "type": "string",
+            "description": "Invoices with less than this still due are ignored.",
+            "example": "1000.00"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/RuleModeDto"
+          }
+        },
+        "additionalProperties": false
       },
       "PackCountDto": {
         "type": "object",
@@ -39522,6 +40725,15 @@
           "per_invoice"
         ]
       },
+      "RuleModeDto": {
+        "type": "string",
+        "description": "What a credit rule does when it finds something: nothing, a notice (no status change), or\na hold through the customer's status.",
+        "enum": [
+          "off",
+          "warn",
+          "hold"
+        ]
+      },
       "RunBillDto": {
         "type": "object",
         "required": [
@@ -42062,6 +43274,14 @@
           }
         }
       },
+      "StatusSourceDto": {
+        "type": "string",
+        "description": "Who set a customer's status: a person, or the finance credit rules.",
+        "enum": [
+          "person",
+          "credit_rule"
+        ]
+      },
       "StepErrorDto": {
         "type": "object",
         "description": "Why a step failed: the code and message the request would have had, had it run then.",
@@ -42319,6 +43539,47 @@
               "mmol",
               "percent"
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SuggestedLimitRuleDto": {
+        "type": "object",
+        "required": [
+          "months",
+          "cover",
+          "round_to",
+          "slow_days",
+          "min_months"
+        ],
+        "properties": {
+          "cover": {
+            "type": "string",
+            "description": "Times the expected exposure (1-3).",
+            "example": "1.2"
+          },
+          "min_months": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Fewer months of history than this: \"not enough history\".",
+            "example": 3
+          },
+          "months": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Months of sales looked at (1-36).",
+            "example": 12
+          },
+          "round_to": {
+            "type": "string",
+            "description": "Rounded up to a multiple of this.",
+            "example": "10000"
+          },
+          "slow_days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "One step lower when the average days to pay pass the terms by more than this.",
+            "example": 15
           }
         },
         "additionalProperties": false
@@ -44709,6 +45970,328 @@
             "type": "string"
           }
         }
+      },
+      "WriteOffDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "branch_id",
+          "reason",
+          "amount",
+          "status",
+          "requested_by",
+          "requested_by_name",
+          "requested_at",
+          "lines",
+          "evidence",
+          "version"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "The total written off: Dr 6100 Bad debts, Cr 1100 Receivables."
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "WO-2026-00001, once posted."
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision_comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WriteOffEvidenceDto"
+            }
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WriteOffLineDto"
+            }
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requested_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_by_name": {
+            "type": "string"
+          },
+          "reversal_entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reverse_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reversed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reversed_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/WriteOffStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "write_off_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "WriteOffEvidenceDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "file_name",
+          "content_type",
+          "size_bytes",
+          "uploaded_by",
+          "uploaded_by_name",
+          "uploaded_at"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "description": "`application/pdf`, `image/jpeg` or `image/png`."
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploaded_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "uploaded_by_name": {
+            "type": "string"
+          }
+        }
+      },
+      "WriteOffLineDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "line_id",
+          "document",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "balance_due": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Still due on the invoice now."
+          },
+          "document": {
+            "type": "string",
+            "description": "INV-2026-00141, an opening invoice's number or the entry's code."
+          },
+          "line_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "WriteOffLineRequest": {
+        "type": "object",
+        "required": [
+          "line_id",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "At most what is still due.",
+            "example": "1856.00"
+          },
+          "line_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The invoice's receivable line, as the customer's open invoices list it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "WriteOffPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WriteOffDto"
+            },
+            "description": "Newest first."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "WriteOffStatusDto": {
+        "type": "string",
+        "description": "Where a write-off stands: requested (waiting for the director), posted, rejected,\nwithdrawn, or reversed (the invoices are open again).",
+        "enum": [
+          "requested",
+          "posted",
+          "rejected",
+          "withdrawn",
+          "reversed"
+        ]
+      },
+      "WriteOffStepDto": {
+        "type": "string",
+        "description": "A step on a write-off: the director approves (posts) or rejects; the requester or finance\nwithdraws; finance reverses a posted one.",
+        "enum": [
+          "approve",
+          "reject",
+          "withdraw",
+          "reverse"
+        ]
+      },
+      "WriteOffStepRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to reject (why) and to reverse (the reason); optional otherwise."
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A reversal's date (2026-12-10); today when absent.",
+            "example": "2026-12-10"
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          }
+        },
+        "additionalProperties": false
+      },
+      "WriteOffVatDto": {
+        "type": "string",
+        "description": "How a write-off treats VAT: the full amount to bad debts (now), or claiming the relief by\nadjustment (later, BD-05).",
+        "enum": [
+          "gross",
+          "claim_relief"
+        ]
       }
     },
     "securitySchemes": {

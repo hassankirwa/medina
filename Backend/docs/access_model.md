@@ -48,6 +48,7 @@ Other roles kept from the PRD: `system_admin` (users, branches and sessions only
 | Catalogue record (product, SKU, packaging) | Procurement, warehouse, head of branch | Head of branch, super admin (never the one who drafted it) |
 | Legacy import | Procurement, warehouse or head of branch stages it; a head of branch approves the mapping | Director commits |
 | Credit note | Finance (any reason); sales supervisor (damage, short delivery, at their sites) | Director (`finance.approve`), never the maker (also a check in the database) |
+| Bad-debt write-off (finance) | Finance (`finance.manage`, gate Q3); collections staff suggest by a note | Director (`finance.approve`), never the requester (also a check in the database) |
 
 Where one role holds both sides (e.g. a head of branch can record a count and approve counts), the workflow refuses approval by the same person who recorded the document. That is the no-self-approval rule in ADR 0007, enforced per document.
 
@@ -233,6 +234,19 @@ No new permission and no grant changed. Posting kind `pick_return` maps to `inve
 | Organization document details (`/settings/organization-documents`) | Read `finance.read`, `finance.manage` or `finance.approve`; draft `finance.manage`; decide `finance.approve`, never a maker. The approved details (`GET /organization/document-details`): any signed-in member, for printing branded documents |
 
 New permission `finance.credit_note.raise` (branch scope), granted to `sales_supervisor` (and super admin through the grant trigger), migration `20261221000003_credit_notes.sql`.
+
+## Credit control and write-offs (plan `finance` phase 8.1–8.4, 2026-12-10)
+
+No new permission.
+
+| What | Who |
+| --- | --- |
+| Credit control rules (`/settings/finance-credit-control`) | Read `finance.read`, `finance.manage` or `finance.approve`; draft `finance.manage`; decide `finance.approve`, never a maker |
+| Auto-hold and auto-release of a customer | The service `service:credit-rules` (the worker), through the Customers command only; never a blocked customer or a person's hold. People hold and release with `customers.hold` as before |
+| Request a write-off, add evidence, reverse a posted one | `finance.manage` |
+| Approve (posts it) or reject a write-off | `finance.approve`, never the requester |
+| Withdraw a write-off | Its requester, or `finance.manage` |
+| Read write-offs and their evidence | `finance.read`, `finance.manage` or `finance.approve` |
 
 ## Safeguards
 

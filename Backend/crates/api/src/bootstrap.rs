@@ -30,11 +30,12 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, credit, customer_hub, customer_imports, customer_payments,
-        customers, delivery_runs, finance, finance_settings, goods_receipts, imports, invoices, me,
-        month_end, opening_invoices, payables, payment_runs, pick_lists, price_agreements, prices,
-        pricing, products, purchase_orders, receivables, sales_orders, search, statements, stock,
-        supplier_bills, suppliers, tasks, telesales, transfers, users, warehouse,
+        audit, branches, catalogue, credit, credit_notes, customer_hub, customer_imports,
+        customer_payments, customers, delivery_runs, finance, finance_settings, goods_receipts,
+        imports, invoices, me, month_end, opening_invoices, payables, payment_runs, pick_lists,
+        price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
+        search, statements, stock, supplier_bills, suppliers, tasks, telesales, transfers, users,
+        warehouse,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -186,6 +187,18 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/settings/finance-invoicing/proposals/{proposal_id}/{step}",
             post(finance_settings::step_invoicing),
+        )
+        .route(
+            "/finance/credit-notes",
+            get(credit_notes::list_notes).post(credit_notes::create_note),
+        )
+        .route(
+            "/finance/credit-notes/{credit_note_id}",
+            get(credit_notes::get_note).patch(credit_notes::update_note),
+        )
+        .route(
+            "/finance/credit-notes/{credit_note_id}/{step}",
+            post(credit_notes::step_note),
         )
         .route("/finance/invoices", get(invoices::list_invoices))
         .route(

@@ -4,6 +4,7 @@ mod audit;
 mod catalogue;
 mod costing;
 mod credit;
+mod credit_notes;
 mod customer_hub;
 mod customer_import;
 mod customer_payments;

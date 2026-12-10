@@ -1,0 +1,383 @@
+//! Credit notes over HTTP (plan `finance` phase 7.5, rule 8, gate Q2): a supervisor raises
+//! damage or short delivery but never a price correction; the director approves, never the
+//! maker (the database holds the rule too); credit past what was invoiced is refused, counting
+//! every live note; approval posts CN-YYYY-NNNNN and applies it to a part-paid invoice up to
+//! what is still due, leaving the rest on account.
+//!
+//! Fixtures are synthetic ("Synthinv"); prices and rates are test values.
+
+mod invoice_floor;
+
+use invoice_floor::*;
+
+const NOTES: &str = "/api/v1/finance/credit-notes";
+
+fn fields(body: &Value) -> Vec<String> {
+    body["details"]["fields"]
+        .as_array()
+        .map(|f| {
+            f.iter()
+                .map(|f| f["field"].as_str().unwrap_or_default().to_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+impl Floor {
+    async fn step_note(
+        &self,
+        user: &TestUser,
+        note: &Value,
+        step: &str,
+        comment: Option<&str>,
+    ) -> (StatusCode, Value) {
+        self.post(
+            user,
+            &format!("{NOTES}/{}/{step}", id(note)),
+            &format!("{}-{step}-{}", id(note), version(note)),
+            json!({"expected_version": version(note), "comment": comment}),
+        )
+        .await
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn credit_notes_take_four_eyes_never_pass_the_invoice_and_apply_to_what_is_due(pool: PgPool) {
+    let f = Floor::new(pool).await;
+    f.tax().await;
+    f.invoicing("inv", Floor::defaults())
+        .await
+        .expect("settings");
+    f.receive("LOT-1", 10).await;
+    let customer = f.customer("Example Pharmacy").await;
+    let main = [f.w.main.id];
+    let supervisor =
+        f.w.user("sup@example.test", &["sales_supervisor"], &main)
+            .await;
+    let elsewhere =
+        f.w.user("sup.b@example.test", &["sales_supervisor"], &[f.w.br_b.id])
+            .await;
+    // Finance officer and director in one person: may raise and approve, never the same note.
+    let boss =
+        f.w.user("boss@example.test", &["finance_officer", "director"], &main)
+            .await;
+
+    // 5 boxes at 320.00: 1,600.00 + 256.00 VAT = 1,856.00.
+    f.delivered("order-1", &customer, 5).await;
+    let made = f.generate("g1").await.expect("generate");
+    let invoice = f.issue("issue-1", made[0]).await.expect("issue");
+    let invoice_id = invoice.id.as_uuid();
+    assert_eq!(invoice.gross.to_string(), "1856.00");
+
+    // Part-paid: 1,600.00 received against it, 256.00 still due.
+    let (s, open) = Call::get(format!(
+        "/api/v1/finance/customers/{customer}/open-invoices"
+    ))
+    .token(&f.finance.token)
+    .send(&f.w.app)
+    .await;
+    assert_eq!(s, StatusCode::OK, "{open}");
+    let line = open["invoices"][0]["line_id"]
+        .as_str()
+        .or_else(|| open[0]["line_id"].as_str())
+        .expect("line")
+        .to_owned();
+    let (s, paid) = f
+        .post(
+            &f.finance,
+            "/api/v1/finance/payments",
+            "pay-1",
+            json!({"customer_id": customer, "method": "cash", "amount": "1600",
+                   "allocations": [{"line_id": line, "amount": "1600"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{paid}");
+
+    // A supervisor may not correct a price, nor raise at a site they are not granted, nor
+    // raise anything on a draft.
+    let (s, body) = f
+        .post(
+            &supervisor,
+            NOTES,
+            "sup-price",
+            json!({"invoice_id": invoice_id, "reason": "price_correction",
+                   "note": "Agreed a lower price",
+                   "lines": [{"invoice_line_no": 1, "net": "10.00"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{body}");
+    let (s, body) = f
+        .post(
+            &elsewhere,
+            NOTES,
+            "sup-b",
+            json!({"invoice_id": invoice_id, "reason": "damage", "note": "Crushed box",
+                   "lines": [{"invoice_line_no": 1, "quantity": 1}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{body}");
+    let (s, body) = f
+        .post(
+            &f.seller,
+            NOTES,
+            "seller",
+            json!({"invoice_id": invoice_id, "reason": "damage", "note": "Crushed box",
+                   "lines": [{"invoice_line_no": 1, "quantity": 1}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{body}");
+
+    // The supervisor raises damage of one box: 320.00 + 51.20.
+    let (s, damage) = f
+        .post(
+            &supervisor,
+            NOTES,
+            "sup-damage",
+            json!({"invoice_id": invoice_id, "reason": "damage", "note": "Crushed box",
+                   "lines": [{"invoice_line_no": 1, "quantity": 1}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{damage}");
+    assert_eq!(
+        (&damage["status"], &damage["gross"], &damage["code"]),
+        (&json!("draft"), &json!("371.20"), &Value::Null)
+    );
+    assert_eq!(damage["lines"][0]["tax_code"], "S16");
+    // The same key answers the same note.
+    let (_, again) = f
+        .post(
+            &supervisor,
+            NOTES,
+            "sup-damage",
+            json!({"invoice_id": invoice_id, "reason": "damage", "note": "Crushed box",
+                   "lines": [{"invoice_line_no": 1, "quantity": 1}]}),
+        )
+        .await;
+    assert_eq!(again["id"], damage["id"]);
+
+    // Over-credit: more than the line in one note, or past what is left over all live notes.
+    let (s, body) = f
+        .post(
+            &f.finance,
+            NOTES,
+            "short-6",
+            json!({"invoice_id": invoice_id, "reason": "short_delivery",
+                   "note": "Never arrived", "lines": [{"invoice_line_no": 1, "quantity": 6}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(fields(&body), ["lines[0].quantity"]);
+    let (s, body) = f
+        .post(
+            &f.finance,
+            NOTES,
+            "short-5",
+            json!({"invoice_id": invoice_id, "reason": "short_delivery",
+                   "note": "Never arrived", "lines": [{"invoice_line_no": 1, "quantity": 5}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "CREDIT_EXCEEDS_INVOICE");
+    let (s, body) = f
+        .post(
+            &f.finance,
+            NOTES,
+            "bad-lines",
+            json!({"invoice_id": invoice_id, "reason": "damage", "note": " ",
+                   "lines": [{"invoice_line_no": 9, "quantity": 1},
+                             {"invoice_line_no": 1, "net": "5.00"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(
+        fields(&body),
+        ["note", "lines[0].invoice_line_no", "lines[1].quantity"]
+    );
+
+    // Submit (the maker only), then the director approves: posted and applied to what is due.
+    let (s, body) = f.step_note(&f.finance, &damage, "submit", None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "only the maker submits: {body}");
+    let (s, submitted) = f.step_note(&supervisor, &damage, "submit", None).await;
+    assert_eq!(s, StatusCode::OK, "{submitted}");
+    let (s, body) = f.step_note(&f.finance, &submitted, "approve", None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "finance does not approve: {body}");
+    let (s, posted) = f
+        .step_note(&f.director, &submitted, "approve", Some("Photos seen"))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{posted}");
+    assert_eq!(posted["status"], "posted");
+    assert!(
+        posted["code"]
+            .as_str()
+            .is_some_and(|c| c.starts_with("CN-") && c.len() == 13),
+        "{posted}"
+    );
+    assert!(
+        posted["entry_code"]
+            .as_str()
+            .is_some_and(|c| c.starts_with("JE-"))
+    );
+    assert_eq!(
+        (&posted["applied"], &posted["on_account"]),
+        (&json!("256.00"), &json!("115.20"))
+    );
+    let (_, inv) = Call::get(format!("/api/v1/finance/invoices/{invoice_id}"))
+        .token(&f.finance.token)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(inv["balance_due"], "0.00", "{inv}");
+    // The ledger: Dr 4090 320.00, Dr VAT 51.20, Cr Receivables 371.20.
+    let sides: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT a.code, l.debit::text, l.credit::text FROM finance_lines l
+         JOIN finance_accounts a ON a.id = l.account_id
+         JOIN credit_notes n ON n.entry_id = l.entry_id
+         WHERE n.id = $1 ORDER BY l.line_no",
+    )
+    .bind(id(&posted).parse::<Uuid>().expect("uuid"))
+    .fetch_all(&f.w.pool)
+    .await
+    .expect("lines");
+    assert_eq!(
+        sides,
+        [
+            ("4090".into(), "320.00".into(), "0".into()),
+            ("2200".into(), "51.20".into(), "0".into()),
+            ("1100".into(), "0".into(), "371.20".into()),
+        ]
+    );
+    // The customer's ledger balance follows: 1,856.00 − 1,600.00 − 371.20.
+    let (balance, _, _) = f.credit(&customer).await;
+    assert_eq!(balance, json!("-115.20"));
+    let (s, body) = f
+        .step_note(&f.finance, &posted, "cancel", Some("Oops"))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "posted is fixed: {body}");
+
+    // Four eyes: the boss raises a price correction and may not approve it.
+    let (s, price) = f
+        .post(
+            &boss,
+            NOTES,
+            "boss-price",
+            json!({"invoice_id": invoice_id, "reason": "price_correction",
+                   "note": "Agreed 2.00 off", "lines": [{"invoice_line_no": 1, "net": "2.00"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{price}");
+    assert_eq!(
+        (&price["vat"], &price["gross"]),
+        (&json!("0.32"), &json!("2.32"))
+    );
+    let (_, price) = f.step_note(&boss, &price, "submit", None).await;
+    let (s, body) = f.step_note(&boss, &price, "approve", None).await;
+    assert_eq!(
+        (s, &body["code"]),
+        (StatusCode::FORBIDDEN, &json!("SELF_APPROVAL"))
+    );
+    // The database refuses the same, whatever the application does.
+    let refused = sqlx::query(
+        "UPDATE credit_notes
+         SET status = 'posted', decided_by = created_by, decided_at = now(),
+             credit_date = current_date, year = extract(year FROM current_date)::smallint,
+             number = 999, entry_id = (SELECT entry_id FROM credit_notes WHERE id = $2),
+             applied = 0
+         WHERE id = $1",
+    )
+    .bind(id(&price).parse::<Uuid>().expect("uuid"))
+    .bind(id(&posted).parse::<Uuid>().expect("uuid"))
+    .execute(&f.w.pool)
+    .await
+    .expect_err("four eyes");
+    assert!(
+        refused.to_string().contains("credit_notes_four_eyes"),
+        "{refused}"
+    );
+    // Sent back needs a comment; the maker edits and submits again; the director approves.
+    let (s, body) = f.step_note(&f.director, &price, "send_back", None).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (s, back) = f
+        .step_note(&f.director, &price, "send_back", Some("It was 3.00"))
+        .await;
+    assert_eq!((s, &back["status"]), (StatusCode::OK, &json!("sent_back")));
+    let (s, edited) = Call::patch(format!("{NOTES}/{}", id(&back)))
+        .token(&boss.token)
+        .json(
+            json!({"expected_version": version(&back), "reason": "price_correction",
+                     "note": "Agreed 3.00 off", "lines": [{"invoice_line_no": 1, "net": "3.00"}]}),
+        )
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{edited}");
+    assert_eq!(edited["gross"], "3.48");
+    let (_, resubmitted) = f.step_note(&boss, &edited, "submit", None).await;
+    let (s, posted2) = f
+        .step_note(&f.director, &resubmitted, "approve", None)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{posted2}");
+    // Nothing is due any more: all of it is on account.
+    assert_eq!(
+        (&posted2["applied"], &posted2["on_account"]),
+        (&json!("0.00"), &json!("3.48"))
+    );
+
+    // Quantity and amount both count: 4 boxes are left, but 1,280.00 would pass the 1,600.00
+    // invoiced with the 323.00 already credited, so 3 is the most. A cancelled draft frees
+    // what it held.
+    let (s, short) = f
+        .post(
+            &f.finance,
+            NOTES,
+            "short-3",
+            json!({"invoice_id": invoice_id, "reason": "short_delivery",
+                   "note": "Never arrived", "lines": [{"invoice_line_no": 1, "quantity": 3}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{short}");
+    let (s, cancelled) = f
+        .step_note(&f.finance, &short, "cancel", Some("Found in the van"))
+        .await;
+    assert_eq!(
+        (s, &cancelled["status"]),
+        (StatusCode::OK, &json!("cancelled"))
+    );
+    let (s, body) = f
+        .post(
+            &f.finance,
+            NOTES,
+            "short-3-again",
+            json!({"invoice_id": invoice_id, "reason": "short_delivery",
+                   "note": "Never arrived", "lines": [{"invoice_line_no": 1, "quantity": 3}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+
+    // Reading: finance and the director see every note; a supervisor their sites' only.
+    let (_, all) = Call::get(NOTES)
+        .token(&f.director.token)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(all["items"].as_array().expect("items").len(), 4);
+    let (_, mine) = Call::get(format!("{NOTES}?status=posted"))
+        .token(&supervisor.token)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(mine["items"].as_array().expect("items").len(), 2);
+    let (_, none) = Call::get(NOTES)
+        .token(&elsewhere.token)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(none["items"], json!([]));
+    let (s, _) = Call::get(format!("{NOTES}/{}", id(&posted)))
+        .token(&elsewhere.token)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = Call::get(NOTES).token(&f.seller.token).send(&f.w.app).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    // The supervisor reads the invoice of their site to raise against it.
+    let (s, body) = Call::get(format!("/api/v1/finance/invoices/{invoice_id}"))
+        .token(&supervisor.token)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+}

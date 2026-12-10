@@ -297,15 +297,26 @@ fn share_text(doc: &InvoiceDocument) -> (String, String) {
 }
 
 /// One invoice with its seller details, recipient and share links. Same permissions as
-/// [`get_invoice`].
+/// [`get_invoice`], or `finance.credit_note.raise` at the invoice's site.
 pub async fn invoice_document<S: InvoiceStore + SettingsStore>(
     store: &S,
     principal: &Principal,
     id: SalesInvoiceId,
 ) -> AppResult<InvoiceDocument> {
-    require_reader(principal)?;
+    let reader = require_reader(principal);
     let org = principal.organization_id();
-    let invoice = load(store, principal, id).await?;
+    let invoice = match reader {
+        Ok(()) => load(store, principal, id).await?,
+        // A sales supervisor reads the invoices of their sites to raise credit notes (Q2).
+        Err(e) => {
+            principal
+                .require_somewhere(Permission::FinanceCreditNoteRaise)
+                .map_err(|_| e)?;
+            let invoice = load(store, principal, id).await?;
+            principal.require_at(Permission::FinanceCreditNoteRaise, invoice.site_id)?;
+            invoice
+        }
+    };
     let (organization_name, recipient) = store.invoice_recipient(org, invoice.customer_id).await?;
     let tax = effective_tax(store, org).await.ok().map(|(_, t)| t);
     let etims_enabled = effective_invoicing(store, org)

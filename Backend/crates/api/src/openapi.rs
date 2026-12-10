@@ -6,11 +6,12 @@ use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
 use crate::routes::{
-    audit, branches, catalogue, credit, customer_hub, customer_imports, customer_payments,
-    customers, delivery_runs, finance, finance_settings, goods_receipts, health, imports, invoices,
-    me, month_end, opening_invoices, payables, payment_runs, pick_lists, price_agreements, prices,
-    pricing, products, purchase_orders, receivables, sales_orders, search, statements, stock,
-    supplier_bills, suppliers, tasks, telesales, transfers, users, warehouse,
+    audit, branches, catalogue, credit, credit_notes, customer_hub, customer_imports,
+    customer_payments, customers, delivery_runs, finance, finance_settings, goods_receipts, health,
+    imports, invoices, me, month_end, opening_invoices, payables, payment_runs, pick_lists,
+    price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
+    search, statements, stock, supplier_bills, suppliers, tasks, telesales, transfers, users,
+    warehouse,
 };
 
 struct BearerAuth;
@@ -109,6 +110,8 @@ impl Modify for BearerAuth {
         invoices::list_invoices, invoices::ready_to_invoice, invoices::generate,
         invoices::issue_many, invoices::get_invoice, invoices::issue, invoices::cancel,
         invoices::pdf,
+        credit_notes::list_notes, credit_notes::create_note, credit_notes::get_note,
+        credit_notes::update_note, credit_notes::step_note,
         supplier_bills::list_bills, supplier_bills::unbilled_receipts,
         supplier_bills::create_bill, supplier_bills::get_bill, supplier_bills::update_bill,
         supplier_bills::step_bill,
@@ -131,7 +134,7 @@ impl Modify for BearerAuth {
         month_end::step_adjustment,
     ),
     components(schemas(
-        ErrorBody, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, crate::dto::opening_invoices::OpeningImportStepDto, crate::dto::statements::ChequeStepDto, crate::dto::month_end::PeriodStepDto, crate::dto::month_end::ExportFormatDto, crate::dto::month_end::ManualAdjustmentStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
+        ErrorBody, crate::dto::credit_notes::CreditNoteStepDto, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, crate::dto::opening_invoices::OpeningImportStepDto, crate::dto::statements::ChequeStepDto, crate::dto::month_end::PeriodStepDto, crate::dto::month_end::ExportFormatDto, crate::dto::month_end::ManualAdjustmentStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
         imports::MappingStep, crate::dto::purchase_orders::OrderStepPath,
         crate::dto::products::ExpiryWindowDto, crate::dto::products::ProductStockStatusDto,
         crate::dto::products::ScheduleDto, crate::dto::pricing::ProposalStepPath,

@@ -3,6 +3,7 @@
 pub mod catalogue;
 pub mod costing;
 pub mod credit;
+pub mod credit_notes;
 pub mod customer_hub;
 pub mod customer_import;
 pub mod customer_payments;

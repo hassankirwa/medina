@@ -6863,6 +6863,415 @@
         ]
       }
     },
+    "/api/v1/finance/credit-notes": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Credit notes, newest first, by status, customer or invoice. Requires `finance.read` (all)\nor `finance.credit_note.raise` (your sites).",
+        "operationId": "list_credit_notes",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CreditNoteStatusDto"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "invoice_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNotePage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Raises a draft credit note on an issued invoice: units off lines for damage or a short\ndelivery, or an amount for a price correction (finance only). What is credited never passes\nwhat was invoiced, counting every live note. Requires an `Idempotency-Key`.",
+        "operationId": "create_credit_note",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCreditNoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNoteDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: no raising right here, or a price correction by a supervisor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (the invoice is not issued), CREDIT_EXCEEDS_INVOICE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED naming each field (`lines[0].quantity`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/credit-notes/{credit_note_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One credit note with its lines. Same permissions as the list.",
+        "operationId": "get_credit_note",
+        "parameters": [
+          {
+            "name": "credit_note_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNoteDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Edits a draft or sent-back note (reason, note, lines as a set). Only its maker.",
+        "operationId": "update_credit_note",
+        "parameters": [
+          {
+            "name": "credit_note_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCreditNoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNoteDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE or CREDIT_EXCEEDS_INVOICE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/credit-notes/{credit_note_id}/{step}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Submits (the maker), approves and posts or sends back (the director, never the maker), or\ncancels (the maker or finance) a credit note. Approval posts CN-YYYY-NNNNN on today's date\nand applies it to the invoice up to what is still due; the rest stays on account.",
+        "operationId": "step_credit_note",
+        "parameters": [
+          {
+            "name": "credit_note_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CreditNoteStepDto"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditNoteStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditNoteDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, INVOICE_ACCOUNTS or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `comment` (required to send back or cancel)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/customers/{customer_id}/open-invoices": {
       "get": {
         "tags": [
@@ -24324,6 +24733,37 @@
           }
         }
       },
+      "CreateCreditNoteRequest": {
+        "type": "object",
+        "required": [
+          "invoice_id",
+          "reason",
+          "note",
+          "lines"
+        ],
+        "properties": {
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An issued invoice."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditNoteLineRequest"
+            },
+            "description": "1-500 lines."
+          },
+          "note": {
+            "type": "string",
+            "description": "What happened, 1-1000 characters."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/CreditReasonDto"
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateLocationRequest": {
         "type": "object",
         "required": [
@@ -24663,6 +25103,326 @@
           }
         }
       },
+      "CreditNoteDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "invoice_id",
+          "customer_id",
+          "customer_name",
+          "site_id",
+          "site_name",
+          "reason",
+          "note",
+          "net",
+          "vat",
+          "gross",
+          "created_by",
+          "created_by_name",
+          "created_at",
+          "version",
+          "lines"
+        ],
+        "properties": {
+          "applied": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Matched to the invoice when posted."
+          },
+          "cancel_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "CN-2026-00001, once posted."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "credit_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The posting date."
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision_comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The approver's comment, or why it was sent back."
+          },
+          "entry_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "gross": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invoice_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditNoteLineDto"
+            },
+            "description": "Empty in lists."
+          },
+          "net": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "on_account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The rest of the gross, left on the customer's account."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/CreditReasonDto"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "site_name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CreditNoteStatusDto"
+          },
+          "submitted_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "vat": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CreditNoteLineDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "invoice_line_no",
+          "product_name",
+          "unit_code",
+          "quantity",
+          "net",
+          "vat",
+          "gross",
+          "tax_code"
+        ],
+        "properties": {
+          "gross": {
+            "type": "string"
+          },
+          "invoice_line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "net": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units credited; 0 for a price correction."
+          },
+          "tax_code": {
+            "type": "string",
+            "description": "The invoice line's code and rate."
+          },
+          "tax_rate": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unit_code": {
+            "type": "string"
+          },
+          "vat": {
+            "type": "string"
+          }
+        }
+      },
+      "CreditNoteLineRequest": {
+        "type": "object",
+        "required": [
+          "invoice_line_no"
+        ],
+        "properties": {
+          "invoice_line_no": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The invoice line credited (`line_no` on the invoice), once per note."
+          },
+          "net": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Price correction: the VAT-exclusive amount, such as \"150.00\"."
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Damage or short delivery: units, above 0."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreditNotePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditNoteDto"
+            },
+            "description": "Newest first."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CreditNoteStatusDto": {
+        "type": "string",
+        "description": "`draft` → `awaiting_approval` → `posted`; `sent_back` (edit and submit again) or\n`cancelled` before posting.",
+        "enum": [
+          "draft",
+          "awaiting_approval",
+          "sent_back",
+          "posted",
+          "cancelled"
+        ]
+      },
+      "CreditNoteStepDto": {
+        "type": "string",
+        "description": "`submit` (the maker), `approve` and `send_back` (the director, never the maker; approval\nposts it), `cancel` (the maker or finance, before posting).",
+        "enum": [
+          "submit",
+          "approve",
+          "send_back",
+          "cancel"
+        ]
+      },
+      "CreditNoteStepRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Approving: optional. Sending back or cancelling: required, the reason."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreditPreviewDto": {
         "type": "object",
         "required": [
@@ -24702,6 +25462,15 @@
             "type": "string"
           }
         }
+      },
+      "CreditReasonDto": {
+        "type": "string",
+        "description": "`price_correction` credits an amount (finance only); `damage` and `short_delivery` credit\nunits at the invoice's price (finance or a sales supervisor).",
+        "enum": [
+          "price_correction",
+          "damage",
+          "short_delivery"
+        ]
       },
       "CreditSummaryDto": {
         "type": "object",
@@ -42992,6 +43761,35 @@
             ]
           }
         }
+      },
+      "UpdateCreditNoteRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason",
+          "note",
+          "lines"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditNoteLineRequest"
+            }
+          },
+          "note": {
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/CreditReasonDto"
+          }
+        },
+        "additionalProperties": false
       },
       "UserStatusDto": {
         "type": "string",

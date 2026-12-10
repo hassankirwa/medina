@@ -408,6 +408,15 @@ async fn post_note(
     .execute(&mut *conn)
     .await
     .map_err(credit_db)?;
+    // The credit rules look at the customer again (plan `finance` phase 8.3).
+    super::credit_rules::enqueue_customer_rules(
+        conn,
+        org,
+        CustomerId::from_uuid(customer),
+        "credit_note",
+        id,
+    )
+    .await?;
     audit_note(
         conn,
         meta,

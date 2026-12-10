@@ -57,6 +57,7 @@ interface Rec {
     by: string;
     at: string;
     reason: string;
+    kind: "bounced" | "entered_in_error";
     entry_id: string;
     entry_code: string;
   } | null;
@@ -178,6 +179,7 @@ function dto(r: Rec, withMatches: boolean): Payment {
     reversed_by_name: r.reversal?.by ?? null,
     reversed_at: r.reversal?.at ?? null,
     reverse_reason: r.reversal?.reason ?? null,
+    reversal_kind: r.reversal?.kind ?? null,
     reversal_entry_id: r.reversal?.entry_id ?? null,
     reversal_entry_code: r.reversal?.entry_code ?? null,
     matches: withMatches
@@ -486,6 +488,7 @@ export function resetFinancePayments(): void {
       by: finance.display_name,
       at: "2026-12-09T08:30:00Z",
       reason: cheque.reversed_by!.reason ?? "Bounced cheque",
+      kind: "bounced",
       entry_id: reversal.id,
       entry_code: reversal.code,
     },
@@ -594,6 +597,7 @@ export function bounceMockPayment(id: string, date: string, reason: string, by: 
     by: by.display_name,
     at: new Date().toISOString(),
     reason,
+    kind: "bounced",
     entry_id: mirror.id,
     entry_code: mirror.code,
   };
@@ -914,6 +918,17 @@ export const financePaymentsHandlers = [
       const date = body.date?.trim() || today();
       const bad: FieldErr[] = [];
       if (!reason) bad.push({ field: "reason", message: "is required" });
+      // As the API: a cheque says why; only a cheque bounces; anything else is a mistake.
+      const kind = body.kind?.trim() || null;
+      if (kind && kind !== "bounced" && kind !== "entered_in_error")
+        bad.push({ field: "kind", message: "is bounced or entered_in_error" });
+      else if (r.method === "cheque" && !kind)
+        bad.push({
+          field: "kind",
+          message: "is required for a cheque: bounced or entered_in_error",
+        });
+      else if (r.method !== "cheque" && kind === "bounced")
+        bad.push({ field: "kind", message: "only a cheque bounces" });
       if (!DATE.test(date)) bad.push({ field: "date", message: "must be a date, YYYY-MM-DD" });
       else if (date > today()) bad.push({ field: "date", message: "is after today" });
       else if (date < r.date) bad.push({ field: "date", message: "is before the payment" });
@@ -927,6 +942,7 @@ export const financePaymentsHandlers = [
         by: me.display_name,
         at: new Date().toISOString(),
         reason: reason!,
+        kind: kind === "bounced" ? "bounced" : "entered_in_error",
         entry_id: mirror.id,
         entry_code: mirror.code,
       };

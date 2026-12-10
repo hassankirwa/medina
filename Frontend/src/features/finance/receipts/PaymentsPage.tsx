@@ -9,7 +9,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import { ExternalLink, Plus, Receipt, RotateCcw, Shuffle, X } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
-import { ApiError } from "../../../api/client";
+import { ApiError, type Schemas } from "../../../api/client";
 import { Dialog } from "../../../components/Dialog";
 import { ErrorNotice } from "../../../components/ErrorNotice";
 import { Field, SelectField, inputClass } from "../../../components/Form";
@@ -384,6 +384,11 @@ function PaymentDetail({ payment: p }: { payment: Payment }) {
       {reversed && (
         <p role="status" className="rounded-control bg-line/50 px-4 py-3 text-sm">
           Reversed by {p.reversed_by_name}
+          {p.reversal_kind === "bounced"
+            ? " (bounced cheque)"
+            : p.reversal_kind === "entered_in_error"
+              ? " (entered in error)"
+              : ""}
           {p.reversed_at && `, ${formatDateTime(p.reversed_at)}`}: {p.reverse_reason}
           {p.reversal_entry_id && (
             <>
@@ -696,12 +701,27 @@ function ReallocateDialog({ payment: p, onClose }: { payment: Payment; onClose: 
 
 // ---- reverse ----
 
+type ReversalKind = Schemas["PaymentReversalKindDto"];
+
+const REVERSAL_KINDS: [ReversalKind, string, string][] = [
+  ["bounced", "Bounced", "Returned unpaid by the bank. Counts for the bounced-cheque credit rule."],
+  [
+    "entered_in_error",
+    "Entered in error",
+    "Keyed to the wrong customer or amount. Does not count against the customer.",
+  ],
+];
+
 function ReverseDialog({ payment: p, onClose }: { payment: Payment; onClose: () => void }) {
   const reverse = useReversePayment();
   const intent = useIdempotencyKey();
   const [date, setDate] = useState(localToday());
   const [reason, setReason] = useState("");
   const [missing, setMissing] = useState(false);
+  // A cheque says why: only a bounce counts for the bounced-cheque credit rule.
+  const cheque = p.method === "cheque";
+  const [kind, setKind] = useState<ReversalKind | null>(null);
+  const [kindMissing, setKindMissing] = useState(false);
   const errors =
     reverse.error instanceof ApiError && reverse.error.code === "VALIDATION_FAILED"
       ? fieldErrors(reverse.error.fields)
@@ -719,15 +739,21 @@ function ReverseDialog({ payment: p, onClose }: { payment: Payment; onClose: () 
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          if (!reason.trim()) {
-            setMissing(true);
-            return;
-          }
+          const noReason = !reason.trim();
+          const noKind = cheque && !kind;
+          setMissing(noReason);
+          setKindMissing(noKind);
+          if (noReason || noKind) return;
           reverse.mutate(
             {
               id: p.id,
               key: intent.key(),
-              body: { expected_version: p.version, date, reason: reason.trim() },
+              body: {
+                expected_version: p.version,
+                date,
+                reason: reason.trim(),
+                kind: cheque ? kind : "entered_in_error",
+              },
             },
             {
               onSuccess: () => {
@@ -741,6 +767,38 @@ function ReverseDialog({ payment: p, onClose }: { payment: Payment; onClose: () 
           );
         }}
       >
+        {cheque && (
+          <fieldset className="flex flex-col gap-1">
+            <legend className="mb-1 font-semibold text-ink">Why is the cheque reversed?</legend>
+            {REVERSAL_KINDS.map(([value, label, hint]) => (
+              <label
+                key={value}
+                className="flex min-h-11 cursor-pointer items-start gap-3 rounded-control px-2 py-2 hover:bg-line/40"
+              >
+                <input
+                  type="radio"
+                  name="reversal-kind"
+                  className="mt-0.5 size-5 accent-brand-600"
+                  checked={kind === value}
+                  onChange={() => {
+                    setKind(value);
+                    setKindMissing(false);
+                    intent.renew();
+                  }}
+                />
+                <span>
+                  <span className="font-semibold text-ink">{label}</span>
+                  <span className="block text-sm text-ink-subtle">{hint}</span>
+                </span>
+              </label>
+            ))}
+            {(kindMissing || errors.kind) && (
+              <p className="text-sm font-semibold text-danger">
+                {kindMissing ? "Choose bounced or entered in error." : errors.kind}
+              </p>
+            )}
+          </fieldset>
+        )}
         <Field label="Reason" error={missing ? "Say why the payment is reversed." : errors.reason}>
           {(f) => (
             <textarea

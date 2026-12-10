@@ -10,13 +10,14 @@ const ids = (personaId: string) => {
 };
 
 describe("visibleModules", () => {
-  it("shows a telesales agent the selling modules only", () => {
+  it("shows a telesales agent the selling modules and collections only", () => {
     expect(ids("agent")).toEqual([
       "telesales",
       "sales-orders",
       "customers",
       "products",
       "inventory",
+      "finance",
     ]);
   });
 
@@ -51,8 +52,8 @@ describe("visibleModules", () => {
     }
     // Heads of branch take payments at the counter (finance.counter).
     expect(ids("head")).toContain("finance");
-    // Telesales follow up balances (finance.collections) but have no Finance module yet.
-    expect(ids("agent")).not.toContain("finance");
+    // Telesales follow up balances (finance.collections): the collections worklist.
+    expect(ids("agent")).toContain("finance");
     expect(ids("warehouse")).not.toContain("finance");
     expect(moduleLink("finance")).toEqual({ to: "/finance" });
   });

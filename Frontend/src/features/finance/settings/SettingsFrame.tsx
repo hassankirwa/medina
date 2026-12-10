@@ -10,13 +10,14 @@ import { FinanceShell } from "../FinanceShell";
 import { financeSettingsAccess } from "../finance";
 import { SampleBanner } from "./GovernedSetting";
 
-export type SettingsPage = "accounts" | "tax" | "invoicing" | "documents";
+export type SettingsPage = "accounts" | "tax" | "invoicing" | "documents" | "credit";
 
 const PAGES: Array<{ id: SettingsPage; label: string; to: string }> = [
   { id: "accounts", label: "Account mapping", to: "/finance/settings/accounts" },
   { id: "tax", label: "Tax codes", to: "/finance/settings/tax" },
   { id: "invoicing", label: "Invoicing", to: "/finance/settings/invoicing" },
   { id: "documents", label: "Document details", to: "/finance/settings/documents" },
+  { id: "credit", label: "Credit control", to: "/finance/settings/credit-control" },
 ];
 
 export function SettingsFrame({

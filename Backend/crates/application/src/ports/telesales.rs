@@ -3,7 +3,9 @@
 //! Each command is one transaction: claim the idempotency key, lock the row, check its version
 //! and status, write, audit, store the result.
 
-use medina_domain::sales::calls::{CallDirection, CallOutcome, CallStatus, CallbackStatus};
+use medina_domain::sales::calls::{
+    CallDirection, CallOutcome, CallPurpose, CallStatus, CallbackStatus,
+};
 use medina_domain::shared::ids::{
     BranchId, CallId, CallbackId, CustomerId, OrganizationId, SalesOrderId, UserId,
 };
@@ -21,6 +23,7 @@ pub struct Call {
     pub customer_id: CustomerId,
     pub customer_code: String,
     pub customer_name: String,
+    pub purpose: CallPurpose,
     pub direction: CallDirection,
     pub phone: Option<String>,
     pub agent_id: UserId,
@@ -46,6 +49,7 @@ pub struct Callback {
     pub customer_id: CustomerId,
     pub customer_code: String,
     pub customer_name: String,
+    pub purpose: CallPurpose,
     pub assignee_id: UserId,
     #[serde(with = "time::serde::rfc3339")]
     pub due_at: OffsetDateTime,
@@ -68,6 +72,7 @@ pub struct Callback {
 pub struct NewCall {
     pub site: BranchId,
     pub customer: CustomerId,
+    pub purpose: CallPurpose,
     pub direction: CallDirection,
     pub phone: Option<String>,
     /// For a call already made; now when absent.
@@ -89,6 +94,7 @@ pub struct EndCall {
 pub struct NewCallback {
     pub site: BranchId,
     pub customer: CustomerId,
+    pub purpose: CallPurpose,
     pub assignee: UserId,
     pub due_at: OffsetDateTime,
     pub reason: String,
@@ -117,8 +123,12 @@ pub struct CallFilter {
     pub customer: Option<CustomerId>,
     pub agent: Option<UserId>,
     pub site: Option<BranchId>,
+    pub purpose: Option<CallPurpose>,
     /// The sites the caller reads (set by the use case).
     pub visible: Vec<BranchId>,
+    /// Collection calls are read at every site (a `finance.collections` holder; set by the
+    /// use case).
+    pub collections_anywhere: bool,
     /// Calls numbered below this (paging, newest first).
     pub before: Option<i32>,
     pub limit: u32,
@@ -133,7 +143,10 @@ pub struct CallbackFilter {
     pub open: Option<bool>,
     /// Due before this time.
     pub due_before: Option<OffsetDateTime>,
+    pub purpose: Option<CallPurpose>,
     pub visible: Vec<BranchId>,
+    /// Collection callbacks are read at every site (set by the use case).
+    pub collections_anywhere: bool,
     pub limit: u32,
 }
 
@@ -222,6 +235,13 @@ pub trait TelesalesStore: Send + Sync {
         org: OrganizationId,
         user: UserId,
         site: BranchId,
+    ) -> impl Future<Output = AppResult<bool>> + Send;
+
+    /// Whether `user` is an active member of the organization holding `finance.collections`.
+    fn may_collect(
+        &self,
+        org: OrganizationId,
+        user: UserId,
     ) -> impl Future<Output = AppResult<bool>> + Send;
 
     /// The end of today at `site`, in its own time zone.

@@ -12,6 +12,7 @@ use medina_application::ports::telesales::{Call, CallFilter, Callback, CallbackF
 use medina_application::telesales::{
     self, CallInput, CallbackInput, ChangeInput, CompleteInput, EndInput, NextInput,
 };
+use medina_domain::sales::calls::CallPurpose;
 use medina_domain::shared::ids::{BranchId, CallId, CallbackId, CustomerId, SalesOrderId, UserId};
 use uuid::Uuid;
 
@@ -64,7 +65,8 @@ async fn callback_dto(
     Ok(CallbackDto::named(c, &names))
 }
 
-/// Calls at the sites where the caller works calls, newest first (a customer's Calls tab with
+/// Calls at the sites where the caller works calls, and every collection call for a
+/// `finance.collections` holder, newest first (a customer's Calls tab with
 /// `customer_id`; the caller's own with `mine=true`).
 #[utoipa::path(get, path = "/api/v1/calls", operation_id = "list_calls", tag = "telesales", security(("bearer" = [])),
     params(CallQuery),
@@ -83,6 +85,7 @@ pub async fn list_calls(
     let filter = CallFilter {
         customer: q.customer_id.map(CustomerId::from_uuid),
         site: q.site_id.map(BranchId::from_uuid),
+        purpose: q.purpose.map(Into::into),
         before: q.before,
         limit: q.limit.unwrap_or(50),
         ..CallFilter::default()
@@ -108,7 +111,8 @@ pub async fn list_calls(
     }))
 }
 
-/// Starts a call record (CALL-00001). Requires `sales.callback.manage` at the site and an
+/// Starts a call record (CALL-00001). Requires `sales.callback.manage` at the site (a
+/// collection call: `finance.collections`, at the customer's home branch) and an
 /// `Idempotency-Key`. An agent is on one call at a time (`CALL_IN_PROGRESS`). A caller who is
 /// not yet a customer is created as one first.
 #[utoipa::path(post, path = "/api/v1/calls", operation_id = "start_call", tag = "telesales", security(("bearer" = [])),
@@ -133,6 +137,7 @@ pub async fn start_call(
     let input = CallInput {
         site: BranchId::from_uuid(req.site_id),
         customer: CustomerId::from_uuid(req.customer_id),
+        purpose: req.purpose.map_or(CallPurpose::Sales, Into::into),
         direction: req.direction.into(),
         phone: req.phone,
         started_at: req.started_at,
@@ -220,6 +225,7 @@ pub async fn list_callbacks(
     let filter = CallbackFilter {
         customer: q.customer_id.map(CustomerId::from_uuid),
         site: q.site_id.map(BranchId::from_uuid),
+        purpose: q.purpose.map(Into::into),
         open: q.state.map(|s| matches!(s, CallbackStateDto::Open)),
         limit: q.limit.unwrap_or(100),
         ..CallbackFilter::default()
@@ -260,6 +266,7 @@ pub async fn create_callback(
     let input = CallbackInput {
         site: BranchId::from_uuid(req.site_id),
         customer: CustomerId::from_uuid(req.customer_id),
+        purpose: req.purpose.map_or(CallPurpose::Sales, Into::into),
         assignee: req.assignee_id.map(UserId::from_uuid),
         due_at: req.due_at,
         reason: req.reason,

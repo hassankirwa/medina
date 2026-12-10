@@ -2,16 +2,17 @@
 //! and routes. Each command is one transaction with its audit event.
 
 use medina_application::context::{CommandMeta, Page, Paged};
+use medina_application::customers::CREDIT_RULES_ACTOR;
 use medina_application::ports::customers::{
     Address, CreateOutcome, Customer, CustomerFields, CustomerFilter, CustomerStore,
     CustomerSummary, DeliveryRoute, DuplicateCandidate, DuplicateProbe, DuplicateReason,
     LicenceFilter,
 };
 use medina_application::{AppError, AppResult};
-use medina_domain::sales::customers::{Contact, CustomerStatus, Weekday};
+use medina_domain::sales::customers::{Contact, CustomerStatus, StatusSource, Weekday};
 use medina_domain::shared::ids::{
-    BranchId, CustomerAddressId, CustomerContactId, CustomerId, DeliveryRouteId, OrganizationId,
-    UserId,
+    AuditEventId, BranchId, CustomerAddressId, CustomerContactId, CustomerId, DeliveryRouteId,
+    OrganizationId, UserId,
 };
 use serde_json::json;
 use sqlx::postgres::PgRow;
@@ -28,7 +29,7 @@ const CUSTOMER_SELECT: &str = "SELECT c.id, c.code, c.name, c.customer_type::tex
         c.kra_pin, c.ppb_licence, c.ppb_licence_expires_on, c.home_branch_id,
         b.name AS home_branch_name,
         c.price_level::text AS price_level, c.payment_terms::text AS payment_terms,
-        c.document_style::text AS document_style, c.status::text AS status, c.status_reason, c.notes, c.legacy_code, c.synthetic,
+        c.document_style::text AS document_style, c.status::text AS status, c.status_reason, c.status_source::text AS status_source, c.notes, c.legacy_code, c.synthetic,
         c.version, c.created_at, c.updated_at
      FROM customers c
      LEFT JOIN branches b ON b.organization_id = c.organization_id AND b.id = c.home_branch_id";
@@ -71,6 +72,7 @@ fn customer_row(
         document_style: parse(row, "document_style")?,
         status: parse(row, "status")?,
         status_reason: row.try_get("status_reason").map_err(db)?,
+        status_source: parse(row, "status_source")?,
         notes: row.try_get("notes").map_err(db)?,
         legacy_code: row.try_get("legacy_code").map_err(db)?,
         synthetic: row.try_get("synthetic").map_err(db)?,
@@ -165,6 +167,40 @@ async fn load_customer(
     let contacts = load_contacts(conn, id.as_uuid()).await?;
     let addresses = load_addresses(conn, id.as_uuid()).await?;
     customer_row(&row, contacts, addresses).map(Some)
+}
+
+/// One line of the hold history (plan `finance` phase 8.1), in the status change's
+/// transaction: a person (`by`) or the credit rules (`facts`).
+async fn record_change(
+    conn: &mut PgConnection,
+    before: &Customer,
+    to: CustomerStatus,
+    source: StatusSource,
+    reason: &str,
+    by: Option<UserId>,
+    facts: Option<&serde_json::Value>,
+) -> AppResult<()> {
+    sqlx::query(
+        "INSERT INTO customer_status_changes (id, organization_id, customer_id, from_status,
+             to_status, from_source, source, reason, facts, changed_by, actor_label)
+         SELECT $1, organization_id, id, $2::customer_status, $3::customer_status,
+                $4::customer_status_source, $5::customer_status_source, $6, $7, $8, $9
+         FROM customers WHERE id = $10",
+    )
+    .bind(Uuid::now_v7())
+    .bind(before.status.as_str())
+    .bind(to.as_str())
+    .bind(before.status_source.as_str())
+    .bind(source.as_str())
+    .bind(reason)
+    .bind(facts)
+    .bind(by.map(|u| u.as_uuid()))
+    .bind((source == StatusSource::CreditRule).then_some(CREDIT_RULES_ACTOR))
+    .bind(before.id.as_uuid())
+    .execute(&mut *conn)
+    .await
+    .map_err(db)?;
+    Ok(())
 }
 
 /// The home branch, or a route, is not one of this organization's.
@@ -507,7 +543,8 @@ impl CustomerStore for PgDirectory {
         let stored_reason = (status != CustomerStatus::Active).then_some(reason);
         sqlx::query(
             "UPDATE customers SET status = $3::customer_status, status_reason = $4,
-                 version = version + 1, updated_by = $5, updated_at = now()
+                 status_source = 'person', version = version + 1, updated_by = $5,
+                 updated_at = now()
              WHERE organization_id = $1 AND id = $2",
         )
         .bind(org.as_uuid())
@@ -521,6 +558,16 @@ impl CustomerStore for PgDirectory {
         let after = load_customer(&mut tx, org, id, false)
             .await?
             .ok_or_else(|| AppError::internal("customer vanished"))?;
+        record_change(
+            &mut tx,
+            &before,
+            status,
+            StatusSource::Person,
+            reason,
+            Some(user),
+            None,
+        )
+        .await?;
         let action = match (before.status, status) {
             (_, CustomerStatus::Blocked) => "customer.blocked",
             (CustomerStatus::Blocked, _) => "customer.unblocked",
@@ -544,6 +591,103 @@ impl CustomerStore for PgDirectory {
         .await?;
         tx.commit().await.map_err(db)?;
         Ok(after)
+    }
+
+    async fn apply_credit_rule_status(
+        &self,
+        organization: OrganizationId,
+        id: CustomerId,
+        to: CustomerStatus,
+        reason: &str,
+        facts: &serde_json::Value,
+        seen: Option<Uuid>,
+    ) -> AppResult<Option<Customer>> {
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        let Some(before) = load_customer(&mut tx, organization, id, true).await? else {
+            return Err(AppError::NotFound("customer"));
+        };
+        // A status change after the rules read the facts (a person's release, another run)
+        // wins: the next run looks again.
+        let latest: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM customer_status_changes
+             WHERE organization_id = $1 AND customer_id = $2
+             ORDER BY changed_at DESC, id DESC LIMIT 1",
+        )
+        .bind(organization.as_uuid())
+        .bind(id.as_uuid())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if latest != seen {
+            return Ok(None);
+        }
+        // Hold an active customer; release only a hold the rules placed (rule 2).
+        let applies = match to {
+            CustomerStatus::OnHold => before.status == CustomerStatus::Active,
+            CustomerStatus::Active => {
+                before.status == CustomerStatus::OnHold
+                    && before.status_source == StatusSource::CreditRule
+            }
+            CustomerStatus::Blocked => false,
+        };
+        if !applies {
+            return Ok(None);
+        }
+        let stored_reason = (to != CustomerStatus::Active).then_some(reason);
+        // `updated_by` stays the last person's: the rules are no user.
+        sqlx::query(
+            "UPDATE customers SET status = $3::customer_status, status_reason = $4,
+                 status_source = 'credit_rule', version = version + 1, updated_at = now()
+             WHERE organization_id = $1 AND id = $2",
+        )
+        .bind(organization.as_uuid())
+        .bind(id.as_uuid())
+        .bind(to.as_str())
+        .bind(stored_reason)
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        record_change(
+            &mut tx,
+            &before,
+            to,
+            StatusSource::CreditRule,
+            reason,
+            None,
+            Some(facts),
+        )
+        .await?;
+        let after = load_customer(&mut tx, organization, id, false)
+            .await?
+            .ok_or_else(|| AppError::internal("customer vanished"))?;
+        let action = if to == CustomerStatus::OnHold {
+            "customer.held"
+        } else {
+            "customer.released"
+        };
+        sqlx::query(
+            "INSERT INTO audit_events (id, organization_id, actor_type, actor_label, action,
+                 object_type, object_id, reason, changes)
+             VALUES ($1, $2, 'service', $3, $4, 'customer', $5, $6, $7)",
+        )
+        .bind(AuditEventId::new().as_uuid())
+        .bind(organization.as_uuid())
+        .bind(CREDIT_RULES_ACTOR)
+        .bind(action)
+        .bind(id.as_uuid())
+        .bind(reason)
+        .bind(json!({
+            "before": {"status": before.status, "status_reason": before.status_reason,
+                       "status_source": before.status_source},
+            "after": {"status": after.status, "status_reason": after.status_reason,
+                      "status_source": after.status_source},
+            "facts": facts,
+        }))
+        .execute(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(Some(after))
     }
 
     async fn get_customer(

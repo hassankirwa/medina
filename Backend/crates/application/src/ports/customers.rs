@@ -3,7 +3,8 @@
 
 use medina_domain::pricing::PriceLevel;
 use medina_domain::sales::customers::{
-    AddressLines, Contact, CustomerStatus, CustomerType, DocumentStyle, PaymentTerms, Weekday,
+    AddressLines, Contact, CustomerStatus, CustomerType, DocumentStyle, PaymentTerms, StatusSource,
+    Weekday,
 };
 use medina_domain::shared::ids::{BranchId, CustomerId, DeliveryRouteId, OrganizationId};
 use serde::{Deserialize, Serialize};
@@ -54,6 +55,8 @@ pub struct Customer {
     pub document_style: DocumentStyle,
     pub status: CustomerStatus,
     pub status_reason: Option<String>,
+    /// Who set the status: a person or the finance credit rules (plan `finance` phase 8).
+    pub status_source: StatusSource,
     pub notes: Option<String>,
     pub legacy_code: Option<String>,
     pub synthetic: bool,
@@ -212,6 +215,24 @@ pub trait CustomerStore: Send + Sync {
         status: CustomerStatus,
         reason: &str,
     ) -> impl Future<Output = AppResult<Customer>> + Send;
+
+    /// The finance credit rules' status path (plan `finance` phase 8.1, rule 1): holds an
+    /// active customer (`to` on hold) or releases a hold the rules placed (`to` active), with
+    /// the reason and the facts behind it, as the service `service:credit-rules`. Checked again
+    /// under the customer's row lock: a blocked customer, a person's hold or a customer already
+    /// so is left alone (`None`). Raises the version, so a stale form gets 409; keeps
+    /// `updated_by`; writes the history and a service audit event. `seen` is the latest status
+    /// change when the rules read the facts: a later change (a person's release during the
+    /// run) leaves the customer alone too.
+    fn apply_credit_rule_status(
+        &self,
+        organization: OrganizationId,
+        id: CustomerId,
+        to: CustomerStatus,
+        reason: &str,
+        facts: &serde_json::Value,
+        seen: Option<uuid::Uuid>,
+    ) -> impl Future<Output = AppResult<Option<Customer>>> + Send;
 
     fn get_customer(
         &self,

@@ -97,8 +97,8 @@ pub fn month_label(month: Date) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckItem {
     /// `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,
-    /// `deliveries_invoiced`, `credit_notes_posted` (blocking); `transfers_in_transit`,
-    /// `stock_valuation`.
+    /// `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided` (blocking);
+    /// `transfers_in_transit`, `written_off`, `stock_valuation`.
     pub key: &'static str,
     pub label: String,
     pub ok: bool,
@@ -221,6 +221,43 @@ pub fn checklist(month: Date, today: Date, f: &MonthFigures) -> Vec<CheckItem> {
                     } else {
                         "notes"
                     }
+                )
+            }),
+        ),
+        item(
+            "write_offs_decided",
+            "No write-off left undecided",
+            f.write_offs_waiting == 0,
+            true,
+            (f.write_offs_waiting > 0).then(|| {
+                format!(
+                    "{} {} for the director to approve or reject",
+                    f.write_offs_waiting,
+                    if f.write_offs_waiting == 1 {
+                        "write-off waits"
+                    } else {
+                        "write-offs wait"
+                    }
+                )
+            }),
+        ),
+        item(
+            "written_off",
+            "Written off this month",
+            true,
+            false,
+            Some(if f.written_off_count == 0 {
+                "Nothing written off".into()
+            } else {
+                format!(
+                    "{} {} · KES {:.2} to bad debts",
+                    f.written_off_count,
+                    if f.written_off_count == 1 {
+                        "write-off"
+                    } else {
+                        "write-offs"
+                    },
+                    f.written_off
                 )
             }),
         ),
@@ -1006,6 +1043,7 @@ mod tests {
         f.transfers_in_transit = 5;
         f.deliveries_not_invoiced = 2;
         f.credit_notes_not_posted = 1;
+        f.write_offs_waiting = 1;
         let bad = checklist(nov, date!(2026 - 12 - 09), &f);
         let keys: Vec<_> = failing(&bad).iter().map(|i| i.key).collect();
         assert_eq!(
@@ -1016,7 +1054,8 @@ mod tests {
                 "no_drafts",
                 "statement_lines",
                 "deliveries_invoiced",
-                "credit_notes_posted"
+                "credit_notes_posted",
+                "write_offs_decided"
             ]
         );
         let late = bad.iter().find(|i| i.key == "deliveries_invoiced").unwrap();

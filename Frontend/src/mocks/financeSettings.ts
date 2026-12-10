@@ -10,19 +10,20 @@ import type { Me, Schemas } from "../api/client";
 import { ACCOUNTS } from "./finance";
 import { personas } from "./personas";
 
-type Kind = "accounts" | "tax" | "invoicing" | "documents";
+type Kind = "accounts" | "tax" | "invoicing" | "documents" | "credit-control";
 type Status = Schemas["ProposalStatusDto"];
 type Mapping = Schemas["AccountMappingDto"];
 type Tax = Schemas["TaxSettingsValueDto"];
 type Invoicing = Schemas["InvoicingValueDto"];
 type Documents = Schemas["DocumentDetailsValueDto"];
+type CreditControl = Schemas["CreditControlValueDto"];
 type FieldErr = { field: string; message: string };
 
 interface Proposal {
   id: string;
   number: number;
   status: Status;
-  value: Mapping | Tax | Invoicing | Documents;
+  value: Mapping | Tax | Invoicing | Documents | CreditControl;
   comment: string;
   version: number;
   created_by: string;
@@ -46,13 +47,27 @@ interface State {
 
 let state: State;
 
+/** The API's sample (`CreditControl::sample`). */
+const CREDIT_SAMPLE: CreditControl = {
+  overdue: { mode: "hold", days: 60, ignore_under: "1000.00" },
+  over_limit: { mode: "hold", percent: 110 },
+  bounced_cheque: { mode: "hold", days: 90 },
+  broken_promise: { mode: "warn" },
+  exempt: [],
+  release_when_clear: true,
+  run_at: "06:00",
+  release_grace_days: 7,
+  write_off_vat: "gross",
+  suggested_limit: { months: 12, cover: "1.2", round_to: "10000.00", slow_days: 15, min_months: 3 },
+};
+
 const userOf = (id: string) => personas.find((p) => p.id === id)!.me as Me;
 
 export function resetFinanceSettings(): void {
   const finance = userOf("finance").user_id;
   const director = userOf("director").user_id;
   state = {
-    proposals: { accounts: [], tax: [], invoicing: [], documents: [] },
+    proposals: { accounts: [], tax: [], invoicing: [], documents: [], "credit-control": [] },
     keys: new Map(),
     seq: 0,
   };
@@ -141,6 +156,16 @@ export function resetFinanceSettings(): void {
       "Provisional defaults until go-live",
     ),
   );
+  // Credit control (plan `finance` phase 8; Q1, Q2, Q4): the sample defaults, approved as the
+  // dev seed does, so the rules run in the demo.
+  state.proposals["credit-control"].push(
+    approvedSample(
+      finance,
+      director,
+      CREDIT_SAMPLE,
+      "Sample thresholds until the director's numbers",
+    ),
+  );
   // What branded documents print under the name. Made up.
   state.proposals.documents.push(
     approvedSample(
@@ -161,7 +186,7 @@ export function resetFinanceSettings(): void {
 function approvedSample(
   by: string,
   director: string,
-  value: Invoicing | Documents,
+  value: Invoicing | Documents | CreditControl,
   comment: string,
 ): Proposal {
   return {
@@ -268,11 +293,42 @@ function onChart(field: string, code: string | null | undefined, taxOnly: boolea
 }
 
 /** The API's checks, enough to show its field errors on the screens. */
+
+/** The credit control settings in force, for the credit mocks; null until approved. */
+export function effectiveCreditControl(): CreditControl | null {
+  return (effective("credit-control")?.value as CreditControl | undefined) ?? null;
+}
+
+function checkCredit(v: CreditControl | undefined, e: FieldErr[]): CreditControl | null {
+  if (!v) {
+    e.push({ field: "value", message: "is required" });
+    return null;
+  }
+  const range = (field: string, n: number, lo: number, hi: number) => {
+    if (!Number.isInteger(n) || n < lo || n > hi)
+      e.push({ field: `value.${field}`, message: `must be ${lo} to ${hi}` });
+  };
+  range("overdue.days", v.overdue.days, 1, 365);
+  range("over_limit.percent", v.over_limit.percent, 50, 500);
+  range("bounced_cheque.days", v.bounced_cheque.days, 1, 365);
+  range("release_grace_days", v.release_grace_days, 0, 90);
+  range("suggested_limit.months", v.suggested_limit.months, 1, 36);
+  range("suggested_limit.slow_days", v.suggested_limit.slow_days, 0, 180);
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v.run_at))
+    e.push({ field: "value.run_at", message: 'must be a time such as "06:00"' });
+  (v.exempt ?? []).forEach((x, i) => {
+    if (!x.reason.trim())
+      e.push({ field: `value.exempt[${i}].reason`, message: "say why, in 1-500 characters" });
+  });
+  return e.length ? null : v;
+}
+
 function check(
   kind: Kind,
   value: unknown,
   e: FieldErr[],
-): Mapping | Tax | Invoicing | Documents | null {
+): Mapping | Tax | Invoicing | Documents | CreditControl | null {
+  if (kind === "credit-control") return checkCredit(value as CreditControl | undefined, e);
   if (kind === "invoicing") {
     const v = value as Invoicing | undefined;
     const codes = effectiveTax()?.codes.map((c) => c.code) ?? [];
@@ -391,6 +447,7 @@ function handlers(kind: Kind) {
         pending: list()
           .filter((p) => p.status === "draft" || p.status === "submitted")
           .map(dto),
+        ...(kind === "credit-control" ? { sample: CREDIT_SAMPLE } : {}),
       });
     }),
 
@@ -530,6 +587,7 @@ export const financeSettingsHandlers = [
   ...handlers("tax"),
   ...handlers("invoicing"),
   ...handlers("documents"),
+  ...handlers("credit-control"),
   // Any signed-in user, for printing branded documents.
   http.get("*/api/v1/organization/document-details", ({ request }) => {
     if (!who(request)) return err(401, "UNAUTHENTICATED", "Sign in again.");

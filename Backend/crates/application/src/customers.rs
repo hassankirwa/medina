@@ -16,7 +16,9 @@ use medina_domain::sales::customers::{
     self, AddressLines, Contact, ContactPurpose, CustomerError, CustomerStatus, CustomerType,
     DocumentStyle, MAX_ADDRESSES, MAX_CONTACTS, PaymentTerms, Weekday,
 };
-use medina_domain::shared::ids::{BranchId, CustomerContactId, CustomerId, DeliveryRouteId};
+use medina_domain::shared::ids::{
+    BranchId, CustomerContactId, CustomerId, DeliveryRouteId, OrganizationId,
+};
 use serde_json::json;
 
 use crate::catalogue::list_text;
@@ -502,6 +504,39 @@ pub async fn set_status<S: CustomerStore>(
             status,
             &reason,
         )
+        .await
+}
+
+/// The service actor of the credit rules, in the audit trail and the hold history.
+pub const CREDIT_RULES_ACTOR: &str = "service:credit-rules";
+
+/// The finance credit rules hold an active customer or release a hold they placed (plan
+/// `finance` phase 8.1; BD-56: finance goes through this command, never the table). The reason
+/// is checked as a person's is (1-500 characters). `None` when the customer is blocked, held by
+/// a person, or already so: the store checks again under the row lock, so concurrent runs
+/// change it once.
+pub async fn apply_credit_rule_status<S: CustomerStore>(
+    store: &S,
+    organization: OrganizationId,
+    id: CustomerId,
+    to: CustomerStatus,
+    reason: &str,
+    facts: &serde_json::Value,
+    seen: Option<uuid::Uuid>,
+) -> AppResult<Option<Customer>> {
+    let from = match to {
+        CustomerStatus::OnHold => CustomerStatus::Active,
+        CustomerStatus::Active => CustomerStatus::OnHold,
+        CustomerStatus::Blocked => {
+            return Err(AppError::internal(
+                "the credit rules never block a customer",
+            ));
+        }
+    };
+    let (reason, _) = customers::status_change(from, to, reason)
+        .map_err(|e| AppError::field(e.field, e.message))?;
+    store
+        .apply_credit_rule_status(organization, id, to, &reason, facts, seen)
         .await
 }
 

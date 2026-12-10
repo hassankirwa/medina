@@ -46,10 +46,21 @@ pub enum TaskType {
     /// old not yet on an issued invoice. `document_id` is the order; nothing to decide, it
     /// leaves the list once invoiced.
     DeliveriesToInvoice,
+    /// A customer held by the credit rules (plan `finance` 8.6), for finance and the head of
+    /// the customer's home branch. `document_id` is the customer; it leaves the list once
+    /// released. Done: a person released it.
+    CreditHold,
+    /// A notice (plan `finance` 8.6): the customer's current promise to pay was broken (or
+    /// partly kept) and something is still overdue, for the customer's collections assignee
+    /// and finance. `document_id` is the customer; it leaves the list with a new promise or
+    /// once nothing is overdue.
+    BrokenPromise,
+    /// A write-off waiting for the director's approval (plan `finance` 8.4, 8.6).
+    WriteOff,
 }
 
 impl TaskType {
-    pub const ALL: [TaskType; 15] = [
+    pub const ALL: [TaskType; 18] = [
         TaskType::PriceChange,
         TaskType::PriceAgreement,
         TaskType::CreditLimit,
@@ -65,6 +76,9 @@ impl TaskType {
         TaskType::ManualAdjustment,
         TaskType::CreditNote,
         TaskType::DeliveriesToInvoice,
+        TaskType::CreditHold,
+        TaskType::BrokenPromise,
+        TaskType::WriteOff,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -84,6 +98,9 @@ impl TaskType {
             Self::ManualAdjustment => "manual_adjustment",
             Self::CreditNote => "credit_note",
             Self::DeliveriesToInvoice => "deliveries_to_invoice",
+            Self::CreditHold => "credit_hold",
+            Self::BrokenPromise => "broken_promise",
+            Self::WriteOff => "write_off",
         }
     }
 }
@@ -115,6 +132,8 @@ pub enum StakePart {
         exception_kind: String,
         reason: String,
     },
+    /// Why: a credit hold's reason, a broken promise's terms.
+    Reason { text: String },
 }
 
 /// How a decision went (the Done view).
@@ -173,6 +192,20 @@ pub struct OrderExceptionReach {
     pub credit_everywhere: bool,
 }
 
+/// Which credit control tasks the caller sees (plan `finance` 8.6), so the queues are narrowed
+/// in the query before their bound.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CreditTaskReach {
+    /// Credit holds of every customer (finance).
+    pub holds_everywhere: bool,
+    /// Credit holds of customers whose home branch is one of these (a head of branch).
+    pub hold_sites: Vec<BranchId>,
+    /// Broken promises of every customer (finance).
+    pub promises_everywhere: bool,
+    /// Broken promises of customers assigned to this person.
+    pub assignee: Option<UserId>,
+}
+
 pub trait TaskStore: Send + Sync {
     /// Every document of these types waiting for a decision in the organization, oldest
     /// first within each type. Bounded per type (the inbox is a work queue, not an archive).
@@ -185,6 +218,7 @@ pub trait TaskStore: Send + Sync {
         types: &[TaskType],
         sites: Option<&[BranchId]>,
         orders: &OrderExceptionReach,
+        credit: &CreditTaskReach,
     ) -> impl Future<Output = AppResult<Vec<TaskRow>>> + Send;
 
     /// The decisions `user` took since `since`, of these types.

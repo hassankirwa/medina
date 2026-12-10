@@ -1,6 +1,7 @@
 //! HTTP request/response shapes. Kept separate from application and database types.
 
 pub mod catalogue;
+pub mod collections;
 pub mod credit;
 pub mod credit_notes;
 pub mod customer_hub;
@@ -33,6 +34,7 @@ pub mod supplier_bills;
 pub mod tasks;
 pub mod telesales;
 pub mod transfers;
+pub mod write_offs;
 
 use medina_application::identity::{BranchAccess, Workspace};
 use medina_application::ports::store::{

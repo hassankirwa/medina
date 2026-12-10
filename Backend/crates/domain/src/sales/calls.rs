@@ -16,6 +16,16 @@ catalogue_enum!(
 );
 
 catalogue_enum!(
+    /// What a call or callback is for (finance phase 8.5): selling, or collecting what is
+    /// owed. Collection calls are logged by `finance.collections` holders at the customer's
+    /// home branch and never take an order.
+    CallPurpose, "purpose" {
+        Sales => "sales",
+        Collections => "collections",
+    }
+);
+
+catalogue_enum!(
     /// A call record is open while the agent is on the phone.
     CallStatus, "status" {
         InProgress => "in_progress",

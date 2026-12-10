@@ -12,6 +12,7 @@ use medina_application::ports::names::Names;
 use medina_application::ports::settings::SettingProposal;
 use medina_application::settings::{self, SettingView};
 use medina_application::{AppResult, finance_settings};
+use medina_domain::finance::credit_control::{CreditControl, CreditControlInput};
 use medina_domain::finance::invoice::InvoicingInput;
 use medina_domain::finance::settings::{AccountMappingInput, TaxSettingsInput};
 use medina_domain::organization::documents::DocumentDetailsInput;
@@ -22,7 +23,9 @@ use uuid::Uuid;
 use crate::bootstrap::AppState;
 use crate::dto::finance_settings::{
     AccountMappingProposalDto, AccountMappingProposalPage, AccountMappingProposalPatch,
-    AccountMappingProposalRequest, AccountMappingSettingsDto, DocumentDetailsProposalDto,
+    AccountMappingProposalRequest, AccountMappingSettingsDto, CreditControlProposalDto,
+    CreditControlProposalPage, CreditControlProposalPatch, CreditControlProposalRequest,
+    CreditControlSettingsDto, CreditControlValueDto, DocumentDetailsProposalDto,
     DocumentDetailsProposalPage, DocumentDetailsProposalPatch, DocumentDetailsProposalRequest,
     DocumentDetailsSettingsDto, DocumentDetailsValueDto, InvoicingProposalDto,
     InvoicingProposalPage, InvoicingProposalPatch, InvoicingProposalRequest, InvoicingSettingsDto,
@@ -840,4 +843,203 @@ pub async fn document_details(
         .await
         .map_err(|e| ctx.err(e))?;
     Ok(Json(details.map(Into::into)))
+}
+
+// ---------- credit control (plan `finance` phase 8.2) ----------
+
+fn credit_control_value(
+    value: &medina_domain::finance::credit_control::CreditControl,
+) -> AppResult<CreditControlValueDto> {
+    CreditControlValueDto::from_input(&value.to_input())
+        .map_err(medina_application::AppError::internal)
+}
+
+fn credit_control_dto(p: SettingProposal, names: &Names) -> AppResult<CreditControlProposalDto> {
+    let value = finance_settings::credit_control_of(&p.value)?;
+    Ok(CreditControlProposalDto {
+        value: credit_control_value(&value)?,
+        proposal: ProposalFieldsDto::named(p, names),
+    })
+}
+
+fn credit_control_input(
+    ctx: &RequestContext,
+    value: &CreditControlValueDto,
+) -> Result<CreditControlInput, ApiError> {
+    value
+        .to_input()
+        .map_err(|e| ctx.err(medina_application::AppError::field("value", e.to_string())))
+}
+
+/// The credit control rules in force (`null` until approved: the rules do not run), the
+/// proposal under way, and the sample defaults to prefill the first proposal.
+/// Requires `finance.read`, `finance.manage` or `finance.approve`.
+#[utoipa::path(get, path = "/api/v1/settings/finance-credit-control", operation_id = "get_credit_control", tag = "finance", security(("bearer" = [])),
+    responses((status = 200, body = CreditControlSettingsDto), (status = 403, body = ErrorBody)))]
+pub async fn get_credit_control(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+) -> Result<Json<CreditControlSettingsDto>, ApiError> {
+    let v = view(&state, &ctx, &p, SettingKey::FinanceCreditControl).await?;
+    let effective = match v.effective {
+        Some(e) => Some(one(&state, &ctx, &p, e, credit_control_dto).await?),
+        None => None,
+    };
+    Ok(Json(CreditControlSettingsDto {
+        effective,
+        pending: shaped(&state, &ctx, &p, v.pending, credit_control_dto).await?,
+        sample: CreditControlValueDto::from_input(&CreditControl::sample())
+            .map_err(|e| ctx.err(medina_application::AppError::internal(e)))?,
+    }))
+}
+
+/// Every credit control proposal, newest first. Same permissions as reading the setting.
+#[utoipa::path(get, path = "/api/v1/settings/finance-credit-control/history", operation_id = "list_credit_control_history", tag = "finance", security(("bearer" = [])),
+    params(HistoryQuery),
+    responses((status = 200, body = CreditControlProposalPage), (status = 403, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn credit_control_history(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<HistoryQuery>,
+) -> Result<Json<CreditControlProposalPage>, ApiError> {
+    let (items, next_before) =
+        history_of(&state, &ctx, &p, SettingKey::FinanceCreditControl, q).await?;
+    let items = shaped(&state, &ctx, &p, items, credit_control_dto).await?;
+    Ok(Json(CreditControlProposalPage { items, next_before }))
+}
+
+/// Drafts a change to the credit control rules, with a comment. Each exempt customer must
+/// exist. Requires `finance.manage` and an `Idempotency-Key`; one change at a time.
+#[utoipa::path(post, path = "/api/v1/settings/finance-credit-control/proposals", operation_id = "propose_credit_control", tag = "finance", security(("bearer" = [])),
+    params(("Idempotency-Key" = String, Header)),
+    request_body = CreditControlProposalRequest,
+    responses(
+        (status = 201, body = CreditControlProposalDto),
+        (status = 403, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "PROPOSAL_PENDING or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED naming each field (`value.overdue.days`), or a missing comment"),
+    ))]
+pub async fn propose_credit_control(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiJson(req): ApiJson<CreditControlProposalRequest>,
+) -> Result<(StatusCode, Json<CreditControlProposalDto>), ApiError> {
+    let key = idempotency_key(
+        &headers,
+        &ctx,
+        "settings.finance_credit_control.propose",
+        "",
+        &req,
+    )?;
+    let input = credit_control_input(&ctx, &req.value)?;
+    let proposal = finance_settings::propose_credit_control(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        key,
+        &input,
+        Some(&req.comment),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(one(&state, &ctx, &p, proposal, credit_control_dto).await?),
+    ))
+}
+
+/// One credit control proposal. Same permissions as reading the setting.
+#[utoipa::path(get, path = "/api/v1/settings/finance-credit-control/proposals/{proposal_id}", operation_id = "get_credit_control_proposal", tag = "finance", security(("bearer" = [])),
+    params(("proposal_id" = Uuid, Path)),
+    responses((status = 200, body = CreditControlProposalDto), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn get_credit_control_proposal(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<CreditControlProposalDto>, ApiError> {
+    let proposal = get_one(&state, &ctx, &p, SettingKey::FinanceCreditControl, id).await?;
+    Ok(Json(
+        one(&state, &ctx, &p, proposal, credit_control_dto).await?,
+    ))
+}
+
+/// Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer
+/// decide it.
+#[utoipa::path(patch, path = "/api/v1/settings/finance-credit-control/proposals/{proposal_id}", operation_id = "update_credit_control_proposal", tag = "finance", security(("bearer" = [])),
+    params(("proposal_id" = Uuid, Path)),
+    request_body = CreditControlProposalPatch,
+    responses(
+        (status = 200, body = CreditControlProposalDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT or INVALID_STATE"),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn update_credit_control_proposal(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<CreditControlProposalPatch>,
+) -> Result<Json<CreditControlProposalDto>, ApiError> {
+    let input = match &req.value {
+        Some(v) => Some(credit_control_input(&ctx, v)?),
+        None => None,
+    };
+    let proposal = finance_settings::update_credit_control(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        SettingProposalId::from_uuid(id),
+        req.expected_version,
+        input.as_ref(),
+        req.comment.as_deref(),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(
+        one(&state, &ctx, &p, proposal, credit_control_dto).await?,
+    ))
+}
+
+/// Submits, approves, rejects (sends back) or withdraws a credit control proposal: finance
+/// proposes, the director (`finance.approve`) decides, never the maker. In force at once; the
+/// next run uses it.
+#[utoipa::path(post, path = "/api/v1/settings/finance-credit-control/proposals/{proposal_id}/{step}", operation_id = "step_credit_control_proposal", tag = "finance", security(("bearer" = [])),
+    params(("proposal_id" = Uuid, Path), ("step" = ProposalStepPath, Path), ("Idempotency-Key" = String, Header)),
+    request_body = ProposalStepRequest,
+    responses(
+        (status = 200, body = CreditControlProposalDto),
+        (status = 403, body = ErrorBody, description = "FORBIDDEN or SELF_APPROVAL"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn step_credit_control(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiPath((id, step)): ApiPath<(Uuid, ProposalStepPath)>,
+    ApiJson(req): ApiJson<ProposalStepRequest>,
+) -> Result<Json<CreditControlProposalDto>, ApiError> {
+    let proposal = step_one(
+        &state,
+        &ctx,
+        &p,
+        &headers,
+        SettingKey::FinanceCreditControl,
+        id,
+        step,
+        &req,
+    )
+    .await?;
+    Ok(Json(
+        one(&state, &ctx, &p, proposal, credit_control_dto).await?,
+    ))
 }

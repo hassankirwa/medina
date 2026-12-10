@@ -12,6 +12,10 @@
 //! - The caller's own documents are listed too, marked `self_created`: they hold the
 //!   permission but the approve step refuses them (`SELF_APPROVAL`), so the screen shows the
 //!   approve button disabled instead of hiding the work.
+//! - Credit control (plan `finance` 8.6): a credit hold for finance (`finance.manage`) and
+//!   the head of the customer's home branch (`sales.order.approve_exception` there); a broken
+//!   promise for the customer's collections assignee and finance; a write-off for the
+//!   director (`finance.approve`). Narrowed in the query before the bound.
 //! - Waiting: oldest first. Done: newest decision first.
 
 use medina_domain::identity::{BranchScope, Permission};
@@ -25,7 +29,7 @@ use crate::ports::pricing::PriceStore;
 use crate::ports::settings::SettingsStore;
 use crate::ports::store::OrganizationStore;
 use crate::ports::tasks::{
-    OrderExceptionReach, StakePart, TaskDecision, TaskRow, TaskStore, TaskType,
+    CreditTaskReach, OrderExceptionReach, StakePart, TaskDecision, TaskRow, TaskStore, TaskType,
 };
 use crate::ports::transfers::TransferStore;
 use crate::pricing;
@@ -110,6 +114,11 @@ fn permission(t: TaskType) -> Permission {
         | TaskType::CreditNote => Permission::FinanceApprove,
         // A notice for whoever issues invoices.
         TaskType::DeliveriesToInvoice => Permission::FinanceManage,
+        // Finance; or the head of the home branch (see `may_decide`).
+        TaskType::CreditHold => Permission::FinanceManage,
+        // The assignee holds it; finance sees every one (narrowed in the query).
+        TaskType::BrokenPromise => Permission::FinanceCollections,
+        TaskType::WriteOff => Permission::FinanceApprove,
     }
 }
 
@@ -135,10 +144,45 @@ fn order_reach(p: &Principal) -> OrderExceptionReach {
     }
 }
 
+/// The credit control tasks the caller sees, for narrowing in the query.
+fn credit_reach(p: &Principal) -> CreditTaskReach {
+    let finance = p.access.has(Permission::FinanceManage);
+    let hold_sites = match p.access.branch_scope() {
+        BranchScope::All => Vec::new(),
+        BranchScope::Only(set) => set
+            .iter()
+            .copied()
+            .filter(|b| {
+                p.access
+                    .require_at(Permission::OrderApproveException, *b)
+                    .is_ok()
+            })
+            .collect(),
+    };
+    let heads_everywhere = matches!(p.access.branch_scope(), BranchScope::All)
+        && p.access
+            .require_somewhere(Permission::OrderApproveException)
+            .is_ok();
+    CreditTaskReach {
+        holds_everywhere: finance || heads_everywhere,
+        hold_sites,
+        promises_everywhere: finance,
+        assignee: Some(p.user_id),
+    }
+}
+
 /// Whether the caller may decide this task where it is decided.
 fn may_decide(p: &Principal, row: &TaskRow) -> bool {
     let needed = permission(row.task_type);
     match row.task_type {
+        TaskType::CreditHold => {
+            p.access.has(Permission::FinanceManage)
+                || row.branch_id.is_some_and(|b| {
+                    p.access
+                        .require_at(Permission::OrderApproveException, b)
+                        .is_ok()
+                })
+        }
         TaskType::SalesOrder => match (row.branch_id, exception_kind(row)) {
             (Some(site), Some(kind)) => sales_orders::may_decide_kind(p, kind, site),
             _ => false,
@@ -165,6 +209,12 @@ pub fn decidable_types(p: &Principal) -> Vec<TaskType> {
                         .is_ok()
                     || p.access
                         .require_somewhere(Permission::PriceOverride)
+                        .is_ok()
+            }
+            TaskType::CreditHold => {
+                p.access.has(Permission::FinanceManage)
+                    || p.access
+                        .require_somewhere(Permission::OrderApproveException)
                         .is_ok()
             }
             _ => p.access.require_somewhere(permission(*t)).is_ok(),
@@ -222,7 +272,13 @@ where
                     BranchScope::Only(set) => Some(set.iter().copied().collect()),
                 };
                 store
-                    .waiting_tasks(org, &types, sites.as_deref(), &order_reach(p))
+                    .waiting_tasks(
+                        org,
+                        &types,
+                        sites.as_deref(),
+                        &order_reach(p),
+                        &credit_reach(p),
+                    )
                     .await?
                     .into_iter()
                     .filter(|r| may_decide(p, r))
@@ -359,6 +415,10 @@ mod tests {
                     || (t == TaskType::ShortPick && p.code() == "pricing.override")
                     // A notice (deliveries to invoice): whoever issues invoices.
                     || (t == TaskType::DeliveriesToInvoice && p.code() == "finance.manage")
+                    // Credit holds: finance releases them (or the head of branch).
+                    || (t == TaskType::CreditHold && p.code() == "finance.manage")
+                    // A notice (broken promises): collections staff.
+                    || (t == TaskType::BrokenPromise && p.code() == "finance.collections")
             );
         }
     }

@@ -22,7 +22,9 @@ test("finance asks for a new limit and cannot approve it themselves", async ({ p
   ).toBeVisible();
   await page.getByRole("link", { name: "Credit", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Ageing of the balance" })).toBeVisible();
-  await expect(page.getByText("Payment behaviour and suggested limits arrive")).toBeVisible();
+  // On the ledger: the credit profile (F10b) shows for finance.
+  await expect(page.getByRole("heading", { name: "Payment behaviour" })).toBeVisible();
+  await expect(page.getByText(/Not enough history/)).toBeVisible();
 
   await page.getByRole("button", { name: "Request new limit" }).click();
   const dialog = page.getByRole("dialog", { name: "Request new credit limit" });

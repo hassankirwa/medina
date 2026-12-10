@@ -1,33 +1,39 @@
 //! Finance's governed settings calls (plan `finance` phases 3 and 7; ADR 0007): the account
 //! mapping (A3, `/settings/finance-accounts`), tax codes (A4, `/settings/finance-tax`),
 //! invoicing (A4, `/settings/finance-invoicing`) and the document details branded documents
-//! print (`/settings/organization-documents`). The keys share one proposal flow and differ
+//! print (`/settings/organization-documents`) and credit control (phase 8.7,
+//! `/settings/finance-credit-control`). The keys share one proposal flow and differ
 //! only in their value, so one set of hooks serves them all.
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call, type ApiError, type Schemas } from "../../../api/client";
 import { financeKey } from "../api";
 
-export type SettingKind = "accounts" | "tax" | "invoicing" | "documents";
+export type SettingKind = "accounts" | "tax" | "invoicing" | "documents" | "credit";
 export type AccountMapping = Schemas["AccountMappingDto"];
 export type TaxValue = Schemas["TaxSettingsValueDto"];
 export type TaxCode = Schemas["TaxCodeDto"];
 export type InvoicingValue = Schemas["InvoicingValueDto"];
 export type DocumentsValue = Schemas["DocumentDetailsValueDto"];
+export type CreditControlValue = Schemas["CreditControlValueDto"];
 export type ValueOf<K extends SettingKind> = K extends "accounts"
   ? AccountMapping
   : K extends "invoicing"
     ? InvoicingValue
     : K extends "documents"
       ? DocumentsValue
-      : TaxValue;
+      : K extends "credit"
+        ? CreditControlValue
+        : TaxValue;
 export type Proposal<K extends SettingKind> = K extends "accounts"
   ? Schemas["AccountMappingProposalDto"]
   : K extends "invoicing"
     ? Schemas["InvoicingProposalDto"]
     : K extends "documents"
       ? Schemas["DocumentDetailsProposalDto"]
-      : Schemas["TaxProposalDto"];
+      : K extends "credit"
+        ? Schemas["CreditControlProposalDto"]
+        : Schemas["TaxProposalDto"];
 export type ProposalStep = "submit" | "withdraw" | "approve" | "reject";
 
 interface Settings<K extends SettingKind> {
@@ -49,6 +55,7 @@ const BASE = {
   tax: "/api/v1/settings/finance-tax",
   invoicing: "/api/v1/settings/finance-invoicing",
   documents: "/api/v1/settings/organization-documents",
+  credit: "/api/v1/settings/finance-credit-control",
 } as const;
 type Base = typeof BASE.tax;
 const base = (kind: SettingKind) => BASE[kind] as Base;

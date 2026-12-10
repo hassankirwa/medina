@@ -40,6 +40,9 @@ catalogue_enum!(
         // The organization's details on branded documents: address, phone, email, website,
         // logo (plan `finance` phase 7.8; never on plain documents, BD-58).
         OrganizationDocuments => "organization_documents",
+        // Credit control: the auto-hold rules, exempt customers, the daily run, the grace after
+        // a person's release, write-off VAT and the suggested limit (plan `finance` phase 8).
+        FinanceCreditControl => "finance_credit_control",
     }
 );
 

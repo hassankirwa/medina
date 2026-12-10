@@ -24,7 +24,7 @@ use super::support::{
 };
 
 const CALL_COLUMNS: &str = "k.id, k.number, k.site_id, k.customer_id, c.code AS customer_code, \
-     c.name AS customer_name, k.direction::text AS direction, k.phone, k.agent_id, k.started_at, \
+     c.name AS customer_name, k.purpose::text AS purpose, k.direction::text AS direction, k.phone, k.agent_id, k.started_at, \
      k.ended_at, k.duration_seconds, k.status::text AS status, k.outcome::text AS outcome, \
      k.notes, k.order_id, o.number AS order_number, k.callback_id, k.version";
 
@@ -32,7 +32,7 @@ const CALL_FROM: &str = "FROM sales_calls k JOIN customers c ON c.id = k.custome
      LEFT JOIN sales_orders o ON o.id = k.order_id";
 
 const CALLBACK_COLUMNS: &str = "b.id, b.site_id, b.customer_id, c.code AS customer_code, \
-     c.name AS customer_name, b.assignee_id, b.due_at, b.reason, b.status::text AS status, \
+     c.name AS customer_name, b.purpose::text AS purpose, b.assignee_id, b.due_at, b.reason, b.status::text AS status, \
      b.outcome, b.source_call_id, b.completed_call_id, b.next_callback_id, b.created_by, \
      b.created_at, b.closed_by, b.closed_at, b.version";
 
@@ -64,6 +64,7 @@ fn call_error(e: sqlx::Error) -> AppError {
 
 fn call_row(row: &PgRow) -> AppResult<Call> {
     let direction: String = row.try_get("direction").map_err(db)?;
+    let purpose: String = row.try_get("purpose").map_err(db)?;
     let status: String = row.try_get("status").map_err(db)?;
     let outcome: Option<String> = row.try_get("outcome").map_err(db)?;
     Ok(Call {
@@ -73,6 +74,7 @@ fn call_row(row: &PgRow) -> AppResult<Call> {
         customer_id: CustomerId::from_uuid(row.try_get("customer_id").map_err(db)?),
         customer_code: row.try_get("customer_code").map_err(db)?,
         customer_name: row.try_get("customer_name").map_err(db)?,
+        purpose: stored(&purpose)?,
         direction: stored(&direction)?,
         phone: row.try_get("phone").map_err(db)?,
         agent_id: UserId::from_uuid(row.try_get("agent_id").map_err(db)?),
@@ -97,6 +99,7 @@ fn call_row(row: &PgRow) -> AppResult<Call> {
 
 fn callback_row(row: &PgRow) -> AppResult<Callback> {
     let status: String = row.try_get("status").map_err(db)?;
+    let purpose: String = row.try_get("purpose").map_err(db)?;
     let call = |c: &str| -> AppResult<Option<CallId>> {
         Ok(row
             .try_get::<Option<Uuid>, _>(c)
@@ -109,6 +112,7 @@ fn callback_row(row: &PgRow) -> AppResult<Callback> {
         customer_id: CustomerId::from_uuid(row.try_get("customer_id").map_err(db)?),
         customer_code: row.try_get("customer_code").map_err(db)?,
         customer_name: row.try_get("customer_name").map_err(db)?,
+        purpose: stored(&purpose)?,
         assignee_id: UserId::from_uuid(row.try_get("assignee_id").map_err(db)?),
         due_at: row.try_get("due_at").map_err(db)?,
         reason: row.try_get("reason").map_err(db)?,
@@ -229,6 +233,7 @@ fn callback_view(c: &Callback) -> serde_json::Value {
     json!({
         "customer_id": c.customer_id,
         "site_id": c.site_id,
+        "purpose": c.purpose.as_str(),
         "assignee_id": c.assignee_id,
         "due_at": c.due_at,
         "reason": c.reason,
@@ -242,6 +247,7 @@ fn call_view(c: &Call) -> serde_json::Value {
         "number": call_code(c.number),
         "customer_id": c.customer_id,
         "site_id": c.site_id,
+        "purpose": c.purpose.as_str(),
         "direction": c.direction.as_str(),
         "status": c.status.as_str(),
         "outcome": c.outcome.map(|o| o.as_str()),
@@ -261,8 +267,8 @@ async fn insert_callback(
     let id = CallbackId::new();
     sqlx::query(
         "INSERT INTO sales_callbacks (id, organization_id, site_id, customer_id, assignee_id,
-             due_at, reason, source_call_id, created_by, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9)",
+             due_at, reason, source_call_id, created_by, updated_by, purpose)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10::sales_call_purpose)",
     )
     .bind(id.as_uuid())
     .bind(org.as_uuid())
@@ -273,6 +279,7 @@ async fn insert_callback(
     .bind(&new.reason)
     .bind(new.source_call.map(|c| c.as_uuid()))
     .bind(user.as_uuid())
+    .bind(new.purpose.as_str())
     .execute(&mut *conn)
     .await
     .map_err(db)?;
@@ -312,9 +319,9 @@ impl TelesalesStore for PgDirectory {
         let id = CallId::new();
         sqlx::query(
             "INSERT INTO sales_calls (id, organization_id, number, site_id, customer_id, direction,
-                 phone, agent_id, started_at, callback_id)
+                 phone, agent_id, started_at, callback_id, purpose)
              VALUES ($1, $2, $3, $4, $5, $6::sales_call_direction, $7, $8,
-                     COALESCE($9, now()), $10)",
+                     COALESCE($9, now()), $10, $11::sales_call_purpose)",
         )
         .bind(id.as_uuid())
         .bind(org.as_uuid())
@@ -326,6 +333,7 @@ impl TelesalesStore for PgDirectory {
         .bind(user.as_uuid())
         .bind(call.started_at)
         .bind(call.callback.map(|c| c.as_uuid()))
+        .bind(call.purpose.as_str())
         .execute(&mut *tx)
         .await
         .map_err(call_error)?;
@@ -428,11 +436,13 @@ impl TelesalesStore for PgDirectory {
         let visible: Vec<Uuid> = filter.visible.iter().map(|b| b.as_uuid()).collect();
         let sql = format!(
             "SELECT {CALL_COLUMNS} {CALL_FROM}
-             WHERE k.organization_id = $1 AND k.site_id = ANY($2)
+             WHERE k.organization_id = $1
+               AND (k.site_id = ANY($2) OR ($8 AND k.purpose = 'collections'))
                AND ($3::uuid IS NULL OR k.customer_id = $3)
                AND ($4::uuid IS NULL OR k.agent_id = $4)
                AND ($5::uuid IS NULL OR k.site_id = $5)
                AND ($6::integer IS NULL OR k.number < $6)
+               AND ($9::text IS NULL OR k.purpose::text = $9)
              ORDER BY k.number DESC LIMIT $7"
         );
         let rows = sqlx::query(AssertSqlSafe(sql))
@@ -443,6 +453,8 @@ impl TelesalesStore for PgDirectory {
             .bind(filter.site.map(|s| s.as_uuid()))
             .bind(filter.before)
             .bind(i64::from(filter.limit))
+            .bind(filter.collections_anywhere)
+            .bind(filter.purpose.map(|p| p.as_str()))
             .fetch_all(&self.pool)
             .await
             .map_err(db)?;
@@ -662,7 +674,9 @@ impl TelesalesStore for PgDirectory {
         let visible: Vec<Uuid> = filter.visible.iter().map(|b| b.as_uuid()).collect();
         let sql = format!(
             "SELECT {CALLBACK_COLUMNS} {CALLBACK_FROM}
-             WHERE b.organization_id = $1 AND b.site_id = ANY($2)
+             WHERE b.organization_id = $1
+               AND (b.site_id = ANY($2) OR ($9 AND b.purpose = 'collections'))
+               AND ($10::text IS NULL OR b.purpose::text = $10)
                AND ($3::uuid IS NULL OR b.customer_id = $3)
                AND ($4::uuid IS NULL OR b.assignee_id = $4)
                AND ($5::uuid IS NULL OR b.site_id = $5)
@@ -683,6 +697,8 @@ impl TelesalesStore for PgDirectory {
             .bind(filter.open)
             .bind(filter.due_before)
             .bind(i64::from(filter.limit))
+            .bind(filter.collections_anywhere)
+            .bind(filter.purpose.map(|p| p.as_str()))
             .fetch_all(&self.pool)
             .await
             .map_err(db)?;
@@ -709,6 +725,22 @@ impl TelesalesStore for PgDirectory {
         .bind(org.as_uuid())
         .bind(user.as_uuid())
         .bind(site.as_uuid())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(db)
+    }
+
+    async fn may_collect(&self, org: OrganizationId, user: UserId) -> AppResult<bool> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (
+                 SELECT 1 FROM memberships m
+                 JOIN membership_roles r ON r.membership_id = m.id
+                 JOIN role_permissions rp ON rp.role_code = r.role_code
+                 WHERE m.organization_id = $1 AND m.user_id = $2 AND m.status = 'active'
+                   AND rp.permission_code = 'finance.collections')",
+        )
+        .bind(org.as_uuid())
+        .bind(user.as_uuid())
         .fetch_one(&self.pool)
         .await
         .map_err(db)

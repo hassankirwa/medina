@@ -1279,7 +1279,7 @@ Audit actions: `finance.opening_import_checked`, `finance.opening_import_approve
 
 ## Customer payments (plan `finance` phase 5.2, designs F5, F5c, F6, ADR 0017, 2026-12-09)
 
-`customer_payments`: one payment from a customer, `RCP-<year>-<number>` (`year`, `number` from `next_finance_number(org, 'RCP', year)`). `customer_id`, `branch_id` (where received), `journal_id` (M-Pesa, bank or cash journal; its default account is debited), `method` (`customer_payment_method`: `mpesa`, `bank_transfer`, `cash`, `cheque`), `payment_date`, `amount` (money received, whole cents), `reference` (required except for cash), `paid_by`, `cheque_bank` and `cheque_date` (cheques only), `withholding_number`, `withholding_date`, `withholding_amount` (all or none), `note`, `at_counter`, `entry_id` (its entry, source `customer_payment`), `recorded_by`/`at`, and once reversed `reversed_by`/`at`, `reverse_reason`, `reversal_entry_id` (all or none). `version`. The allocation is not stored here: it is the live `finance_matches` of the entry's Receivables credit line. Index on `upper(btrim(reference))` for the duplicate warning. Only the reversal is ever written to a payment (`customer_payments_fixed`); no delete.
+`customer_payments`: one payment from a customer, `RCP-<year>-<number>` (`year`, `number` from `next_finance_number(org, 'RCP', year)`). `customer_id`, `branch_id` (where received), `journal_id` (M-Pesa, bank or cash journal; its default account is debited), `method` (`customer_payment_method`: `mpesa`, `bank_transfer`, `cash`, `cheque`), `payment_date`, `amount` (money received, whole cents), `reference` (required except for cash), `paid_by`, `cheque_bank` and `cheque_date` (cheques only), `withholding_number`, `withholding_date`, `withholding_amount` (all or none), `note`, `at_counter`, `entry_id` (its entry, source `customer_payment`), `recorded_by`/`at`, and once reversed `reversed_by`/`at`, `reverse_reason`, `reversal_entry_id` and `reversal_kind` (`payment_reversal_kind`: `bounced`, a cheque returned unpaid, or `entered_in_error`; all or none; `customer_payments_reversal_kind`: only a cheque bounces; reversals made before the column existed were backfilled: cheques `bounced`, the rest `entered_in_error`). `version`. The allocation is not stored here: it is the live `finance_matches` of the entry's Receivables credit line. Index on `upper(btrim(reference))` for the duplicate warning. Only the reversal is ever written to a payment (`customer_payments_fixed`); no delete.
 
 Audit actions: `finance.customer_payment_recorded` (code, method, amount, reference, certificate, allocation), `finance.customer_payment_reallocated` (reason; matches undone, new allocation), `finance.customer_payment_reversed` (reason; matches undone, reversal entry), plus the ledger's `finance.lines_matched` and `finance.lines_unmatched` for each match.
 
@@ -1317,3 +1317,77 @@ One note on one issued invoice: `invoice_id`, `customer_id`, `site_id` (the invo
 - `finance_invoice_timing(organization)`: the approved `finance_invoicing` value's `invoice_timing`, `per_delivery` when none. `sales_order_complete(order)`: nothing left to deliver. With `per_order_complete`, deliveries of an incomplete order are not counted as waiting to be invoiced (month end lists them as `deliveries_waiting_for_order`, never blocking).
 
 Audit actions (object `credit_note`): `finance.credit_note_raised`, `finance.credit_note_edited`, `finance.credit_note_submitted`, `finance.credit_note_sent_back` (comment), `finance.credit_note_cancelled` (reason), `finance.credit_note_posted` (code, entry, applied, on account). Idempotency scopes `finance.credit_note.create`, `finance.credit_note.step`.
+
+## Credit control: status source, hold history, rules (plan `finance` phase 8.1–8.3, ADR 0017, 2026-12-10)
+
+Migrations `20261222000001_customer_status_source.sql`, `20261222000002_credit_control.sql`. Enum `customer_status_source` (`person`, `credit_rule`). Governed key `finance_credit_control` added to `setting_proposals_key_check` (all earlier keys kept).
+
+### customers (added)
+`status_source`: who set the current status, `person` (default; every status change through the customer screens) or `credit_rule` (the finance credit rules, through the Customers command `apply_credit_rule_status`, service `service:credit-rules`). The rules hold only an active customer and release only a hold whose source is `credit_rule`; a rules change raises `version` (a stale form gets 409) and keeps `updated_by` (the last person). Finance never writes `customers` itself (BD-56).
+
+### customer_status_changes
+The hold history, append-only (`customer_status_changes_no_update`/`_no_delete`): `customer_id`, `from_status`, `to_status`, `from_source` (who set the status it replaces), `source`, `reason` (1–500), `facts` (jsonb: the rules' findings and day; null for a person), `changed_by` (the person; null for the rules), `actor_label` (`service:credit-rules`; null for a person), `changed_at`. Checks: the status moves; a person row has `changed_by` and no label or facts, a rules row a label and no `changed_by`; the rules only hold an active customer or release their own hold. Written in the same transaction as the status change, by both paths. Index by customer and time.
+
+### credit_rule_states
+What the last run of the rules found per customer (primary key organization, customer): `as_of` (the day looked at), `evaluated_at`, `exempt`, `holds`, `warnings`, `waived` (jsonb arrays of `{rule, mode, key, text}`; `waived`: would hold but covered by the grace after a person's release), `hold_keys` (text[]: the facts behind the rules' latest hold, kept through a person's release; within `release_grace_days` only a fact not among them holds again, gate Q1). Rewritten only when something differs, so a rerun on the same day leaves the row as it was. Written only by the credit rules job.
+
+### customer_payments (index)
+`customer_payments_bounced_idx` on (organization, customer, `reversed_at` desc) for payments reversed as `bounced`: the bounced-cheque rule (a payment reversed as entered in error never holds).
+
+### Setting `finance_credit_control` (value)
+`overdue` {`mode` off|warn|hold, `days` 1–365, `ignore_under` money}, `over_limit` {`mode`, `percent` 50–500}, `bounced_cheque` {`mode`, `days` 1–365}, `broken_promise` {`mode`}, `exempt` [{`customer_id` (must exist), `reason` 1–500}] (≤ 500, each once), `release_when_clear`, `run_at` (HH:MM Nairobi), `release_grace_days` 0–90, `write_off_vat` gross|claim_relief, `suggested_limit` {`months` 1–36, `cover` 1–3, `round_to` money > 0, `slow_days` 0–180, `min_months` ≤ months}. Samples (gate Q4): overdue > 60 days ignoring under 1,000.00 hold; over 110% of the limit hold; cheque bounced within 90 days hold; broken promise warn; release when clear; 06:00; grace 7 days; gross; 12 months, cover 1.2, round up to 10,000, one step lower when paying > terms + 15 days, at least 3 months. Nothing runs until the director approves a value.
+
+### Jobs (kind `credit_rules`)
+Payload `{organization_id, as_of: "YYYY-MM-DD", customer_id?}`. Daily run dedupe key `credit_rules:{org}:{date}`, `run_after` the day's `run_at` in Nairobi; each daily run queues the next day's and the worker queues today's for every organization at start-up. Single-customer runs `credit_rules:{org}:{customer}:{event}:{id}` are queued in the transaction of a payment recorded (`payment`) or reversed (`payment_reversal`), a credit note posted (`credit_note`), a write-off posted (`write_off`) or reversed (`write_off_reversal`).
+
+## Write-offs (plan `finance` phase 8.4, design F12, ADR 0017, 2026-12-10)
+
+Migration `20261222000003_write_offs.sql`. Enum `write_off_status` (`requested`, `posted`, `rejected`, `withdrawn`, `reversed`). Accounts `6100 Bad debts` (expense) and `2215 VAT bad-debt relief` (tax, for the later `claim_relief`) seeded for every organization (`seed_finance_write_offs`, also called for new organizations). No new permission: `finance.manage` requests, adds evidence, withdraws and reverses; `finance.approve` approves or rejects.
+
+### write_offs
+`customer_id`, `branch_id` (the first invoice's entry branch), `reason` (1–1000), `amount` (the total, > 0, whole cents), `status`, `requested_by`/`at`, `decided_by`/`at` and `decision_comment` (approver, rejecter or who withdrew), when posted `write_off_date`, `year` and `number` (`WO-<year>-<number>` from `next_finance_number(org, 'WO', year)`), `entry_id` (its Adjustments entry, source `write_off`), `reversed_by`/`at`, `reverse_reason`, `reversal_entry_id`, `version`. Checks: posted or reversed exactly when numbered, dated and posted; decided for every status but requested; rejected needs a comment; `write_offs_reversed` ties `reversed_at` to the status; `write_offs_four_eyes`: posted, reversed or rejected never by the requester. Trigger `write_offs_fixed`: rejected, withdrawn and reversed never change (except naming the reverser and reason once), posted only to reversed, nothing deleted. Trigger `finance_entries_reverse_write_off`: reversing the entry marks it reversed. The entry is reversed only from the write-off (`POST /write-offs/{id}/reverse`, which undoes its matches); the journal's reversal refuses it (`USE_WRITE_OFF_REVERSE`).
+
+### write_off_lines
+`write_off_id`, `line_no` 1–200, `debit_line_id` (the invoice's receivable line, once per write-off), `document` (INV-…, the opening invoice's number or the entry's code), `amount` (> 0; at most what is due, checked at request and again at approval under the open items' row lock, `WRITE_OFF_EXCEEDS_DUE`), `credit_line_id` (the write-off's Receivables credit, set once at posting and matched to the invoice). Never changed otherwise or deleted.
+
+### write_off_evidence
+`write_off_id`, `file_name` (1–200), `content_type` (`application/pdf`, `image/jpeg`, `image/png`, read from the bytes), `size_bytes` 1–10 MiB, `body` (bytea), `uploaded_by`/`at`. At most 5 per write-off (checked under the write-off's lock); only while requested; never changed or deleted.
+
+### Posting
+Approval posts on the day, Adjustments journal: Dr 6100 Bad debts the gross (Partner none), Cr 1100 Receivables per invoice (the customer), each credit matched to its invoice. A closed month refuses it (`PERIOD_CLOSED`). Reversal undoes each match (with the reason) and posts the mirror: the invoices are open again.
+
+## Collections (plan `finance` phase 8.5, 8.6; designs F11, F11p, F10b; ADR 0017, 2026-12-10)
+
+Migration `20261222000004_collections.sql`. No new permission: `finance.collections` (finance officers, telesales agents, sales supervisors; organization) logs collection calls and callbacks, assigns customers, records promises and notes; the worklist, promises and notes are read by `finance.collections` holders and finance readers. Written by `postgres/collections.rs` and `postgres/telesales.rs`. Audit events: `finance.collections.assigned` (object `customer`, before and after assignee), `finance.promise.recorded` (object `payment_promise`: amount, date, call, note, the promise it replaces and whether that one was superseded), `finance.promise.broken` (service `service:credit-rules`: amount, date, paid, day of the run), `finance.collection_note.added` (object `collection_note`). Idempotency scopes `finance.promises.record`, `finance.collection_notes.add`.
+
+### sales_calls, sales_callbacks (added)
+`purpose` (enum `sales_call_purpose`: `sales` default, `collections`). A collection call is logged at the customer's home branch by a `finance.collections` holder and never links an order (`sales_calls_collections_no_order`); index `sales_calls_collections_idx` for the worklist's last call. A collection callback's assignee holds `finance.collections`. `finance.collections` holders read every collection call and callback; others as before (`sales.callback.manage` at the site).
+
+### collection_assignments
+One per customer (primary key organization, customer): `assignee_id` (holds `finance.collections`), `assigned_by`, `assigned_at`. Unassigning deletes the row (audited).
+
+### payment_promises
+`customer_id`, `amount` (> 0, cents), `promised_on` (the day it was made, Nairobi), `due_on` (`payment_promises_window`: `promised_on` to 30 days later), `call_id` (a collection call with the customer, checked by the application), `note` (≤ 1000), `created_by`/`at`, `replaced_by` (the promise after it; null for the current one: `payment_promises_current` unique per customer; the foreign key is deferred so the current one is marked before its successor is inserted), `superseded_at` (replaced while still open), `broken_at` (stamped once by the credit rules job when `due_on` passed short). Trigger `payment_promises_guard`: never deleted; the terms never change; `replaced_by`, `superseded_at` and `broken_at` are set once.
+
+Status (not stored, worked out on the day read; domain `finance::collections::promise_status`): `superseded`; `kept` when paid ≥ amount (even early); `open` until `due_on`; then `partly_kept` (something paid) or `broken`. Paid = `payment_promise_paid(org, customer, created_at, least(due_on, today))`: customer payments not reversed (a bounced cheque keeps nothing), recorded after the promise was made and dated no later than the end of the window (money recorded earlier that day does not keep it). A promise replaced after its date passed short is stamped `broken_at` by the replacement (audit `finance.promise.broken` by the person), so no break goes unrecorded.
+
+### collection_notes
+Append-only (`collection_notes_guard`): `customer_id`, `body` (1–2000), `suggests_write_off` (collections staff suggest; finance requests, gate Q3), `call_id`, `created_by`/`at`.
+
+### Worklist (`GET /finance/collections`)
+Customers with open receivable invoices past due on today (Nairobi) or a current promise open, broken or partly kept. Columns: overdue (balance due past due), days of the oldest overdue invoice, assignee, current promise with paid and status, a write-off waiting, the last collection call. Order: overdue × oldest days, then overdue, name. Filters: `assignee_id`, `branch_id` (home branch), `broken_only`, `band` (`1_30`, `31_60`, `61_90`, `over_90` on the oldest); `limit` 1–500 (100), `offset`; `total` counts every match.
+
+### Credit rules (added)
+Each run first stamps `broken_at` on current promises whose `due_on` is before the run's day and whose paid is short (once: the update re-checks `broken_at` under the row lock; one service audit event each), whether or not a credit control value is in force. The broken-promise rule (`warn` in the sample) reads current promises stamped broken while the customer still has an invoice past due; a new promise or clearing the overdue ends it.
+
+### Credit profile (`GET /finance/receivables/customers/{id}/credit-profile`)
+Finance readers and credit staff (`customers.credit.manage`, `customers.credit.approve`) only (BD-51). Exposure: the credit summary with age bands. Payment behaviour over the months the suggested limit looks at (`suggested_limit.months`; 12 before a value is approved) to today: months of history (from the first invoice, ≤ those months), invoiced, average days to pay (matched payments, weighted by amount, 1 dp), invoices due and how many were settled after their due date or are still open past it, the last payment (a bounced one included, with when), the oldest overdue invoice, the current promise. The rules' last findings (`credit_rule_states`), the suggested limit (domain `suggested_limit` with the value in force; null without one) and the latest 20 status changes (`customer_status_changes`).
+
+### My Tasks (added types)
+`credit_hold`: customers on hold by `credit_rule`, for `finance.manage` and the head of the home branch (`sales.order.approve_exception` there), narrowed in the query; Done: a person released an auto-hold. `broken_promise` (notice): a current promise stamped broken with something still past due, for the customer's assignee and `finance.manage`. `write_off`: requested write-offs, for `finance.approve`, never the requester; Done: approved (posted, later reversed) or rejected. Stake part `reason` (text) added.
+
+### Month end (added checks)
+`write_offs_decided` (blocking): write-offs requested by the month's end still waiting. `written_off` (information): count and total of write-offs posted in the month and not reversed.
+
+### Dev seed
+Approves the sample `finance_credit_control` (finance proposes, the director approves) so the demo shows auto-holds and collections; production still needs the director's own values.

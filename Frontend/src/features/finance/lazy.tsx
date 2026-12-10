@@ -112,3 +112,28 @@ export const InvoicingSettingsPage = lazy(() =>
 export const DocumentDetailsPage = lazy(() =>
   import("./settings/DocumentDetailsPage").then((m) => ({ default: m.DocumentDetailsPage })),
 );
+
+// Credit control (plan `finance` phase 8; designs F10b, F11, F12).
+export const CreditControlSettingsPage = lazy(() =>
+  import("./settings/CreditControlSettingsPage").then((m) => ({
+    default: m.CreditControlSettingsPage,
+  })),
+);
+export const CreditProfilePage = lazy(() =>
+  import("./credit/CreditProfile").then((m) => ({ default: m.CreditProfilePage })),
+);
+export const CreditProfilePanel = lazy(() =>
+  import("./credit/CreditProfile").then((m) => ({ default: m.CreditProfilePanel })),
+);
+export const CollectionsPage = lazy(() =>
+  import("./credit/CollectionsPage").then((m) => ({ default: m.CollectionsPage })),
+);
+export const WriteOffsPage = lazy(() =>
+  import("./credit/WriteOffPages").then((m) => ({ default: m.WriteOffsPage })),
+);
+export const NewWriteOffPage = lazy(() =>
+  import("./credit/WriteOffPages").then((m) => ({ default: m.NewWriteOffPage })),
+);
+export const WriteOffPage = lazy(() =>
+  import("./credit/WriteOffPages").then((m) => ({ default: m.WriteOffPage })),
+);

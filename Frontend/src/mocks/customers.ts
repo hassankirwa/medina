@@ -54,7 +54,11 @@ interface State {
   imports: ImportRun[];
   /** Run id → the file's content, standing in for its SHA-256. */
   hashes: Map<string, string>;
+  /** `customer_status_changes`: who or which credit rule changed a status, oldest first. */
+  statusChanges: StatusChange[];
 }
+
+type StatusChange = Schemas["StatusChangeDto"] & { customer_id: string };
 
 const T0 = "2026-03-04T08:00:00Z";
 const user = (id: string) => `00000000-0000-4000-8000-0000000000${id}`;
@@ -145,6 +149,7 @@ function state(): State {
     document_style: "branded",
     status: "active",
     status_reason: null,
+    status_source: "person",
     kra_pin: null,
     ppb_licence: null,
     ppb_licence_expires_on: null,
@@ -182,8 +187,10 @@ function state(): State {
       ],
     }),
     base(131, "Lakeview Chemists", "pharmacy", branches.kisumu, "wholesale", "days30", {
+      // The credit rules held it (plan `finance` phase 8): the cheque came back on 09 Dec.
       status: "on_hold",
-      status_reason: "Over limit and an invoice 61–90 days overdue",
+      status_reason: LAKEVIEW_HOLD,
+      status_source: "credit_rule",
       contacts: [contact("Otieno Ochieng", "orders", "0733 000 131", true)],
       addresses: [addr("Shop", "Oginga Odinga Street", "Kisumu", "K1", ["wed"], true)],
     }),
@@ -198,6 +205,7 @@ function state(): State {
     }),
   ];
   const events: AuditEvent[] = customers.map((c) => event(c.id, "customer.created", user("a5")));
+  const lakeview = customers.find((c) => c.code === code(131))!;
   db = {
     customers,
     documents: [],
@@ -207,8 +215,49 @@ function state(): State {
     keys: new Map(),
     imports: [],
     hashes: new Map(),
+    statusChanges: [
+      {
+        customer_id: lakeview.id,
+        from_status: "active",
+        to_status: "on_hold",
+        source: "credit_rule",
+        by: "service:credit-rules",
+        reason: "Auto-hold: used 112.0% of the limit (rule > 110%)",
+        changed_at: "2026-08-30T03:00:00Z",
+      },
+      {
+        customer_id: lakeview.id,
+        from_status: "on_hold",
+        to_status: "active",
+        source: "person",
+        by: "Joyce Otieno",
+        reason: "Paid 20,000.00 by bank transfer; back under the limit",
+        changed_at: "2026-09-02T09:40:00Z",
+      },
+      {
+        customer_id: lakeview.id,
+        from_status: "active",
+        to_status: "on_hold",
+        source: "credit_rule",
+        by: "service:credit-rules",
+        reason: LAKEVIEW_HOLD,
+        changed_at: "2026-12-10T03:00:00Z",
+      },
+    ],
   };
   return db;
+}
+
+/** The hold Lakeview's bounced cheque fired (credit rule `bounced_cheque`). */
+export const LAKEVIEW_HOLD =
+  "Auto-hold: cheque RCP-2026-00003 (9,500.00) bounced on 09 Dec 2026 (rule: within 90 days)";
+
+/** A customer's status changes, newest first (the credit profile's hold history). */
+export function mockStatusChanges(customerId: string): Schemas["StatusChangeDto"][] {
+  return state()
+    .statusChanges.filter((x) => x.customer_id === customerId)
+    .map(({ customer_id: _, ...x }) => x)
+    .reverse();
 }
 
 /** The whole customer record, for the sales orders mock; null if unknown. */
@@ -780,8 +829,18 @@ export const customerHandlers = [
           : body.status === "on_hold"
             ? "customer.held"
             : "customer.released";
+    s.statusChanges.push({
+      customer_id: c.id,
+      from_status: c.status,
+      to_status: body.status,
+      source: "person",
+      by: me.display_name,
+      reason: body.reason.trim(),
+      changed_at: now(),
+    });
     c.status = body.status;
     c.status_reason = body.status === "active" ? null : body.reason.trim();
+    c.status_source = "person";
     c.version += 1;
     c.updated_at = now();
     s.events.push(event(c.id, action, me.user_id, body.reason.trim()));

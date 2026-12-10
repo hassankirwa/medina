@@ -4,7 +4,7 @@
 
 use medina_application::AppResult;
 use medina_application::ports::tasks::{
-    OrderExceptionReach, StakePart, TaskDecision, TaskRow, TaskStore, TaskType,
+    CreditTaskReach, OrderExceptionReach, StakePart, TaskDecision, TaskRow, TaskStore, TaskType,
 };
 use medina_domain::shared::ids::{BranchId, OrganizationId, UserId};
 use sqlx::Row;
@@ -1253,6 +1253,227 @@ async fn deliveries_to_invoice(
         .collect()
 }
 
+// ---------------------------------------------------------------------------------------
+// Credit control (plan `finance` 8.6)
+// ---------------------------------------------------------------------------------------
+
+/// Customers held by the credit rules, narrowed to the caller's reach before the bound.
+async fn credit_holds(
+    store: &PgDirectory,
+    org: OrganizationId,
+    reach: &CreditTaskReach,
+) -> AppResult<Vec<TaskRow>> {
+    if !reach.holds_everywhere && reach.hold_sites.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sites: Vec<Uuid> = reach.hold_sites.iter().map(|b| b.as_uuid()).collect();
+    let rows = sqlx::query(
+        "SELECT c.id, NULL::uuid AS requested_by, NULL::text AS requested_by_name,
+                coalesce(h.changed_at, c.updated_at) AS requested_at,
+                c.home_branch_id AS branch_id, b.name AS branch_name, c.name AS customer_name,
+                c.status_reason
+         FROM customers c
+         LEFT JOIN branches b ON b.organization_id = c.organization_id AND b.id = c.home_branch_id
+         LEFT JOIN LATERAL (
+             SELECT h.changed_at FROM customer_status_changes h
+             WHERE h.organization_id = c.organization_id AND h.customer_id = c.id
+               AND h.to_status = 'on_hold'
+             ORDER BY h.changed_at DESC, h.id DESC LIMIT 1) h ON true
+         WHERE c.organization_id = $1 AND c.status = 'on_hold' AND c.status_source = 'credit_rule'
+           AND ($2 OR c.home_branch_id = ANY($3))
+         ORDER BY requested_at, c.id LIMIT $4",
+    )
+    .bind(org.as_uuid())
+    .bind(reach.holds_everywhere)
+    .bind(&sites)
+    .bind(WAITING_CAP)
+    .fetch_all(&store.pool)
+    .await
+    .map_err(db)?;
+    rows.iter()
+        .map(|r| {
+            let name: String = r.try_get("customer_name").map_err(db)?;
+            let mut t = base(r, TaskType::CreditHold, name.clone())?;
+            t.stake.push(StakePart::Party { name });
+            if let Some(text) = r
+                .try_get::<Option<String>, _>("status_reason")
+                .map_err(db)?
+            {
+                t.stake.push(StakePart::Reason { text });
+            }
+            Ok(t)
+        })
+        .collect()
+}
+
+/// Auto-holds `by` released since `since`.
+async fn released_holds(
+    store: &PgDirectory,
+    org: OrganizationId,
+    by: UserId,
+    since: OffsetDateTime,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = sqlx::query(
+        "SELECT c.id, NULL::uuid AS requested_by, NULL::text AS requested_by_name,
+                h.changed_at AS requested_at, h.changed_at AS decided_at,
+                c.home_branch_id AS branch_id, b.name AS branch_name, c.name AS customer_name,
+                h.reason
+         FROM customer_status_changes h
+         JOIN customers c ON c.id = h.customer_id
+         LEFT JOIN branches b ON b.organization_id = c.organization_id AND b.id = c.home_branch_id
+         WHERE h.organization_id = $1 AND h.changed_by = $2 AND h.changed_at >= $3
+           AND h.source = 'person' AND h.from_source = 'credit_rule'
+           AND h.from_status = 'on_hold' AND h.to_status = 'active'
+         ORDER BY h.changed_at DESC, h.id LIMIT $4",
+    )
+    .bind(org.as_uuid())
+    .bind(by.as_uuid())
+    .bind(since)
+    .bind(DONE_CAP)
+    .fetch_all(&store.pool)
+    .await
+    .map_err(db)?;
+    rows.iter()
+        .map(|r| {
+            let name: String = r.try_get("customer_name").map_err(db)?;
+            let mut t = base(r, TaskType::CreditHold, name.clone())?;
+            t.stake.push(StakePart::Party { name });
+            t.stake.push(StakePart::Reason {
+                text: r.try_get("reason").map_err(db)?,
+            });
+            t.decision = Some(TaskDecision::Released);
+            t.decided_at = decided_at(r)?;
+            Ok(t)
+        })
+        .collect()
+}
+
+/// Current promises stamped broken while the customer still has something overdue (Nairobi
+/// today), for the assignee or everyone in reach.
+async fn broken_promises(
+    store: &PgDirectory,
+    org: OrganizationId,
+    reach: &CreditTaskReach,
+) -> AppResult<Vec<TaskRow>> {
+    if !reach.promises_everywhere && reach.assignee.is_none() {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query(
+        "SELECT c.id, NULL::uuid AS requested_by, NULL::text AS requested_by_name,
+                p.broken_at AS requested_at, c.home_branch_id AS branch_id,
+                b.name AS branch_name, c.name AS customer_name, p.amount::text AS amount,
+                p.due_on,
+                payment_promise_paid(p.organization_id, p.customer_id, p.created_at, p.due_on)::text
+                    AS paid
+         FROM payment_promises p
+         JOIN customers c ON c.id = p.customer_id
+         LEFT JOIN branches b ON b.organization_id = c.organization_id AND b.id = c.home_branch_id
+         LEFT JOIN collection_assignments ca
+           ON ca.organization_id = p.organization_id AND ca.customer_id = p.customer_id
+         WHERE p.organization_id = $1 AND p.replaced_by IS NULL AND p.broken_at IS NOT NULL
+           AND ($2 OR ca.assignee_id = $3)
+           AND EXISTS (
+               SELECT 1 FROM finance_open_items oi
+               JOIN finance_accounts a ON a.id = oi.account_id AND a.kind = 'receivable'
+               WHERE oi.organization_id = p.organization_id AND oi.customer_id = p.customer_id
+                 AND oi.side = 'debit' AND oi.balance_due > 0
+                 AND COALESCE(oi.due_date, oi.entry_date)
+                     < (now() AT TIME ZONE 'Africa/Nairobi')::date)
+         ORDER BY p.broken_at, p.id LIMIT $4",
+    )
+    .bind(org.as_uuid())
+    .bind(reach.promises_everywhere)
+    .bind(reach.assignee.map(|u| u.as_uuid()))
+    .bind(WAITING_CAP)
+    .fetch_all(&store.pool)
+    .await
+    .map_err(db)?;
+    rows.iter()
+        .map(|r| {
+            let name: String = r.try_get("customer_name").map_err(db)?;
+            let amount: String = r.try_get("amount").map_err(db)?;
+            let paid: String = r.try_get("paid").map_err(db)?;
+            let due_on: time::Date = r.try_get("due_on").map_err(db)?;
+            let mut t = base(r, TaskType::BrokenPromise, name.clone())?;
+            t.stake.push(StakePart::Total {
+                amount: amount.clone(),
+            });
+            t.stake.push(StakePart::Party { name });
+            t.stake.push(StakePart::Reason {
+                text: format!("Promised KES {amount} by {due_on}; paid KES {paid}"),
+            });
+            Ok(t)
+        })
+        .collect()
+}
+
+const WRITE_OFFS: &str = "
+    SELECT w.id, w.requested_by, u.display_name AS requested_by_name,
+           w.requested_at, w.decided_at, w.branch_id, b.name AS branch_name,
+           w.amount::text AS total, c.name AS customer_name, w.status::text AS status,
+           (SELECT count(*) FROM write_off_lines l WHERE l.write_off_id = w.id) AS line_count
+    FROM write_offs w
+    JOIN branches b ON b.id = w.branch_id
+    JOIN customers c ON c.id = w.customer_id
+    JOIN users u ON u.id = w.requested_by
+    WHERE w.organization_id = $1";
+
+async fn write_offs(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = match decided {
+        None => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{WRITE_OFFS} AND w.status = 'requested' ORDER BY w.requested_at, w.id LIMIT $2"
+            )))
+            .bind(org.as_uuid())
+            .bind(WAITING_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+        Some((by, since)) => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{WRITE_OFFS} AND w.decided_by = $2 AND w.decided_at >= $3
+                   AND w.status IN ('posted', 'reversed', 'rejected')
+                 ORDER BY w.decided_at DESC, w.id LIMIT $4"
+            )))
+            .bind(org.as_uuid())
+            .bind(by.as_uuid())
+            .bind(since)
+            .bind(DONE_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+    }
+    .map_err(db)?;
+    rows.iter()
+        .map(|r| {
+            let customer: String = r.try_get("customer_name").map_err(db)?;
+            let mut t = base(r, TaskType::WriteOff, customer.clone())?;
+            t.makers = makers(r, &["requested_by"])?;
+            t.stake.push(StakePart::Total {
+                amount: r.try_get("total").map_err(db)?,
+            });
+            t.stake.push(StakePart::Party { name: customer });
+            t.stake.push(StakePart::Lines {
+                count: r.try_get("line_count").map_err(db)?,
+            });
+            if decided.is_some() {
+                let status: String = r.try_get("status").map_err(db)?;
+                t.decision = Some(if status == "rejected" {
+                    TaskDecision::Rejected
+                } else {
+                    TaskDecision::Approved
+                });
+                t.decided_at = decided_at(r)?;
+            }
+            Ok(t)
+        })
+        .collect()
+}
+
 impl TaskStore for PgDirectory {
     async fn waiting_tasks(
         &self,
@@ -1260,6 +1481,7 @@ impl TaskStore for PgDirectory {
         types: &[TaskType],
         sites: Option<&[BranchId]>,
         reach: &OrderExceptionReach,
+        credit: &CreditTaskReach,
     ) -> AppResult<Vec<TaskRow>> {
         let wants = |t: TaskType| types.contains(&t);
         let mut out = Vec::new();
@@ -1309,6 +1531,15 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::DeliveriesToInvoice) {
             out.extend(deliveries_to_invoice(self, organization).await?);
+        }
+        if wants(TaskType::CreditHold) {
+            out.extend(credit_holds(self, organization, credit).await?);
+        }
+        if wants(TaskType::BrokenPromise) {
+            out.extend(broken_promises(self, organization, credit).await?);
+        }
+        if wants(TaskType::WriteOff) {
+            out.extend(write_offs(self, organization, None).await?);
         }
         Ok(out)
     }
@@ -1369,6 +1600,12 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::CreditNote) {
             out.extend(credit_notes(self, organization, by).await?);
+        }
+        if wants(TaskType::CreditHold) {
+            out.extend(released_holds(self, organization, user, since).await?);
+        }
+        if wants(TaskType::WriteOff) {
+            out.extend(write_offs(self, organization, by).await?);
         }
         Ok(out)
     }

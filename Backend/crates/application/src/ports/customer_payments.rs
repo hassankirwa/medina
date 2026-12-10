@@ -139,6 +139,33 @@ pub struct PaymentMatch {
     pub amount: Money,
 }
 
+/// Why a payment was reversed. Only a cheque bounces; the bounced-cheque credit rule reads
+/// `Bounced` alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReversalKind {
+    /// A cheque returned unpaid.
+    Bounced,
+    /// Keyed to the wrong customer, amount or method.
+    EnteredInError,
+}
+
+impl ReversalKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Bounced => "bounced",
+            Self::EnteredInError => "entered_in_error",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "bounced" => Some(Self::Bounced),
+            "entered_in_error" => Some(Self::EnteredInError),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaymentStatus {
     Allocated,
@@ -195,6 +222,7 @@ pub struct CustomerPayment {
     pub reversed_by_name: Option<String>,
     pub reversed_at: Option<OffsetDateTime>,
     pub reverse_reason: Option<String>,
+    pub reversal_kind: Option<ReversalKind>,
     pub reversal_entry_id: Option<FinanceEntryId>,
     pub reversal_entry_code: Option<String>,
     /// Empty in lists.
@@ -259,6 +287,7 @@ pub trait CustomerPaymentStore: Send + Sync {
     ) -> impl Future<Output = AppResult<CustomerPayment>> + Send;
 
     /// Undoes the live matches and posts the mirror entry on `date`.
+    #[allow(clippy::too_many_arguments)]
     fn reverse_payment(
         &self,
         meta: &CommandMeta,
@@ -266,6 +295,7 @@ pub trait CustomerPaymentStore: Send + Sync {
         expected_version: i32,
         date: Date,
         reason: &str,
+        kind: ReversalKind,
     ) -> impl Future<Output = AppResult<CustomerPayment>> + Send;
 
     fn get_payment(

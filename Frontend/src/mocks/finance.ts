@@ -538,6 +538,12 @@ export const financeHandlers = [
     if (!original) return err(404, "NOT_FOUND", "journal entry not found");
     if (original.reversed_by) return err(409, "ALREADY_REVERSED", "this entry is already reversed");
     if (original.reverses) return err(409, "ENTRY_RULES", "a reversal is not reversed");
+    if (original.source.kind === "write_off")
+      return err(
+        409,
+        "USE_WRITE_OFF_REVERSE",
+        "this entry is a write-off: reverse it from the write-off",
+      );
     if (original.lines.some((l) => l.matches.some((m) => !m.undone_at)))
       return err(
         409,

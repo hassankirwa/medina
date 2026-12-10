@@ -175,7 +175,8 @@ impl<'a> Seed<'a> {
     /// Sample finance settings (BD-05 provisional, plan `finance` phase 7): every account
     /// mapped to the same code in the package (4090 Sales credits included), tax codes S16,
     /// Z0, EX and WHV2, and invoicing with S16 as the default, VAT per line, an invoice per
-    /// delivery and eTIMS off. Proposed by finance, approved by the director.
+    /// delivery and eTIMS off; the sample credit control thresholds. Proposed by finance,
+    /// approved by the director.
     pub(crate) async fn finance_settings(&self) -> anyhow::Result<()> {
         let org = self.finance.organization_id();
         let accounts = self
@@ -286,6 +287,24 @@ impl<'a> Seed<'a> {
             "finance_invoicing",
             SettingKey::FinanceInvoicing,
             invoicing.id,
+        )
+        .await?;
+        // The sample credit control thresholds (plan `finance` phase 8, Q4), approved so the
+        // demo shows auto-holds and collections; production still needs the director's own.
+        let credit = finance_settings::propose_credit_control(
+            self.store,
+            &self.finance,
+            self.request(),
+            self.key("settings.finance_credit_control.propose"),
+            &medina_domain::finance::credit_control::CreditControl::sample(),
+            Some("Sample thresholds until the director sets the real ones (dev seed)"),
+        )
+        .await
+        .context("credit control settings: propose")?;
+        self.approve_setting(
+            "finance_credit_control",
+            SettingKey::FinanceCreditControl,
+            credit.id,
         )
         .await
     }
@@ -1082,6 +1101,7 @@ mod tests {
             proposals,
             [
                 "finance_accounts",
+                "finance_credit_control",
                 "finance_invoicing",
                 "finance_tax",
                 "pricing"

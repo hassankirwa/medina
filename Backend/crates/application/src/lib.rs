@@ -3,10 +3,12 @@
 
 pub mod audit;
 pub mod catalogue;
+pub mod collections;
 pub mod context;
 pub mod costing;
 pub mod credit;
 pub mod credit_notes;
+pub mod credit_rules;
 pub mod customer_hub;
 pub mod customer_import;
 pub mod customer_payments;
@@ -46,5 +48,6 @@ pub mod supplier_bills;
 pub mod tasks;
 pub mod telesales;
 pub mod transfers;
+pub mod write_offs;
 
 pub use error::{AppError, AppResult};

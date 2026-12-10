@@ -592,6 +592,31 @@ pub(crate) async fn match_in(
     Ok(id)
 }
 
+/// Entries whose document has its own reversal are not reversed from the journal: a write-off
+/// is reversed from the write-off, which undoes its matches so the invoices owe again, queues
+/// the credit rules and records who reversed it and why.
+async fn refuse_own_reversal(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    entry: FinanceEntryId,
+) -> AppResult<()> {
+    let source: Option<String> = sqlx::query_scalar(
+        "SELECT source_type FROM finance_entries WHERE organization_id = $1 AND id = $2",
+    )
+    .bind(meta.organization_id.as_uuid())
+    .bind(entry.as_uuid())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    if source.as_deref() == Some("write_off") {
+        return Err(AppError::Precondition {
+            code: "USE_WRITE_OFF_REVERSE",
+            message: "this entry is a write-off: reverse it from the write-off".into(),
+        });
+    }
+    Ok(())
+}
+
 /// Posts the mirror of an entry on `date` and settles each of its open lines with the mirror,
 /// in the caller's transaction. The entry must have no live matches.
 pub(crate) async fn reverse_in(
@@ -753,6 +778,7 @@ impl FinanceStore for PgDirectory {
         let id = match claim::<FinanceEntryId>(&mut tx, meta, SCOPE).await? {
             Claim::Replay(id) => id,
             Claim::Fresh => {
+                refuse_own_reversal(&mut tx, meta, entry).await?;
                 let id = reverse_in(&mut tx, meta, entry, date, reason).await?;
                 complete(&mut tx, meta, SCOPE, &id).await?;
                 id

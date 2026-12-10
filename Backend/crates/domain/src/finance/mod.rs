@@ -2,9 +2,12 @@
 //! the journal entry a document posts.
 
 pub mod bill;
+pub mod collections;
+pub mod credit_control;
 pub mod credit_note;
 pub mod entry;
 pub mod invoice;
 pub mod money;
 pub mod payment_run;
 pub mod settings;
+pub mod write_off;

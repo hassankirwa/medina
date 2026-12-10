@@ -61,6 +61,7 @@ import type { RunsSearch } from "./features/finance/payables/PaymentRunsPage";
 import { isRunStatus } from "./features/finance/payables/runs";
 import type { AgeingSearch } from "./features/finance/payables/SupplierAgeingPage";
 import type { ReceivablesSearch } from "./features/finance/statements/AgeingPage";
+import type { CollectionsSearch } from "./features/finance/credit/CollectionsPage";
 import type { StatementSearch } from "./features/finance/statements/StatementPage";
 import type { OpeningSearch } from "./features/finance/receipts/OpeningInvoicesPage";
 import type { MatchingSearch } from "./features/finance/matching/MatchingPage";
@@ -1350,6 +1351,90 @@ const financeDocuments = createRoute({
   },
 });
 
+const financeCreditControl = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/settings/credit-control",
+  component: function FinanceCreditControlRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.CreditControlSettingsPage />
+      </Loading>
+    );
+  },
+});
+
+// Credit control live (plan `finance` phase 8.7-8.9, designs F10b, F11, F12).
+const creditProfile = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/credit/$customerId",
+  component: function CreditProfileRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.CreditProfilePage {...creditProfile.useParams()} />
+      </Loading>
+    );
+  },
+});
+
+const collections = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/collections",
+  validateSearch: (s: Record<string, unknown>): CollectionsSearch => ({
+    assignee: str(s.assignee),
+    branch: str(s.branch),
+    broken: s.broken === true || s.broken === "true" ? true : undefined,
+    band: str(s.band),
+    customer: str(s.customer),
+  }),
+  component: function CollectionsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.CollectionsPage {...collections.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const writeOffs = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/write-offs",
+  validateSearch: (s: Record<string, unknown>): { status?: string } => ({ status: str(s.status) }),
+  component: function WriteOffsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.WriteOffsPage {...writeOffs.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newWriteOff = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/write-offs/new",
+  validateSearch: (s: Record<string, unknown>): { customer?: string } => ({
+    customer: str(s.customer),
+  }),
+  component: function NewWriteOffRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.NewWriteOffPage {...newWriteOff.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const writeOff = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/write-offs/$writeOffId",
+  component: function WriteOffRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.WriteOffPage {...writeOff.useParams()} />
+      </Loading>
+    );
+  },
+});
+
 // Sales invoices and credit notes (plan `finance` phase 7.7-7.8, designs F1-F4).
 const invoices = createRoute({
   getParentRoute: () => app,
@@ -1915,6 +2000,12 @@ const routeTree = root.addChildren([
     financeTax,
     financeInvoicing,
     financeDocuments,
+    financeCreditControl,
+    creditProfile,
+    collections,
+    writeOffs,
+    newWriteOff,
+    writeOff,
     invoices,
     readyToInvoice,
     invoice,

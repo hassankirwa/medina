@@ -5,6 +5,7 @@
 import { Link, Navigate } from "@tanstack/react-router";
 import { ArrowRight, BookOpen, CalendarRange, Clock, Wallet } from "lucide-react";
 import { ErrorNotice } from "../../components/ErrorNotice";
+import { effectivePermissions } from "../me/access";
 import { useCurrentMe } from "../me/MeContext";
 import { Loading } from "../products/ProductsShell";
 import { formatDate, localToday } from "../products/stockLabels";
@@ -78,6 +79,9 @@ export function FinanceOverviewPage() {
   // A branch counter reaches only the counter screens.
   if (!access.read && paymentAccess(me).counterBranches.length > 0)
     return <Navigate to="/finance/counter" replace />;
+  // A collector (telesales, supervisors) reaches only the collections worklist.
+  if (!access.read && effectivePermissions(me).has("finance.collections"))
+    return <Navigate to="/finance/collections" replace />;
 
   return (
     <FinanceShell tab="overview" crumbs={[{ label: "Overview" }]}>

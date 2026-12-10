@@ -1,6 +1,7 @@
 pub mod audit;
 pub mod branches;
 pub mod catalogue;
+pub mod collections;
 pub mod credit;
 pub mod credit_notes;
 pub mod customer_hub;
@@ -37,3 +38,4 @@ pub mod telesales;
 pub mod transfers;
 pub mod users;
 pub mod warehouse;
+pub mod write_offs;

@@ -3,6 +3,7 @@
 
 use medina_application::ports::names::Names;
 use medina_application::ports::settings::SettingProposal;
+use medina_domain::finance::credit_control::CreditControlInput;
 use medina_domain::finance::invoice::{
     InvoiceTiming, InvoicingInput, InvoicingSettings, ProductTaxCodeInput, Rounding,
 };
@@ -506,5 +507,166 @@ pub struct DocumentDetailsProposalPatch {
     /// The `version` you last read.
     pub expected_version: i32,
     pub value: Option<DocumentDetailsValueDto>,
+    pub comment: Option<String>,
+}
+
+// ---------- credit control (plan `finance` phase 8.2) ----------
+
+/// What a credit rule does when it finds something: nothing, a notice (no status change), or
+/// a hold through the customer's status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleModeDto {
+    Off,
+    Warn,
+    Hold,
+}
+
+/// How a write-off treats VAT: the full amount to bad debts (now), or claiming the relief by
+/// adjustment (later, BD-05).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WriteOffVatDto {
+    Gross,
+    ClaimRelief,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OverdueRuleDto {
+    pub mode: RuleModeDto,
+    /// An invoice more than this many days past its due date (1-365).
+    #[schema(example = 60)]
+    pub days: i64,
+    /// Invoices with less than this still due are ignored.
+    #[schema(example = "1000.00")]
+    pub ignore_under: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OverLimitRuleDto {
+    pub mode: RuleModeDto,
+    /// Credit used above this percent of the limit (50-500).
+    #[schema(example = 110)]
+    pub percent: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BouncedChequeRuleDto {
+    pub mode: RuleModeDto,
+    /// A cheque bounced within this many days (1-365).
+    #[schema(example = 90)]
+    pub days: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct BrokenPromiseRuleDto {
+    pub mode: RuleModeDto,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExemptCustomerDto {
+    pub customer_id: Uuid,
+    /// Why the rules never hold this customer (1-500 characters).
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SuggestedLimitRuleDto {
+    /// Months of sales looked at (1-36).
+    #[schema(example = 12)]
+    pub months: i64,
+    /// Times the expected exposure (1-3).
+    #[schema(example = "1.2")]
+    pub cover: String,
+    /// Rounded up to a multiple of this.
+    #[schema(example = "10000")]
+    pub round_to: String,
+    /// One step lower when the average days to pay pass the terms by more than this.
+    #[schema(example = 15)]
+    pub slow_days: i64,
+    /// Fewer months of history than this: "not enough history".
+    #[schema(example = 3)]
+    pub min_months: i64,
+}
+
+/// The credit control rules: each rule's mode and threshold, exempt customers, the daily run
+/// (Nairobi), the grace after a person releases an auto-hold, write-off VAT, the suggested limit.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreditControlValueDto {
+    pub overdue: OverdueRuleDto,
+    pub over_limit: OverLimitRuleDto,
+    pub bounced_cheque: BouncedChequeRuleDto,
+    pub broken_promise: BrokenPromiseRuleDto,
+    #[serde(default)]
+    pub exempt: Vec<ExemptCustomerDto>,
+    /// Release the rules' own hold when nothing holds any more.
+    pub release_when_clear: bool,
+    #[schema(example = "06:00")]
+    pub run_at: String,
+    /// After a person releases an auto-hold, only a new fact holds again within this many days
+    /// (0-90).
+    #[schema(example = 7)]
+    pub release_grace_days: i64,
+    pub write_off_vat: WriteOffVatDto,
+    pub suggested_limit: SuggestedLimitRuleDto,
+}
+
+impl CreditControlValueDto {
+    /// The same shape as the domain's input.
+    pub fn to_input(&self) -> Result<CreditControlInput, serde_json::Error> {
+        serde_json::from_value(serde_json::to_value(self)?)
+    }
+
+    pub fn from_input(input: &CreditControlInput) -> Result<Self, serde_json::Error> {
+        serde_json::from_value(serde_json::to_value(input)?)
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CreditControlProposalDto {
+    #[serde(flatten)]
+    pub proposal: ProposalFieldsDto,
+    pub value: CreditControlValueDto,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CreditControlSettingsDto {
+    /// The approved version in force; `null` until one is approved (the rules do not run).
+    pub effective: Option<CreditControlProposalDto>,
+    /// The draft or submitted proposal, if any (at most one at a time).
+    pub pending: Vec<CreditControlProposalDto>,
+    /// The product owner's sample defaults, to prefill the first proposal.
+    pub sample: CreditControlValueDto,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CreditControlProposalPage {
+    /// Newest first.
+    pub items: Vec<CreditControlProposalDto>,
+    pub next_before: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreditControlProposalRequest {
+    pub value: CreditControlValueDto,
+    /// Why, 1-1000 characters (required).
+    #[schema(example = "Director's thresholds for go-live")]
+    pub comment: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreditControlProposalPatch {
+    /// The `version` you last read.
+    pub expected_version: i32,
+    pub value: Option<CreditControlValueDto>,
     pub comment: Option<String>,
 }

@@ -8,7 +8,8 @@ use medina_application::ports::customers::{
     LicenceFilter,
 };
 use medina_domain::sales::customers::{
-    Contact, ContactPurpose, CustomerStatus, CustomerType, DocumentStyle, PaymentTerms, Weekday,
+    Contact, ContactPurpose, CustomerStatus, CustomerType, DocumentStyle, PaymentTerms,
+    StatusSource, Weekday,
 };
 use medina_domain::shared::ids::{BranchId, CustomerContactId, DeliveryRouteId};
 use serde::{Deserialize, Serialize};
@@ -57,6 +58,10 @@ mirror!(
 mirror!(
     /// `on_hold`: new orders are saved as drafts but not confirmed. `blocked`: no new orders.
     CustomerStatusDto <=> CustomerStatus { Active, OnHold, Blocked }
+);
+mirror!(
+    /// Who set a customer's status: a person, or the finance credit rules.
+    StatusSourceDto <=> StatusSource { Person, CreditRule }
 );
 mirror!(
     /// What a contact is called about; each purpose has at most one primary contact.
@@ -343,6 +348,8 @@ pub struct CustomerDto {
     pub status: CustomerStatusDto,
     /// Why it is on hold or blocked.
     pub status_reason: Option<String>,
+    /// Who set the status: a person, or the finance credit rules (`credit_rule`).
+    pub status_source: StatusSourceDto,
     pub notes: Option<String>,
     pub legacy_code: Option<String>,
     /// Made up: screens should say so.
@@ -377,6 +384,7 @@ impl From<Customer> for CustomerDto {
             document_style: c.document_style.into(),
             status: c.status.into(),
             status_reason: c.status_reason,
+            status_source: c.status_source.into(),
             notes: c.notes,
             legacy_code: c.legacy_code,
             synthetic: c.synthetic,

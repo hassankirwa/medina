@@ -30,6 +30,7 @@ import { telesalesAccess } from "../telesales/telesales";
 import { ContactsPanel } from "./ContactsPanel";
 import { LicencePill } from "./CustomerChip";
 import { AccountTab } from "./CustomerAccount";
+import { AutoHoldBadge } from "./CustomerChip";
 import { CreditStrip, CreditTab } from "./CustomerCredit";
 import { CustomerDocuments } from "./CustomerDocuments";
 import { CustomerPricing } from "./CustomerPricing";
@@ -192,6 +193,7 @@ function Header({
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{c.name}</h1>
             <CustomerStatusPill status={c.status} />
+            {c.status === "on_hold" && c.status_source === "credit_rule" && <AutoHoldBadge />}
             {summary && (
               <LicencePill status={summary.licence_status} daysLeft={summary.licence_days_left} />
             )}
@@ -319,6 +321,14 @@ function StatusDialog({
           );
         }}
       >
+        {to === "active" &&
+          customer.status === "on_hold" &&
+          customer.status_source === "credit_rule" && (
+            <p className="rounded-control bg-violet-50 px-3 py-2 text-sm text-violet-700">
+              The credit rules put this customer on hold. Releasing doesn&apos;t clear the rules:
+              within the grace days only a new fact holds the customer again.
+            </p>
+          )}
         <Field label="Reason (required)" error={missing ? "Give a reason." : undefined}>
           {(p) => (
             <textarea

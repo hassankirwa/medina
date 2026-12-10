@@ -30,12 +30,12 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, credit, credit_notes, customer_hub, customer_imports,
-        customer_payments, customers, delivery_runs, finance, finance_settings, goods_receipts,
-        imports, invoices, me, month_end, opening_invoices, payables, payment_runs, pick_lists,
-        price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
-        search, statements, stock, supplier_bills, suppliers, tasks, telesales, transfers, users,
-        warehouse,
+        audit, branches, catalogue, collections, credit, credit_notes, customer_hub,
+        customer_imports, customer_payments, customers, delivery_runs, finance, finance_settings,
+        goods_receipts, imports, invoices, me, month_end, opening_invoices, payables, payment_runs,
+        pick_lists, price_agreements, prices, pricing, products, purchase_orders, receivables,
+        sales_orders, search, statements, stock, supplier_bills, suppliers, tasks, telesales,
+        transfers, users, warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -215,8 +215,51 @@ fn api_v1() -> Router<AppState> {
             post(finance_settings::step_documents),
         )
         .route(
+            "/settings/finance-credit-control",
+            get(finance_settings::get_credit_control),
+        )
+        .route(
+            "/settings/finance-credit-control/history",
+            get(finance_settings::credit_control_history),
+        )
+        .route(
+            "/settings/finance-credit-control/proposals",
+            post(finance_settings::propose_credit_control),
+        )
+        .route(
+            "/settings/finance-credit-control/proposals/{proposal_id}",
+            get(finance_settings::get_credit_control_proposal)
+                .patch(finance_settings::update_credit_control_proposal),
+        )
+        .route(
+            "/settings/finance-credit-control/proposals/{proposal_id}/{step}",
+            post(finance_settings::step_credit_control),
+        )
+        .route(
             "/organization/document-details",
             get(finance_settings::document_details),
+        )
+        .route(
+            "/finance/write-offs",
+            get(write_offs::list).post(write_offs::create),
+        )
+        .route(
+            "/finance/write-offs/{write_off_id}",
+            get(write_offs::get_one),
+        )
+        .route(
+            "/finance/write-offs/{write_off_id}/evidence",
+            post(write_offs::upload_evidence).layer(DefaultBodyLimit::max(
+                medina_domain::sales::customers::MAX_DOCUMENT_BYTES,
+            )),
+        )
+        .route(
+            "/finance/write-offs/{write_off_id}/evidence/{evidence_id}",
+            get(write_offs::download_evidence),
+        )
+        .route(
+            "/finance/write-offs/{write_off_id}/{step}",
+            post(write_offs::step),
         )
         .route(
             "/finance/credit-notes",
@@ -268,6 +311,23 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/finance/receivables/customers/{customer_id}/statement",
             get(receivables::statement),
+        )
+        .route(
+            "/finance/receivables/customers/{customer_id}/credit-profile",
+            get(collections::credit_profile),
+        )
+        .route("/finance/collections", get(collections::worklist))
+        .route(
+            "/finance/collections/customers/{customer_id}/assignee",
+            put(collections::assign),
+        )
+        .route(
+            "/finance/collections/customers/{customer_id}/promises",
+            get(collections::list_promises).post(collections::record_promise),
+        )
+        .route(
+            "/finance/collections/customers/{customer_id}/notes",
+            get(collections::list_notes).post(collections::add_note),
         )
         .route(
             "/finance/payables/suppliers/{supplier_id}/statement-check",

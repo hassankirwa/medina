@@ -93,6 +93,27 @@ async fn credit_notes_take_four_eyes_never_pass_the_invoice_and_apply_to_what_is
         .await;
     assert_eq!(s, StatusCode::CREATED, "{paid}");
 
+    // A supervisor finds the invoice among one of their sites' invoices, never another's.
+    let main_site = f.w.main.id.as_uuid();
+    for (who, query, status) in [
+        (&supervisor, format!("?site_id={main_site}"), StatusCode::OK),
+        (&supervisor, String::new(), StatusCode::UNPROCESSABLE_ENTITY),
+        (
+            &elsewhere,
+            format!("?site_id={main_site}"),
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        let (s, page) = Call::get(format!("/api/v1/finance/invoices{query}"))
+            .token(&who.token)
+            .send(&f.w.app)
+            .await;
+        assert_eq!(s, status, "{page}");
+        if s == StatusCode::OK {
+            assert_eq!(page["items"][0]["id"], json!(invoice_id));
+        }
+    }
+
     // A supervisor may not correct a price, nor raise at a site they are not granted, nor
     // raise anything on a draft.
     let (s, body) = f

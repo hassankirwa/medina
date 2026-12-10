@@ -189,6 +189,31 @@ fn api_v1() -> Router<AppState> {
             post(finance_settings::step_invoicing),
         )
         .route(
+            "/settings/organization-documents",
+            get(finance_settings::get_documents),
+        )
+        .route(
+            "/settings/organization-documents/history",
+            get(finance_settings::documents_history),
+        )
+        .route(
+            "/settings/organization-documents/proposals",
+            post(finance_settings::propose_documents),
+        )
+        .route(
+            "/settings/organization-documents/proposals/{proposal_id}",
+            get(finance_settings::get_documents_proposal)
+                .patch(finance_settings::update_documents_proposal),
+        )
+        .route(
+            "/settings/organization-documents/proposals/{proposal_id}/{step}",
+            post(finance_settings::step_documents),
+        )
+        .route(
+            "/organization/document-details",
+            get(finance_settings::document_details),
+        )
+        .route(
             "/finance/credit-notes",
             get(credit_notes::list_notes).post(credit_notes::create_note),
         )

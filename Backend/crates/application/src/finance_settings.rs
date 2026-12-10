@@ -15,6 +15,7 @@ use medina_domain::finance::invoice::{InvoicingInput, InvoicingSettings};
 use medina_domain::finance::settings::{
     AccountMapping, AccountMappingInput, TaxSettings, TaxSettingsInput,
 };
+use medina_domain::organization::documents::{DocumentDetails, DocumentDetailsInput};
 use medina_domain::settings::{SettingKey, SettingsError, comment};
 use medina_domain::shared::ids::{OrganizationId, SettingProposalId};
 use serde_json::Value;
@@ -452,4 +453,100 @@ pub async fn effective_invoicing<S: SettingsStore>(
         })?;
     let settings = invoicing_of(&version.value)?;
     Ok((version, settings))
+}
+
+// ---------- organization document details (plan `finance` phase 7.8) ----------
+
+/// The document details of a stored value; a value that does not read is a bug.
+pub fn documents_of(value: &Value) -> AppResult<DocumentDetails> {
+    let input: DocumentDetailsInput = stored("organization_documents", value)?;
+    DocumentDetails::parse("", &input)
+        .map_err(|e| AppError::internal(format!("stored document details are invalid: {e:?}")))
+}
+
+fn documents_value(
+    input: &DocumentDetailsInput,
+    errors: &mut Vec<SettingsError>,
+) -> AppResult<Option<Value>> {
+    match DocumentDetails::parse("value.", input) {
+        Ok(d) => value_of(&d.to_input()).map(Some),
+        Err(e) => {
+            errors.extend(e);
+            Ok(None)
+        }
+    }
+}
+
+/// Drafts a change to the organization's document details. Requires `finance.manage` and a
+/// comment; the director approves it like the other finance settings.
+pub async fn propose_documents<S: SettingsStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    idempotency: IdempotencyKey,
+    input: &DocumentDetailsInput,
+    reason: Option<&str>,
+) -> AppResult<SettingProposal> {
+    let key = SettingKey::OrganizationDocuments;
+    principal.require(permissions(key).0)?;
+    let mut errors = Vec::new();
+    let value = documents_value(input, &mut errors)?;
+    propose(
+        store,
+        principal,
+        request_id,
+        idempotency,
+        key,
+        value,
+        reason,
+        errors,
+    )
+    .await
+}
+
+/// Edits a draft document-details proposal. Requires `finance.manage`.
+#[allow(clippy::too_many_arguments)]
+pub async fn update_documents<S: SettingsStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    id: SettingProposalId,
+    expected_version: i32,
+    input: Option<&DocumentDetailsInput>,
+    reason: Option<&str>,
+) -> AppResult<SettingProposal> {
+    let key = SettingKey::OrganizationDocuments;
+    principal.require(permissions(key).0)?;
+    get_proposal(store, principal, key, id).await?;
+    let mut errors = Vec::new();
+    let value = match input {
+        Some(i) => documents_value(i, &mut errors)?,
+        None => None,
+    };
+    update(
+        store,
+        principal,
+        request_id,
+        id,
+        expected_version,
+        value,
+        reason,
+        errors,
+    )
+    .await
+}
+
+/// The document details in force, for any branded document. `None` until approved: a branded
+/// document then shows the organization's name only.
+pub async fn effective_documents<S: SettingsStore>(
+    store: &S,
+    organization: OrganizationId,
+) -> AppResult<Option<DocumentDetails>> {
+    match store
+        .effective(organization, SettingKey::OrganizationDocuments)
+        .await?
+    {
+        Some(v) => documents_of(&v.value).map(Some),
+        None => Ok(None),
+    }
 }

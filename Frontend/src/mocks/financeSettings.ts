@@ -10,17 +10,19 @@ import type { Me, Schemas } from "../api/client";
 import { ACCOUNTS } from "./finance";
 import { personas } from "./personas";
 
-type Kind = "accounts" | "tax";
+type Kind = "accounts" | "tax" | "invoicing" | "documents";
 type Status = Schemas["ProposalStatusDto"];
 type Mapping = Schemas["AccountMappingDto"];
 type Tax = Schemas["TaxSettingsValueDto"];
+type Invoicing = Schemas["InvoicingValueDto"];
+type Documents = Schemas["DocumentDetailsValueDto"];
 type FieldErr = { field: string; message: string };
 
 interface Proposal {
   id: string;
   number: number;
   status: Status;
-  value: Mapping | Tax;
+  value: Mapping | Tax | Invoicing | Documents;
   comment: string;
   version: number;
   created_by: string;
@@ -49,7 +51,11 @@ const userOf = (id: string) => personas.find((p) => p.id === id)!.me as Me;
 export function resetFinanceSettings(): void {
   const finance = userOf("finance").user_id;
   const director = userOf("director").user_id;
-  state = { proposals: { accounts: [], tax: [] }, keys: new Map(), seq: 0 };
+  state = {
+    proposals: { accounts: [], tax: [], invoicing: [], documents: [] },
+    keys: new Map(),
+    seq: 0,
+  };
   state.proposals.accounts.push({
     id: nextId(),
     number: 1,
@@ -120,6 +126,63 @@ export function resetFinanceSettings(): void {
     effective_from: "2026-12-02T11:35:00Z",
     replaces_id: null,
   });
+  // Invoicing defaults (plan `finance` phase 7; BD-05 "best practice for now").
+  state.proposals.invoicing.push(
+    approvedSample(
+      finance,
+      director,
+      {
+        default_tax_code: "S16",
+        rounding: "per_line",
+        invoice_timing: "per_delivery",
+        etims_enabled: true,
+        products: [],
+      },
+      "Provisional defaults until go-live",
+    ),
+  );
+  // What branded documents print under the name. Made up.
+  state.proposals.documents.push(
+    approvedSample(
+      finance,
+      director,
+      {
+        registered_address: "P.O. Box 00100, Nairobi",
+        phone: "+254 700 000 000",
+        email: "info@medina.example",
+        website: "",
+        logo: null,
+      },
+      "Letterhead details",
+    ),
+  );
+}
+
+function approvedSample(
+  by: string,
+  director: string,
+  value: Invoicing | Documents,
+  comment: string,
+): Proposal {
+  return {
+    id: nextId(),
+    number: 1,
+    status: "approved",
+    value,
+    comment,
+    version: 3,
+    created_by: by,
+    created_at: "2026-12-03T08:00:00Z",
+    updated_by: by,
+    updated_at: "2026-12-03T08:00:00Z",
+    submitted_by: by,
+    submitted_at: "2026-12-03T08:05:00Z",
+    decided_by: director,
+    decided_at: "2026-12-03T10:00:00Z",
+    decision_comment: null,
+    effective_from: "2026-12-03T10:00:00Z",
+    replaces_id: null,
+  };
 }
 
 function nextId(): string {
@@ -205,7 +268,45 @@ function onChart(field: string, code: string | null | undefined, taxOnly: boolea
 }
 
 /** The API's checks, enough to show its field errors on the screens. */
-function check(kind: Kind, value: unknown, e: FieldErr[]): Mapping | Tax | null {
+function check(
+  kind: Kind,
+  value: unknown,
+  e: FieldErr[],
+): Mapping | Tax | Invoicing | Documents | null {
+  if (kind === "invoicing") {
+    const v = value as Invoicing | undefined;
+    const codes = effectiveTax()?.codes.map((c) => c.code) ?? [];
+    if (!v || !codes.includes(v.default_tax_code))
+      e.push({ field: "value.default_tax_code", message: "must be an approved tax code" });
+    (v?.products ?? []).forEach((p, i) => {
+      if (!codes.includes(p.tax_code))
+        e.push({ field: `value.products[${i}].tax_code`, message: "must be an approved tax code" });
+    });
+    return e.length ? null : (v ?? null);
+  }
+  if (kind === "documents") {
+    const v = (value ?? {}) as Documents;
+    const t = (x?: string | null) => (x ?? "").trim();
+    if (t(v.email) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t(v.email)))
+      e.push({ field: "value.email", message: "must be an email address" });
+    if (t(v.phone) && !/^\+?[0-9 ()-]{7,20}$/.test(t(v.phone)))
+      e.push({ field: "value.phone", message: "must be a phone number" });
+    if (v.logo != null) {
+      if (!/^data:image\/(png|jpeg|jpg);base64,/.test(v.logo))
+        e.push({ field: "value.logo", message: "must be a PNG or JPEG image" });
+      else if (Math.floor((v.logo.length - v.logo.indexOf(",") - 1) * 0.75) > 500 * 1024)
+        e.push({ field: "value.logo", message: "must be 500 KB or smaller" });
+    }
+    return e.length
+      ? null
+      : {
+          registered_address: t(v.registered_address),
+          phone: t(v.phone),
+          email: t(v.email),
+          website: t(v.website),
+          logo: v.logo ?? null,
+        };
+  }
   if (kind === "accounts") {
     const v = value as Mapping | undefined;
     if (!v?.accounts?.length) {
@@ -274,7 +375,10 @@ const NEXT: Record<string, Partial<Record<Status, Status>>> = {
 };
 
 function handlers(kind: Kind) {
-  const base = `*/api/v1/settings/finance-${kind}`;
+  const base =
+    kind === "documents"
+      ? "*/api/v1/settings/organization-documents"
+      : `*/api/v1/settings/finance-${kind}`;
   const list = () => state.proposals[kind];
   return [
     http.get(base, ({ request }) => {
@@ -421,4 +525,14 @@ function handlers(kind: Kind) {
   ];
 }
 
-export const financeSettingsHandlers = [...handlers("accounts"), ...handlers("tax")];
+export const financeSettingsHandlers = [
+  ...handlers("accounts"),
+  ...handlers("tax"),
+  ...handlers("invoicing"),
+  ...handlers("documents"),
+  // Any signed-in user, for printing branded documents.
+  http.get("*/api/v1/organization/document-details", ({ request }) => {
+    if (!who(request)) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    return HttpResponse.json(effective("documents")?.value ?? null);
+  }),
+];

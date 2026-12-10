@@ -26,7 +26,10 @@ use crate::ports::settings::{
 pub fn permissions(key: SettingKey) -> (Permission, Permission) {
     match key {
         SettingKey::Pricing => (Permission::PricingManage, Permission::PricingApprove),
-        SettingKey::FinanceAccounts | SettingKey::FinanceTax | SettingKey::FinanceInvoicing => {
+        SettingKey::FinanceAccounts
+        | SettingKey::FinanceTax
+        | SettingKey::FinanceInvoicing
+        | SettingKey::OrganizationDocuments => {
             (Permission::FinanceManage, Permission::FinanceApprove)
         }
     }
@@ -37,7 +40,10 @@ pub(crate) fn require_read(principal: &Principal, key: SettingKey) -> AppResult<
     // The auditor reads finance's settings without changing them.
     let reader = matches!(
         key,
-        SettingKey::FinanceAccounts | SettingKey::FinanceTax | SettingKey::FinanceInvoicing
+        SettingKey::FinanceAccounts
+            | SettingKey::FinanceTax
+            | SettingKey::FinanceInvoicing
+            | SettingKey::OrganizationDocuments
     ) && principal.access.has(Permission::FinanceRead);
     if reader || principal.access.has(propose) || principal.access.has(approve) {
         Ok(())

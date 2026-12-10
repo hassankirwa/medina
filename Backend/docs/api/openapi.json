@@ -12478,6 +12478,47 @@
         ]
       }
     },
+    "/api/v1/organization/document-details": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The document details in force, for printing a branded document (order confirmation,\ndelivery note, invoice). Any signed-in person of the organization reads it; `null` until\napproved. Plain documents never show it (BD-58).",
+        "operationId": "get_organization_document_details",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DocumentDetailsValueDto"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/pick-lists": {
       "get": {
         "tags": [
@@ -17077,6 +17118,415 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TaxProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/organization-documents": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The organization's document details in force (`null` until approved) and the proposal\nunder way.\nRequires `finance.read`, `finance.manage` or `finance.approve`.",
+        "operationId": "get_document_details",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDetailsSettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/organization-documents/history": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Every document-details proposal, newest first. Same permissions as reading the setting.",
+        "operationId": "list_document_details_history",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "`next_before` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDetailsProposalPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/organization-documents/proposals": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Drafts a change to the address, phone, email, website and logo printed on branded documents\n(never on plain ones, BD-58), with a comment. The logo is a PNG or JPEG `data:` URL of at\nmost 500 KB. Requires `finance.manage` and an `Idempotency-Key`; one change at a time.",
+        "operationId": "propose_document_details",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentDetailsProposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDetailsProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PROPOSAL_PENDING or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED naming each field (`value.logo`), or a missing comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/organization-documents/proposals/{proposal_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One document-details proposal. Same permissions as reading the setting.",
+        "operationId": "get_document_details_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDetailsProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer\ndecide it.",
+        "operationId": "update_document_details_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentDetailsProposalPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDetailsProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/organization-documents/proposals/{proposal_id}/{step}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Submits, approves, rejects (sends back) or withdraws a document-details proposal: finance\nproposes, the director (`finance.approve`) decides, never the maker. In force at once.",
+        "operationId": "step_document_details_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProposalStepPath"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDetailsProposalDto"
                 }
               }
             }
@@ -27937,6 +28387,148 @@
             "format": "int32"
           }
         }
+      },
+      "DocumentDetailsProposalDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProposalFieldsDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "$ref": "#/components/schemas/DocumentDetailsValueDto"
+              }
+            }
+          }
+        ]
+      },
+      "DocumentDetailsProposalPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentDetailsProposalDto"
+            },
+            "description": "Newest first."
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "DocumentDetailsProposalPatch": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DocumentDetailsValueDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "DocumentDetailsProposalRequest": {
+        "type": "object",
+        "required": [
+          "value",
+          "comment"
+        ],
+        "properties": {
+          "comment": {
+            "type": "string",
+            "description": "Why, 1-1000 characters (required).",
+            "example": "Head office moved"
+          },
+          "value": {
+            "$ref": "#/components/schemas/DocumentDetailsValueDto"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DocumentDetailsSettingsDto": {
+        "type": "object",
+        "required": [
+          "pending"
+        ],
+        "properties": {
+          "effective": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DocumentDetailsProposalDto",
+                "description": "The approved version in force; `null` until one is approved (branded documents then\nshow the organization's name only)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentDetailsProposalDto"
+            },
+            "description": "The draft or submitted proposal, if any (at most one at a time)."
+          }
+        }
+      },
+      "DocumentDetailsValueDto": {
+        "type": "object",
+        "description": "What branded documents print under the organization's name. Blank fields are left off.",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "logo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`data:image/png;base64,…` or `data:image/jpeg;base64,…`, at most 500 KB; `null` for none."
+          },
+          "phone": {
+            "type": "string",
+            "example": "+254 700 000 000"
+          },
+          "registered_address": {
+            "type": "string",
+            "example": "P.O. Box 1, Nairobi"
+          },
+          "website": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
       },
       "DocumentKindDto": {
         "type": "string",

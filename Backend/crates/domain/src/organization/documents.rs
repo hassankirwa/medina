@@ -1,0 +1,292 @@
+//! The organization's details printed on branded documents (governed key
+//! `organization_documents`, plan `finance` phase 7.8): registered address, phone, email,
+//! website and an optional logo. Plain documents (BD-58) never show them; the seller's
+//! registered name and KRA PIN come from the tax settings (A4) and are not part of this value.
+//!
+//! The logo is a `data:` URL (PNG or JPEG, at most 500 KB once decoded), checked by its first
+//! bytes, so a page can show it without another request.
+
+use serde::{Deserialize, Serialize};
+
+use crate::settings::{SettingsError, invalid};
+
+/// The largest logo, decoded.
+pub const MAX_LOGO_BYTES: usize = 500 * 1024;
+const MAX_ADDRESS_CHARS: usize = 300;
+const MAX_LINE_CHARS: usize = 200;
+
+/// What a proposal carries (and what is stored).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentDetailsInput {
+    #[serde(default)]
+    pub registered_address: String,
+    #[serde(default)]
+    pub phone: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub website: String,
+    /// `data:image/png;base64,…` or `data:image/jpeg;base64,…`; absent for no logo.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logo: Option<String>,
+}
+
+/// Checked document details.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentDetails {
+    pub registered_address: Option<String>,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub website: Option<String>,
+    pub logo: Option<Logo>,
+}
+
+/// A checked logo: its type and the `data:` URL it came in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Logo {
+    pub content_type: &'static str,
+    pub data_url: String,
+    pub bytes: usize,
+}
+
+fn text(field: String, raw: &str, max: usize, errors: &mut Vec<SettingsError>) -> Option<String> {
+    let t = raw.trim();
+    if t.chars().count() > max {
+        errors.push(invalid(field, format!("at most {max} characters")));
+        return None;
+    }
+    (!t.is_empty()).then(|| t.to_owned())
+}
+
+impl DocumentDetails {
+    /// Checks every field; errors are keyed `{prefix}field`.
+    pub fn parse(prefix: &str, input: &DocumentDetailsInput) -> Result<Self, Vec<SettingsError>> {
+        let mut errors = Vec::new();
+        let at = |f: &str| format!("{prefix}{f}");
+        let registered_address = text(
+            at("registered_address"),
+            &input.registered_address,
+            MAX_ADDRESS_CHARS,
+            &mut errors,
+        );
+        let phone = text(at("phone"), &input.phone, 40, &mut errors);
+        if let Some(p) = &phone
+            && !p
+                .chars()
+                .all(|c| c.is_ascii_digit() || " +()-/".contains(c))
+        {
+            errors.push(invalid(at("phone"), "digits, spaces and + ( ) - / only"));
+        }
+        let email = text(at("email"), &input.email, MAX_LINE_CHARS, &mut errors);
+        if let Some(e) = &email {
+            let ok = e.split_once('@').is_some_and(|(local, domain)| {
+                !local.is_empty() && domain.contains('.') && !e.contains(char::is_whitespace)
+            });
+            if !ok {
+                errors.push(invalid(at("email"), "must be an email address"));
+            }
+        }
+        let website = text(at("website"), &input.website, MAX_LINE_CHARS, &mut errors);
+        if let Some(w) = &website
+            && (w.contains(char::is_whitespace) || !w.contains('.'))
+        {
+            errors.push(invalid(at("website"), "must be a web address"));
+        }
+        let logo = match input.logo.as_deref().map(str::trim) {
+            None | Some("") => None,
+            Some(url) => match logo(url) {
+                Ok(l) => Some(l),
+                Err(message) => {
+                    errors.push(invalid(at("logo"), message));
+                    None
+                }
+            },
+        };
+        if errors.is_empty() {
+            Ok(Self {
+                registered_address,
+                phone,
+                email,
+                website,
+                logo,
+            })
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// The input this value reads back as (what is stored).
+    pub fn to_input(&self) -> DocumentDetailsInput {
+        DocumentDetailsInput {
+            registered_address: self.registered_address.clone().unwrap_or_default(),
+            phone: self.phone.clone().unwrap_or_default(),
+            email: self.email.clone().unwrap_or_default(),
+            website: self.website.clone().unwrap_or_default(),
+            logo: self.logo.as_ref().map(|l| l.data_url.clone()),
+        }
+    }
+
+    /// The contact line under the name on a branded header: "phone | email | website", in
+    /// ASCII because the PDF writer hex-encodes anything else.
+    pub fn contact_line(&self) -> Option<String> {
+        let parts: Vec<&str> = [&self.phone, &self.email, &self.website]
+            .into_iter()
+            .filter_map(|p| p.as_deref())
+            .collect();
+        (!parts.is_empty()).then(|| parts.join(" | "))
+    }
+}
+
+fn logo(url: &str) -> Result<Logo, String> {
+    let (content_type, data) = if let Some(rest) = url.strip_prefix("data:image/png;base64,") {
+        ("image/png", rest)
+    } else if let Some(rest) = url
+        .strip_prefix("data:image/jpeg;base64,")
+        .or_else(|| url.strip_prefix("data:image/jpg;base64,"))
+    {
+        ("image/jpeg", rest)
+    } else {
+        return Err("must be a PNG or JPEG image".into());
+    };
+    // Base64 is 4 characters per 3 bytes: refuse an oversized one before decoding it.
+    if data.len() / 4 * 3 > MAX_LOGO_BYTES + 3 {
+        return Err("must be at most 500 KB".into());
+    }
+    let bytes = decode_base64(data).ok_or_else(|| "is not valid base64".to_owned())?;
+    if bytes.len() > MAX_LOGO_BYTES {
+        return Err("must be at most 500 KB".into());
+    }
+    let png = bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+    let jpeg = bytes.starts_with(&[0xFF, 0xD8, 0xFF]);
+    match (content_type, png, jpeg) {
+        ("image/png", true, _) | ("image/jpeg", _, true) => Ok(Logo {
+            content_type,
+            data_url: url.to_owned(),
+            bytes: bytes.len(),
+        }),
+        _ => Err("must be a PNG or JPEG image".into()),
+    }
+}
+
+/// Standard base64 with padding (RFC 4648 §4); `None` for anything else.
+fn decode_base64(data: &str) -> Option<Vec<u8>> {
+    fn value(c: u8) -> Option<u32> {
+        match c {
+            b'A'..=b'Z' => Some(u32::from(c - b'A')),
+            b'a'..=b'z' => Some(u32::from(c - b'a') + 26),
+            b'0'..=b'9' => Some(u32::from(c - b'0') + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let raw = data.as_bytes();
+    if raw.is_empty() || !raw.len().is_multiple_of(4) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(raw.len() / 4 * 3);
+    for (n, chunk) in raw.chunks(4).enumerate() {
+        let last = n == raw.len() / 4 - 1;
+        let pad = chunk.iter().rev().take_while(|&&c| c == b'=').count();
+        if pad > 2 || (pad > 0 && !last) {
+            return None;
+        }
+        let mut acc = 0u32;
+        for &c in &chunk[..4 - pad] {
+            acc = (acc << 6) | value(c)?;
+        }
+        acc <<= 6 * pad as u32;
+        let b = acc.to_be_bytes();
+        out.extend_from_slice(&b[1..4 - pad]);
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PNG_1PX: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+    fn input() -> DocumentDetailsInput {
+        DocumentDetailsInput {
+            registered_address: " P.O. Box 1, Nairobi ".into(),
+            phone: "+254 700 000 000".into(),
+            email: "info@medina.example".into(),
+            website: "www.medina.example".into(),
+            logo: Some(PNG_1PX.into()),
+        }
+    }
+
+    #[test]
+    fn reads_and_round_trips() {
+        let d = DocumentDetails::parse("value.", &input()).expect("valid");
+        assert_eq!(d.registered_address.as_deref(), Some("P.O. Box 1, Nairobi"));
+        assert_eq!(d.logo.as_ref().map(|l| l.content_type), Some("image/png"));
+        assert_eq!(
+            d.contact_line().as_deref(),
+            Some("+254 700 000 000 | info@medina.example | www.medina.example")
+        );
+        assert_eq!(
+            DocumentDetails::parse("", &d.to_input()).expect("round trip"),
+            d
+        );
+    }
+
+    #[test]
+    fn blank_is_allowed() {
+        let d = DocumentDetails::parse("", &DocumentDetailsInput::default()).expect("valid");
+        assert_eq!(d.contact_line(), None);
+        assert_eq!(d.logo, None);
+    }
+
+    #[test]
+    fn refuses_bad_fields() {
+        let bad = DocumentDetailsInput {
+            phone: "call me".into(),
+            email: "nobody".into(),
+            website: "not a site".into(),
+            // A GIF's first bytes under a PNG label.
+            logo: Some("data:image/png;base64,R0lGODlhAQABAAAAACw=".into()),
+            ..input()
+        };
+        let errors = DocumentDetails::parse("value.", &bad).expect_err("invalid");
+        let fields: Vec<&str> = errors.iter().map(|e| e.field.as_str()).collect();
+        assert_eq!(
+            fields,
+            ["value.phone", "value.email", "value.website", "value.logo"]
+        );
+    }
+
+    #[test]
+    fn refuses_a_logo_over_500_kb_and_other_types() {
+        let big = format!("data:image/png;base64,{}", "A".repeat(700_000));
+        let e = DocumentDetails::parse(
+            "",
+            &DocumentDetailsInput {
+                logo: Some(big),
+                ..Default::default()
+            },
+        )
+        .expect_err("too big");
+        assert_eq!(e[0].message, "must be at most 500 KB");
+        let e = DocumentDetails::parse(
+            "",
+            &DocumentDetailsInput {
+                logo: Some("data:image/svg+xml;base64,PHN2Zz4=".into()),
+                ..Default::default()
+            },
+        )
+        .expect_err("svg");
+        assert_eq!(e[0].message, "must be a PNG or JPEG image");
+    }
+
+    #[test]
+    fn decodes_base64() {
+        assert_eq!(decode_base64("TWFu").as_deref(), Some(&b"Man"[..]));
+        assert_eq!(decode_base64("TWE=").as_deref(), Some(&b"Ma"[..]));
+        assert_eq!(decode_base64("TQ==").as_deref(), Some(&b"M"[..]));
+        assert_eq!(decode_base64("TQ=a"), None);
+        assert_eq!(decode_base64("TWF"), None);
+    }
+}

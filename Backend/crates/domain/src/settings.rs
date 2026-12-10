@@ -37,6 +37,9 @@ catalogue_enum!(
         // Invoicing from deliveries: default tax code, product overrides, rounding, timing,
         // eTIMS (plan `finance` phase 7; BD-05 provisional defaults).
         FinanceInvoicing => "finance_invoicing",
+        // The organization's details on branded documents: address, phone, email, website,
+        // logo (plan `finance` phase 7.8; never on plain documents, BD-58).
+        OrganizationDocuments => "organization_documents",
     }
 );
 

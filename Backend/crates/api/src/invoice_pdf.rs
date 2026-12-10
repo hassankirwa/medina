@@ -98,16 +98,21 @@ pub fn render(doc: &InvoiceDocument) -> Vec<u8> {
             WHITE,
         );
         y = HEIGHT - 112;
-        // The contact block: who issued it and where.
+        // The contact block: who issued it and where, with the approved document details
+        // (address, phone, email, website) when there are any.
         p.text(BOLD, 9, LEFT, y, &doc.organization_name);
-        p.text(
-            REGULAR,
-            9,
-            LEFT,
-            y - 12,
-            &format!("Issued from {}", i.site_name),
-        );
-        y -= 40;
+        y -= 12;
+        let details = doc.documents.as_ref();
+        if let Some(address) = details.and_then(|d| d.registered_address.as_deref()) {
+            p.text(REGULAR, 9, LEFT, y, &fit(address, 9, RIGHT - LEFT));
+            y -= 12;
+        }
+        if let Some(contact) = details.and_then(|d| d.contact_line()) {
+            p.text(REGULAR, 9, LEFT, y, &fit(&contact, 9, RIGHT - LEFT));
+            y -= 12;
+        }
+        p.text(REGULAR, 9, LEFT, y, &format!("Issued from {}", i.site_name));
+        y -= 28;
     } else {
         p.text(BOLD, 18, LEFT, y, "Tax invoice");
         y -= 34;
@@ -243,6 +248,7 @@ mod tests {
     use medina_domain::finance::invoice::Rounding;
     use medina_domain::finance::money::Money;
     use medina_domain::finance::settings::TaxKind;
+    use medina_domain::organization::documents::{DocumentDetails, DocumentDetailsInput};
     use medina_domain::shared::amount::Decimal;
     use medina_domain::shared::ids::*;
 
@@ -304,6 +310,18 @@ mod tests {
             seller_name: Some("Medina Remedies Limited".into()),
             seller_kra_pin: Some("P000111222Z".into()),
             etims_enabled: etims,
+            documents: Some(
+                DocumentDetails::parse(
+                    "",
+                    &DocumentDetailsInput {
+                        registered_address: "P.O. Box 1, Nairobi".into(),
+                        phone: "+254 700 000 000".into(),
+                        email: "info@medina.example".into(),
+                        ..Default::default()
+                    },
+                )
+                .unwrap(),
+            ),
             recipient: None,
             email_link: None,
             whatsapp_link: None,
@@ -319,6 +337,11 @@ mod tests {
         assert!(text.contains("eTIMS invoice: pending"));
         assert!(!text.contains("Issued from"), "no contact block");
         assert!(!text.contains("(Medina Remedies)"), "no organization name");
+        assert!(!text.contains("Nairobi"), "no address on a plain invoice");
+        assert!(
+            !text.contains("info@medina.example"),
+            "no contacts on a plain invoice"
+        );
     }
 
     #[test]
@@ -326,6 +349,8 @@ mod tests {
         let pdf = render(&sample(DocumentStyle::Branded, 40, false));
         let text = String::from_utf8_lossy(&pdf);
         assert!(text.contains("Issued from Main warehouse"));
+        assert!(text.contains("P.O. Box 1, Nairobi"));
+        assert!(text.contains("info@medina.example"));
         assert!(text.contains("Seller KRA PIN: P000111222Z"));
         assert!(!text.contains("eTIMS"));
         assert!(text.contains("Page 2 of 2"));

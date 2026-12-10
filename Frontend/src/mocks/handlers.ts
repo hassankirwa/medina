@@ -12,6 +12,8 @@ import {
 } from "./customers";
 import { financeHandlers, resetFinance } from "./finance";
 import { financeBillsHandlers, resetFinanceBills } from "./financeBills";
+import { financeCreditNoteHandlers, resetFinanceCreditNotes } from "./financeCreditNotes";
+import { financeInvoiceHandlers, resetFinanceInvoices } from "./financeInvoices";
 import { financeOpeningHandlers, resetFinanceOpening } from "./financeOpening";
 import { financeMatchingHandlers, resetFinanceMatching } from "./financeMatching";
 import { financeMonthEndHandlers, resetFinanceMonthEnd } from "./financeMonthEnd";
@@ -59,6 +61,9 @@ export function resetMockState(): void {
   resetFinanceMatching();
   // Last: the seeded adjustment waits for approval and posts nothing.
   resetFinanceMonthEnd();
+  // After the customers: the invoices name them; the credit note seed credits an invoice.
+  resetFinanceInvoices();
+  resetFinanceCreditNotes();
 }
 
 function err(status: number, code: string, message: string) {
@@ -127,6 +132,8 @@ export const handlers = [
   ...dispatchHandlers,
   ...telesalesHandlers,
   ...taskHandlers,
+  ...financeInvoiceHandlers,
+  ...financeCreditNoteHandlers,
   ...financeHandlers,
   ...financeSettingsHandlers,
   ...financeBillsHandlers,

@@ -85,3 +85,30 @@ export const NewAdjustmentPage = lazy(() =>
 export const AdjustmentPage = lazy(() =>
   import("./close/AdjustmentPage").then((m) => ({ default: m.AdjustmentPage })),
 );
+export const ReadyToInvoicePage = lazy(() =>
+  import("./invoices/ReadyToInvoicePage").then((m) => ({ default: m.ReadyToInvoicePage })),
+);
+export const InvoicesPage = lazy(() =>
+  import("./invoices/InvoicesPage").then((m) => ({ default: m.InvoicesPage })),
+);
+export const InvoicePage = lazy(() =>
+  import("./invoices/InvoicePage").then((m) => ({ default: m.InvoicePage })),
+);
+export const InvoicePrintPage = lazy(() =>
+  import("./invoices/InvoicePrintPage").then((m) => ({ default: m.InvoicePrintPage })),
+);
+export const CreditNotesPage = lazy(() =>
+  import("./credit-notes/CreditNotesPage").then((m) => ({ default: m.CreditNotesPage })),
+);
+export const NewCreditNotePage = lazy(() =>
+  import("./credit-notes/NewCreditNotePage").then((m) => ({ default: m.NewCreditNotePage })),
+);
+export const CreditNotePage = lazy(() =>
+  import("./credit-notes/CreditNotePage").then((m) => ({ default: m.CreditNotePage })),
+);
+export const InvoicingSettingsPage = lazy(() =>
+  import("./settings/InvoicingSettingsPage").then((m) => ({ default: m.InvoicingSettingsPage })),
+);
+export const DocumentDetailsPage = lazy(() =>
+  import("./settings/DocumentDetailsPage").then((m) => ({ default: m.DocumentDetailsPage })),
+);

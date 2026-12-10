@@ -9,6 +9,7 @@ import type { Me, Schemas } from "../api/client";
 import { catalogueTaskSources } from "./catalogue";
 import { creditTaskSources } from "./customers";
 import { billTaskSources } from "./financeBills";
+import { creditNoteTaskSources } from "./financeCreditNotes";
 import { adjustmentTaskSources } from "./financeMonthEnd";
 import { runTaskSources } from "./financeRuns";
 import { personas } from "./personas";
@@ -54,6 +55,7 @@ function sources(): TaskSource[] {
     ...billTaskSources(),
     ...runTaskSources(),
     ...adjustmentTaskSources(),
+    ...creditNoteTaskSources(),
   ];
 }
 

@@ -13,6 +13,7 @@ import { formatDate } from "../products/stockLabels";
 import { useSalesOrder, type SalesOrder } from "./api";
 import { usePlainDocuments } from "./documentStyle";
 import { documentTitle, ORDER_ERROR, STATUS_LABEL } from "./orders";
+import { SellerBlock } from "./SellerBlock";
 
 export function PrintPage({ id }: { id: string }) {
   const order = useSalesOrder(id);
@@ -55,14 +56,7 @@ function Document({ order: o, plain }: { order: SalesOrder; plain: boolean }) {
         data-style={plain ? "plain" : "branded"}
       >
         <header className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:justify-between">
-          {plain ? (
-            <div />
-          ) : (
-            <div data-testid="print-seller">
-              <p className="text-lg font-extrabold">{me.organization.name}</p>
-              <p className="text-sm text-ink-muted">{o.site.name}</p>
-            </div>
-          )}
+          {plain ? <div /> : <SellerBlock name={me.organization.name} site={o.site.name} />}
           <div className="sm:text-right">
             <h1 className="text-2xl font-extrabold tracking-tight">{title}</h1>
             <p className="font-semibold">{o.reference}</p>

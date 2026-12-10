@@ -12,6 +12,7 @@
 //! - A draft is cancelled with a reason; an issued invoice is fixed only by a credit note or
 //!   by reversing its entry, which reverses the invoice. Both free the deliveries.
 
+use medina_domain::organization::documents::DocumentDetails;
 use std::collections::BTreeMap;
 
 use medina_domain::finance::entry::{EntryDraft, Source};
@@ -216,14 +217,27 @@ pub async fn issue_many<S: InvoiceStore + SettingsStore + FinanceStore>(
     Ok(out)
 }
 
-/// Invoices, newest first. Requires `finance.read`, `finance.manage` or `finance.approve`.
+/// Invoices, newest first. Requires `finance.read`, `finance.manage` or `finance.approve`; a
+/// holder of `finance.credit_note.raise` lists one of their sites (`site_id` required).
 pub async fn list_invoices<S: InvoiceStore>(
     store: &S,
     principal: &Principal,
     filter: &InvoiceFilter,
     page: Page,
 ) -> AppResult<Paged<InvoiceSummary>> {
-    require_reader(principal)?;
+    // A sales supervisor finds the invoice to credit among one of their sites' (Q2).
+    if let Err(e) = require_reader(principal) {
+        principal
+            .require_somewhere(Permission::FinanceCreditNoteRaise)
+            .map_err(|_| e)?;
+        let Some(site) = filter.site else {
+            return Err(AppError::field(
+                "site_id",
+                "is required: choose one of your sites",
+            ));
+        };
+        principal.require_at(Permission::FinanceCreditNoteRaise, site)?;
+    }
     if let (Some(from), Some(to)) = (filter.from, filter.to)
         && from > to
     {
@@ -260,6 +274,9 @@ pub struct InvoiceDocument {
     pub seller_name: Option<String>,
     pub seller_kra_pin: Option<String>,
     pub etims_enabled: bool,
+    /// The organization's address, contacts and logo for the branded header (`None` until
+    /// approved). Never printed on a plain invoice.
+    pub documents: Option<DocumentDetails>,
     pub recipient: Option<InvoiceRecipient>,
     /// `mailto:` to the recipient, when they have an email.
     pub email_link: Option<String>,
@@ -322,12 +339,14 @@ pub async fn invoice_document<S: InvoiceStore + SettingsStore>(
     let etims_enabled = effective_invoicing(store, org)
         .await
         .is_ok_and(|(_, s)| s.etims_enabled);
+    let documents = crate::finance_settings::effective_documents(store, org).await?;
     let mut doc = InvoiceDocument {
         invoice,
         organization_name,
         seller_name: tax.as_ref().and_then(|t| t.registered_name.clone()),
         seller_kra_pin: tax.as_ref().and_then(|t| t.kra_pin.clone()),
         etims_enabled,
+        documents,
         recipient,
         email_link: None,
         whatsapp_link: None,

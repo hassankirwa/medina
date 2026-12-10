@@ -220,7 +220,7 @@ No new permission and no grant changed. Posting kind `pick_return` maps to `inve
 
 | What | Who |
 | --- | --- |
-| Read invoices, deliveries ready to invoice, invoice PDFs and share links | `finance.read`, `finance.manage` or `finance.approve`; a holder of `finance.credit_note.raise` reads one invoice at their site |
+| Read invoices, deliveries ready to invoice, invoice PDFs and share links | `finance.read`, `finance.manage` or `finance.approve`; a holder of `finance.credit_note.raise` reads one invoice at their site and lists one of their sites' invoices (`site_id` required), to find the invoice to credit |
 | Generate drafts, issue (one or in bulk), cancel a draft | `finance.manage` (gate Q1: no second approver) |
 | Invoicing settings and product tax overrides | Propose with `finance.manage`; approve or send back with `finance.approve`, never the maker (governed settings) |
 | Raise, edit, submit a credit note | `finance.manage` for any reason; `finance.credit_note.raise` at the invoice's site for damage or short delivery only (Q2); only the maker edits and submits |
@@ -229,6 +229,8 @@ No new permission and no grant changed. Posting kind `pick_return` maps to `inve
 | Read credit notes | Finance readers all; `finance.credit_note.raise` the notes of their sites (others answer 404) |
 | My Tasks `credit_note` | `finance.approve` (director) |
 | My Tasks `deliveries_to_invoice` notice | `finance.manage` (finance officer) |
+
+| Organization document details (`/settings/organization-documents`) | Read `finance.read`, `finance.manage` or `finance.approve`; draft `finance.manage`; decide `finance.approve`, never a maker. The approved details (`GET /organization/document-details`): any signed-in member, for printing branded documents |
 
 New permission `finance.credit_note.raise` (branch scope), granted to `sales_supervisor` (and super admin through the grant trigger), migration `20261221000003_credit_notes.sql`.
 

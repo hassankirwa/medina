@@ -242,6 +242,7 @@ impl From<SalesInvoice> for InvoiceDto {
             seller_name: None,
             seller_kra_pin: None,
             etims_enabled: false,
+            documents: None,
             recipient: None,
             email_link: None,
             whatsapp_link: None,

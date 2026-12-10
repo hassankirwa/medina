@@ -1,19 +1,33 @@
-//! Finance's governed settings calls (plan `finance` phase 3; ADR 0007): the account mapping
-//! (A3, `/settings/finance-accounts`) and tax codes (A4, `/settings/finance-tax`). Both keys
-//! share one proposal flow and differ only in their value, so one set of hooks serves both.
+//! Finance's governed settings calls (plan `finance` phases 3 and 7; ADR 0007): the account
+//! mapping (A3, `/settings/finance-accounts`), tax codes (A4, `/settings/finance-tax`),
+//! invoicing (A4, `/settings/finance-invoicing`) and the document details branded documents
+//! print (`/settings/organization-documents`). The keys share one proposal flow and differ
+//! only in their value, so one set of hooks serves them all.
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call, type ApiError, type Schemas } from "../../../api/client";
 import { financeKey } from "../api";
 
-export type SettingKind = "accounts" | "tax";
+export type SettingKind = "accounts" | "tax" | "invoicing" | "documents";
 export type AccountMapping = Schemas["AccountMappingDto"];
 export type TaxValue = Schemas["TaxSettingsValueDto"];
 export type TaxCode = Schemas["TaxCodeDto"];
-export type ValueOf<K extends SettingKind> = K extends "accounts" ? AccountMapping : TaxValue;
+export type InvoicingValue = Schemas["InvoicingValueDto"];
+export type DocumentsValue = Schemas["DocumentDetailsValueDto"];
+export type ValueOf<K extends SettingKind> = K extends "accounts"
+  ? AccountMapping
+  : K extends "invoicing"
+    ? InvoicingValue
+    : K extends "documents"
+      ? DocumentsValue
+      : TaxValue;
 export type Proposal<K extends SettingKind> = K extends "accounts"
   ? Schemas["AccountMappingProposalDto"]
-  : Schemas["TaxProposalDto"];
+  : K extends "invoicing"
+    ? Schemas["InvoicingProposalDto"]
+    : K extends "documents"
+      ? Schemas["DocumentDetailsProposalDto"]
+      : Schemas["TaxProposalDto"];
 export type ProposalStep = "submit" | "withdraw" | "approve" | "reject";
 
 interface Settings<K extends SettingKind> {
@@ -33,6 +47,8 @@ interface History<K extends SettingKind> {
 const BASE = {
   accounts: "/api/v1/settings/finance-accounts",
   tax: "/api/v1/settings/finance-tax",
+  invoicing: "/api/v1/settings/finance-invoicing",
+  documents: "/api/v1/settings/organization-documents",
 } as const;
 type Base = typeof BASE.tax;
 const base = (kind: SettingKind) => BASE[kind] as Base;

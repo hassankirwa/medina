@@ -10,6 +10,7 @@ use medina_domain::finance::settings::{
     AccountMapping, AccountMappingInput, MappedAccountInput, TaxCodeInput, TaxRateInput,
     TaxSettings, TaxSettingsInput,
 };
+use medina_domain::organization::documents::{DocumentDetails, DocumentDetailsInput};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -418,5 +419,92 @@ pub struct InvoicingProposalPatch {
     /// The `version` you last read.
     pub expected_version: i32,
     pub value: Option<InvoicingValueDto>,
+    pub comment: Option<String>,
+}
+
+// ---------- organization document details (plan `finance` phase 7.8) ----------
+
+/// What branded documents print under the organization's name. Blank fields are left off.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DocumentDetailsValueDto {
+    #[serde(default)]
+    #[schema(example = "P.O. Box 1, Nairobi")]
+    pub registered_address: String,
+    #[serde(default)]
+    #[schema(example = "+254 700 000 000")]
+    pub phone: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub website: String,
+    /// `data:image/png;base64,…` or `data:image/jpeg;base64,…`, at most 500 KB; `null` for none.
+    #[serde(default)]
+    pub logo: Option<String>,
+}
+
+impl From<&DocumentDetailsValueDto> for DocumentDetailsInput {
+    fn from(v: &DocumentDetailsValueDto) -> Self {
+        Self {
+            registered_address: v.registered_address.clone(),
+            phone: v.phone.clone(),
+            email: v.email.clone(),
+            website: v.website.clone(),
+            logo: v.logo.clone(),
+        }
+    }
+}
+
+impl From<DocumentDetails> for DocumentDetailsValueDto {
+    fn from(d: DocumentDetails) -> Self {
+        let i = d.to_input();
+        Self {
+            registered_address: i.registered_address,
+            phone: i.phone,
+            email: i.email,
+            website: i.website,
+            logo: i.logo,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DocumentDetailsProposalDto {
+    #[serde(flatten)]
+    pub proposal: ProposalFieldsDto,
+    pub value: DocumentDetailsValueDto,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DocumentDetailsSettingsDto {
+    /// The approved version in force; `null` until one is approved (branded documents then
+    /// show the organization's name only).
+    pub effective: Option<DocumentDetailsProposalDto>,
+    /// The draft or submitted proposal, if any (at most one at a time).
+    pub pending: Vec<DocumentDetailsProposalDto>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DocumentDetailsProposalPage {
+    /// Newest first.
+    pub items: Vec<DocumentDetailsProposalDto>,
+    pub next_before: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DocumentDetailsProposalRequest {
+    pub value: DocumentDetailsValueDto,
+    /// Why, 1-1000 characters (required).
+    #[schema(example = "Head office moved")]
+    pub comment: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DocumentDetailsProposalPatch {
+    /// The `version` you last read.
+    pub expected_version: i32,
+    pub value: Option<DocumentDetailsValueDto>,
     pub comment: Option<String>,
 }

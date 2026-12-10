@@ -311,6 +311,54 @@ async fn finance_generates_issues_in_bulk_and_shares_invoices_in_the_customers_s
         .await;
     assert_eq!(other["share"]["email_link"], Value::Null, "no contact");
 
+    // Document details (7.8): governed; a bad logo is refused; anyone signed in reads them.
+    const DOCS: &str = "/api/v1/settings/organization-documents";
+    let (s, body) = f
+        .post(
+            &f.finance,
+            &format!("{DOCS}/proposals"),
+            "docs-bad",
+            json!({"comment": "Letterhead", "value": {"registered_address": "P.O. Box 1, Nairobi",
+                   "phone": "+254 700 000 000", "email": "not-an-email", "website": "",
+                   "logo": "data:image/svg+xml;base64,PHN2Zz4="}}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let text = body.to_string();
+    assert!(
+        text.contains("value.email") && text.contains("value.logo"),
+        "{body}"
+    );
+    let (s, docs) = f
+        .post(
+            &f.finance,
+            &format!("{DOCS}/proposals"),
+            "docs",
+            json!({"comment": "Letterhead", "value": {"registered_address": "P.O. Box 1, Nairobi",
+                   "phone": "+254 700 000 000", "email": "info@synthinv.test", "website": "",
+                   "logo": null}}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{docs}");
+    for (who, step) in [(&f.finance, "submit"), (&f.director, "approve")] {
+        let (s, body) = f
+            .post(
+                who,
+                &format!("{DOCS}/proposals/{}/{step}", id(&docs)),
+                &format!("docs-{step}"),
+                json!({}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{body}");
+    }
+    let (s, body) = f.api_get(&f.seller, DOCS).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{body}");
+    let (s, body) = f
+        .api_get(&f.seller, "/api/v1/organization/document-details")
+        .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(body["registered_address"], "P.O. Box 1, Nairobi");
+
     // PDFs: plain keeps the seller in small print and has no contact block; branded has it.
     let text = f.pdf_text(&id(&plain_inv)).await;
     assert!(text.contains("Seller KRA PIN: P051999888K"));
@@ -318,8 +366,10 @@ async fn finance_generates_issues_in_bulk_and_shares_invoices_in_the_customers_s
     assert!(text.contains("eTIMS invoice: pending"));
     assert!(!text.contains("Issued from"), "no contact block");
     assert!(!text.contains("MEDINA (test)"), "no organization name");
+    assert!(!text.contains("Nairobi") && !text.contains("info@synthinv.test"));
     let text = f.pdf_text(&id(&branded_inv)).await;
     assert!(text.contains("Issued from MAIN"));
+    assert!(text.contains("P.O. Box 1, Nairobi") && text.contains("info@synthinv.test"));
     assert!(text.contains("MEDINA (test)"));
     assert!(text.contains("Seller KRA PIN: P051999888K"));
     let (s, _) = Call::get(format!("{INVOICES}/{}/pdf", id(&plain_inv)))

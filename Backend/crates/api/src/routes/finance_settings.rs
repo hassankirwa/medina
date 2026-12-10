@@ -14,6 +14,7 @@ use medina_application::settings::{self, SettingView};
 use medina_application::{AppResult, finance_settings};
 use medina_domain::finance::invoice::InvoicingInput;
 use medina_domain::finance::settings::{AccountMappingInput, TaxSettingsInput};
+use medina_domain::organization::documents::DocumentDetailsInput;
 use medina_domain::settings::{ProposalAction, SettingKey};
 use medina_domain::shared::ids::SettingProposalId;
 use uuid::Uuid;
@@ -21,7 +22,9 @@ use uuid::Uuid;
 use crate::bootstrap::AppState;
 use crate::dto::finance_settings::{
     AccountMappingProposalDto, AccountMappingProposalPage, AccountMappingProposalPatch,
-    AccountMappingProposalRequest, AccountMappingSettingsDto, InvoicingProposalDto,
+    AccountMappingProposalRequest, AccountMappingSettingsDto, DocumentDetailsProposalDto,
+    DocumentDetailsProposalPage, DocumentDetailsProposalPatch, DocumentDetailsProposalRequest,
+    DocumentDetailsSettingsDto, DocumentDetailsValueDto, InvoicingProposalDto,
     InvoicingProposalPage, InvoicingProposalPatch, InvoicingProposalRequest, InvoicingSettingsDto,
     ProposalFieldsDto, TaxProposalDto, TaxProposalPage, TaxProposalPatch, TaxProposalRequest,
     TaxSettingsDto,
@@ -54,6 +57,14 @@ fn accounts_dto(p: SettingProposal, names: &Names) -> AppResult<AccountMappingPr
 fn tax_dto(p: SettingProposal, names: &Names) -> AppResult<TaxProposalDto> {
     let value = finance_settings::tax_of(&p.value)?;
     Ok(TaxProposalDto {
+        value: value.into(),
+        proposal: ProposalFieldsDto::named(p, names),
+    })
+}
+
+fn documents_dto(p: SettingProposal, names: &Names) -> AppResult<DocumentDetailsProposalDto> {
+    let value = finance_settings::documents_of(&p.value)?;
+    Ok(DocumentDetailsProposalDto {
         value: value.into(),
         proposal: ProposalFieldsDto::named(p, names),
     })
@@ -646,4 +657,185 @@ pub async fn step_invoicing(
     )
     .await?;
     Ok(Json(one(&state, &ctx, &p, proposal, invoicing_dto).await?))
+}
+
+// ---------- organization document details (plan `finance` phase 7.8) ----------
+
+/// The organization's document details in force (`null` until approved) and the proposal
+/// under way.
+/// Requires `finance.read`, `finance.manage` or `finance.approve`.
+#[utoipa::path(get, path = "/api/v1/settings/organization-documents", operation_id = "get_document_details", tag = "finance", security(("bearer" = [])),
+    responses((status = 200, body = DocumentDetailsSettingsDto), (status = 403, body = ErrorBody)))]
+pub async fn get_documents(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+) -> Result<Json<DocumentDetailsSettingsDto>, ApiError> {
+    let v = view(&state, &ctx, &p, SettingKey::OrganizationDocuments).await?;
+    let effective = match v.effective {
+        Some(e) => Some(one(&state, &ctx, &p, e, documents_dto).await?),
+        None => None,
+    };
+    Ok(Json(DocumentDetailsSettingsDto {
+        effective,
+        pending: shaped(&state, &ctx, &p, v.pending, documents_dto).await?,
+    }))
+}
+
+/// Every document-details proposal, newest first. Same permissions as reading the setting.
+#[utoipa::path(get, path = "/api/v1/settings/organization-documents/history", operation_id = "list_document_details_history", tag = "finance", security(("bearer" = [])),
+    params(HistoryQuery),
+    responses((status = 200, body = DocumentDetailsProposalPage), (status = 403, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn documents_history(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<HistoryQuery>,
+) -> Result<Json<DocumentDetailsProposalPage>, ApiError> {
+    let (items, next_before) =
+        history_of(&state, &ctx, &p, SettingKey::OrganizationDocuments, q).await?;
+    Ok(Json(DocumentDetailsProposalPage {
+        items: shaped(&state, &ctx, &p, items, documents_dto).await?,
+        next_before,
+    }))
+}
+
+/// Drafts a change to the address, phone, email, website and logo printed on branded documents
+/// (never on plain ones, BD-58), with a comment. The logo is a PNG or JPEG `data:` URL of at
+/// most 500 KB. Requires `finance.manage` and an `Idempotency-Key`; one change at a time.
+#[utoipa::path(post, path = "/api/v1/settings/organization-documents/proposals", operation_id = "propose_document_details", tag = "finance", security(("bearer" = [])),
+    params(("Idempotency-Key" = String, Header)),
+    request_body = DocumentDetailsProposalRequest,
+    responses(
+        (status = 201, body = DocumentDetailsProposalDto),
+        (status = 403, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "PROPOSAL_PENDING or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED naming each field (`value.logo`), or a missing comment"),
+    ))]
+pub async fn propose_documents(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiJson(req): ApiJson<DocumentDetailsProposalRequest>,
+) -> Result<(StatusCode, Json<DocumentDetailsProposalDto>), ApiError> {
+    let key = idempotency_key(
+        &headers,
+        &ctx,
+        "settings.organization_documents.propose",
+        "",
+        &req,
+    )?;
+    let proposal = finance_settings::propose_documents(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        key,
+        &DocumentDetailsInput::from(&req.value),
+        Some(&req.comment),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(one(&state, &ctx, &p, proposal, documents_dto).await?),
+    ))
+}
+
+/// One document-details proposal. Same permissions as reading the setting.
+#[utoipa::path(get, path = "/api/v1/settings/organization-documents/proposals/{proposal_id}", operation_id = "get_document_details_proposal", tag = "finance", security(("bearer" = [])),
+    params(("proposal_id" = Uuid, Path)),
+    responses((status = 200, body = DocumentDetailsProposalDto), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn get_documents_proposal(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<DocumentDetailsProposalDto>, ApiError> {
+    let proposal = get_one(&state, &ctx, &p, SettingKey::OrganizationDocuments, id).await?;
+    Ok(Json(one(&state, &ctx, &p, proposal, documents_dto).await?))
+}
+
+/// Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer
+/// decide it.
+#[utoipa::path(patch, path = "/api/v1/settings/organization-documents/proposals/{proposal_id}", operation_id = "update_document_details_proposal", tag = "finance", security(("bearer" = [])),
+    params(("proposal_id" = Uuid, Path)),
+    request_body = DocumentDetailsProposalPatch,
+    responses(
+        (status = 200, body = DocumentDetailsProposalDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT or INVALID_STATE"),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn update_documents_proposal(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<DocumentDetailsProposalPatch>,
+) -> Result<Json<DocumentDetailsProposalDto>, ApiError> {
+    let input = req.value.as_ref().map(DocumentDetailsInput::from);
+    let proposal = finance_settings::update_documents(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        SettingProposalId::from_uuid(id),
+        req.expected_version,
+        input.as_ref(),
+        req.comment.as_deref(),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(one(&state, &ctx, &p, proposal, documents_dto).await?))
+}
+
+/// Submits, approves, rejects (sends back) or withdraws a document-details proposal: finance
+/// proposes, the director (`finance.approve`) decides, never the maker. In force at once.
+#[utoipa::path(post, path = "/api/v1/settings/organization-documents/proposals/{proposal_id}/{step}", operation_id = "step_document_details_proposal", tag = "finance", security(("bearer" = [])),
+    params(("proposal_id" = Uuid, Path), ("step" = ProposalStepPath, Path), ("Idempotency-Key" = String, Header)),
+    request_body = ProposalStepRequest,
+    responses(
+        (status = 200, body = DocumentDetailsProposalDto),
+        (status = 403, body = ErrorBody, description = "FORBIDDEN or SELF_APPROVAL"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn step_documents(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiPath((id, step)): ApiPath<(Uuid, ProposalStepPath)>,
+    ApiJson(req): ApiJson<ProposalStepRequest>,
+) -> Result<Json<DocumentDetailsProposalDto>, ApiError> {
+    let proposal = step_one(
+        &state,
+        &ctx,
+        &p,
+        &headers,
+        SettingKey::OrganizationDocuments,
+        id,
+        step,
+        &req,
+    )
+    .await?;
+    Ok(Json(one(&state, &ctx, &p, proposal, documents_dto).await?))
+}
+
+/// The document details in force, for printing a branded document (order confirmation,
+/// delivery note, invoice). Any signed-in person of the organization reads it; `null` until
+/// approved. Plain documents never show it (BD-58).
+#[utoipa::path(get, path = "/api/v1/organization/document-details", operation_id = "get_organization_document_details", tag = "finance", security(("bearer" = [])),
+    responses((status = 200, body = Option<DocumentDetailsValueDto>), (status = 401, body = ErrorBody)))]
+pub async fn document_details(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+) -> Result<Json<Option<DocumentDetailsValueDto>>, ApiError> {
+    let details = finance_settings::effective_documents(&state.directory, p.organization_id())
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(details.map(Into::into)))
 }

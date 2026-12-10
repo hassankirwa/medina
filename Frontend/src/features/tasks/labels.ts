@@ -179,7 +179,8 @@ export type TaskLink =
   | { to: "/finance/bills/$billId"; params: { billId: string } }
   | { to: "/finance/payment-runs/$runId"; params: { runId: string } }
   | { to: "/finance/adjustments/$adjustmentId"; params: { adjustmentId: string } }
-  | { to: "/finance" };
+  | { to: "/finance/credit-notes/$creditNoteId"; params: { creditNoteId: string } }
+  | { to: "/finance/invoices/ready" };
 
 export function taskLink(t: Task): TaskLink {
   switch (t.type) {
@@ -225,10 +226,13 @@ export function taskLink(t: Task): TaskLink {
       return { to: "/finance/payment-runs/$runId", params: { runId: t.document_id } };
     case "manual_adjustment":
       return { to: "/finance/adjustments/$adjustmentId", params: { adjustmentId: t.document_id } };
-    // The invoice and credit note screens come with finance steps 7.7 and 7.8.
     case "credit_note":
+      return {
+        to: "/finance/credit-notes/$creditNoteId",
+        params: { creditNoteId: t.document_id },
+      };
     case "deliveries_to_invoice":
-      return { to: "/finance" };
+      return { to: "/finance/invoices/ready" };
   }
 }
 

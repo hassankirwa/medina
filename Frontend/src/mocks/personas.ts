@@ -415,6 +415,21 @@ export const personas: Persona[] = [
     ),
   },
   {
+    id: "supervisor",
+    name: "Samuel Mutua",
+    email: "supervisor@medina.test",
+    roleLabel: "Sales supervisor · Mombasa, raises credit notes",
+    me: me(
+      "ae",
+      "Samuel Mutua",
+      "supervisor@medina.test",
+      ["sales_supervisor"],
+      ["catalogue.read"],
+      [[branches.mombasa, ["customers.read", "finance.credit_note.raise"]]],
+      branches.mombasa,
+    ),
+  },
+  {
     id: "outsider",
     name: "Outside User",
     email: "outsider@medina.test",

@@ -259,7 +259,63 @@ Verification: backend `cd Backend; set -a; . ./.env; ./scripts/check.sh` (+ `./s
 Whole quantities and 2 dp prices (only VAT rounds); seed adds 4090; credit notes move no stock; refunds later; no discount lines; walk-in hand-over invoiced on hand-over; F2p read-only.
 
 ### Phase 8: Credit control live (F10b auto-hold, F11 collections, F12 write-off)
-F11 call logging reuses telesales calls (sales slice 2). Write-off needs director approval.
+
+Status: planned 2026-12-10; gate answered 2026-12-10 (Q1–Q4). Defaults per the product owner's instruction
+"use best practice for now, allow me to change the settings when I go live": every threshold is a governed
+setting. Builds on phase 7 (PR #23). Migrations `20261222*`.
+
+#### Rules
+1. One writer (BD-56): finance never writes `customers`; holds and releases go through a new Customers
+   command `apply_credit_rule_status` (service actor `service:credit-rules`, reason with the rule and facts,
+   version raised so stale forms get 409, history in `customer_status_changes`).
+2. `customers.status_source` person | credit_rule: the rules only hold Active customers and only release
+   holds they made; never touch Blocked customers or a person's hold.
+3. Governed setting `finance_credit_control`, rule modes off | warn | hold. Sample defaults (Q4): invoice
+   overdue > 60 days ignoring < KES 1,000 → hold; used > 110% of limit → hold; cheque bounced in 90 days →
+   hold; broken promise to pay → warn. Exempt customers with reason; release when clear; run 06:00 Nairobi;
+   `release_grace_days` 7 (Q1: after a person releases an auto-hold, only a new fact re-holds within the
+   grace). Suggested limit: 12 months, cover 1.2, round up to 10,000, one step lower when average days to
+   pay > terms + 15; none for cash customers; "not enough history" under 3 months.
+4. Warn: My Tasks notice and flag, no status change. Hold: through the command with a reason like
+   "Auto-hold: INV-2026-00141 66 days overdue (rule > 60)".
+5. Write-off: finance (finance.manage) requests on open invoices of one customer with reason and evidence
+   (Q3; collections staff suggest via a note); director approves, never the maker (DB check); posts
+   WO-YYYY-NNNNN in ADJ: Dr 6100 Bad debts / Cr 1100 Receivables, matched to each invoice; amount ≤ due;
+   undone only by reversal. VAT: gross to bad debts (Q2); relief later by J3; setting `write_off_vat`
+   gross | claim_relief for later.
+6. Promises to pay belong to Finance (amount, due ≤ 30 days, one open per customer, kept / partly kept /
+   broken from receivables credits); calls belong to Telesales (`sales_calls.purpose` sales | collections).
+
+#### Steps (risk first)
+- 8.1 System status path and hold history (S). Blocked by: none.
+- 8.2 Rules setting and pure evaluation incl. suggested limit (M). Blocked by: none.
+- 8.3 Durable rules job (daily 06:00, self-rescheduling with dedupe; single-customer runs after payments,
+  credit notes, write-offs; idempotent; rule states for F10b) (M). Blocked by: 8.1, 8.2.
+- 8.4 Write-off backend (M). Blocked by: 8.2.
+- 8.5 Collections backend: worklist, collection calls, promises, notes (M). Blocked by: 8.3.
+- 8.6 Credit profile API (payment behaviour, suggestion, rule states, hold history), My Tasks
+  (credit hold, broken promise, write-off), month end (write-offs decided blocking) (S). Blocked by: 8.3–8.5.
+- 8.7 Screens F10b and credit control settings (M). Blocked by: 8.6.
+- 8.8 Screens F11, F11p (M). Blocked by: 8.5, 8.6.
+- 8.9 Screens F12 write-off (S). Blocked by: 8.4.
+Verification: `cd Backend; set -a; . ./.env; ./scripts/check.sh` (+ `./scripts/openapi.sh`,
+`./scripts/access_model.py` when needed); `npm run gen:api && npm run check`; Playwright `--workers=1`.
+
+#### Gate answers (product owner 2026-12-10)
+- Q1 Re-hold after a person releases: 7-day grace (setting); only a new fact re-holds within it.
+- Q2 Write-off VAT: full amount to bad debts; relief claimed later by adjustment.
+- Q3 Write-off requests: finance only; director approves.
+- Q4 Default modes: overdue, over-limit, bounced cheque hold; broken promise warns.
+
+#### Not yet specified
+- Real thresholds (settings ship as samples); VAT bad-debt relief rules (BD-05); recovery of a written-off
+  debt (for now reverse then allocate); statement run F9r; dunning letters by email.
+
+#### Always / Never
+- Always: reasons on every status change; service-actor audit; four eyes on write-offs; Idempotency-Key;
+  Decimal money; BD-51 visibility.
+- Never: finance SQL touching `customers`; auto-releasing a person's hold or a block; editing a posted
+  write-off; hard-coded thresholds.
 
 ### Phase 9: Close and export (A1, A2, J3, STf, X1f remaining)
 Month-end checklist, director close and re-open with reason, summary journals CSV/Excel with history,

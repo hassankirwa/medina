@@ -1,18 +1,21 @@
 //! A customer's credit (plan `sales-customers` phase 2): the header strip (design S2 header:
 //! limit, used, available, overdue), the Credit tab (S2e for everyone; for finance and the
 //! director also CR2's exposure, age bands as recorded, balance history and limit history),
-//! the limit request dialog (S4a) and the balance entry dialog. Payment behaviour and
-//! suggested limits wait for the finance module (BD-48); BD-51 decides who sees the detail.
+//! the limit request dialog (S4a) and the balance entry dialog. For a customer on the ledger,
+//! finance readers also see the credit profile (F10b: payment behaviour, credit rules,
+//! suggested limit, release, hold history); BD-51 decides who sees the detail.
 
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { Banknote, History, Landmark, Plus, Scale } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Suspense, useState, type ReactNode } from "react";
 import { Dialog } from "../../components/Dialog";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { Field, inputClass } from "../../components/Form";
 import { Spinner } from "../../components/Spinner";
 import { useIdempotencyKey } from "../../lib/idempotency";
+import { financeAccess } from "../finance/finance";
+import * as FinanceLazy from "../finance/lazy";
 import { useCurrentMe } from "../me/MeContext";
 import { formatDateTime } from "../products/labels";
 import { Loading } from "../products/ProductsShell";
@@ -139,6 +142,8 @@ export function CreditTab({
   const [requesting, setRequesting] = useState(false);
   const [recording, setRecording] = useState(false);
   const pending = credit.pending_limit_request;
+  // Design F10b: the credit profile from the ledger, for finance readers.
+  const profile = credit.balance_from_ledger && financeAccess(me).read;
 
   return (
     <div className="flex flex-col gap-5">
@@ -209,7 +214,12 @@ export function CreditTab({
       {access.detail ? (
         <>
           <Ageing credit={credit} />
-          {statusControls && (
+          {profile && (
+            <Suspense fallback={<Loading label="Loading the credit profile…" />}>
+              <FinanceLazy.CreditProfilePanel customer={c} />
+            </Suspense>
+          )}
+          {statusControls && !(profile && c.status === "on_hold") && (
             <section aria-labelledby="hold-heading" className="glass px-5 py-5 sm:px-7">
               <h2 id="hold-heading" className="text-xl font-bold">
                 Hold or release
@@ -223,9 +233,13 @@ export function CreditTab({
           )}
           <LimitHistory customerId={c.id} />
           <BalanceHistory customerId={c.id} />
-          <p className="text-sm text-ink-subtle">
-            Payment behaviour and suggested limits arrive with the finance module.
-          </p>
+          {!profile && (
+            <p className="text-sm text-ink-subtle">
+              {credit.balance_from_ledger
+                ? "Payment behaviour, the credit rules and a suggested limit are for finance readers."
+                : "Payment behaviour, the credit rules and a suggested limit appear once the customer has posted invoices."}
+            </p>
+          )}
         </>
       ) : (
         <p className="text-sm text-ink-subtle">
@@ -443,14 +457,17 @@ export function RequestStatusPill({ status }: { status: LimitRequest["status"] }
 /** Design S4a: request a new limit with a reason; the director approves. */
 export function LimitRequestDialog({
   customer: c,
+  initial,
   onClose,
 }: {
   customer: Customer;
+  /** Prefilled, e.g. from the credit profile's suggested limit (F10b). */
+  initial?: { requested_limit: string; reason: string };
   onClose: () => void;
 }) {
   const request = useRequestLimit(c.id);
   const { key, renew } = useIdempotencyKey();
-  const [form, setForm] = useState({ requested_limit: "", reason: "" });
+  const [form, setForm] = useState(initial ?? { requested_limit: "", reason: "" });
   const [errors, setErrors] = useState<LimitRequestErrors>({});
   const current = c.credit.credit_limit ?? null;
   const typed = cleanAmount(form.requested_limit);

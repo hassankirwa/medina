@@ -3,7 +3,7 @@
 
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Bot } from "lucide-react";
 import type { CustomerStatus } from "./api";
 import type { CreditSummary } from "./credit";
 import { creditLine, licenceWarning } from "./hub";
@@ -22,6 +22,18 @@ export function CustomerStatusBadge({ status }: { status: CustomerStatus }) {
   return (
     <span className={clsx("chip shrink-0 px-2 py-0.5 text-xs", STATUS_TONE[status])}>
       {STATUS_LABEL[status]}
+    </span>
+  );
+}
+
+/** The credit rules put the customer on hold (plan `finance` phase 8.7, design F10b). */
+export function AutoHoldBadge() {
+  return (
+    <span
+      className="chip inline-flex shrink-0 items-center gap-1 bg-violet-50 px-2.5 py-0.5 text-xs text-violet-700"
+      title="Put on hold by the credit rules"
+    >
+      <Bot aria-hidden className="size-3.5" /> Auto-hold
     </span>
   );
 }

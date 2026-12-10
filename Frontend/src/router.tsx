@@ -1350,6 +1350,31 @@ const financeDocuments = createRoute({
   },
 });
 
+const financeCreditControl = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/settings/credit-control",
+  component: function FinanceCreditControlRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.CreditControlSettingsPage />
+      </Loading>
+    );
+  },
+});
+
+// Credit control live (plan `finance` phase 8.7-8.9, designs F10b, F11, F12).
+const creditProfile = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/credit/$customerId",
+  component: function CreditProfileRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.CreditProfilePage {...creditProfile.useParams()} />
+      </Loading>
+    );
+  },
+});
+
 // Sales invoices and credit notes (plan `finance` phase 7.7-7.8, designs F1-F4).
 const invoices = createRoute({
   getParentRoute: () => app,
@@ -1915,6 +1940,8 @@ const routeTree = root.addChildren([
     financeTax,
     financeInvoicing,
     financeDocuments,
+    financeCreditControl,
+    creditProfile,
     invoices,
     readyToInvoice,
     invoice,

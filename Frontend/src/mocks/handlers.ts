@@ -12,6 +12,7 @@ import {
 } from "./customers";
 import { financeHandlers, resetFinance } from "./finance";
 import { financeBillsHandlers, resetFinanceBills } from "./financeBills";
+import { financeCreditHandlers } from "./financeCredit";
 import { financeCreditNoteHandlers, resetFinanceCreditNotes } from "./financeCreditNotes";
 import { financeInvoiceHandlers, resetFinanceInvoices } from "./financeInvoices";
 import { financeOpeningHandlers, resetFinanceOpening } from "./financeOpening";
@@ -143,4 +144,5 @@ export const handlers = [
   ...financeMonthEndHandlers,
   ...financeOpeningHandlers,
   ...financeStatementHandlers,
+  ...financeCreditHandlers,
 ];

@@ -15,6 +15,7 @@ import { formatDate, localToday } from "../../products/stockLabels";
 import { STATUS_LABEL, STATUS_TONE } from "../../customers/labels";
 import type { CustomerStatus } from "../../customers/api";
 import { amount, financeAccess } from "../finance";
+import { CreditNav } from "../credit/CreditNav";
 import { FinanceShell } from "../FinanceShell";
 import { ageingTotals, sign } from "../payables/runs";
 import {
@@ -105,6 +106,7 @@ export function AgeingPage(search: ReceivablesSearch) {
   return (
     <FinanceShell tab="credit" crumbs={[{ label: "Receivables ageing" }]}>
       <div className="mx-auto flex max-w-7xl flex-col gap-5">
+        <CreditNav active="ageing" />
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
@@ -230,6 +232,14 @@ export function AgeingPage(search: ReceivablesSearch) {
                             {r.customer_code}
                             {r.home_branch_name ? ` · ${r.home_branch_name}` : ""}
                           </span>
+                          <Link
+                            to="/finance/credit/$customerId"
+                            params={{ customerId: r.customer_id }}
+                            className="text-xs font-semibold"
+                            aria-label={`Credit profile of ${r.customer_name}`}
+                          >
+                            Credit profile
+                          </Link>
                         </th>
                         <td className={num}>{r.credit_limit ? amount(r.credit_limit) : "Cash"}</td>
                         {AGEING_BANDS.map(([b, label]) => (

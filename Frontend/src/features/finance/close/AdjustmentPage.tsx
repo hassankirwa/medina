@@ -45,7 +45,7 @@ export function AdjustmentPage({ adjustmentId }: { adjustmentId: string }) {
         { label: adjustment.data?.code ?? "Adjustment" },
       ]}
     >
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <CloseNav current="adjustments" />
         {adjustment.isPending ? (
           <Loading />

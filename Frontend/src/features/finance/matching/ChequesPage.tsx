@@ -34,7 +34,7 @@ export function ChequesPage() {
       tab="payments"
       crumbs={[{ label: "Payments", to: "/finance/payments" }, { label: "Cheques" }]}
     >
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <ReceiptsNav current="cheques" />
         <header className="min-w-0">
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Cheques</h1>
@@ -43,10 +43,7 @@ export function ChequesPage() {
             is confirmed as bounced on Bank matching, which reverses its payment.
           </p>
         </header>
-        <section
-          aria-labelledby="cheques-heading"
-          className="glass flex flex-col gap-4 px-5 py-5 sm:px-7"
-        >
+        <section aria-labelledby="cheques-heading" className="flex min-w-0 flex-col gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 id="cheques-heading" className="text-xl font-bold">
               Register

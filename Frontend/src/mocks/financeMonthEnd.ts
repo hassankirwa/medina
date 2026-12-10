@@ -53,6 +53,8 @@ const text = (c: bigint) => {
   const a = neg ? -c : c;
   return `${neg ? "-" : ""}${a / 100n}.${String(a % 100n).padStart(2, "0")}`;
 };
+/** As the backend writes amounts in messages: thousands grouped ("46,900.00"). */
+const kes = (c: bigint) => text(c).replace(/\B(?=(\d{3})+\.)/g, ",");
 const AMOUNT = /^\d{1,12}(\.\d{1,2})?$/;
 
 function today(): string {
@@ -158,7 +160,7 @@ function checks(month: string, f: Schemas["MonthFiguresDto"]): Schemas["CheckIte
       "Debits equal credits for the month",
       f.debits === f.credits,
       true,
-      `${f.entries} entries · debits KES ${f.debits} · credits KES ${f.credits}`,
+      `${f.entries} entries · debits KES ${kes(cents(f.debits))} · credits KES ${kes(cents(f.credits))}`,
     ),
     item(
       "no_drafts",
@@ -327,7 +329,7 @@ function create(
   if (fields.length === 0 && d !== c)
     fields.push({
       field: "lines",
-      message: `not balanced: debits KES ${text(d)}, credits KES ${text(c)}`,
+      message: `not balanced: debits KES ${kes(d)}, credits KES ${kes(c)}`,
     });
   if (fields.length) return err(422, "VALIDATION_FAILED", "Check the fields.", fields);
   // The ledger's rules, as the trial posting runs them.

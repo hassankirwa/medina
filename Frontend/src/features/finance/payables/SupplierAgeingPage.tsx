@@ -40,7 +40,7 @@ export function SupplierAgeingPage(search: AgeingSearch) {
 
   return (
     <FinanceShell tab="bills" crumbs={[{ label: "Supplier ageing" }]}>
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <PayablesNav current="ageing" />
         <header>
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
@@ -52,10 +52,7 @@ export function SupplierAgeingPage(search: AgeingSearch) {
           </p>
         </header>
 
-        <section
-          aria-labelledby="ageing-heading"
-          className="glass flex flex-col gap-3 px-5 py-5 sm:px-7"
-        >
+        <section aria-labelledby="ageing-heading" className="flex min-w-0 flex-col gap-3">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <h2 id="ageing-heading" className="text-xl font-bold">
               What Medina owes by age
@@ -99,7 +96,7 @@ function AgeingTable({ rows, asOf }: { rows: AgeingRow[]; asOf: string }) {
   const th = "px-3 py-2 text-right";
   const num = "px-3 py-2.5 text-right tabular-nums";
   return (
-    <div className="overflow-x-auto rounded-control border border-line">
+    <div className="overflow-x-auto rounded-control border border-line bg-white">
       <table className="w-full min-w-[44rem] border-collapse text-sm">
         <caption className="sr-only">
           Supplier ageing as of {formatDate(asOf)}, in days past due
@@ -254,7 +251,7 @@ function StatementCheck({
             {c.items.length === 0 ? (
               <p>No open items on Payables for this supplier.</p>
             ) : (
-              <div className="overflow-x-auto rounded-control border border-line">
+              <div className="overflow-x-auto rounded-control border border-line bg-white">
                 <table className="w-full min-w-[36rem] border-collapse text-sm">
                   <caption className="sr-only">Open items, oldest first</caption>
                   <thead className="bg-brand-50/60 text-xs font-semibold text-ink-subtle">

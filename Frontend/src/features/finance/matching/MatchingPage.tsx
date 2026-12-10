@@ -79,7 +79,7 @@ export function MatchingPage({
       tab="payments"
       crumbs={[{ label: "Payments", to: "/finance/payments" }, { label: title }]}
     >
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <ReceiptsNav current={source} />
         <header className="min-w-0">
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{title}</h1>
@@ -229,10 +229,7 @@ function Lines({
   if (lines.error) return <ErrorNotice error={lines.error} friendly={MATCHING_ERROR} />;
   const list = lines.data.filter((l) => l.status === shown);
   return (
-    <section
-      aria-labelledby="lines-heading"
-      className="glass flex flex-col gap-4 px-5 py-5 sm:px-7"
-    >
+    <section aria-labelledby="lines-heading" className="flex min-w-0 flex-col gap-4">
       <h2 id="lines-heading" className="text-xl font-bold">
         Statement lines
       </h2>
@@ -621,10 +618,7 @@ function Imports({ journalId }: { journalId: string }) {
   const imports = useStatementImports(journalId);
   if (imports.isPending || imports.error || imports.data.items.length === 0) return null;
   return (
-    <section
-      aria-labelledby="imports-heading"
-      className="glass flex flex-col gap-3 px-5 py-5 sm:px-7"
-    >
+    <section aria-labelledby="imports-heading" className="flex min-w-0 flex-col gap-3">
       <h2 id="imports-heading" className="text-xl font-bold">
         Statements imported
       </h2>

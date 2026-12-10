@@ -92,7 +92,7 @@ export function PaymentsPage(search: PaymentsSearch) {
 
   return (
     <FinanceShell tab="payments" crumbs={[{ label: "Payments" }]}>
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <ReceiptsNav current="payments" />
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
@@ -111,7 +111,7 @@ export function PaymentsPage(search: PaymentsSearch) {
 
         <form
           role="search"
-          className="glass grid gap-3 px-5 py-4 sm:grid-cols-2 sm:px-7 lg:grid-cols-6"
+          className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-6"
           onSubmit={(e) => {
             e.preventDefault();
             go({ search: q.trim() || undefined, after: undefined });
@@ -181,7 +181,7 @@ export function PaymentsPage(search: PaymentsSearch) {
           </div>
         </form>
 
-        <section aria-labelledby="payments-heading" className="glass px-5 py-5 sm:px-7">
+        <section aria-labelledby="payments-heading" className="min-w-0">
           <h2 id="payments-heading" className="flex items-center gap-2 text-xl font-bold">
             <Receipt aria-hidden className="size-5 text-brand-600" /> Receipts
           </h2>
@@ -238,27 +238,34 @@ function reference(p: Payment): string {
   return p.cheque_bank ? `${p.reference} · ${p.cheque_bank}` : p.reference;
 }
 
+/** Columns the drawer also shows: hidden below laptop width so Status stays in view. */
+const WIDE = "hidden lg:table-cell";
+
 function PaymentTable({ items, search }: { items: Payment[]; search: PaymentsSearch }) {
   const current = search.payment;
   const th = "px-3 py-2";
   return (
-    <div className="mt-4 overflow-x-auto rounded-control border border-line">
-      <table className="w-full min-w-[60rem] border-collapse text-sm">
+    <div className="mt-4 overflow-x-auto rounded-control border border-line bg-white">
+      <table className="w-full min-w-[40rem] border-collapse text-sm lg:min-w-[60rem]">
         <caption className="sr-only">Payments, newest first</caption>
         <thead className="bg-brand-50/60 text-xs font-semibold text-ink-subtle">
           <tr className="text-left">
             {["Receipt", "Date", "Customer", "Method", "Reference"].map((h) => (
-              <th key={h} scope="col" className={th}>
+              <th key={h} scope="col" className={clsx(th, h === "Reference" && WIDE)}>
                 {h}
               </th>
             ))}
             {["Amount", "Allocated", "On account"].map((h) => (
-              <th key={h} scope="col" className={clsx(th, "text-right")}>
+              <th
+                key={h}
+                scope="col"
+                className={clsx(th, "text-right", h === "On account" && WIDE)}
+              >
                 {h}
               </th>
             ))}
             {["Branch", "Recorded by", "Status"].map((h) => (
-              <th key={h} scope="col" className={th}>
+              <th key={h} scope="col" className={clsx(th, h !== "Status" && WIDE)}>
                 {h}
               </th>
             ))}
@@ -287,14 +294,16 @@ function PaymentTable({ items, search }: { items: Payment[]; search: PaymentsSea
                   <span className="block text-xs text-ink-subtle">at the counter</span>
                 )}
               </td>
-              <td className="px-3 py-2.5 font-mono text-xs whitespace-nowrap">{reference(p)}</td>
+              <td className={clsx("px-3 py-2.5 font-mono text-xs whitespace-nowrap", WIDE)}>
+                {reference(p)}
+              </td>
               <td className="px-3 py-2.5 text-right tabular-nums">{amount(p.amount)}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{amount(p.allocated)}</td>
-              <td className="px-3 py-2.5 text-right tabular-nums">
+              <td className={clsx("px-3 py-2.5 text-right tabular-nums", WIDE)}>
                 {cents(p.on_account) > 0n ? amount(p.on_account) : "—"}
               </td>
-              <td className="px-3 py-2.5">{p.branch_name}</td>
-              <td className="px-3 py-2.5">{p.recorded_by_name}</td>
+              <td className={clsx("px-3 py-2.5", WIDE)}>{p.branch_name}</td>
+              <td className={clsx("px-3 py-2.5", WIDE)}>{p.recorded_by_name}</td>
               <td className="px-3 py-2.5">
                 <PaymentPill status={p.status} />
               </td>

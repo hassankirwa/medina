@@ -23,7 +23,7 @@ const num = "px-3 py-2 text-right tabular-nums whitespace-nowrap";
 export function ActivityTable({ statement: s }: { statement: Statement }) {
   return (
     <>
-      <div className="hidden overflow-x-auto rounded-control border border-line sm:block">
+      <div className="hidden overflow-x-auto rounded-control border border-line bg-white sm:block">
         <table className="w-full min-w-[44rem] border-collapse text-sm">
           <caption className="sr-only">Account activity</caption>
           <thead className="bg-brand-50/60 text-xs font-semibold text-ink-subtle">
@@ -136,7 +136,7 @@ export function AgeingStrip({ statement: s }: { statement: Statement }) {
       <h3 id="statement-ageing" className="font-bold">
         Ageing at {formatDate(s.to)}
       </h3>
-      <dl className="hidden grid-cols-7 overflow-hidden rounded-control border border-line text-sm sm:grid">
+      <dl className="hidden grid-cols-7 overflow-hidden rounded-control border border-line bg-white text-sm sm:grid">
         {AGEING_BANDS.map(([band, label]) => (
           <div key={band} className="border-r border-line px-3 py-2">
             <dt className="text-xs font-semibold text-ink-subtle">{label}</dt>

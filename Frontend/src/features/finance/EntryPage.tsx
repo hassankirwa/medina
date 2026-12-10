@@ -63,7 +63,7 @@ function EntryView({ entry, canReverse }: { entry: Entry; canReverse: boolean })
   const reversible = canReverse && !entry.reversed_by && !entry.reverses;
   const matched = entry.lines.filter((l) => l.matches.length > 0);
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <h1 className="flex flex-wrap items-center gap-3 text-2xl font-extrabold tracking-tight tabular-nums sm:text-3xl">
@@ -91,7 +91,7 @@ function EntryView({ entry, canReverse }: { entry: Entry; canReverse: boolean })
             <h2 id="lines-heading" className="text-xl font-bold">
               Lines
             </h2>
-            <div className="mt-4 overflow-x-auto rounded-control border border-line">
+            <div className="mt-4 overflow-x-auto rounded-control border border-line bg-white">
               <table className="w-full min-w-[46rem] border-collapse text-sm">
                 <caption className="sr-only">Lines of {entry.code}</caption>
                 <thead className="bg-brand-50/60 text-xs font-semibold text-ink-subtle">
@@ -170,7 +170,7 @@ function EntryView({ entry, canReverse }: { entry: Entry; canReverse: boolean })
             {matched.length === 0 ? (
               <p className="mt-3 text-ink-subtle">Nothing is matched to this entry&apos;s lines.</p>
             ) : (
-              <div className="mt-4 overflow-x-auto rounded-control border border-line">
+              <div className="mt-4 overflow-x-auto rounded-control border border-line bg-white">
                 <table className="w-full min-w-[38rem] border-collapse text-sm">
                   <caption className="sr-only">Matches for each line</caption>
                   <thead className="bg-brand-50/60 text-xs font-semibold text-ink-subtle">

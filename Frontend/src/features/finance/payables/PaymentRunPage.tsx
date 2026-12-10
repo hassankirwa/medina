@@ -59,7 +59,7 @@ export function PaymentRunPage({ runId }: { runId: string }) {
 
 function RunView({ run: r }: { run: PaymentRun }) {
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       <PayablesNav current="runs" />
       <header className="flex flex-wrap items-center gap-2">
         <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Payment run {r.code}</h1>

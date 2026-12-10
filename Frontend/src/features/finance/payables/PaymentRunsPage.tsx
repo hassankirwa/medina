@@ -38,7 +38,7 @@ export function PaymentRunsPage(search: RunsSearch) {
 
   return (
     <FinanceShell tab="bills" crumbs={[{ label: "Payment runs" }]}>
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <PayablesNav current="runs" />
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
@@ -76,7 +76,7 @@ export function PaymentRunsPage(search: RunsSearch) {
           </select>
         </label>
 
-        <section aria-labelledby="runs-heading" className="glass px-5 py-5 sm:px-7">
+        <section aria-labelledby="runs-heading" className="min-w-0">
           <h2 id="runs-heading" className="flex items-center gap-2 text-xl font-bold">
             <Banknote aria-hidden className="size-5 text-brand-600" /> Runs
           </h2>
@@ -124,7 +124,7 @@ export function PaymentRunsPage(search: RunsSearch) {
 function RunTable({ items }: { items: RunSummary[] }) {
   const th = "px-3 py-2";
   return (
-    <div className="mt-4 overflow-x-auto rounded-control border border-line">
+    <div className="mt-4 overflow-x-auto rounded-control border border-line bg-white">
       <table className="w-full min-w-[48rem] border-collapse text-sm">
         <caption className="sr-only">Payment runs, newest first</caption>
         <thead className="bg-brand-50/60 text-xs font-semibold text-ink-subtle">

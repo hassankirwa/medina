@@ -57,7 +57,7 @@ export function RecordPaymentPage({ customer: presetId }: { customer?: string } 
       tab="payments"
       crumbs={[{ label: "Payments", to: "/finance/payments" }, { label: "Record payment" }]}
     >
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <ReceiptsNav current="record" />
         <header className="min-w-0">
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Record payment</h1>

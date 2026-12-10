@@ -91,6 +91,25 @@ pub fn month_label(month: Date) -> String {
     format!("{} {}", month.month(), month.year())
 }
 
+/// An amount as people read it in a message: two decimals, thousands grouped ("46,900.00").
+fn kes(d: Decimal) -> String {
+    let plain = format!("{:.2}", d.abs());
+    let (whole, cents) = plain.split_once('.').unwrap_or((&plain, "00"));
+    let mut grouped = String::new();
+    for (i, c) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(c);
+    }
+    let sign = if d.is_sign_negative() && !d.is_zero() {
+        "-"
+    } else {
+        ""
+    };
+    format!("{sign}{grouped}.{cents}")
+}
+
 // ---- A1: the checklist ----
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,8 +178,10 @@ pub fn checklist(month: Date, today: Date, f: &MonthFigures) -> Vec<CheckItem> {
             f.debits == f.credits,
             true,
             Some(format!(
-                "{} entries · debits KES {:.2} · credits KES {:.2}",
-                f.entries, f.debits, f.credits
+                "{} entries · debits KES {} · credits KES {}",
+                f.entries,
+                kes(f.debits),
+                kes(f.credits)
             )),
         ),
         item(
@@ -792,7 +813,11 @@ pub fn check_adjustment(input: &AdjustmentInput, today: Date) -> AppResult<NewAd
         field(
             &mut errors,
             "lines",
-            format!("not balanced: debits KES {debits:.2}, credits KES {credits:.2}"),
+            format!(
+                "not balanced: debits KES {}, credits KES {}",
+                kes(debits),
+                kes(credits)
+            ),
         );
     }
     if !errors.is_empty() {
@@ -932,6 +957,15 @@ mod tests {
             credits: Decimal::new(1_240_000, 2),
             ..MonthFigures::default()
         }
+    }
+
+    #[test]
+    fn messages_group_thousands() {
+        assert_eq!(kes(Decimal::new(4_690_000, 2)), "46,900.00");
+        assert_eq!(kes(Decimal::new(123_456_789, 2)), "1,234,567.89");
+        assert_eq!(kes(Decimal::new(50_000, 2)), "500.00");
+        assert_eq!(kes(Decimal::new(-100_000, 2)), "-1,000.00");
+        assert_eq!(kes(Decimal::ZERO), "0.00");
     }
 
     #[test]

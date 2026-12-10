@@ -82,7 +82,7 @@ export function JournalsPage(search: JournalsSearch) {
 
   return (
     <FinanceShell tab="journals" crumbs={[{ label: "Journals" }]}>
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <header className="min-w-0">
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Journal entries</h1>
           <p className="mt-1 max-w-3xl text-ink-subtle">
@@ -184,7 +184,7 @@ export function JournalsPage(search: JournalsSearch) {
           </select>
         </form>
 
-        <section aria-labelledby="entries-heading" className="glass px-5 py-5 sm:px-7">
+        <section aria-labelledby="entries-heading" className="min-w-0">
           <h2 id="entries-heading" className="flex items-center gap-2 text-xl font-bold">
             <BookOpen aria-hidden className="size-5 text-brand-600" /> Entries
           </h2>
@@ -260,11 +260,14 @@ export function EntryStatusPill({ status }: { status: EntryStatus }) {
   );
 }
 
+/** Columns the entry page also shows: hidden below laptop width so Status stays in view. */
+const WIDE = "hidden lg:table-cell";
+
 function EntryTable({ items }: { items: EntrySummary[] }) {
   const th = "px-3 py-2";
   return (
-    <div className="mt-4 overflow-x-auto rounded-control border border-line">
-      <table className="w-full min-w-[52rem] border-collapse text-sm">
+    <div className="mt-4 overflow-x-auto rounded-control border border-line bg-white">
+      <table className="w-full min-w-[40rem] border-collapse text-sm lg:min-w-[52rem]">
         <caption className="sr-only">Journal entries, newest first</caption>
         <thead className="bg-brand-50/60 text-xs font-semibold text-ink-subtle">
           <tr className="text-left">
@@ -277,13 +280,13 @@ function EntryTable({ items }: { items: EntrySummary[] }) {
             <th scope="col" className={th}>
               Journal
             </th>
-            <th scope="col" className={th}>
+            <th scope="col" className={clsx(th, WIDE)}>
               Source document
             </th>
             <th scope="col" className={th}>
               Customer / supplier
             </th>
-            <th scope="col" className={th}>
+            <th scope="col" className={clsx(th, WIDE)}>
               Branch
             </th>
             <th scope="col" className={clsx(th, "text-right")}>
@@ -308,9 +311,9 @@ function EntryTable({ items }: { items: EntrySummary[] }) {
               </td>
               <td className="px-3 py-2.5 whitespace-nowrap">{formatDate(e.entry_date)}</td>
               <td className="px-3 py-2.5">{e.journal_name}</td>
-              <td className="px-3 py-2.5">{sourceLabel(e)}</td>
+              <td className={clsx("px-3 py-2.5", WIDE)}>{sourceLabel(e)}</td>
               <td className="px-3 py-2.5">{partnerLabel(e)}</td>
-              <td className="px-3 py-2.5">{e.branch_name}</td>
+              <td className={clsx("px-3 py-2.5", WIDE)}>{e.branch_name}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">{amount(e.total)}</td>
               <td className="px-3 py-2.5">
                 <EntryStatusPill status={e.status} />

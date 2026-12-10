@@ -61,7 +61,7 @@ export function OpeningInvoicesPage({ file }: OpeningSearch) {
       tab="payments"
       crumbs={[{ label: "Payments", to: "/finance/payments" }, { label: "Opening invoices" }]}
     >
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <ReceiptsNav current="opening" />
         <header className="min-w-0">
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Opening invoices</h1>

@@ -41,7 +41,7 @@ export function JournalExportPage({ month }: ExportSearch) {
       tab="close"
       crumbs={[{ label: "Month end", to: "/finance/close" }, { label: "Journal export" }]}
     >
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <CloseNav current="export" />
         <header className="min-w-0">
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Journal export</h1>
@@ -56,7 +56,7 @@ export function JournalExportPage({ month }: ExportSearch) {
           <ErrorNotice error={periods.error} friendly={CLOSE_ERROR} />
         ) : (
           <>
-            <div className="glass flex flex-wrap items-end gap-4 px-5 py-4 sm:px-7">
+            <div className="flex min-w-0 flex-wrap items-end gap-4">
               <SelectField
                 label="Month"
                 className="min-w-48"
@@ -119,10 +119,7 @@ function Downloads({ month }: { month: string }) {
 function Summary({ summary: s }: { summary: JournalSummary }) {
   const groups = byJournal(s.lines);
   return (
-    <section
-      aria-labelledby="summary-heading"
-      className="glass flex flex-col gap-4 px-5 py-5 sm:px-7"
-    >
+    <section aria-labelledby="summary-heading" className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
         <h2 id="summary-heading" className="text-xl font-bold">
           {monthLabel(s.month)}
@@ -236,10 +233,7 @@ function Summary({ summary: s }: { summary: JournalSummary }) {
 function History({ month }: { month: string }) {
   const exports = useExports(month);
   return (
-    <section
-      aria-labelledby="history-heading"
-      className="glass flex flex-col gap-3 px-5 py-5 sm:px-7"
-    >
+    <section aria-labelledby="history-heading" className="flex min-w-0 flex-col gap-3">
       <h2 id="history-heading" className="text-xl font-bold">
         Export history
       </h2>

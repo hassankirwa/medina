@@ -123,7 +123,7 @@ function BillView({ bill: b }: { bill: Bill }) {
   };
 
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-5">
       <header className="flex flex-wrap items-center gap-2">
         <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{billLabel(b)}</h1>
         <Pill tone={BILL_STATUS_TONE[b.status]}>{BILL_STATUS_LABEL[b.status]}</Pill>
@@ -219,7 +219,7 @@ function LinesTable({
   const num = "px-3 py-2.5 text-right tabular-nums";
   const small = `${inputClass} min-h-10 w-28 text-right`;
   return (
-    <div className="overflow-x-auto rounded-control border border-line">
+    <div className="overflow-x-auto rounded-control border border-line bg-white">
       <table className="w-full min-w-[64rem] border-collapse text-sm">
         <caption className="sr-only">Bill lines matched to their order and receipt</caption>
         <thead className="bg-brand-50/60 text-xs font-semibold text-ink-subtle">
@@ -433,7 +433,7 @@ function AccountingPanel({ bill: b }: { bill: Bill }) {
       ) : b.preview ? (
         <>
           <p className="text-sm text-ink-subtle">What posting this bill would record today.</p>
-          <div className="overflow-x-auto rounded-control border border-line">
+          <div className="overflow-x-auto rounded-control border border-line bg-white">
             <table className="w-full min-w-[28rem] text-sm">
               <caption className="sr-only">Entry preview</caption>
               <thead className="bg-brand-50/60 text-xs font-semibold text-ink-subtle">

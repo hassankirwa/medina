@@ -34,16 +34,21 @@ export function SettingsFrame({
       {!access.read ? (
         <NoAccess what="finance settings" />
       ) : (
-        <div className="mx-auto flex max-w-5xl flex-col gap-6">
-          <nav aria-label="Finance settings" className="flex flex-wrap gap-2">
+        <div className="flex min-w-0 flex-col gap-6">
+          <nav
+            aria-label="Finance settings"
+            className="flex flex-wrap gap-1.5 border-b border-line pb-3"
+          >
             {PAGES.map((p) => (
               <Link
                 key={p.id}
                 to={p.to}
                 aria-current={p.id === page ? "page" : undefined}
                 className={clsx(
-                  "chip px-3 py-1.5 text-sm font-semibold",
-                  p.id === page ? "bg-brand-600 text-white" : "bg-line/60 text-ink",
+                  "inline-flex min-h-10 items-center rounded-control px-3.5 font-semibold transition",
+                  p.id === page
+                    ? "bg-brand-100 text-brand-700"
+                    : "text-ink-muted hover:bg-white/80",
                 )}
               >
                 {p.label}

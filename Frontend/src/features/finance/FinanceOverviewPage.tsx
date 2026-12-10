@@ -62,9 +62,7 @@ function OnAccountTile({ enabled }: { enabled: boolean }) {
 
 const COMING: Array<[string, string]> = [
   ["Invoices and credit notes", "Invoices from deliveries, credit notes and write-offs"],
-  ["Matching", "M-Pesa and bank statement lines matched to invoices"],
   ["Collections", "Call lists, promises to pay and automatic holds"],
-  ["Close", "Month-end checklist and the journal export to the accounting package"],
 ];
 
 export function FinanceOverviewPage() {
@@ -81,7 +79,7 @@ export function FinanceOverviewPage() {
 
   return (
     <FinanceShell tab="overview" crumbs={[{ label: "Overview" }]}>
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <header className="min-w-0">
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Finance overview</h1>
           <p className="mt-1 text-ink-subtle">

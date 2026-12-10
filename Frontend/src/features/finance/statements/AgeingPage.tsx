@@ -79,6 +79,9 @@ function csv(rows: ReceivablesRow[]): string {
   return [head.map(q).join(","), ...body].join("\n");
 }
 
+/** Columns that can wait for a wider screen: hidden below laptop width so the bands and Status stay in view. */
+const WIDE = "hidden lg:table-cell";
+
 export function AgeingPage(search: ReceivablesSearch) {
   const access = financeAccess(useCurrentMe());
   const navigate = useNavigate();
@@ -104,7 +107,7 @@ export function AgeingPage(search: ReceivablesSearch) {
 
   return (
     <FinanceShell tab="credit" crumbs={[{ label: "Receivables ageing" }]}>
-      <div className="mx-auto flex max-w-7xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
@@ -130,10 +133,7 @@ export function AgeingPage(search: ReceivablesSearch) {
           </button>
         </header>
 
-        <section
-          aria-labelledby="receivables-heading"
-          className="glass flex flex-col gap-3 px-5 py-5 sm:px-7"
-        >
+        <section aria-labelledby="receivables-heading" className="flex min-w-0 flex-col gap-3">
           <h2 id="receivables-heading" className="sr-only">
             Customers by age
           </h2>
@@ -178,15 +178,15 @@ export function AgeingPage(search: ReceivablesSearch) {
           ) : (
             <>
               <p className="text-sm text-ink-subtle">Choose any amount to see its invoices.</p>
-              <div className="overflow-x-auto rounded-control border border-line">
-                <table className="w-full min-w-[64rem] border-collapse text-sm">
+              <div className="overflow-x-auto rounded-control border border-line bg-white">
+                <table className="w-full min-w-[46rem] border-collapse text-sm lg:min-w-[64rem]">
                   <caption className="sr-only">Receivables by age</caption>
                   <thead className="bg-brand-50/60 text-xs font-semibold text-ink-subtle">
                     <tr>
                       <th scope="col" className="px-3 py-2 text-left">
                         Customer
                       </th>
-                      <th scope="col" className={num}>
+                      <th scope="col" className={clsx(num, WIDE)}>
                         Limit
                       </th>
                       {AGEING_BANDS.map(([b, label]) => (
@@ -200,10 +200,10 @@ export function AgeingPage(search: ReceivablesSearch) {
                       <th scope="col" className={num}>
                         Balance
                       </th>
-                      <th scope="col" className={num}>
+                      <th scope="col" className={clsx(num, WIDE)}>
                         Avg days to pay
                       </th>
-                      <th scope="col" className="px-3 py-2 text-left">
+                      <th scope="col" className={clsx("px-3 py-2 text-left", WIDE)}>
                         Last payment
                       </th>
                       <th scope="col" className="px-3 py-2 text-left">
@@ -231,7 +231,9 @@ export function AgeingPage(search: ReceivablesSearch) {
                             {r.home_branch_name ? ` · ${r.home_branch_name}` : ""}
                           </span>
                         </th>
-                        <td className={num}>{r.credit_limit ? amount(r.credit_limit) : "Cash"}</td>
+                        <td className={clsx(num, WIDE)}>
+                          {r.credit_limit ? amount(r.credit_limit) : "Cash"}
+                        </td>
                         {AGEING_BANDS.map(([b, label]) => (
                           <td key={b} className={num}>
                             {sign(r[b]) === 0 ? (
@@ -261,8 +263,8 @@ export function AgeingPage(search: ReceivablesSearch) {
                             {amount(r.balance)}
                           </button>
                         </td>
-                        <td className={num}>{r.average_days_to_pay ?? "—"}</td>
-                        <td className="px-3 py-2 whitespace-nowrap">
+                        <td className={clsx(num, WIDE)}>{r.average_days_to_pay ?? "—"}</td>
+                        <td className={clsx("px-3 py-2 whitespace-nowrap", WIDE)}>
                           {r.last_payment_date
                             ? `${formatDate(r.last_payment_date)} · ${amount(r.last_payment_amount)}`
                             : "—"}
@@ -282,7 +284,7 @@ export function AgeingPage(search: ReceivablesSearch) {
                       <th scope="row" className="px-3 py-2 text-left">
                         Total
                       </th>
-                      <td />
+                      <td className={WIDE} />
                       {AGEING_BANDS.map(([b]) => (
                         <td key={b} className={num}>
                           {cell(totals[b])}
@@ -292,7 +294,8 @@ export function AgeingPage(search: ReceivablesSearch) {
                         {sign(totals.unallocated) === 0 ? "—" : `−${amount(totals.unallocated)}`}
                       </td>
                       <td className={num}>{amount(totals.balance)}</td>
-                      <td colSpan={3} />
+                      <td colSpan={2} className={WIDE} />
+                      <td />
                     </tr>
                   </tfoot>
                 </table>
@@ -322,10 +325,7 @@ function DrillDown({
     (i) => !band || bandOf(i, today) === band,
   );
   return (
-    <section
-      aria-labelledby="drill-heading"
-      className="glass flex flex-col gap-3 px-5 py-5 sm:px-7"
-    >
+    <section aria-labelledby="drill-heading" className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="drill-heading" className="text-xl font-bold">
           {row.customer_name} · {band ? `${bandLabel(band)} days` : "every open invoice"}

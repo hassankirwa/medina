@@ -54,7 +54,7 @@ export function MonthEndPage({ month }: CloseSearch) {
   const view = usePeriod(chosen);
   return (
     <FinanceShell tab="close" crumbs={[{ label: "Month end" }]}>
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <CloseNav current="close" />
         <header className="min-w-0">
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Month-end close</h1>

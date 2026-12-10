@@ -41,7 +41,7 @@ export function StatementPage(search: StatementSearch) {
 
   return (
     <FinanceShell tab="statements" crumbs={[{ label: "Statement" }]}>
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
@@ -113,10 +113,7 @@ export function StatementPage(search: StatementSearch) {
         ) : statement.error ? (
           <ErrorNotice error={statement.error} friendly={STATEMENT_ERROR} />
         ) : s ? (
-          <section
-            aria-labelledby="activity-heading"
-            className="glass flex flex-col gap-4 px-5 py-5 sm:px-7"
-          >
+          <section aria-labelledby="activity-heading" className="flex min-w-0 flex-col gap-4">
             <h2 id="activity-heading" className="text-xl font-bold">
               Account activity
             </h2>

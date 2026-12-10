@@ -75,7 +75,7 @@ export function BillsPage(search: BillsSearch) {
 
   return (
     <FinanceShell tab="bills" crumbs={[{ label: "Bills" }]}>
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <PayablesNav current="bills" />
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
@@ -161,7 +161,7 @@ export function BillsPage(search: BillsSearch) {
           </label>
         </form>
 
-        <section aria-labelledby="bills-heading" className="glass px-5 py-5 sm:px-7">
+        <section aria-labelledby="bills-heading" className="min-w-0">
           <h2 id="bills-heading" className="flex items-center gap-2 text-xl font-bold">
             <ReceiptText aria-hidden className="size-5 text-brand-600" /> Bills
           </h2>
@@ -228,16 +228,26 @@ export function BillsPage(search: BillsSearch) {
   );
 }
 
+/** Columns the bill page also shows: hidden below laptop width so Status stays in view. */
+const WIDE = "hidden lg:table-cell";
+
 function BillTable({ items }: { items: BillSummary[] }) {
   const th = "px-3 py-2";
   return (
-    <div className="mt-4 overflow-x-auto rounded-control border border-line">
-      <table className="w-full min-w-[60rem] border-collapse text-sm">
+    <div className="mt-4 overflow-x-auto rounded-control border border-line bg-white">
+      <table className="w-full min-w-[44rem] border-collapse text-sm lg:min-w-[60rem]">
         <caption className="sr-only">Supplier bills, newest first</caption>
         <thead className="bg-brand-50/60 text-xs font-semibold text-ink-subtle">
           <tr className="text-left">
             {["Bill", "Supplier", "Supplier invoice", "Order / receipt", "Date", "Due"].map((h) => (
-              <th key={h} scope="col" className={th}>
+              <th
+                key={h}
+                scope="col"
+                className={clsx(
+                  th,
+                  (h === "Supplier invoice" || h === "Order / receipt" || h === "Date") && WIDE,
+                )}
+              >
                 {h}
               </th>
             ))}
@@ -264,14 +274,21 @@ function BillTable({ items }: { items: BillSummary[] }) {
                   {billLabel(b)}
                 </Link>
               </td>
-              <td className="px-3 py-2.5">{b.supplier_name}</td>
-              <td className="px-3 py-2.5">{b.supplier_invoice}</td>
-              <td className="px-3 py-2.5 text-ink-subtle">
+              <td className="px-3 py-2.5">
+                {b.supplier_name}
+                <span className="block text-xs text-ink-subtle lg:hidden">
+                  {b.supplier_invoice}
+                </span>
+              </td>
+              <td className={clsx("px-3 py-2.5 whitespace-nowrap", WIDE)}>{b.supplier_invoice}</td>
+              <td className={clsx("px-3 py-2.5 text-ink-subtle", WIDE)}>
                 {b.order_numbers.map(orderNumber).join(", ")}
                 <br />
                 {b.receipt_numbers.map(receiptNumber).join(", ")}
               </td>
-              <td className="px-3 py-2.5 whitespace-nowrap">{formatDate(b.bill_date)}</td>
+              <td className={clsx("px-3 py-2.5 whitespace-nowrap", WIDE)}>
+                {formatDate(b.bill_date)}
+              </td>
               <td className="px-3 py-2.5 whitespace-nowrap">{formatDate(b.due_date)}</td>
               <td className="px-3 py-2.5 text-right tabular-nums">
                 {amount(b.total)}

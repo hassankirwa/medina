@@ -54,7 +54,7 @@ export function CounterPage() {
   const counters = me.branches.filter((b) => access.counterBranches.includes(b.branch.id));
   return (
     <FinanceShell tab="payments" counter crumbs={[{ label: "Counter receipt" }]}>
-      <div className="mx-auto flex max-w-5xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <ReceiptsNav current="counter" />
         <header className="min-w-0">
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">

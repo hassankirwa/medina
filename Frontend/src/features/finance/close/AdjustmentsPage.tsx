@@ -35,7 +35,7 @@ export function AdjustmentsPage({ status }: AdjustmentsSearch) {
       tab="close"
       crumbs={[{ label: "Month end", to: "/finance/close" }, { label: "Adjustments" }]}
     >
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <CloseNav current="adjustments" />
         <header className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
@@ -57,10 +57,7 @@ export function AdjustmentsPage({ status }: AdjustmentsSearch) {
             </Link>
           )}
         </header>
-        <section
-          aria-labelledby="adjustments-heading"
-          className="glass flex flex-col gap-4 px-5 py-5 sm:px-7"
-        >
+        <section aria-labelledby="adjustments-heading" className="flex min-w-0 flex-col gap-4">
           <h2 id="adjustments-heading" className="sr-only">
             Adjustments
           </h2>

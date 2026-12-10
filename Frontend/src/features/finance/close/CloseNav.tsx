@@ -13,17 +13,17 @@ const LINKS: Array<{ section: CloseSection; to: string; label: string }> = [
 
 export function CloseNav({ current }: { current: CloseSection }) {
   return (
-    <nav aria-label="Month end" className="flex flex-wrap gap-2">
+    <nav aria-label="Month end" className="flex flex-wrap gap-1.5 border-b border-line pb-3">
       {LINKS.map((l) => (
         <Link
           key={l.section}
           to={l.to}
           aria-current={l.section === current ? "page" : undefined}
           className={clsx(
-            "inline-flex min-h-11 items-center rounded-control border px-4 text-sm font-semibold",
+            "inline-flex min-h-10 items-center rounded-control px-3.5 font-semibold transition",
             l.section === current
-              ? "border-brand-600 bg-brand-50 text-brand-700"
-              : "border-line bg-white text-ink hover:border-brand-400",
+              ? "bg-brand-100 text-brand-700"
+              : "text-ink-muted hover:bg-white/80",
           )}
         >
           {l.label}

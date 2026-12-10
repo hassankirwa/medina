@@ -56,7 +56,7 @@ export function NewAdjustmentPage({ line }: NewAdjustmentSearch) {
         { label: "New" },
       ]}
     >
-      <div className="mx-auto flex max-w-6xl flex-col gap-5">
+      <div className="flex min-w-0 flex-col gap-5">
         <CloseNav current="adjustments" />
         {access.manage ? <Start lineId={line} /> : <NoAccess what="Manual adjustments" />}
       </div>

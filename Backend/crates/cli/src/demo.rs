@@ -1059,14 +1059,17 @@ Tinavex Cream,Tinavex,1,%,Cream,D01AE15,,
             Plan::Stocked { units, hold } => SkuStock {
                 available: base(units - hold),
                 on_hand: base(units),
+                reserved: 0,
             },
             Plan::Low => SkuStock {
                 available: per_unit,
                 on_hand: per_unit,
+                reserved: 0,
             },
             Plan::Quarantine { units } => SkuStock {
                 available: 0,
                 on_hand: base(units),
+                reserved: 0,
             },
             Plan::OnOrder { .. } | Plan::Nothing => SkuStock::default(),
         }

@@ -95,6 +95,8 @@ UPDATE, DELETE and TRUNCATE are rejected by triggers.
 | reason | text | Operator-supplied reason, where the command takes one |
 | changes | jsonb | Safe before/after values. Never tokens or secrets |
 | request_id | text | Correlates with the `x-request-id` response header and logs |
+| occurred_at | timestamptz | Start of the writing transaction (database clock). Not an ordering key: events of one transaction share it, and a database clock in a VM can step back |
+| seq | bigint identity | Insertion order (migration `20261212000005`). Order one object's events by this |
 
 ### idempotency_records
 | Column | Type | Meaning |
@@ -579,6 +581,7 @@ Non-identity facts of a product (ADR 0009 §3 freezes identity, not these). At m
 | ppb_registration_number | text, nullable | Pharmacy and Poisons Board registration number as printed, 1-50 characters |
 | storage_instructions | text, nullable | 1-500 characters |
 | cold_chain | boolean | Kept at 2-8°C |
+| general_sale | boolean | May be sold to retail outlets without a pharmacy licence (BD-58, migration `20261212000004`); default false. Confirming an order of a `retail_outlet` customer refuses any other product (`NOT_GENERAL_SALE`) |
 | version | integer | Starts at 1; each write adds 1 (`expected_version` on the API) |
 | updated_by, updated_at | uuid, timestamptz | The last writer |
 
@@ -597,7 +600,7 @@ Read with `inventory.stock.read` at the branch; set and removed with `inventory.
 
 ### Derived stock figures (no table)
 - **SKU status at a branch**: `out_of_stock` with no sellable stock; `below_reorder` at or below the rule; otherwise `in_stock`.
-- **Product stock status** over the branches read (approved SKUs only): `no_sku` without an approved SKU; `out_of_stock` when their sellable stock sums to zero; `below_reorder` when any SKU is at or below its rule at a branch; otherwise `in_stock`.
+- **Product stock status** over the branches read (approved SKUs only): `no_sku` without an approved SKU; `out_of_stock` when their sellable stock sums to zero; `below_reorder` when any SKU is at or below its rule at a branch; otherwise `in_stock`. Since sales slice 2 (ADR 0015) both statuses are judged on available to promise (sellable less reserved), not on sellable stock.
 - **Days left** of a batch: its `expires_on` minus the branch's local date; 0 or less is expired. Windows: expired, 1-30 days, 31-90 days.
 
 ## Pricing phase 2: receipt costs and weighted-average cost (BD-07, 2026-12-06)
@@ -786,13 +789,14 @@ Kept by the dev seed (`customers_seed.rs`) until system settings manage routes. 
 | name | text | 1-200 |
 | search_name | text | Generated: `catalogue_search_text(name)` |
 | name_key | text | The name with legal words (Ltd, Limited, Co…) and punctuation dropped, lower case: what possible duplicates are compared on (exactly, nothing fuzzy) |
-| customer_type | `customer_type` | |
+| customer_type | `customer_type` | `retail_outlet` added by migration `20261212000004` (BD-58): a shop without a pharmacy licence, home branch required, no licence block, general sale products only |
 | kra_pin | text | A letter, 9 digits, a letter |
 | ppb_licence | text | As on the licence |
 | ppb_licence_expires_on | date | The licence is valid through this day (migration `20261211000006`). The summary says `expiring` from 30 days before, `expired` after; confirming an order after expiry is blocked unless a head of branch overrides it with a reason (enforced once orders exist) |
 | home_branch_id | uuid | Required except for `walk_in` (`customers_home_branch`); editing needs `customers.manage` here |
 | price_level | `price_level` | Wholesale or retail list prices |
 | payment_terms | `customer_payment_terms` | |
+| document_style | `customer_document_style` | `branded` (default) or `plain` (BD-58, migration `20261212000004`): plain quotations, order confirmations and share texts carry no Medina name, logo, site or contacts. Set with `customers.manage`, audited with the customer; optional import column `document_style` |
 | status, status_reason | | The reason is set exactly while not `active` (`customers_status_reason`) |
 | notes | text | |
 | legacy_code | text | The previous system's code, unique when set; for re-import |
@@ -895,3 +899,137 @@ Append-only (never updated or deleted). The one in force is the latest by `as_of
 
 #### balance_upload_runs
 One balance file as checked (`POST /balance-uploads`) and, once, as applied (`POST /balance-uploads/{id}/apply`), both with `customers.credit.manage`. Columns as `customer_import_runs`: file name and SHA-256, sheet, columns read (`customer_code`, `balance`, `not_due`, `days_1_30`, `days_31_60`, `days_61_90`, `days_90_plus`, `as_of`, `note`, matched by name and common spellings such as "Account Code", "Current", "1-30", "Over 90", "As at"), rows (values, status `ok` or `error`, errors by column, the customer found by code or legacy code, the checked amounts), counts, checked and applied by and at. A blank `as_of` is the day of the check; a customer twice in a file is an error on the later row. A file is applied once per organization (`balance_upload_runs_file_once`; `FILE_ALREADY_IMPORTED`); an applied run never changes (`guard_balance_upload_run`).
+
+## Stock reservations (sales slice 2, step 1; ADR 0015, 2026-12-08)
+
+### stock_reservations
+Migration `20261212000001_stock_reservations.sql`. A claim on available stock of one batch at one location for one document line; not a movement (the ledger is unchanged). Written only by `postgres/reservations.rs` under the stock lock (`stock_sku:{organization}:{site}:{sku}`), which every posting that takes available stock also takes. Never deleted; a closed row is never changed (`stock_reservations_fixed`). Audit events on the source document (object type = `source_kind`, object id = `source_id`): `inventory.reservation.reserved` (per line: requested, reserved, short, batches), `inventory.reservation.released` (reason), `inventory.reservation.extended`, `inventory.reservation.consumed`, and `inventory.reservation.expired` (actor type `service`, label `medina-worker: reservation expiry`). Idempotency scopes `inventory.reserve`, `inventory.reservation.release`, `inventory.reservation.extend`, `inventory.reservation.consume`.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| branch_id | uuid | The selling site |
+| location_id | uuid | An active, non-transit location of the site (checked on insert) |
+| sku_id, batch_id | uuid | The batch is the SKU's and not expired at the site's local date on insert |
+| base_quantity | bigint | Base units claimed, above zero |
+| consumed_quantity | bigint | Taken by picking (slice 3), 0 to `base_quantity`, only grows |
+| source_kind, source_id, source_line | text, uuid, integer | The document line: `sales_order` now; line 1-10000 |
+| status | `reservation_status` | `active` (holds `base_quantity - consumed_quantity`), `consumed` (all taken), `released` (with a reason), `expired` (by the job) |
+| expires_at | timestamptz | End of a timed hold (an order awaiting approval: 4 hours, extendable, at most 14 days ahead, BD-08); null holds until released |
+| created_by, created_at | | Who reserved |
+| released_by, released_at, release_reason | | Who closed it (null for the job), when and why; set exactly when the status is not `active` |
+| version | integer | Bumped on every change |
+
+Rules held by the database: a new claim never makes the balance's active claims exceed its `available` quantity (`stock_reservations_within_available`); an entry that takes `available` stock never leaves less than is claimed (`stock_reserved`, trigger `inventory_entries_reserved`). A claim on a batch that has since expired holds nothing.
+
+### stock_reserved (view) and balance_reserved (function)
+Open quantity held per balance (organization, site, location, SKU, batch) by active reservations of batches not expired at the site's local date. Read by search, stock by branch, batches, balances, the products list and the transfer pick list.
+
+### Derived: available to promise
+`available_to_promise = sellable - reserved` (sellable: the `available` bucket of batches not expired at the branch's local date), shown as "Available to sell" on the screens. Search, `GET /skus/{id}/stock`, `GET /stock/batches`, `GET /branches/{id}/stock/balances` and `GET /products` return `reserved` and `available_to_promise` beside the existing figures; a transfer's pick list shows only free stock (`base_quantity`) with its `reserved`.
+
+### jobs.run_after (use)
+A timed hold enqueues `inventory.reservations.expire` with `run_after` at the hold's end (dedupe key `reservation_expiry:{source_kind}:{source_id}:{epoch ms}`). The worker registers its handler beside the import step handler.
+
+## Sales orders (sales slice 2, step 2; plan `sales-orders` phase 2, 2026-12-08)
+
+Migration `20261212000002_sales_orders.sql`. Written only by `postgres/sales_orders.rs`. Nothing is deleted. Stock is held through `stock_reservations` (`source_kind = 'sales_order'`, `source_line` = the line number) inside the order's own transaction. Lock order: the order row, then the customer's credit lock (`customer_credit:{organization}:{customer}`), then the stock locks in SKU order. Audit events (object type `sales_order`):
+- `sales.order.created`, `sales.order.updated`, `sales.order.confirmed`;
+- `sales.order.exception_approved`, `sales.order.exception_rejected`, `sales.order.approved`;
+- `sales.order.line_cancelled`, `sales.order.cancelled`;
+- `sales.order.hold_extended`, `sales.order.backorder_allocated`.
+
+Idempotency scopes: `sales.orders.create`, `.update`, `.confirm`, `.decide`, `.cancel`, `.extend_hold`, `.allocate`.
+
+### sales_order_numbers
+The last SO number per organization (SO-00001 onwards).
+
+### sales_orders
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, number | uuid, uuid, integer | Shown as SO-00001 |
+| customer_id | uuid | Never changes after creation |
+| site_id | uuid | The selling site (main warehouse or a branch), where stock is reserved and prices resolved |
+| channel, source_reference | `sales_order_channel` (phone, whatsapp, email, walk_in, other), text | How the order came in and the caller's number or message reference |
+| fulfilment | `sales_order_fulfilment` (delivery, collect) | Delivery needs the address snapshot below; collect is at the selling site |
+| delivery_label, delivery_address, delivery_town, delivery_route_id | | A copy of the customer address chosen by label (or the default) when the draft was saved |
+| requested_delivery_on, note | date, text | |
+| status | `sales_order_status` | draft, awaiting_approval, confirmed, cancelled; the guard allows only the documented moves (a rejection or a run-out hold returns to draft) |
+| makers | uuid[] | Everyone who created, edited or confirmed it; none of them may decide its exceptions (four eyes) |
+| created_by/at, updated_by/at | | |
+| confirmed_by, confirmed_at | | Who last confirmed it |
+| customer_code, customer_name, price_level | | Snapshot at confirmation |
+| hold_expires_at | timestamptz | Set exactly while awaiting approval: the end of the 4-hour stock hold (BD-08), extendable |
+| approved_at | timestamptz | When the last exception was approved |
+| cancelled_by, cancelled_at, cancel_reason | | Set exactly when cancelled |
+| version | integer | Bumped on every change; whole-draft PUT and every action send `expected_version` |
+
+### sales_order_lines
+| Column | Type | Meaning |
+| --- | --- | --- |
+| order_id, organization_id, line_no | | Lines 1–200 |
+| sku_id, unit_code, sku_uom_id, per_unit | | A sellable unit of the SKU and its size in base units |
+| quantity | bigint | In the line's unit, 1 to 1,000,000 |
+| if_short | `sales_order_short_action` | backorder (default) or cancel the short part at confirmation |
+| override_price, override_reason | numeric, text | A price typed by the seller, with its reason; always needs a `pricing.override` approval |
+| unit_price, price_source, list_price, below_minimum | | Frozen at confirmation (source agreement, branch, organization or override; BD-55: no retail fallback) |
+| reserved_quantity, backordered_quantity, cancelled_quantity | bigint | The split of the quantity, in the line's unit; never more than the quantity together |
+| cancel_reason, backordered_at | | |
+
+Lines are replaced whole while the order is a draft; after that only the split and price columns change.
+
+### sales_order_exceptions
+One request for a second person's decision.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, order_id, number | | Numbered within the order |
+| kind | `sales_order_exception_kind` | price (an override or a price under the minimum, per line), credit (over the limit), licence (expired PPB licence, BD-56) |
+| line_no | integer | For price exceptions. There is no foreign key, because a rejected draft may renumber its lines |
+| reason | text | Given by the maker: the override reason, `credit_reason` or `licence_reason` at confirmation, or an automatic note for a price in force under the minimum |
+| detail | jsonb | The figures shown to the approver (prices and minimum; limit, balance, open orders, this order, over by; licence expiry) |
+| status | `sales_order_exception_status` | pending, approved, rejected, or void (set aside when the order goes back to draft or is confirmed again) |
+| requested_by/at, decided_by/at, comment | | A comment is required to reject and to approve credit or licence. The guard refuses a decider who is one of the order's makers (`sales_order_exceptions_four_eyes`) |
+
+### customer_open_orders(organization, customer) (function)
+The sum of (quantity − cancelled) × unit price over the customer's orders awaiting approval or confirmed. It feeds `open_orders` in the credit summary, the credit-control over-limit filter, and the credit check at confirmation.
+
+## Telesales calls and callbacks (sales slice 2, step 4; plan `sales-orders` phase 4, 2026-12-08)
+
+Migration `20261212000003_telesales_calls.sql`. Written only by `postgres/telesales.rs`. Nothing is deleted. Calls are entered by hand (PRD FR-06: no telephony). Audit events: `sales.call.started`, `sales.call.ended` (object type `sales_call`); `sales.callback.created`, `.rescheduled`, `.started`, `.completed`, `.cancelled` (object type `sales_callback`). Idempotency scopes: `sales.calls.start`, `sales.calls.end`, `sales.callbacks.create`, `.change`, `.start`, `.complete`, `.cancel`.
+
+### sales_call_numbers
+The last CALL number per organization (CALL-00001 onwards). A refused start (`CALL_IN_PROGRESS`) takes no number.
+
+### sales_calls
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, number | uuid, uuid, integer | Shown as CALL-00001 |
+| site_id | uuid | Where the call is worked; `sales.callback.manage` is checked there |
+| customer_id | uuid | A caller who is not yet a customer is created as one first (no prospects) |
+| direction | `sales_call_direction` (inbound, outbound) | |
+| phone | text | The number rung or ringing, as typed (1–40) |
+| agent_id | uuid | Who started the record; only they end it. One call in progress per agent (`sales_calls_one_open`) |
+| started_at, ended_at | timestamptz | `started_at` may be set up to 7 days back for a call already made |
+| duration_seconds | integer | 0–14,400; from start to the end when not given |
+| status | `sales_call_status` (in_progress, ended) | Ended needs `ended_at`, `outcome` and `duration_seconds` |
+| outcome | `sales_call_outcome` | order_taken (needs `order_id`), callback_scheduled, information, no_answer, not_interested, complaint, other |
+| notes | text | Up to 2,000 characters |
+| order_id | uuid | The order taken in the call: an order of the same customer |
+| callback_id | uuid | The callback the call works on |
+| version | integer | `expected_version` on end |
+
+### sales_callbacks
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, site_id, customer_id | | |
+| assignee_id | uuid | Must hold `sales.callback.manage` at the site (checked when set) |
+| due_at | timestamptz | Not in the past (5 minutes' grace) and at most a year ahead |
+| reason | text | 1–500 |
+| status | `sales_callback_status` | open → in_progress → completed, or cancelled from either open state |
+| outcome | text | What came of it (completed) or why it was cancelled; required once closed |
+| source_call_id, completed_call_id, next_callback_id | uuid | The call it was promised in, the call that completed it, the callback scheduled when completing it (same transaction) |
+| created_by/at, updated_by/at, closed_by/at | | Closed by/at set exactly when completed or cancelled |
+| version | integer | `expected_version` on every change |
+
+The call desk (`GET /telesales/desk`) groups the caller's open callbacks: overdue (more than 15 minutes late), due now (within 15 minutes either side), later today (before midnight at the site, in its time zone) and upcoming (next 20).

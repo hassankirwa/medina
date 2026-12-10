@@ -22,7 +22,7 @@ use medina_application::price_agreements::{
 use medina_application::pricing::{self, PriceChangeView};
 use medina_domain::pricing::PriceLevel;
 use medina_domain::sales::customers::{
-    ContactPurpose, CustomerStatus, CustomerType, PaymentTerms, Weekday,
+    ContactPurpose, CustomerStatus, CustomerType, DocumentStyle, PaymentTerms, Weekday,
 };
 use medina_domain::settings::ProposalAction;
 use medina_domain::shared::amount::Decimal;
@@ -218,6 +218,7 @@ pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> 
             home_branch_id: c.branch.map(branch).transpose()?,
             price_level: c.level,
             payment_terms: c.terms,
+            document_style: Some(DocumentStyle::Branded),
             notes: None,
             legacy_code: None,
             contacts: c

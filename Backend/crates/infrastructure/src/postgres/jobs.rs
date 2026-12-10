@@ -25,6 +25,8 @@ pub struct NewJob {
     pub max_attempts: i32,
     /// Same key enqueues once; a repeat returns the existing job's ID.
     pub dedupe_key: Option<String>,
+    /// Not run before this time (database now when absent).
+    pub run_after: Option<time::OffsetDateTime>,
 }
 
 impl NewJob {
@@ -35,6 +37,7 @@ impl NewJob {
             payload_version: 1,
             max_attempts: 5,
             dedupe_key: None,
+            run_after: None,
         }
     }
 }
@@ -67,8 +70,9 @@ impl PgJobQueue {
         let id: Uuid = sqlx::query_scalar(
             r#"
             WITH inserted AS (
-                INSERT INTO jobs (id, kind, payload, payload_version, max_attempts, dedupe_key)
-                VALUES ($1, $2, $3, $4, $5, $6)
+                INSERT INTO jobs (id, kind, payload, payload_version, max_attempts, dedupe_key,
+                                  run_after)
+                VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, now()))
                 ON CONFLICT (dedupe_key) DO NOTHING
                 RETURNING id
             )
@@ -83,6 +87,7 @@ impl PgJobQueue {
         .bind(job.payload_version)
         .bind(job.max_attempts)
         .bind(&job.dedupe_key)
+        .bind(job.run_after)
         .fetch_one(executor)
         .await?;
         Ok(JobId::from_uuid(id))

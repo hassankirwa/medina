@@ -89,6 +89,7 @@ const profile: Profile = {
   ppb_registration_number: "PPB-1",
   storage_instructions: null,
   cold_chain: false,
+  general_sale: false,
   version: 2,
   updated_by: null,
   updated_by_you: false,
@@ -231,6 +232,7 @@ describe("profile body", () => {
           ppb_registration_number: "  ",
           storage_instructions: " Keep dry ",
           cold_chain: true,
+          general_sale: true,
         },
         0,
       ),
@@ -241,12 +243,14 @@ describe("profile body", () => {
       ppb_registration_number: null,
       storage_instructions: "Keep dry",
       cold_chain: true,
+      general_sale: true,
     });
   });
   it("is only written when something changed", () => {
     const form = productFormFrom({ ...NOTHING_SAVED, product: product("approved"), profile });
     expect(profileChanged(form.profile, profile)).toBe(false);
     expect(profileChanged({ ...form.profile, cold_chain: true }, profile)).toBe(true);
+    expect(profileChanged({ ...form.profile, general_sale: true }, profile)).toBe(true);
     expect(profileChanged(emptyProductForm().profile, null)).toBe(false);
   });
 });

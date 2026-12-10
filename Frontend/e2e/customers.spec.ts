@@ -110,7 +110,8 @@ test("the director reads and unblocks but does not edit", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: "Jamii Dispensary" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Unblock" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Edit", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "New order" })).toBeDisabled();
+  // The director writes no orders, and a blocked customer takes none.
+  await expect(page.getByRole("link", { name: "New order" })).toHaveCount(0);
   await page.getByRole("link", { name: "Credit", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Ageing of the balance" })).toBeVisible();
 });

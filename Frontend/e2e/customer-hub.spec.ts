@@ -18,9 +18,17 @@ test("the header warns of the expiring licence and the tabs come from the regist
     page.getByRole("status").filter({ hasText: "Licence expires in 20 days" }),
   ).toBeVisible();
   const tabs = page.getByRole("navigation", { name: "Customer sections" });
-  for (const name of ["Overview", "Pricing", "Credit", "Documents", "History"])
+  // The head of branch takes callbacks (`sales.callback.manage`), so Calls is listed too.
+  for (const name of [
+    "Overview",
+    "Orders",
+    "Calls & callbacks",
+    "Pricing",
+    "Credit",
+    "Documents",
+    "History",
+  ])
     await expect(tabs.getByRole("link", { name, exact: true })).toBeVisible();
-  await expect(tabs.getByRole("link", { name: /Orders/ })).toHaveCount(0);
   await expect(main(page).getByText("Licence valid until")).toBeVisible();
   await expectNoHorizontalScroll(page);
 });

@@ -94,7 +94,7 @@ async fn load_profile(
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT pp.category_id, c.name AS category_name, pp.schedule::text AS schedule,
                 pp.ppb_registration_number, pp.storage_instructions, pp.cold_chain,
-                pp.version, pp.updated_by, pp.updated_at
+                pp.general_sale, pp.version, pp.updated_by, pp.updated_at
          FROM product_profiles pp
          LEFT JOIN product_categories c ON c.id = pp.category_id
          WHERE pp.organization_id = $1 AND pp.product_id = $2{lock}"
@@ -112,6 +112,7 @@ async fn load_profile(
             ppb_registration_number: None,
             storage_instructions: None,
             cold_chain: false,
+            general_sale: false,
             version: 0,
             updated_by: None,
             updated_at: None,
@@ -132,6 +133,7 @@ async fn load_profile(
         ppb_registration_number: row.try_get("ppb_registration_number").map_err(db)?,
         storage_instructions: row.try_get("storage_instructions").map_err(db)?,
         cold_chain: row.try_get("cold_chain").map_err(db)?,
+        general_sale: row.try_get("general_sale").map_err(db)?,
         version: row.try_get("version").map_err(db)?,
         updated_by: row
             .try_get::<Option<Uuid>, _>("updated_by")
@@ -147,7 +149,7 @@ fn profile_audit(p: &ProductProfile) -> serde_json::Value {
         "category": p.category.as_ref().map(|c| &c.name),
         "schedule": p.schedule, "ppb_registration_number": p.ppb_registration_number,
         "storage_instructions": p.storage_instructions, "cold_chain": p.cold_chain,
-        "version": p.version,
+        "general_sale": p.general_sale, "version": p.version,
     })
 }
 
@@ -207,7 +209,10 @@ sku_branch AS (
            COALESCE(sum(s.quantity) FILTER (
                WHERE s.bucket = 'available'
                  AND b.expires_on > (now() AT TIME ZONE br.timezone)::date), 0)::bigint AS usable,
-           sum(s.quantity)::bigint AS on_hand
+           sum(s.quantity)::bigint AS on_hand,
+           COALESCE((SELECT sum(r.reserved) FROM stock_reserved r
+                     WHERE r.organization_id = $1 AND r.branch_id = s.branch_id
+                       AND r.sku_id = s.sku_id), 0)::bigint AS reserved
     FROM stock_balances s
     JOIN batches b ON b.id = s.batch_id
     JOIN branches br ON br.id = s.branch_id
@@ -215,7 +220,7 @@ sku_branch AS (
     GROUP BY s.sku_id, s.branch_id
 ),
 sku_rules AS (
-    SELECT r.sku_id, bool_or(COALESCE(x.usable, 0) <= r.reorder_at) AS below
+    SELECT r.sku_id, bool_or(COALESCE(x.usable - x.reserved, 0) <= r.reorder_at) AS below
     FROM reorder_rules r
     LEFT JOIN sku_branch x ON x.sku_id = r.sku_id AND x.branch_id = r.branch_id
     WHERE r.organization_id = $1 AND r.branch_id = ANY($2)
@@ -225,6 +230,7 @@ sku_stock AS (
     SELECT k.id AS sku_id, k.product_id,
            COALESCE(sum(x.usable), 0)::bigint AS usable,
            COALESCE(sum(x.on_hand), 0)::bigint AS on_hand,
+           COALESCE(sum(x.reserved), 0)::bigint AS reserved,
            COALESCE(bool_or(sr.below), false) AS below
     FROM skus k
     LEFT JOIN sku_branch x ON x.sku_id = k.id
@@ -237,9 +243,10 @@ product_stock AS (
            count(ss.sku_id) AS sku_count,
            COALESCE(sum(ss.usable), 0)::bigint AS usable,
            COALESCE(sum(ss.on_hand), 0)::bigint AS on_hand,
+           COALESCE(sum(ss.reserved), 0)::bigint AS reserved,
            CASE WHEN cardinality($2::uuid[]) = 0 THEN NULL
                 WHEN count(ss.sku_id) = 0 THEN 'no_sku'
-                WHEN COALESCE(sum(ss.usable), 0) = 0 THEN 'out_of_stock'
+                WHEN COALESCE(sum(ss.usable - ss.reserved), 0) = 0 THEN 'out_of_stock'
                 WHEN bool_or(ss.below) THEN 'below_reorder'
                 ELSE 'in_stock' END AS stock_status
     FROM products p
@@ -278,7 +285,7 @@ filtered AS (
            f.dosage_form::text AS dosage_form,
            pp.category_id, c.name AS category_name, pp.schedule::text AS schedule,
            COALESCE(pp.cold_chain, false) AS cold_chain,
-           ps.usable, ps.on_hand, ps.stock_status, pe.nearest_expiry
+           ps.usable, ps.on_hand, ps.reserved, ps.stock_status, pe.nearest_expiry
     FROM products p
     JOIN product_stock ps ON ps.product_id = p.id
     LEFT JOIN product_expiry pe ON pe.product_id = p.id
@@ -326,7 +333,7 @@ LIMIT $11
 /// $4 product ids.
 const PAGE_SKUS: &str = r#"
 SELECT k.product_id, k.id, k.stock_code, k.display_label, k.base_unit, k.presentation,
-       ss.usable, ss.on_hand, ss.below, c.average_cost::text AS average_cost,
+       ss.usable, ss.on_hand, ss.reserved, ss.below, c.average_cost::text AS average_cost,
        w.unit_code AS w_unit, w.base_quantity AS w_base, w.price::text AS w_price,
        w.effective_from AS w_from
 FROM skus k
@@ -397,6 +404,7 @@ fn quantities(row: &PgRow) -> AppResult<BucketQuantities> {
         quarantine: row.try_get("quarantine").map_err(db)?,
         damaged: row.try_get("damaged").map_err(db)?,
         expired: row.try_get("expired").map_err(db)?,
+        reserved: row.try_get("reserved").map_err(db)?,
     })
 }
 
@@ -562,13 +570,13 @@ impl ProductStore for PgDirectory {
         check_version(before.version, expected_version)?;
         sqlx::query(
             "INSERT INTO product_profiles (organization_id, product_id, category_id, schedule,
-                 ppb_registration_number, storage_instructions, cold_chain, version, updated_by)
-             VALUES ($1, $2, $3, $4::product_schedule, $5, $6, $7, 1, $8)
+                 ppb_registration_number, storage_instructions, cold_chain, general_sale, version, updated_by)
+             VALUES ($1, $2, $3, $4::product_schedule, $5, $6, $7, $9, 1, $8)
              ON CONFLICT (organization_id, product_id) DO UPDATE SET
                  category_id = EXCLUDED.category_id, schedule = EXCLUDED.schedule,
                  ppb_registration_number = EXCLUDED.ppb_registration_number,
                  storage_instructions = EXCLUDED.storage_instructions,
-                 cold_chain = EXCLUDED.cold_chain,
+                 cold_chain = EXCLUDED.cold_chain, general_sale = EXCLUDED.general_sale,
                  version = product_profiles.version + 1,
                  updated_by = EXCLUDED.updated_by, updated_at = now()",
         )
@@ -580,6 +588,7 @@ impl ProductStore for PgDirectory {
         .bind(values.storage_instructions.as_deref())
         .bind(values.cold_chain)
         .bind(user.as_uuid())
+        .bind(values.general_sale)
         .execute(&mut *tx)
         .await
         .map_err(|e| match constraint(&e) {
@@ -733,6 +742,9 @@ impl ProductStore for PgDirectory {
     ) -> AppResult<Vec<BranchStock>> {
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "SELECT br.id AS branch_id, br.code, br.name, q.*,
+                    (SELECT COALESCE(sum(rs.reserved), 0) FROM stock_reserved rs
+                      WHERE rs.organization_id = $1 AND rs.branch_id = br.id
+                        AND rs.sku_id = $2)::bigint AS reserved,
                     r.sku_id AS rule_sku, r.reorder_at, r.max_quantity, r.version,
                     r.updated_by, r.updated_at
              FROM branches br
@@ -850,6 +862,17 @@ impl ProductStore for PgDirectory {
                     .then(|| row.try_get("on_hand"))
                     .transpose()
                     .map_err(db)?,
+                reserved: has_stock
+                    .then(|| row.try_get("reserved"))
+                    .transpose()
+                    .map_err(db)?,
+                available_to_promise: if has_stock {
+                    let usable: i64 = row.try_get("usable").map_err(db)?;
+                    let reserved: i64 = row.try_get("reserved").map_err(db)?;
+                    Some((usable - reserved).max(0))
+                } else {
+                    None
+                },
                 stock_status: stock_status
                     .as_deref()
                     .map(|s| match s {
@@ -884,6 +907,8 @@ impl ProductStore for PgDirectory {
             {
                 let product: Uuid = row.try_get("product_id").map_err(db)?;
                 let usable: i64 = row.try_get("usable").map_err(db)?;
+                let reserved: i64 = row.try_get("reserved").map_err(db)?;
+                let promise = (usable - reserved).max(0);
                 let below: bool = row.try_get("below").map_err(db)?;
                 skus.entry(product).or_default().push(SkuSummary {
                     id: SkuId::from_uuid(row.try_get("id").map_err(db)?),
@@ -896,7 +921,9 @@ impl ProductStore for PgDirectory {
                         .then(|| row.try_get("on_hand"))
                         .transpose()
                         .map_err(db)?,
-                    status: has_stock.then_some(if usable <= 0 {
+                    reserved: has_stock.then_some(reserved),
+                    available_to_promise: has_stock.then_some(promise),
+                    status: has_stock.then_some(if promise <= 0 {
                         StockStatus::OutOfStock
                     } else if below {
                         StockStatus::BelowReorder
@@ -1019,6 +1046,11 @@ impl ProductStore for PgDirectory {
         let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
             "WITH held AS (
                  SELECT s.batch_id, s.location_id, s.branch_id, s.sku_id, {BUCKET_SUMS},
+                        COALESCE((SELECT rs.reserved FROM stock_reserved rs
+                                   WHERE rs.organization_id = $1
+                                     AND rs.location_id = s.location_id
+                                     AND rs.sku_id = s.sku_id
+                                     AND rs.batch_id = s.batch_id), 0)::bigint AS reserved,
                         b.expires_on - (now() AT TIME ZONE br.timezone)::date AS days_left
                  FROM stock_balances s
                  JOIN batches b ON b.id = s.batch_id

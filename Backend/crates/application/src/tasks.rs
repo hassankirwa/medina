@@ -5,7 +5,10 @@
 //!   where that step checks it: `pricing.approve` (price changes and agreements),
 //!   `customers.credit.approve` (credit limits), `procurement.po.approve` (purchase orders),
 //!   `catalogue.approve` (catalogue records), all organization-wide; `transfers.approve` at
-//!   the supplying site; `inventory.quality.release` at the receipt's site.
+//!   the supplying site; `inventory.quality.release` at the receipt's site; a sales order
+//!   exception by its kind at the selling site (`pricing.override` for a price,
+//!   `sales.order.approve_exception` or `customers.credit.approve` for credit,
+//!   `sales.order.approve_exception` for a licence).
 //! - The caller's own documents are listed too, marked `self_created`: they hold the
 //!   permission but the approve step refuses them (`SELF_APPROVAL`), so the screen shows the
 //!   approve button disabled instead of hiding the work.
@@ -21,9 +24,13 @@ use crate::ports::costing::CostStore;
 use crate::ports::pricing::PriceStore;
 use crate::ports::settings::SettingsStore;
 use crate::ports::store::OrganizationStore;
-use crate::ports::tasks::{StakePart, TaskDecision, TaskRow, TaskStore, TaskType};
+use crate::ports::tasks::{
+    OrderExceptionReach, StakePart, TaskDecision, TaskRow, TaskStore, TaskType,
+};
 use crate::ports::transfers::TransferStore;
 use crate::pricing;
+use crate::sales_orders;
+use medina_domain::sales::orders::ExceptionKind;
 
 /// How far back "Done by me" reaches.
 pub const DONE_DAYS: i64 = 90;
@@ -92,6 +99,30 @@ fn permission(t: TaskType) -> Permission {
         TaskType::PurchaseOrder => Permission::PurchaseOrderApprove,
         TaskType::Catalogue => Permission::CatalogueApprove,
         TaskType::QualityRelease => Permission::QualityRelease,
+        // The kind decides (see `may_decide`); this is the one listed for the type.
+        TaskType::SalesOrder => Permission::OrderApproveException,
+    }
+}
+
+/// The sales order exception kind of a task.
+fn exception_kind(row: &TaskRow) -> Option<ExceptionKind> {
+    row.collection.as_deref().and_then(|c| c.parse().ok())
+}
+
+/// The sales order exceptions the caller may decide (see `sales_orders::may_decide_kind`), for
+/// narrowing the waiting queue before its bound; `may_decide` still checks each row's site.
+fn order_reach(p: &Principal) -> OrderExceptionReach {
+    let mut at_sites = Vec::new();
+    if p.access.has(Permission::PriceOverride) {
+        at_sites.push(ExceptionKind::Price.as_str().to_owned());
+    }
+    if p.access.has(Permission::OrderApproveException) {
+        at_sites.push(ExceptionKind::Credit.as_str().to_owned());
+        at_sites.push(ExceptionKind::Licence.as_str().to_owned());
+    }
+    OrderExceptionReach {
+        at_sites,
+        credit_everywhere: p.access.has(Permission::CustomersCreditApprove),
     }
 }
 
@@ -99,6 +130,10 @@ fn permission(t: TaskType) -> Permission {
 fn may_decide(p: &Principal, row: &TaskRow) -> bool {
     let needed = permission(row.task_type);
     match row.task_type {
+        TaskType::SalesOrder => match (row.branch_id, exception_kind(row)) {
+            (Some(site), Some(kind)) => sales_orders::may_decide_kind(p, kind, site),
+            _ => false,
+        },
         TaskType::Transfer | TaskType::QualityRelease => row
             .branch_id
             .is_some_and(|b| p.access.require_at(needed, b).is_ok()),
@@ -110,7 +145,18 @@ fn may_decide(p: &Principal, row: &TaskRow) -> bool {
 pub fn decidable_types(p: &Principal) -> Vec<TaskType> {
     TaskType::ALL
         .into_iter()
-        .filter(|t| p.access.require_somewhere(permission(*t)).is_ok())
+        .filter(|t| match t {
+            TaskType::SalesOrder => {
+                p.access.has(Permission::CustomersCreditApprove)
+                    || p.access
+                        .require_somewhere(Permission::OrderApproveException)
+                        .is_ok()
+                    || p.access
+                        .require_somewhere(Permission::PriceOverride)
+                        .is_ok()
+            }
+            _ => p.access.require_somewhere(permission(*t)).is_ok(),
+        })
         .collect()
 }
 
@@ -164,7 +210,7 @@ where
                     BranchScope::Only(set) => Some(set.iter().copied().collect()),
                 };
                 store
-                    .waiting_tasks(org, &types, sites.as_deref())
+                    .waiting_tasks(org, &types, sites.as_deref(), &order_reach(p))
                     .await?
                     .into_iter()
                     .filter(|r| may_decide(p, r))
@@ -293,7 +339,11 @@ mod tests {
     fn every_type_has_a_deciding_permission() {
         for t in TaskType::ALL {
             let p = permission(t);
-            assert!(p.code().ends_with("approve") || p.code().ends_with("release"));
+            assert!(
+                p.code().ends_with("approve")
+                    || p.code().ends_with("release")
+                    || p.code().ends_with("approve_exception")
+            );
         }
     }
 }

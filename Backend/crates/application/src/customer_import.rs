@@ -20,7 +20,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use medina_domain::identity::Permission;
 use medina_domain::pricing::PriceLevel;
-use medina_domain::sales::customers::{ContactPurpose, CustomerType, PaymentTerms, Weekday};
+use medina_domain::sales::customers::{
+    ContactPurpose, CustomerType, DocumentStyle, PaymentTerms, Weekday,
+};
 use medina_domain::shared::amount::PositiveAmount;
 use medina_domain::shared::ids::CustomerImportRunId;
 use sha2::{Digest, Sha256};
@@ -41,7 +43,7 @@ use crate::price_import::{MAX_IMPORT_BYTES, format_of, read_cells, squash};
 pub const MAX_IMPORT_ROWS: usize = 5000;
 
 /// The fields an import reads, in template order. Only `name` must have a column.
-pub const IMPORT_FIELDS: [&str; 17] = [
+pub const IMPORT_FIELDS: [&str; 18] = [
     "legacy_code",
     "name",
     "customer_type",
@@ -59,6 +61,7 @@ pub const IMPORT_FIELDS: [&str; 17] = [
     "delivery_days",
     "credit_limit",
     "notes",
+    "document_style",
 ];
 
 /// Other names a column is recognised by (squashed: lower case, letters and digits only).
@@ -101,6 +104,7 @@ fn aliases(field: &str) -> &'static [&'static str] {
         "delivery_days" => &["deliverydays", "days"],
         "credit_limit" => &["creditlimit", "limit"],
         "notes" => &["notes", "remarks", "comment", "comments"],
+        "document_style" => &["documentstyle", "documents", "branding"],
         _ => &[],
     }
 }
@@ -127,6 +131,7 @@ pub fn template() -> AppResult<Vec<u8>> {
         "Tue, Fri",
         "100000.00",
         "",
+        "Branded",
     ])
     .map_err(AppError::internal)?;
     w.into_inner().map_err(AppError::internal)
@@ -152,6 +157,9 @@ fn parse_type(raw: &str) -> Option<CustomerType> {
         }
         "hospital" => Some(CustomerType::Hospital),
         "walkin" | "cash" | "cashcustomer" | "counter" => Some(CustomerType::WalkIn),
+        "retailoutlet" | "outlet" | "shop" | "retailshop" | "generaldealer" | "supermarket" => {
+            Some(CustomerType::RetailOutlet)
+        }
         _ => None,
     }
 }
@@ -280,7 +288,7 @@ fn read_row(values: &BTreeMap<String, String>, lookups: &Lookups<'_>) -> ReadRow
         raw => parse_type(raw).or_else(|| {
             err(
                 "customer_type",
-                "must be pharmacy, clinic, hospital or walk-in",
+                "must be pharmacy, clinic, hospital, retail outlet or walk-in",
             );
             None
         }),
@@ -309,6 +317,14 @@ fn read_row(values: &BTreeMap<String, String>, lookups: &Lookups<'_>) -> ReadRow
             err("price_level", "must be wholesale or retail");
             None
         }),
+    };
+    let document_style = match squash(get("document_style")).as_str() {
+        "" | "branded" | "brand" => Some(DocumentStyle::Branded),
+        "plain" | "unbranded" => Some(DocumentStyle::Plain),
+        _ => {
+            err("document_style", "must be branded or plain");
+            None
+        }
     };
     let payment_terms = match get("payment_terms") {
         "" => {
@@ -417,8 +433,8 @@ fn read_row(values: &BTreeMap<String, String>, lookups: &Lookups<'_>) -> ReadRow
         }]
     };
 
-    let (Some(customer_type), Some(price_level), Some(payment_terms)) =
-        (customer_type, price_level, payment_terms)
+    let (Some(customer_type), Some(price_level), Some(payment_terms), Some(document_style)) =
+        (customer_type, price_level, payment_terms, document_style)
     else {
         return ReadRow {
             fields: None,
@@ -439,6 +455,7 @@ fn read_row(values: &BTreeMap<String, String>, lookups: &Lookups<'_>) -> ReadRow
         },
         price_level,
         payment_terms,
+        document_style: Some(document_style),
         notes: Some(get("notes").to_string()),
         legacy_code: Some(get("legacy_code").to_string()),
         contacts,

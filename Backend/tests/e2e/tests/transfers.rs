@@ -748,3 +748,90 @@ async fn a_branch_price_is_checked_on_what_the_branch_paid(pool: PgPool) {
         .expect("box price");
     assert_eq!(box_price["figures"]["minimum_price"], "278.26");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn stock_reserved_for_orders_is_not_dispatched(pool: PgPool) {
+    use medina_application::ports::reservations::{
+        ReservationSource, ReserveLine, ReserveRequest, SALES_ORDER_SOURCE,
+    };
+    use medina_application::reservations::{release_reservations, reserve_stock};
+    use medina_domain::inventory::reservations::ReservationHold;
+
+    let s = Shop::new(pool).await;
+    s.approve_settings().await;
+    s.set_cost("2.48").await;
+    s.stock(3).await;
+    let t = s.approved(3).await;
+
+    // An order at MAIN holds half the stock (ADR 0015).
+    let manager = authenticate(
+        &verifier(),
+        &s.w.directory,
+        &s.manager.token,
+        Some(s.w.org.id),
+    )
+    .await
+    .expect("manager");
+    let meta = CommandMeta {
+        organization_id: s.w.org.id,
+        actor: Actor::User {
+            user_id: manager.user_id,
+            session_id: None,
+        },
+        request_id: None,
+        idempotency: None,
+    };
+    let order = ReservationSource {
+        kind: SALES_ORDER_SOURCE.into(),
+        id: Uuid::now_v7(),
+    };
+    let reserved = reserve_stock(
+        &s.w.directory,
+        &manager,
+        &meta,
+        &ReserveRequest {
+            site: s.w.main.id,
+            source: order.clone(),
+            lines: vec![ReserveLine {
+                line: 1,
+                sku: SkuId::from_uuid(s.sku),
+                base_quantity: 150,
+            }],
+            hold: ReservationHold::UntilReleased,
+        },
+    )
+    .await
+    .expect("reserve");
+    assert_eq!(reserved[0].reserved, 150);
+
+    // The dispatcher sees only what is free to pick, and the three boxes are refused.
+    let seen = s
+        .ok(&s.dispatcher, &format!("{TRANSFERS}/{}", id(&t)))
+        .await;
+    assert_eq!(
+        (
+            &seen["available_stock"][0]["base_quantity"],
+            &seen["available_stock"][0]["reserved"]
+        ),
+        (&json!(150), &json!(150))
+    );
+    let (status, body) = s.dispatch(&t, 3).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(code(&body), "STOCK_RESERVED");
+    assert_eq!(s.tablets(s.w.main.id, false, "available").await, 300);
+
+    // Once the order lets go, the transfer goes.
+    release_reservations(
+        &s.w.directory,
+        &manager,
+        &meta,
+        &order,
+        None,
+        "order cancelled",
+    )
+    .await
+    .expect("release");
+    let (status, t) = s.dispatch(&t, 3).await;
+    assert_eq!(status, StatusCode::OK, "{t}");
+    assert_eq!(s.tablets(s.w.main.id, true, "available").await, 300);
+}

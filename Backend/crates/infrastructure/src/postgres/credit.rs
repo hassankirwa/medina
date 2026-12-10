@@ -130,7 +130,8 @@ const FIGURES_COLUMNS: &str = "c.credit_limit::text AS credit_limit,
         lb.days_1_30::text AS days_1_30, lb.days_31_60::text AS days_31_60,
         lb.days_61_90::text AS days_61_90, lb.days_90_plus::text AS days_90_plus,
         p.id AS pending_id, p.number AS pending_number,
-        p.requested_limit::text AS pending_limit";
+        p.requested_limit::text AS pending_limit,
+        customer_open_orders(c.organization_id, c.id)::text AS open_orders";
 
 /// The latest balance and the open request of `customers c`.
 const FIGURES_JOINS: &str = "LEFT JOIN LATERAL (
@@ -167,6 +168,7 @@ fn figures_row(r: &PgRow) -> AppResult<CreditFigures> {
         credit_limit: opt_decimal(r, "credit_limit")?,
         balance,
         pending,
+        open_orders: decimal(r, "open_orders")?,
     })
 }
 
@@ -692,7 +694,8 @@ impl CreditStore for PgDirectory {
                AND ($2::uuid IS NULL OR c.home_branch_id = $2)
                AND ($3::text IS NULL OR c.status::text = $3)
                AND (NOT $4 OR (c.credit_limit IS NOT NULL
-                               AND COALESCE(lb.balance, 0) > c.credit_limit))
+                               AND COALESCE(lb.balance, 0)
+                                   + customer_open_orders(c.organization_id, c.id) > c.credit_limit))
                AND (NOT $5 OR COALESCE(lb.days_31_60 + lb.days_61_90 + lb.days_90_plus, 0) > 0)
                AND ($6::uuid IS NULL
                     OR (c.name, c.id) > (SELECT name, id FROM customers

@@ -8,7 +8,7 @@ use medina_application::ports::customers::{
     LicenceFilter,
 };
 use medina_domain::sales::customers::{
-    Contact, ContactPurpose, CustomerStatus, CustomerType, PaymentTerms, Weekday,
+    Contact, ContactPurpose, CustomerStatus, CustomerType, DocumentStyle, PaymentTerms, Weekday,
 };
 use medina_domain::shared::ids::{BranchId, CustomerContactId, DeliveryRouteId};
 use serde::{Deserialize, Serialize};
@@ -41,8 +41,14 @@ macro_rules! mirror {
 }
 
 mirror!(
-    /// `walk_in` is the counter's cash account: it has no home branch.
-    CustomerTypeDto <=> CustomerType { Pharmacy, Clinic, Hospital, WalkIn }
+    /// `walk_in` is the counter's cash account: it has no home branch. `retail_outlet` is a
+    /// shop without a pharmacy licence: it buys general sale products only (BD-58).
+    CustomerTypeDto <=> CustomerType { Pharmacy, Clinic, Hospital, WalkIn, RetailOutlet }
+);
+mirror!(
+    /// `plain`: the customer's quotations, order confirmations and share texts carry no Medina
+    /// name, logo, address or contacts (BD-58).
+    DocumentStyleDto <=> DocumentStyle { Branded, Plain }
 );
 mirror!(
     /// How long the customer has to pay: cash, or 7, 14, 30 or 60 days.
@@ -142,6 +148,10 @@ pub struct CustomerRequest {
     pub home_branch_id: Option<Uuid>,
     pub price_level: PriceLevelDto,
     pub payment_terms: PaymentTermsDto,
+    /// Branded or plain documents (BD-58). Left out: branded on creation, kept as it is on
+    /// an edit.
+    #[serde(default)]
+    pub document_style: Option<DocumentStyleDto>,
     pub notes: Option<String>,
     /// The customer's code in the previous system.
     pub legacy_code: Option<String>,
@@ -167,6 +177,7 @@ impl From<&CustomerRequest> for CustomerInput {
             home_branch_id: r.home_branch_id.map(BranchId::from_uuid),
             price_level: r.price_level.into(),
             payment_terms: r.payment_terms.into(),
+            document_style: r.document_style.map(Into::into),
             notes: r.notes.clone(),
             legacy_code: r.legacy_code.clone(),
             contacts: r.contacts.iter().map(Into::into).collect(),
@@ -328,6 +339,7 @@ pub struct CustomerDto {
     pub home_branch_name: Option<String>,
     pub price_level: PriceLevelDto,
     pub payment_terms: PaymentTermsDto,
+    pub document_style: DocumentStyleDto,
     pub status: CustomerStatusDto,
     /// Why it is on hold or blocked.
     pub status_reason: Option<String>,
@@ -362,6 +374,7 @@ impl From<Customer> for CustomerDto {
             home_branch_name: c.home_branch_name,
             price_level: c.price_level.into(),
             payment_terms: c.payment_terms.into(),
+            document_style: c.document_style.into(),
             status: c.status.into(),
             status_reason: c.status_reason,
             notes: c.notes,

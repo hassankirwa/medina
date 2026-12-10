@@ -127,7 +127,10 @@ where
                 .await?;
             stock.extend(
                 rows.into_iter()
-                    .filter(|b| b.quantity > 0 && !b.expired && !transit.contains(&b.location_id)),
+                    // Stock reserved for customer orders is not picked (ADR 0015).
+                    .filter(|b| {
+                        b.quantity > b.reserved && !b.expired && !transit.contains(&b.location_id)
+                    }),
             );
         }
         stock.sort_by(|a, b| {

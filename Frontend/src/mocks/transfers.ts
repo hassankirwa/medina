@@ -488,6 +488,8 @@ function view(t: Transfer, me: Me): Schemas["TransferDto"] {
             location_id: mainStore().id,
             location_code: mainStore().code,
             base_quantity: b.available,
+            // No order holds transfer stock in the mocks.
+            reserved: 0,
           }))
       : [],
     receiving_locations: receiver ? mockLocations().filter((l) => l.branch_id === t.to) : [],

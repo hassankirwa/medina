@@ -20,6 +20,8 @@ export interface ProfileForm {
   ppb_registration_number: string;
   storage_instructions: string;
   cold_chain: boolean;
+  /** May be sold to retail outlets without a pharmacy licence (BD-58). */
+  general_sale: boolean;
 }
 
 export interface RuleForm {
@@ -63,6 +65,7 @@ export const EMPTY_PROFILE: ProfileForm = {
   ppb_registration_number: "",
   storage_instructions: "",
   cold_chain: false,
+  general_sale: false,
 };
 
 export function emptyProductForm(): ProductForm {
@@ -84,6 +87,7 @@ export function profileFormFrom(p: Profile | null): ProfileForm {
     ppb_registration_number: str(p.ppb_registration_number),
     storage_instructions: str(p.storage_instructions),
     cold_chain: p.cold_chain,
+    general_sale: p.general_sale,
   };
 }
 
@@ -274,6 +278,7 @@ export function profileBody(p: ProfileForm, expected_version: number): ProfileBo
     ppb_registration_number: orNull(p.ppb_registration_number),
     storage_instructions: orNull(p.storage_instructions),
     cold_chain: p.cold_chain,
+    general_sale: p.general_sale,
   };
 }
 

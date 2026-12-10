@@ -141,6 +141,7 @@ function state(): State {
     home_branch_name: home?.name ?? null,
     price_level: level,
     payment_terms: terms,
+    document_style: "branded",
     status: "active",
     status_reason: null,
     kra_pin: null,
@@ -185,6 +186,9 @@ function state(): State {
       contacts: [contact("Otieno Ochieng", "orders", "0733 000 131", true)],
       addresses: [addr("Shop", "Oginga Odinga Street", "Kisumu", "K1", ["wed"], true)],
     }),
+    base(156, "Neema Mini Mart", "retail_outlet", branches.mombasa, "retail", "cash", {
+      document_style: "plain",
+    }),
     base(142, "Jamii Dispensary", "clinic", branches.kisumu, "retail", "days14", {
       status: "blocked",
       status_reason: "Collections: account handed over",
@@ -204,6 +208,11 @@ function state(): State {
     hashes: new Map(),
   };
   return db;
+}
+
+/** The whole customer record, for the sales orders mock; null if unknown. */
+export function customerRecord(id: string): Customer | null {
+  return state().customers.find((x) => x.id === id) ?? null;
 }
 
 /** A customer as the pricing mock needs it (agreements, customer prices); null if unknown. */
@@ -425,6 +434,7 @@ function validate(
       home_branch_name: body.customer_type === "walk_in" ? null : (home?.name ?? null),
       price_level: body.price_level,
       payment_terms: body.payment_terms,
+      document_style: body.document_style ?? "branded",
       notes: body.notes?.trim() || null,
       legacy_code: body.legacy_code?.trim() || null,
       contacts,
@@ -509,6 +519,7 @@ function changeContact(
     home_branch_id: c.home_branch_id ?? null,
     price_level: c.price_level,
     payment_terms: c.payment_terms,
+    document_style: c.document_style,
     notes: c.notes ?? null,
     legacy_code: c.legacy_code ?? null,
     contacts: list.map(({ expected_version: _v, ...k }) => k),
@@ -807,6 +818,7 @@ export const customerHandlers = [
       home_branch_name: c.home_branch_name ?? null,
       price_level: c.price_level,
       payment_terms: c.payment_terms,
+      document_style: c.document_style,
       synthetic: c.synthetic,
       version: c.version,
       today: t,
@@ -1643,19 +1655,27 @@ export function creditTaskSources(): TaskSource[] {
   });
 }
 
+// Confirmed and awaiting-approval orders not yet invoiced (rule 9); the sales orders mock
+// registers itself here so this module needn't import it.
+let openOrdersOf: (customerId: string) => string = () => "0.00";
+export function openOrdersFrom(source: (customerId: string) => string): void {
+  openOrdersOf = source;
+}
+
 /** The credit summary of a customer as `me` may see it. */
 export function creditOf(cust: Customer, me: Me | null): Schemas["CreditSummaryDto"] {
   const c = credit();
   const limit = c.limits.get(cust.id) ?? null;
   const bal = latestBalance(c, cust.id);
-  const used = cents(bal?.balance);
+  const open = cents(openOrdersOf(cust.id));
+  const used = cents(bal?.balance) + open;
   const pending = c.requests.find((r) => r.customer_id === cust.id && r.status === "submitted");
   const lim = limit == null ? null : cents(limit);
   return {
     credit_limit: limit,
     balance: bal?.balance ?? null,
     balance_as_of: bal?.as_of ?? null,
-    open_orders: "0.00",
+    open_orders: money(open),
     used: money(used),
     available: lim == null ? null : money(lim - used),
     overdue: bal?.overdue ?? "0.00",

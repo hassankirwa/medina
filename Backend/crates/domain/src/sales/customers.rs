@@ -35,12 +35,23 @@ pub const MAX_ADDRESSES: usize = 20;
 pub const LICENCE_WARNING_DAYS: i64 = 30;
 
 catalogue_enum!(
-    /// What kind of business the customer is.
+    /// What kind of business the customer is. `retail_outlet`: a shop without a pharmacy
+    /// licence, which buys general sale products only (BD-58).
     CustomerType, "customer_type" {
         Pharmacy => "pharmacy",
         Clinic => "clinic",
         Hospital => "hospital",
         WalkIn => "walk_in",
+        RetailOutlet => "retail_outlet",
+    }
+);
+
+catalogue_enum!(
+    /// How the customer's documents look (BD-58): `plain` ones carry no Medina name, logo,
+    /// address or contacts.
+    DocumentStyle, "document_style" {
+        Branded => "branded",
+        Plain => "plain",
     }
 );
 

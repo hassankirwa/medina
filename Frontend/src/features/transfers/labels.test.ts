@@ -73,6 +73,7 @@ const stock = (lot: string, expires: string, base: number): TransferStock => ({
   location_id: "loc",
   location_code: "MAIN.WH",
   base_quantity: base,
+  reserved: 0,
 });
 
 describe("transfer labels", () => {

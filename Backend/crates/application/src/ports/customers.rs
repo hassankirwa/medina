@@ -3,7 +3,7 @@
 
 use medina_domain::pricing::PriceLevel;
 use medina_domain::sales::customers::{
-    AddressLines, Contact, CustomerStatus, CustomerType, PaymentTerms, Weekday,
+    AddressLines, Contact, CustomerStatus, CustomerType, DocumentStyle, PaymentTerms, Weekday,
 };
 use medina_domain::shared::ids::{BranchId, CustomerId, DeliveryRouteId, OrganizationId};
 use serde::{Deserialize, Serialize};
@@ -51,6 +51,7 @@ pub struct Customer {
     pub home_branch_name: Option<String>,
     pub price_level: PriceLevel,
     pub payment_terms: PaymentTerms,
+    pub document_style: DocumentStyle,
     pub status: CustomerStatus,
     pub status_reason: Option<String>,
     pub notes: Option<String>,
@@ -111,6 +112,7 @@ pub struct CustomerFields {
     pub home_branch_id: Option<BranchId>,
     pub price_level: PriceLevel,
     pub payment_terms: PaymentTerms,
+    pub document_style: DocumentStyle,
     pub notes: Option<String>,
     pub legacy_code: Option<String>,
     pub contacts: Vec<Contact>,

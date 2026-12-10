@@ -1070,6 +1070,18 @@ impl TransferStore for PgDirectory {
                     ),
                 });
             }
+            // Stock promised to customers stays (ADR 0015); the posting re-checks under the lock.
+            let reserved =
+                super::reservations::balance_reserved(&mut tx, org, *location, *sku, *batch)
+                    .await?;
+            if on_hand - reserved < *wanted {
+                return Err(super::reservations::stock_reserved(Some(format!(
+                    "pick {}: {on_hand} {} available in this batch at this location, {reserved} \
+                     of them reserved for orders, {wanted} picked",
+                    i + 1,
+                    units.get(sku).map_or("base units", String::as_str)
+                ))));
+            }
         }
 
         // Prices: the organization average now, plus the transfer markup (BD-20).

@@ -235,3 +235,23 @@ typed_id!(
     /// One customer balance file as checked, and as applied.
     BalanceUploadRunId
 );
+typed_id!(
+    /// A claim on stock of one batch at one location for one document line (ADR 0015).
+    ReservationId
+);
+typed_id!(
+    /// A customer's sales order (SO-00001), from any channel.
+    SalesOrderId
+);
+typed_id!(
+    /// A reason an order waits for a second person: a price, the credit limit, the licence.
+    OrderExceptionId
+);
+typed_id!(
+    /// A telesales call record (CALL-00001), entered by hand.
+    CallId
+);
+typed_id!(
+    /// A promise to call a customer back at a set time.
+    CallbackId
+);

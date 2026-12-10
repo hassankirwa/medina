@@ -687,18 +687,23 @@ function ProductRow({
               <div key={s.id} className="flex items-center gap-2.5">
                 <span
                   className="h-1.5 w-14 shrink-0 overflow-hidden rounded-full bg-line/70"
-                  title={`${formatQty(s.usable ?? 0)} of ${formatQty(s.on_hand ?? 0)} on hand can be sold`}
+                  title={`${formatQty(s.available_to_promise ?? 0)} of ${formatQty(s.on_hand ?? 0)} on hand available to sell; ${formatQty(s.reserved ?? 0)} reserved`}
                 >
                   <span
                     className={clsx(
                       "block h-full rounded-full",
                       PRODUCT_STOCK_BAR[s.stock_status ?? "out_of_stock"],
                     )}
-                    style={{ width: `${sellableShare(s.usable, s.on_hand)}%` }}
+                    style={{ width: `${sellableShare(s.available_to_promise, s.on_hand)}%` }}
                   />
                 </span>
-                <b className="text-ink">{formatQty(s.usable ?? 0)}</b>
+                <b className="text-ink">{formatQty(s.available_to_promise ?? 0)}</b>
                 <span className="text-xs text-ink-subtle">{s.base_unit}</span>
+                {(s.reserved ?? 0) > 0 && (
+                  <span className="text-xs text-ink-subtle">
+                    · {formatQty(s.reserved ?? 0)} reserved
+                  </span>
+                )}
               </div>
             ))}
           </div>

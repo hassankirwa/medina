@@ -614,7 +614,7 @@ async fn an_order_is_approved_by_a_second_person_and_issued(pool: PgPool) {
     // One audit event per change, with the reasons.
     let actions: Vec<(String, Option<String>)> = sqlx::query_as(
         "SELECT action, reason FROM audit_events
-         WHERE object_type = 'purchase_order' AND object_id = $1 ORDER BY occurred_at, id",
+         WHERE object_type = 'purchase_order' AND object_id = $1 ORDER BY seq",
     )
     .bind(Uuid::parse_str(id(&second)).expect("uuid"))
     .fetch_all(&pool)

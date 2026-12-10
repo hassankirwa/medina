@@ -7,6 +7,7 @@ import type { Me } from "../../api/client";
 import type { CustomerHubSummary } from "./hubApi";
 import type { CustomerTab } from "./labels";
 import { TAB_LABEL } from "./labels";
+import { salesAccess } from "../sales/orders";
 
 export interface CustomerTabDef {
   id: CustomerTab;
@@ -27,9 +28,18 @@ const readsCustomers = (me: Me) => has(me, "customers.read");
 
 export const CUSTOMER_TAB_REGISTRY: readonly CustomerTabDef[] = [
   { id: "overview", label: TAB_LABEL.overview, available: true, permitted: readsCustomers },
-  // Sales orders (sales slice 2) and telesales (slice 3) switch these on.
-  { id: "orders", label: TAB_LABEL.orders, available: false, permitted: readsCustomers },
-  { id: "calls", label: TAB_LABEL.calls, available: false, permitted: readsCustomers },
+  {
+    id: "orders",
+    label: TAB_LABEL.orders,
+    available: true,
+    permitted: (me) => readsCustomers(me) && salesAccess(me).read,
+  },
+  {
+    id: "calls",
+    label: TAB_LABEL.calls,
+    available: true,
+    permitted: (me) => readsCustomers(me) && has(me, "sales.callback.manage"),
+  },
   {
     id: "pricing",
     label: TAB_LABEL.pricing,

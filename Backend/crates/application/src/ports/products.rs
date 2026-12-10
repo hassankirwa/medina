@@ -49,6 +49,8 @@ pub struct ProductProfile {
     pub ppb_registration_number: Option<String>,
     pub storage_instructions: Option<String>,
     pub cold_chain: bool,
+    /// May be sold to outlets without a pharmacy licence (BD-58).
+    pub general_sale: bool,
     pub version: i32,
     pub updated_by: Option<UserId>,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -63,6 +65,7 @@ pub struct ProfileValues {
     pub ppb_registration_number: Option<String>,
     pub storage_instructions: Option<String>,
     pub cold_chain: bool,
+    pub general_sale: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -85,11 +88,18 @@ pub struct BucketQuantities {
     pub quarantine: i64,
     pub damaged: i64,
     pub expired: i64,
+    /// Of `usable`, held by active reservations for orders (ADR 0015).
+    pub reserved: i64,
 }
 
 impl BucketQuantities {
     pub fn on_hand(&self) -> i64 {
         self.available + self.quarantine + self.damaged + self.expired
+    }
+
+    /// What can still be promised to a customer: `usable` less `reserved`.
+    pub fn available_to_promise(&self) -> i64 {
+        (self.usable - self.reserved).max(0)
     }
 }
 
@@ -106,7 +116,7 @@ pub struct BranchStock {
 impl BranchStock {
     pub fn status(&self) -> StockStatus {
         medina_domain::inventory::stock_status(
-            self.quantities.usable,
+            self.quantities.available_to_promise(),
             self.rule.as_ref().map(|r| r.levels),
         )
     }
@@ -181,6 +191,10 @@ pub struct SkuSummary {
     /// Sellable and on hand over the branches read; `None` without stock scope.
     pub usable: Option<i64>,
     pub on_hand: Option<i64>,
+    /// Of `usable`, reserved for orders, and what is left to promise (ADR 0015).
+    pub reserved: Option<i64>,
+    pub available_to_promise: Option<i64>,
+    /// From `available_to_promise` against the reorder rules.
     pub status: Option<StockStatus>,
     /// Weighted-average cost per base unit; `None` without cost scope or before a receipt.
     pub average_cost: Option<Decimal>,
@@ -211,6 +225,8 @@ pub struct ProductRow {
     pub skus: Vec<SkuSummary>,
     pub usable: Option<i64>,
     pub on_hand: Option<i64>,
+    pub reserved: Option<i64>,
+    pub available_to_promise: Option<i64>,
     pub stock_status: Option<ProductStockStatus>,
     /// Earliest expiry of sellable stock at branches whose batches may be read.
     pub nearest_expiry: Option<Date>,

@@ -136,13 +136,18 @@ describe("taskLink", () => {
       params: { collection: "uoms", recordId: "doc-1" },
     });
     expect(taskLink(task({ type: "quality_release" }))).toEqual({ to: "/procurement/quarantine" });
+    expect(taskLink(task({ type: "sales_order" }))).toEqual({
+      to: "/sales/orders/$orderId/approval",
+      params: { orderId: "doc-1" },
+    });
   });
 });
 
 describe("filters", () => {
   it("knows the task types", () => {
     expect(isTaskType("credit_limit")).toBe(true);
-    expect(isTaskType("sales_order")).toBe(false);
+    expect(isTaskType("sales_order")).toBe(true);
+    expect(isTaskType("invoice")).toBe(false);
   });
 
   it("offers only branches that have tasks, in the caller's order", () => {

@@ -61,6 +61,10 @@ pub struct SkuStockDto {
     pub available: i64,
     /// Everything on hand, in any bucket (quarantine, damaged, expired included).
     pub on_hand: i64,
+    /// Of `available`, held by reservations for orders (ADR 0015).
+    pub reserved: i64,
+    /// What can still be promised: `available - reserved` ("Available to sell").
+    pub available_to_promise: i64,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -91,6 +95,8 @@ pub struct SearchHitDto {
     pub skus: Vec<SearchSkuDto>,
     /// Sum of the SKUs' `available` at the branch searched for; null without a branch.
     pub available: Option<i64>,
+    /// Sum of the SKUs' `available_to_promise`; null without a branch.
+    pub available_to_promise: Option<i64>,
     pub tier: MatchTierDto,
     pub matched_on: MatchedOnDto,
 }
@@ -117,6 +123,8 @@ impl SearchSkuDto {
                 SkuStockDto {
                     available: found.available,
                     on_hand: found.on_hand,
+                    reserved: found.reserved,
+                    available_to_promise: found.available_to_promise(),
                 }
             }),
             id: s.id.as_uuid(),
@@ -138,6 +146,11 @@ impl SearchHitDto {
             available: stock.map(|_| {
                 skus.iter()
                     .filter_map(|s| s.stock.as_ref().map(|st| st.available))
+                    .sum()
+            }),
+            available_to_promise: stock.map(|_| {
+                skus.iter()
+                    .filter_map(|s| s.stock.as_ref().map(|st| st.available_to_promise))
                     .sum()
             }),
             product_id: h.product_id.as_uuid(),

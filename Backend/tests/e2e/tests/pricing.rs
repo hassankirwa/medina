@@ -910,7 +910,7 @@ async fn pricing_settings_need_a_second_person(pool: PgPool) {
     // Each step is audited with who and why.
     let actions: Vec<String> = sqlx::query_scalar(
         "SELECT action FROM audit_events WHERE object_type = 'setting_proposal'
-           AND object_id = $1 ORDER BY occurred_at, id",
+           AND object_id = $1 ORDER BY seq",
     )
     .bind(Uuid::parse_str(id(&draft)).expect("uuid"))
     .fetch_all(&pool)

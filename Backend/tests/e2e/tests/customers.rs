@@ -120,6 +120,8 @@ async fn a_customer_is_kept_with_contacts_and_addresses(pool: PgPool) {
     assert_eq!(c["code"], "CUS-00001");
     assert_eq!(c["status"], "active");
     assert_eq!(c["version"], 1);
+    // Left out, documents are branded (BD-58).
+    assert_eq!(c["document_style"], "branded");
     assert_eq!(c["contacts"][0]["phone_normalized"], "+254712345678");
     assert_eq!(c["addresses"][0]["route_code"], "M2");
     assert_eq!(c["addresses"][0]["delivery_days"], json!(["tue", "fri"]));
@@ -262,6 +264,7 @@ async fn edits_need_the_home_branch_and_the_current_version(pool: PgPool) {
     // The supervisor edits; a second edit on the old version is refused.
     edit["notes"] = json!("Prefers deliveries before 11:00.");
     edit["contacts"] = json!([]);
+    edit["document_style"] = json!("plain");
     let (status, edited) = Call::put(path(&c))
         .token(&d.supervisor.token)
         .json(edit.clone())
@@ -269,8 +272,12 @@ async fn edits_need_the_home_branch_and_the_current_version(pool: PgPool) {
         .await;
     assert_eq!(status, StatusCode::OK, "{edited}");
     assert_eq!(
-        (&edited["version"], &edited["contacts"]),
-        (&json!(2), &json!([]))
+        (
+            &edited["version"],
+            &edited["contacts"],
+            &edited["document_style"]
+        ),
+        (&json!(2), &json!([]), &json!("plain"))
     );
     let (status, stale) = Call::put(path(&c))
         .token(&d.supervisor.token)
@@ -282,8 +289,26 @@ async fn edits_need_the_home_branch_and_the_current_version(pool: PgPool) {
         (StatusCode::CONFLICT, "VERSION_CONFLICT")
     );
 
+    // An edit that leaves the document style out keeps it as it is.
+    let mut without_style = edit.clone();
+    without_style["expected_version"] = json!(2);
+    without_style
+        .as_object_mut()
+        .expect("object")
+        .remove("document_style");
+    let (status, kept) = Call::put(path(&c))
+        .token(&d.supervisor.token)
+        .json(without_style)
+        .send(&d.w.app)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{kept}");
+    assert_eq!(
+        (&kept["version"], &kept["document_style"]),
+        (&json!(3), &json!("plain"))
+    );
+
     // Moving it to MAIN needs manage at MAIN too.
-    edit["expected_version"] = json!(2);
+    edit["expected_version"] = json!(3);
     edit["home_branch_id"] = json!(d.w.main.id);
     let (status, _) = Call::put(path(&c))
         .token(&d.supervisor.token)

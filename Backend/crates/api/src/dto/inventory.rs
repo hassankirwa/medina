@@ -137,6 +137,10 @@ pub struct BalanceDto {
     pub expired: bool,
     /// Can be sold: `available` and not expired.
     pub usable: bool,
+    /// Of a usable balance, held by reservations for orders (0 otherwise; ADR 0015).
+    pub reserved: i64,
+    /// What a usable balance can still promise: `quantity - reserved` (0 when not usable).
+    pub available_to_promise: i64,
     pub last_posting_id: Uuid,
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
@@ -154,6 +158,12 @@ impl BalanceDto {
             quantity: b.quantity,
             expired: b.expired,
             usable: b.bucket == StockBucket::Available && !b.expired,
+            reserved: b.reserved,
+            available_to_promise: if b.bucket == StockBucket::Available && !b.expired {
+                (b.quantity - b.reserved).max(0)
+            } else {
+                0
+            },
             last_posting_id: b.last_posting_id.as_uuid(),
             updated_at: b.updated_at,
         }
@@ -529,6 +539,7 @@ mod tests {
             bucket,
             quantity: 5,
             expired,
+            reserved: 0,
             last_posting_id: medina_domain::shared::ids::PostingId::new(),
             updated_at: OffsetDateTime::now_utc(),
         };

@@ -765,7 +765,10 @@ async fn search_shows_sellable_stock_at_the_branch_asked_for(pool: PgPool) {
     assert_eq!(body["branch_id"], json!(main));
     assert_eq!(
         stock(&body),
-        (json!(400), json!({"available": 400, "on_hand": 500}))
+        (
+            json!(400),
+            json!({"available": 400, "on_hand": 500, "reserved": 0, "available_to_promise": 400})
+        )
     );
 
     // A day later at MAIN's clock, SYN-SOON has expired: still on hand, no longer sellable,
@@ -774,7 +777,10 @@ async fn search_shows_sellable_stock_at_the_branch_asked_for(pool: PgPool) {
     let (_, body) = search(&s.manager, main).await;
     assert_eq!(
         stock(&body),
-        (json!(300), json!({"available": 300, "on_hand": 500}))
+        (
+            json!(300),
+            json!({"available": 300, "on_hand": 500, "reserved": 0, "available_to_promise": 300})
+        )
     );
 
     // Another branch with no stock shows zero; a branch the caller cannot see is not found;
@@ -790,7 +796,10 @@ async fn search_shows_sellable_stock_at_the_branch_asked_for(pool: PgPool) {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         stock(&body),
-        (json!(0), json!({"available": 0, "on_hand": 0}))
+        (
+            json!(0),
+            json!({"available": 0, "on_hand": 0, "reserved": 0, "available_to_promise": 0})
+        )
     );
     for branch in [s.w.br_a.id.as_uuid(), s.w.other_branch.id.as_uuid()] {
         let (status, body) = search(&s.manager, Some(branch)).await;

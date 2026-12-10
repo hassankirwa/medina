@@ -57,8 +57,8 @@ pub struct PendingLimitDto {
     pub requested_limit: String,
 }
 
-/// A customer's credit position. Used = latest balance + open orders (always "0.00" until
-/// sales orders exist); available = limit − used. Without a limit the customer buys for cash
+/// A customer's credit position. Used = latest balance + open orders (confirmed and awaiting-
+/// approval sales orders at their frozen prices); available = limit − used. Without a limit the customer buys for cash
 /// only: `credit_limit`, `available` and `used_percent` are null.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CreditSummaryDto {
@@ -92,7 +92,7 @@ pub struct CreditSummaryDto {
 impl CreditSummaryDto {
     /// `detail`: the caller may see the age bands.
     pub fn new(f: &CreditFigures, detail: bool) -> Self {
-        let open_orders = medina_application::credit::open_orders();
+        let open_orders = f.open_orders;
         let p = credit::position(f.credit_limit, f.balance.map(|b| b.balance), open_orders);
         let mut overdue = f.balance.map(|b| b.ageing.overdue()).unwrap_or_default();
         overdue.rescale(2);

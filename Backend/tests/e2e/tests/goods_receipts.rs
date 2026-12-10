@@ -632,7 +632,7 @@ async fn receipts_post_into_quarantine_and_move_the_order(pool: PgPool) {
     // One audit event per change, in the same transactions.
     let actions: Vec<(String,)> = sqlx::query_as(
         "SELECT action FROM audit_events
-         WHERE object_id IN ($1, $2, $3) ORDER BY occurred_at, id",
+         WHERE object_id IN ($1, $2, $3) ORDER BY seq",
     )
     .bind(Uuid::parse_str(id(&first)).expect("uuid"))
     .bind(Uuid::parse_str(id(&second)).expect("uuid"))
@@ -1529,7 +1529,7 @@ async fn a_verifier_releases_or_holds_what_was_received(pool: PgPool) {
     );
     let audit: Vec<(String, Option<String>)> = sqlx::query_as(
         "SELECT action, reason FROM audit_events
-         WHERE object_id = $1 AND action LIKE 'inventory.quality.%' ORDER BY occurred_at, id",
+         WHERE object_id = $1 AND action LIKE 'inventory.quality.%' ORDER BY seq",
     )
     .bind(Uuid::parse_str(id(&posted)).expect("uuid"))
     .fetch_all(&pool)

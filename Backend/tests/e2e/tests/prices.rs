@@ -543,7 +543,7 @@ async fn a_price_change_needs_approved_settings_and_a_second_person(pool: PgPool
     assert_eq!(history["items"][0]["price_change_number"], 1);
     let actions: Vec<String> = sqlx::query_scalar(
         "SELECT action FROM audit_events WHERE object_type = 'price_change' AND object_id = $1
-          ORDER BY occurred_at, id",
+          ORDER BY seq",
     )
     .bind(Uuid::parse_str(id(&draft)).expect("uuid"))
     .fetch_all(&pool)

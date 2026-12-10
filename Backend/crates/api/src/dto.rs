@@ -14,8 +14,10 @@ pub mod procurement;
 pub mod products;
 pub mod purchase_orders;
 pub mod receiving;
+pub mod sales_orders;
 pub mod search;
 pub mod tasks;
+pub mod telesales;
 pub mod transfers;
 
 use medina_application::identity::{BranchAccess, Workspace};

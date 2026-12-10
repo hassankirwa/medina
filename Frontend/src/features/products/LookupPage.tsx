@@ -190,12 +190,12 @@ function Hits({ q }: { q: string }) {
                   {hit.skus.map((s) => s.stock_code).join(", ") || "No SKU yet"}
                 </span>
               </span>
-              {hit.available != null && (
+              {hit.available_to_promise != null && (
                 <span className="shrink-0 text-right">
                   <span className="block text-lg font-extrabold text-ink">
-                    {formatQty(hit.available)}
+                    {formatQty(hit.available_to_promise)}
                   </span>
-                  <span className="block text-xs">available</span>
+                  <span className="block text-xs">available to sell</span>
                 </span>
               )}
             </Link>
@@ -363,10 +363,11 @@ function BranchStock({ sku }: { sku: Sku }) {
               {s.note && ` · ${s.note}`}
             </span>
             <span className="block text-xl font-extrabold text-ink">
-              {formatQty(b.quantities.usable)}
+              {formatQty(b.quantities.available_to_promise)}
             </span>
             <span className="block text-xs">
-              available
+              available to sell
+              {b.quantities.reserved > 0 && ` · ${formatQty(b.quantities.reserved)} reserved`}
               {b.quantities.on_hand !== b.quantities.usable &&
                 ` · ${formatQty(b.quantities.on_hand)} on hand`}
             </span>

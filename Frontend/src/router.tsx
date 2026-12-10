@@ -60,6 +60,21 @@ import type { BalanceUploadsSearch } from "./features/customers/BalanceUploadsPa
 import { isRequestStatus } from "./features/customers/credit";
 import type { AgreementsSearch } from "./features/customers/AgreementsPage";
 import { isAgreementStatus } from "./features/customers/agreements";
+import * as SalesLazy from "./features/sales/lazy";
+import {
+  backordersSearch,
+  isOrderChannel,
+  ordersSearch,
+  type BackordersSearch,
+  type OrdersSearch,
+} from "./features/sales/orders";
+import * as TelesalesLazy from "./features/telesales/lazy";
+import {
+  callbacksSearch,
+  historySearch,
+  type CallbacksSearch,
+  type HistorySearch,
+} from "./features/telesales/telesales";
 import * as TasksLazy from "./features/tasks/lazy";
 import type { TasksSearch } from "./features/tasks/TasksPage";
 import { isTaskType, isTaskView } from "./features/tasks/labels";
@@ -155,6 +170,8 @@ const moduleRoute = createRoute({
   beforeLoad: ({ params }) => {
     if (params.moduleId === "products") throw redirect({ to: "/products" });
     if (params.moduleId === "customers") throw redirect({ to: "/customers" });
+    if (params.moduleId === "sales-orders") throw redirect({ to: "/sales/orders" });
+    if (params.moduleId === "telesales") throw redirect({ to: "/telesales" });
     // Data Import was a module of its own until 2026-11-27; it is now Products → Import.
     if (params.moduleId === "data-import") throw redirect({ to: "/products/import" });
     if (params.moduleId === "procurement") throw redirect({ to: "/procurement" });
@@ -948,6 +965,169 @@ const editCustomer = createRoute({
   },
 });
 
+// Sales orders (sales slice 2 phase 3, designs O1–O6): filters in the URL; a new order can
+// start from a customer or as a walk-in sale.
+const salesOrders = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/orders",
+  validateSearch: (s: Record<string, unknown>): OrdersSearch => ordersSearch(s),
+  component: function SalesOrdersRoute() {
+    return (
+      <Loading>
+        <SalesLazy.OrdersPage {...salesOrders.useSearch()} />
+      </Loading>
+    );
+  },
+});
+const newSalesOrder = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/orders/new",
+  validateSearch: (
+    s: Record<string, unknown>,
+  ): { channel?: OrdersSearch["channel"]; customer?: string; call?: string } => ({
+    channel: isOrderChannel(s.channel) ? s.channel : undefined,
+    customer: str(s.customer),
+    call: str(s.call),
+  }),
+  component: function NewSalesOrderRoute() {
+    const search = newSalesOrder.useSearch();
+    return (
+      <Loading>
+        <SalesLazy.NewOrderPage
+          key={`${search.channel ?? ""}:${search.customer ?? ""}`}
+          {...search}
+        />
+      </Loading>
+    );
+  },
+});
+const salesOrder = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/orders/$orderId",
+  component: function SalesOrderRoute() {
+    const { orderId } = salesOrder.useParams();
+    return (
+      <Loading>
+        <SalesLazy.OrderPage key={orderId} id={orderId} />
+      </Loading>
+    );
+  },
+});
+const editSalesOrder = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/orders/$orderId/edit",
+  component: function EditSalesOrderRoute() {
+    const { orderId } = editSalesOrder.useParams();
+    return (
+      <Loading>
+        <SalesLazy.EditOrderPage key={orderId} id={orderId} />
+      </Loading>
+    );
+  },
+});
+const reviewSalesOrder = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/orders/$orderId/review",
+  component: function ReviewSalesOrderRoute() {
+    const { orderId } = reviewSalesOrder.useParams();
+    return (
+      <Loading>
+        <SalesLazy.ReviewPage key={orderId} id={orderId} />
+      </Loading>
+    );
+  },
+});
+const salesOrderApproval = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/orders/$orderId/approval",
+  component: function SalesOrderApprovalRoute() {
+    const { orderId } = salesOrderApproval.useParams();
+    return (
+      <Loading>
+        <SalesLazy.ApprovalPage key={orderId} id={orderId} />
+      </Loading>
+    );
+  },
+});
+const printSalesOrder = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/orders/$orderId/print",
+  component: function PrintSalesOrderRoute() {
+    const { orderId } = printSalesOrder.useParams();
+    return (
+      <Loading>
+        <SalesLazy.PrintPage key={orderId} id={orderId} />
+      </Loading>
+    );
+  },
+});
+const salesBackorders = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/backorders",
+  validateSearch: (s: Record<string, unknown>): BackordersSearch => backordersSearch(s),
+  component: function SalesBackordersRoute() {
+    return (
+      <Loading>
+        <SalesLazy.BackordersPage {...salesBackorders.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+// Telesales (sales slice 2 phase 4, designs T1–T4): the call desk, a call in progress, the
+// callbacks list and the call history, filters in the URL.
+const telesalesDesk = createRoute({
+  getParentRoute: () => app,
+  path: "/telesales",
+  validateSearch: (s: Record<string, unknown>): { customer?: string } => ({
+    customer: str(s.customer),
+  }),
+  component: function TelesalesDeskRoute() {
+    const { customer } = telesalesDesk.useSearch();
+    return (
+      <Loading>
+        <TelesalesLazy.CallDeskPage key={customer ?? ""} customer={customer} />
+      </Loading>
+    );
+  },
+});
+const telesalesCall = createRoute({
+  getParentRoute: () => app,
+  path: "/telesales/calls/$callId",
+  component: function TelesalesCallRoute() {
+    const { callId } = telesalesCall.useParams();
+    return (
+      <Loading>
+        <TelesalesLazy.ActiveCallPage key={callId} id={callId} />
+      </Loading>
+    );
+  },
+});
+const telesalesCallbacks = createRoute({
+  getParentRoute: () => app,
+  path: "/telesales/callbacks",
+  validateSearch: (s: Record<string, unknown>): CallbacksSearch => callbacksSearch(s),
+  component: function TelesalesCallbacksRoute() {
+    return (
+      <Loading>
+        <TelesalesLazy.CallbacksPage {...telesalesCallbacks.useSearch()} />
+      </Loading>
+    );
+  },
+});
+const telesalesHistory = createRoute({
+  getParentRoute: () => app,
+  path: "/telesales/history",
+  validateSearch: (s: Record<string, unknown>): HistorySearch => historySearch(s),
+  component: function TelesalesHistoryRoute() {
+    return (
+      <Loading>
+        <TelesalesLazy.CallHistoryPage {...telesalesHistory.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
 const tasks = createRoute({
   getParentRoute: () => app,
   path: "/tasks",
@@ -1028,6 +1208,18 @@ const routeTree = root.addChildren([
     balanceUploads,
     customer,
     editCustomer,
+    salesOrders,
+    newSalesOrder,
+    salesOrder,
+    editSalesOrder,
+    reviewSalesOrder,
+    salesOrderApproval,
+    printSalesOrder,
+    salesBackorders,
+    telesalesDesk,
+    telesalesCall,
+    telesalesCallbacks,
+    telesalesHistory,
     tasks,
   ]),
 ]);

@@ -500,8 +500,10 @@ pub struct TransferStockDto {
     pub lot_number: String,
     pub expires_on: String,
     pub expiry_precision: String,
-    /// Available, in the SKU's base unit.
+    /// Free to pick, in the SKU's base unit: available less what is reserved for orders.
     pub base_quantity: i64,
+    /// Held there by reservations for customer orders (ADR 0015); not picked.
+    pub reserved: i64,
 }
 
 impl From<&StockBalance> for TransferStockDto {
@@ -514,7 +516,8 @@ impl From<&StockBalance> for TransferStockDto {
             lot_number: b.batch.lot_number.clone(),
             expires_on: b.batch.expires_on.to_string(),
             expiry_precision: precision(b.batch.expiry_precision),
-            base_quantity: b.quantity,
+            base_quantity: (b.quantity - b.reserved).max(0),
+            reserved: b.reserved,
         }
     }
 }

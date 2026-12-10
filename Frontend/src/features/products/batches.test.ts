@@ -25,6 +25,8 @@ function row(over: Partial<BatchRow> & { q?: Partial<BatchRow["quantities"]> } =
     expired: 0,
     on_hand: 10,
     usable: 10,
+    reserved: 0,
+    available_to_promise: 10,
     ...q,
   };
   return {

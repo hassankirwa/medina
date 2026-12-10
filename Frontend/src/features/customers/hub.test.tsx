@@ -17,9 +17,18 @@ const me = (id: string) => {
 };
 
 describe("customer tab registry", () => {
-  it("shows built tabs the user may read, in order; orders and calls wait for their modules", () => {
+  it("shows built tabs the user may read, in order; calls for those who work calls", () => {
     const ids = visibleTabs(me("agent")).map((t) => t.id);
-    expect(ids).toEqual(["overview", "pricing", "credit", "documents", "history"]);
+    expect(ids).toEqual([
+      "overview",
+      "orders",
+      "calls",
+      "pricing",
+      "credit",
+      "documents",
+      "history",
+    ]);
+    expect(visibleTabs(me("finance")).map((t) => t.id)).not.toContain("calls");
     expect(CUSTOMER_TAB_REGISTRY.map((t) => t.id)).toContain("orders");
   });
 
@@ -28,8 +37,8 @@ describe("customer tab registry", () => {
   });
 
   it("falls back to the first visible tab for one the user can't see", () => {
-    const tabs = visibleTabs(me("agent"));
-    expect(tabToShow("orders", tabs)).toBe("overview");
+    const tabs = visibleTabs(me("finance"));
+    expect(tabToShow("calls", tabs)).toBe("overview");
     expect(tabToShow("documents", tabs)).toBe("documents");
   });
 

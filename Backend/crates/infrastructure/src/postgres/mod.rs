@@ -19,10 +19,13 @@ mod products;
 mod purchase_orders;
 pub mod readiness;
 mod receiving;
+mod reservations;
+mod sales_orders;
 mod search;
 mod settings;
 mod support;
 mod tasks;
+mod telesales;
 mod transfers;
 
 use sqlx::migrate::Migrator;

@@ -14,8 +14,10 @@ import { importHandlers, resetImports } from "./imports";
 import { personas } from "./personas";
 import { procurementHandlers, resetProcurement } from "./procurement";
 import { productsModuleHandlers, resetProductsModule } from "./productsModule";
+import { resetSalesOrders, salesOrderHandlers } from "./salesOrders";
 import { resetStockLedger, stockLedgerHandlers } from "./stockLedger";
 import { taskHandlers } from "./tasks";
+import { resetTelesales, telesalesHandlers } from "./telesales";
 import { resetTransfers, transferHandlers } from "./transfers";
 
 // Working-branch choices made during this browser session, per persona.
@@ -28,7 +30,9 @@ export function resetMockState(): void {
   resetImports();
   resetProcurement();
   resetProductsModule();
+  resetSalesOrders();
   resetStockLedger();
+  resetTelesales();
   resetTransfers();
 }
 
@@ -93,5 +97,7 @@ export const handlers = [
   ...customerCreditHandlers,
   ...customerImportHandlers,
   ...customerHandlers,
+  ...salesOrderHandlers,
+  ...telesalesHandlers,
   ...taskHandlers,
 ];

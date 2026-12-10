@@ -314,7 +314,7 @@ async fn suppliers_are_kept_with_contacts_and_blocked_with_a_reason(pool: PgPool
     // Evidence, and a supplier's identity holds in the database too.
     let actions: Vec<(String, Option<String>)> = sqlx::query_as(
         "SELECT action, reason FROM audit_events WHERE object_type = 'supplier'
-         ORDER BY occurred_at, id",
+         ORDER BY seq",
     )
     .fetch_all(&pool)
     .await

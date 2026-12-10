@@ -1926,6 +1926,37 @@ const agreementHandlers = [
   }),
 ];
 
+/** What the customer pays for one sale unit at a site today (agreement → branch → organization
+ * list; BD-55: no retail fallback), for the sales orders mock; null when the unit has no price. */
+export function customerUnitPrice(
+  customerId: string,
+  skuId: string,
+  unitCode: string,
+  siteId: string,
+): { price: string; source: "agreement" | "branch" | "organization"; label: string } | null {
+  const customer = customerForPricing(customerId);
+  const site = siteOf(siteId);
+  if (!customer || !site) return null;
+  const s = state();
+  const day = today();
+  for (const a of s.agreements.filter(
+    (x) => x.customer_id === customer.id && x.branch_id === site.id,
+  )) {
+    const p = agreementPrice(s, a, skuId, unitCode, day);
+    if (p) return { price: p.price, source: "agreement", label: agreementCode(a.number) };
+  }
+  const p = inForce(s, skuId, customer.price_level, unitCode, day, site.id);
+  if (!p) return null;
+  return p.branch_id
+    ? { price: p.price, source: "branch", label: `${site.name} list` }
+    : { price: p.price, source: "organization", label: "Organization list" };
+}
+
+/** The sale units of a SKU with their base quantity (sales orders mock). */
+export function saleUnitsOf(skuId: string): Array<{ unit_code: string; base_quantity: number }> {
+  return saleUnits(skuId);
+}
+
 export const pricingHandlers = [
   ...agreementHandlers,
   http.get("*/api/v1/settings/pricing", ({ request }) => {

@@ -83,6 +83,8 @@ interface Lot {
   quarantine: number;
   damaged: number;
   expired: number;
+  /** Of `available`, held by reservations for orders (ADR 0015). */
+  reserved: number;
 }
 
 interface Store {
@@ -125,6 +127,72 @@ onHandFrom((skuId) => quantities(db.lots.filter((l) => l.sku_id === skuId)).on_h
 export function resetProductsModule(): void {
   db = seed();
   resetPricing();
+}
+
+/** Base units free to reserve for a SKU at a branch: available in unexpired lots less what is
+ * held (ADR 0015), for the sales orders mock. */
+export function freeBaseUnits(skuId: string, branchId: string): number {
+  return db.lots
+    .filter((l) => l.sku_id === skuId && l.branch_id === branchId && daysLeft(l.expires_on) > 0)
+    .reduce((n, l) => n + Math.max(0, l.available - l.reserved), 0);
+}
+
+/** Whether the SKU's product is flagged general sale (BD-58), for the sales orders mock. */
+export function isGeneralSaleSku(skuId: string): boolean {
+  const s = catalogueRecords().get(skuId);
+  if (!s || s.entity !== "sku") return false;
+  return db.profiles.get(s.product_id)?.general_sale ?? false;
+}
+
+export interface HeldLot {
+  batch_id: string;
+  lot_number: string;
+  expires_on: string;
+  base_quantity: number;
+}
+
+/** Holds up to `base` units earliest expiry first; returns what each lot now holds for it. */
+export function reserveLots(skuId: string, branchId: string, base: number): HeldLot[] {
+  const held: HeldLot[] = [];
+  let left = base;
+  const lots = db.lots
+    .filter((l) => l.sku_id === skuId && l.branch_id === branchId && daysLeft(l.expires_on) > 0)
+    .sort((a, b) => a.expires_on.localeCompare(b.expires_on));
+  for (const l of lots) {
+    if (left <= 0) break;
+    const take = Math.min(left, Math.max(0, l.available - l.reserved));
+    if (take <= 0) continue;
+    l.reserved += take;
+    left -= take;
+    held.push({
+      batch_id: l.batch_id,
+      lot_number: l.lot,
+      expires_on: l.expires_on,
+      base_quantity: take,
+    });
+  }
+  return held;
+}
+
+/** Gives back what `reserveLots` held. */
+export function releaseLots(held: HeldLot[]): void {
+  for (const h of held) {
+    const l = db.lots.find((x) => x.batch_id === h.batch_id);
+    if (l) l.reserved = Math.max(0, l.reserved - h.base_quantity);
+  }
+}
+
+/** The lots already held at seed time for confirmed orders, soonest first (sales orders mock). */
+export function heldLots(skuId: string, branchId: string): HeldLot[] {
+  return db.lots
+    .filter((l) => l.sku_id === skuId && l.branch_id === branchId && l.reserved > 0)
+    .sort((a, b) => a.expires_on.localeCompare(b.expires_on))
+    .map((l) => ({
+      batch_id: l.batch_id,
+      lot_number: l.lot,
+      expires_on: l.expires_on,
+      base_quantity: l.reserved,
+    }));
 }
 
 function seed(): Store {
@@ -304,7 +372,7 @@ function seed(): Store {
     p: { id: string } | undefined,
     category: { id: string; name: string },
     schedule: "otc" | "rx",
-    extra: { ppb?: string; storage?: string; cold?: boolean } = {},
+    extra: { ppb?: string; storage?: string; cold?: boolean; general?: boolean } = {},
   ) => {
     if (!p) return;
     profiles.set(p.id, {
@@ -314,13 +382,14 @@ function seed(): Store {
       ppb_registration_number: extra.ppb ?? null,
       storage_instructions: extra.storage ?? "Store below 25°C in a dry place",
       cold_chain: extra.cold ?? false,
+      general_sale: extra.general ?? false,
       version: 1,
       updated_by: MAKER,
       updated_at: T0,
     });
   };
   profile(amox, antibiotics, "rx", { ppb: "SYN-PPB-0001" });
-  profile(paracetamol.p, analgesics, "otc", { ppb: "SYN-PPB-0002" });
+  profile(paracetamol.p, analgesics, "otc", { ppb: "SYN-PPB-0002", general: true });
   profile(metro.p, antiInfectives, "rx");
   profile(salbu.p, respiratory, "rx", { storage: "Store below 30°C; do not puncture" });
   profile(chloro.p, antiInfectives, "rx");
@@ -333,7 +402,7 @@ function seed(): Store {
     branch: { id: string },
     lotNo: string,
     expires: string,
-    q: Partial<Pick<Lot, "available" | "quarantine" | "damaged" | "expired">>,
+    q: Partial<Pick<Lot, "available" | "quarantine" | "damaged" | "expired" | "reserved">>,
     o: { precision?: "day" | "month"; qa?: boolean; received?: string | null } = {},
   ) => {
     if (!sku) return;
@@ -354,6 +423,7 @@ function seed(): Store {
       quarantine: q.quarantine ?? 0,
       damaged: q.damaged ?? 0,
       expired: q.expired ?? 0,
+      reserved: q.reserved ?? 0,
     });
   };
   // Same figures the older balances and search mocks show for amoxicillin at Nairobi HQ.
@@ -366,7 +436,11 @@ function seed(): Store {
     { precision: "month" },
   );
   lot(amoxSku, BRANCHES.main, "SYN-LOT-2", "2028-06-15", { quarantine: 100 }, { qa: true });
-  lot(paracetamol.s, BRANCHES.main, "SYN-PA-2406", addDays(t, 75), { available: 900 });
+  // 300 of the soonest paracetamol lot are held for confirmed orders.
+  lot(paracetamol.s, BRANCHES.main, "SYN-PA-2406", addDays(t, 75), {
+    available: 900,
+    reserved: 300,
+  });
   lot(paracetamol.s, BRANCHES.main, "SYN-PA-2411", addDays(t, 420), {
     available: 1500,
     damaged: 20,
@@ -518,15 +592,29 @@ function approvedSkus(productId: string): Sku[] {
 }
 
 function quantities(lots: Lot[]): Schemas["BucketQuantitiesDto"] {
-  const q = { available: 0, quarantine: 0, damaged: 0, expired: 0, on_hand: 0, usable: 0 };
+  const q = {
+    available: 0,
+    quarantine: 0,
+    damaged: 0,
+    expired: 0,
+    on_hand: 0,
+    usable: 0,
+    reserved: 0,
+    available_to_promise: 0,
+  };
   for (const l of lots) {
     q.available += l.available;
     q.quarantine += l.quarantine;
     q.damaged += l.damaged;
     q.expired += l.expired;
     q.on_hand += l.available + l.quarantine + l.damaged + l.expired;
-    if (daysLeft(l.expires_on) > 0) q.usable += l.available;
+    // A claim on an expired batch holds nothing.
+    if (daysLeft(l.expires_on) > 0) {
+      q.usable += l.available;
+      q.reserved += l.reserved;
+    }
   }
+  q.available_to_promise = Math.max(0, q.usable - q.reserved);
   return q;
 }
 
@@ -536,15 +624,18 @@ function branchStatus(usable: number, rule: Schemas["ReorderRuleDto"] | undefine
   return "in_stock" as const;
 }
 
-/** As the API: nothing sellable → out; any branch with a rule at or below → low. */
+/** As the API: nothing available to sell → out; any branch with a rule at or below → low. */
 function skuStatus(skuId: string, stockBranches: string[]) {
   const lots = db.lots.filter((l) => l.sku_id === skuId && stockBranches.includes(l.branch_id));
   const q = quantities(lots);
   const below = stockBranches.some((b) => {
     const r = db.rules.get(`${skuId}:${b}`);
-    return r && quantities(lots.filter((l) => l.branch_id === b)).usable <= r.reorder_at;
+    return (
+      r && quantities(lots.filter((l) => l.branch_id === b)).available_to_promise <= r.reorder_at
+    );
   });
-  const status = q.usable === 0 ? "out_of_stock" : below ? "below_reorder" : "in_stock";
+  const status =
+    q.available_to_promise === 0 ? "out_of_stock" : below ? "below_reorder" : "in_stock";
   return { q, below, status: status as Schemas["StockStatusDto"] };
 }
 
@@ -567,11 +658,13 @@ function listItem(
   const per = skus.map((s) => ({ s, st: stockBranches ? skuStatus(s.id, stockBranches) : null }));
   const usable = per.reduce((n, x) => n + (x.st?.q.usable ?? 0), 0);
   const onHand = per.reduce((n, x) => n + (x.st?.q.on_hand ?? 0), 0);
+  const reserved = per.reduce((n, x) => n + (x.st?.q.reserved ?? 0), 0);
+  const promise = per.reduce((n, x) => n + (x.st?.q.available_to_promise ?? 0), 0);
   const stockStatus: Schemas["ProductStockStatusDto"] | null = !stockBranches
     ? null
     : skus.length === 0
       ? "no_sku"
-      : usable === 0
+      : promise === 0
         ? "out_of_stock"
         : per.some((x) => x.st?.below)
           ? "below_reorder"
@@ -608,6 +701,8 @@ function listItem(
       presentation: s.presentation,
       usable: st ? st.q.usable : null,
       on_hand: st ? st.q.on_hand : null,
+      reserved: st ? st.q.reserved : null,
+      available_to_promise: st ? st.q.available_to_promise : null,
       stock_status: st ? st.status : null,
       average_cost: readsCost(me) ? averageCost(s.id) : null,
       wholesale: wholesaleOf(s.id, me),
@@ -615,6 +710,8 @@ function listItem(
     wholesale: skus.map((k) => wholesaleOf(k.id, me)).find(Boolean) ?? null,
     usable: stockBranches ? usable : null,
     on_hand: stockBranches ? onHand : null,
+    reserved: stockBranches ? reserved : null,
+    available_to_promise: stockBranches ? promise : null,
     stock_status: stockStatus,
     nearest_expiry: batchBranches.length ? (sellable[0] ?? null) : null,
   };
@@ -885,6 +982,7 @@ export const productsModuleHandlers = [
         ppb_registration_number: null,
         storage_instructions: null,
         cold_chain: false,
+        general_sale: false,
         version: 0,
         updated_by: null,
         updated_at: null,
@@ -925,6 +1023,7 @@ export const productsModuleHandlers = [
         ppb_registration_number: blank(body.ppb_registration_number),
         storage_instructions: blank(body.storage_instructions),
         cold_chain: body.cold_chain ?? false,
+        general_sale: body.general_sale ?? false,
         version: (cur?.version ?? 0) + 1,
         updated_by: me.user_id,
         updated_at: new Date().toISOString(),
@@ -952,7 +1051,7 @@ export const productsModuleHandlers = [
         branch_name: b.name,
         quantities: q,
         reorder_rule: rule ?? null,
-        status: branchStatus(q.usable, rule),
+        status: branchStatus(q.available_to_promise, rule),
         can_manage_rule: manage.includes(b.id),
       };
     });

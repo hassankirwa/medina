@@ -28,7 +28,7 @@ const CUSTOMER_SELECT: &str = "SELECT c.id, c.code, c.name, c.customer_type::tex
         c.kra_pin, c.ppb_licence, c.ppb_licence_expires_on, c.home_branch_id,
         b.name AS home_branch_name,
         c.price_level::text AS price_level, c.payment_terms::text AS payment_terms,
-        c.status::text AS status, c.status_reason, c.notes, c.legacy_code, c.synthetic,
+        c.document_style::text AS document_style, c.status::text AS status, c.status_reason, c.notes, c.legacy_code, c.synthetic,
         c.version, c.created_at, c.updated_at
      FROM customers c
      LEFT JOIN branches b ON b.organization_id = c.organization_id AND b.id = c.home_branch_id";
@@ -68,6 +68,7 @@ fn customer_row(
         home_branch_name: row.try_get("home_branch_name").map_err(db)?,
         price_level: parse(row, "price_level")?,
         payment_terms: parse(row, "payment_terms")?,
+        document_style: parse(row, "document_style")?,
         status: parse(row, "status")?,
         status_reason: row.try_get("status_reason").map_err(db)?,
         notes: row.try_get("notes").map_err(db)?,
@@ -299,7 +300,8 @@ fn customer_audit(c: &Customer) -> serde_json::Value {
         "code": c.code, "name": c.name, "customer_type": c.customer_type,
         "kra_pin": c.kra_pin, "ppb_licence": c.ppb_licence,
         "ppb_licence_expires_on": c.ppb_licence_expires_on, "home_branch_id": c.home_branch_id,
-        "price_level": c.price_level, "payment_terms": c.payment_terms, "status": c.status,
+        "price_level": c.price_level, "payment_terms": c.payment_terms, "document_style": c.document_style,
+        "status": c.status,
         "status_reason": c.status_reason, "notes": c.notes, "legacy_code": c.legacy_code,
         "synthetic": c.synthetic, "contacts": c.contacts, "addresses": c.addresses,
         "version": c.version,
@@ -342,9 +344,10 @@ pub(super) async fn insert_customer(
         "INSERT INTO customers (id, organization_id, number, name, name_key, customer_type,
                  kra_pin, ppb_licence, home_branch_id, price_level, payment_terms, notes,
                  legacy_code, synthetic, created_by, updated_by, import_run_id,
-                 ppb_licence_expires_on)
+                 ppb_licence_expires_on, document_style)
              VALUES ($1, $2, $3, $4, $5, $6::customer_type, $7, $8, $9, $10::price_level,
-                     $11::customer_payment_terms, $12, $13, $14, $15, $15, $16, $17)",
+                     $11::customer_payment_terms, $12, $13, $14, $15, $15, $16, $17,
+                     $18::customer_document_style)",
     )
     .bind(id.as_uuid())
     .bind(org.as_uuid())
@@ -363,6 +366,7 @@ pub(super) async fn insert_customer(
     .bind(user.as_uuid())
     .bind(import_run)
     .bind(fields.ppb_licence_expires_on)
+    .bind(fields.document_style.as_str())
     .execute(&mut *conn)
     .await
     .map_err(|e| match constraint(&e) {
@@ -437,6 +441,7 @@ impl CustomerStore for PgDirectory {
                  kra_pin = $6, ppb_licence = $7, home_branch_id = $8,
                  price_level = $9::price_level, payment_terms = $10::customer_payment_terms,
                  notes = $11, legacy_code = $12, ppb_licence_expires_on = $14,
+                 document_style = $15::customer_document_style,
                  version = version + 1, updated_by = $13, updated_at = now()
              WHERE organization_id = $1 AND id = $2",
         )
@@ -454,6 +459,7 @@ impl CustomerStore for PgDirectory {
         .bind(&fields.legacy_code)
         .bind(user.as_uuid())
         .bind(fields.ppb_licence_expires_on)
+        .bind(fields.document_style.as_str())
         .execute(&mut *tx)
         .await
         .map_err(|e| match constraint(&e) {

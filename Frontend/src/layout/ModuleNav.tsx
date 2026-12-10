@@ -22,16 +22,18 @@ const tabClass = (active: boolean) =>
       : "border-transparent text-ink-muted hover:border-line hover:text-brand-700",
   );
 
-/** One tab. `to` is a plain path: some sections are routed by their own screens. */
+/** One tab. `to` is a plain path: some sections are routed by their own screens; `search`
+ * opens a filtered view of one (Sales Orders → Awaiting approval). */
 export const ModuleTab = forwardRef<
   HTMLAnchorElement,
-  { to: string; active?: boolean; children: ReactNode }
->(function ModuleTab({ to, active = false, children }, ref) {
+  { to: string; search?: Record<string, string>; active?: boolean; children: ReactNode }
+>(function ModuleTab({ to, search, active = false, children }, ref) {
   return (
     <li className="flex shrink-0">
       <Link
         ref={ref}
         to={to as "/workspace"}
+        {...(search ? { search: search as never } : {})}
         aria-current={active ? "page" : undefined}
         className={tabClass(active)}
       >

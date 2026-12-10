@@ -24,6 +24,7 @@ import {
   type ContactPurpose,
   type Customer,
   type CustomerType,
+  type DocumentStyle,
   type PaymentTerms,
   type PriceLevel,
 } from "./api";
@@ -47,6 +48,8 @@ import {
   CUSTOMER_TYPES,
   customerAccess,
   DAY_LABEL,
+  DOCUMENT_STYLE_LABEL,
+  DOCUMENT_STYLES,
   DUPLICATE_REASON,
   LEVEL_LABEL,
   PAYMENT_TERMS,
@@ -320,6 +323,13 @@ function CustomerFormView({
             error={errors.payment_terms}
             options={PAYMENT_TERMS.map((t) => ({ value: t, label: TERMS_LABEL[t] }))}
             onChange={(v) => set({ payment_terms: v as PaymentTerms | "" })}
+          />
+          <SelectField
+            label="Documents"
+            value={form.document_style}
+            hint="Plain: quotations, order confirmations and share texts carry no Medina name, logo or contacts."
+            options={DOCUMENT_STYLES.map((s) => ({ value: s, label: DOCUMENT_STYLE_LABEL[s] }))}
+            onChange={(v) => set({ document_style: v as DocumentStyle })}
           />
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-semibold text-ink">Credit limit</span>

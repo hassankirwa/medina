@@ -870,13 +870,12 @@ async fn reject_and_deactivate_need_a_reason_and_history_is_kept(pool: PgPool) {
             ("deactivate".into(), some("Withdrawn by the supplier")),
         ]
     );
-    let audited: Vec<String> = sqlx::query_scalar(
-        "SELECT action FROM audit_events WHERE object_id = $1 ORDER BY occurred_at, id",
-    )
-    .bind(id(&record).parse::<uuid::Uuid>().expect("uuid"))
-    .fetch_all(&pool)
-    .await
-    .expect("audit");
+    let audited: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_events WHERE object_id = $1 ORDER BY seq")
+            .bind(id(&record).parse::<uuid::Uuid>().expect("uuid"))
+            .fetch_all(&pool)
+            .await
+            .expect("audit");
     let expected: Vec<String> = [
         "created",
         "submitted",

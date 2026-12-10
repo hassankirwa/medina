@@ -504,8 +504,8 @@ export const catalogueHandlers = [
       );
       const stock = (id: string) =>
         branch === MAIN && id === skus[0]?.id
-          ? { available: 1200, on_hand: 1300 }
-          : { available: 0, on_hand: 0 };
+          ? { available: 1200, on_hand: 1300, reserved: 200, available_to_promise: 1000 }
+          : { available: 0, on_hand: 0, reserved: 0, available_to_promise: 0 };
       const f = p.formulation_id ? db.records.get(p.formulation_id) : null;
       return {
         product_id: p.id,
@@ -521,6 +521,9 @@ export const catalogueHandlers = [
         tier: "prefix",
         matched_on: "name",
         available: branch ? skus.reduce((n, s) => n + stock(s.id).available, 0) : null,
+        available_to_promise: branch
+          ? skus.reduce((n, s) => n + stock(s.id).available_to_promise, 0)
+          : null,
         skus: skus.map((s) => ({
           id: s.id,
           stock_code: s.stock_code,

@@ -6,6 +6,7 @@ use std::time::Duration;
 use anyhow::Context;
 use medina_application::imports::ImportStepHandler;
 use medina_application::jobs::{JobRunner, RunnerConfig, TickOutcome};
+use medina_application::reservations::ReservationExpiryHandler;
 use medina_infrastructure::config::{DatabaseConfig, LogConfig, WorkerConfig};
 use medina_infrastructure::postgres::{self, PgDirectory, jobs::PgJobQueue};
 use medina_infrastructure::{observability, shutdown};
@@ -34,7 +35,11 @@ async fn main() -> anyhow::Result<()> {
         },
     )
     // Drafting and batch review of imports, as the person who asked (2d.R7).
-    .register(ImportStepHandler::new(PgDirectory::new(pool.clone())));
+    .register(ImportStepHandler::new(PgDirectory::new(pool.clone())))
+    // Holds of orders awaiting approval that ran out (BD-08, ADR 0015).
+    .register(ReservationExpiryHandler::new(PgDirectory::new(
+        pool.clone(),
+    )));
     tracing::info!(%worker_id, kinds = ?runner.registered_kinds(), "medina-worker started");
 
     let (stop_tx, mut stop_rx) = watch::channel(false);

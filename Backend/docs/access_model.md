@@ -40,7 +40,9 @@ Other roles kept from the PRD: `system_admin` (users, branches and sessions only
 | Branch stock request | Head of branch, branch operator, planner | Head of **main** (`transfers.approve` is checked at the supplying branch), director |
 | Stock count variance | Counters (warehouse, branch operator, head of branch) | Head of that branch, director |
 | Adjustment, write-off | Head of branch | Director (approval rule in ADR 0007) |
-| Price override on an order | Telesales, sales clerk (request) | Sales supervisor, head of branch |
+| Price override on an order | Telesales, sales clerk (request) | Sales supervisor, head of branch (`pricing.override` at the selling site) |
+| Sales order over the credit limit | Whoever confirms it (with a reason) | Head of the selling branch (`sales.order.approve_exception`) or the director (`customers.credit.approve`); never the maker (BD-06) |
+| Sales order for a customer whose licence expired | Whoever confirms it (with a reason) | Head of the selling branch (`sales.order.approve_exception`), never the maker (BD-56) |
 | Pricing rules (2% / 10% …) | Finance | Director (settings approval, ADR 0007) |
 | Replenishment suggestions | Stock planner | Director |
 | Catalogue record (product, SKU, packaging) | Procurement, warehouse, head of branch | Head of branch, super admin (never the one who drafted it) |
@@ -119,7 +121,7 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `pricing.override` | branch |  |  | ✓ |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
 | `pricing.quote` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
 | `sales.callback.manage` | branch |  |  | ✓ | ✓ |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
-| `sales.order.approve_exception` | branch |  |  | ✓ |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
+| `sales.order.approve_exception` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `sales.order.confirm` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
 | `sales.order.create` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
 | `transfers.approve` | branch |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
@@ -158,6 +160,29 @@ None.
 | See the age bands in the customer summary | `customers.credit.manage` or `customers.credit.approve` (BD-51); every reader sees limit, balance, used, available and overdue |
 
 Every status change needs a reason, kept on the customer while it is on hold or blocked and in the audit event always.
+
+## Sales orders (plan `sales-orders` phase 2, 2026-12-08)
+
+| What | Who |
+| --- | --- |
+| Read orders and the backorder list | `sales.order.create`, `sales.order.confirm`, `sales.order.approve_exception` or `pricing.override` at the selling site; `customers.credit.approve` holders read every site |
+| Create, edit, cancel a draft | `sales.order.create` at the selling site (telesales agent, sales clerk, sales supervisor, head of branch) |
+| Confirm, cancel a confirmed line or order, extend a hold, allocate a backorder | `sales.order.confirm` at the selling site |
+| Decide a price exception | `pricing.override` at the selling site (sales supervisor, head of branch) |
+| Decide a credit exception | `sales.order.approve_exception` at the selling site (head of branch) or `customers.credit.approve` (director) |
+| Decide a licence exception | `sales.order.approve_exception` at the selling site (head of branch) |
+
+Nobody who created, edited or confirmed the order decides its exceptions; the database checks this as well. Migration `20261212000002` removes `sales.order.approve_exception` from the sales supervisor (BD-06: supervisors approve prices only). No new permission. Rule 7 (telesales sell main-warehouse stock) holds through branch grants: an order can only be written at a site where the user holds `sales.order.create`.
+
+## Telesales calls and callbacks (plan `sales-orders` phase 4, 2026-12-08)
+
+| What | Who |
+| --- | --- |
+| Start a call, list calls and callbacks, the call desk, schedule, reschedule, start, complete or cancel a callback | `sales.callback.manage` at the call's or callback's site (telesales agent, sales supervisor, head of branch) and `customers.read` for the customer |
+| End a call | Only the agent who started it |
+| Be assigned a callback | Holders of `sales.callback.manage` at its site |
+
+No new permission. Calls and callbacks at a site where the caller does not hold `sales.callback.manage` answer 404. Orders taken in a call are ordinary sales orders with their own checks (rule 7: telesales sell from the sites their branch grants allow).
 
 ## Safeguards
 

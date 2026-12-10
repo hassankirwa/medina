@@ -1123,6 +1123,921 @@
         ]
       }
     },
+    "/api/v1/callbacks": {
+      "get": {
+        "tags": [
+          "telesales"
+        ],
+        "summary": "Callbacks at the sites where the caller works calls: open ones earliest due first, then\nclosed ones newest first.",
+        "operationId": "list_callbacks",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "description": "`true`: only callbacks assigned to the caller.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "`open` (open and in progress) or `closed` (completed and cancelled); all when absent.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CallbackStateDto"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-500, default 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallbackList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "telesales"
+        ],
+        "summary": "Schedules a callback. Requires `sales.callback.manage` at the site and an\n`Idempotency-Key`; the assignee (default the caller) must take callbacks there.",
+        "operationId": "create_callback",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallbackDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/callbacks/{callback_id}": {
+      "get": {
+        "tags": [
+          "telesales"
+        ],
+        "operationId": "get_callback",
+        "parameters": [
+          {
+            "name": "callback_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallbackDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "telesales"
+        ],
+        "summary": "Reschedules or reassigns an open callback at its version. Requires an `Idempotency-Key`.",
+        "operationId": "change_callback",
+        "parameters": [
+          {
+            "name": "callback_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeCallbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallbackDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (closed) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/callbacks/{callback_id}/cancel": {
+      "post": {
+        "tags": [
+          "telesales"
+        ],
+        "summary": "Cancels an open callback with a reason. Requires an `Idempotency-Key`.",
+        "operationId": "cancel_callback",
+        "parameters": [
+          {
+            "name": "callback_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelCallbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallbackDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/callbacks/{callback_id}/complete": {
+      "post": {
+        "tags": [
+          "telesales"
+        ],
+        "summary": "Completes a callback with its outcome, the call that completed it and, if wanted, the next\ncallback (scheduled in the same step). Requires an `Idempotency-Key`.",
+        "operationId": "complete_callback",
+        "parameters": [
+          {
+            "name": "callback_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteCallbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallbackDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/callbacks/{callback_id}/start": {
+      "post": {
+        "tags": [
+          "telesales"
+        ],
+        "summary": "Marks an open callback as being worked on. Requires an `Idempotency-Key`.",
+        "operationId": "start_callback",
+        "parameters": [
+          {
+            "name": "callback_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallbackVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallbackDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/calls": {
+      "get": {
+        "tags": [
+          "telesales"
+        ],
+        "summary": "Calls at the sites where the caller works calls, newest first (a customer's Calls tab with\n`customer_id`; the caller's own with `mine=true`).",
+        "operationId": "list_calls",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "description": "`true`: only the caller's calls.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The site or customer is not one the caller reads",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "telesales"
+        ],
+        "summary": "Starts a call record (CALL-00001). Requires `sales.callback.manage` at the site and an\n`Idempotency-Key`. An agent is on one call at a time (`CALL_IN_PROGRESS`). A caller who is\nnot yet a customer is created as one first.",
+        "operationId": "start_call",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartCallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED or CALL_IN_PROGRESS",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/calls/{call_id}": {
+      "get": {
+        "tags": [
+          "telesales"
+        ],
+        "operationId": "get_call",
+        "parameters": [
+          {
+            "name": "call_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/calls/{call_id}/end": {
+      "post": {
+        "tags": [
+          "telesales"
+        ],
+        "summary": "Ends the caller's own call with an outcome, notes and the order taken in it (same\ncustomer; required with `order_taken`). Requires an `Idempotency-Key`.",
+        "operationId": "end_call",
+        "parameters": [
+          {
+            "name": "call_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndCallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the caller's own call",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (already ended) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/catalogue/conversions": {
       "get": {
         "tags": [
@@ -8131,6 +9046,931 @@
         ]
       }
     },
+    "/api/v1/sales-orders": {
+      "get": {
+        "tags": [
+          "sales-orders"
+        ],
+        "summary": "Orders sold from the sites the caller reads, newest first. Readers: `sales.order.create`,\n`sales.order.confirm`, `sales.order.approve_exception` or `pricing.override` at the site;\n`customers.credit.approve` everywhere.",
+        "operationId": "list_sales_orders",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/OrderStatusDto"
+            }
+          },
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/OrderChannelDto"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "description": "`true`: only orders the caller wrote.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Created on or after (YYYY-MM-DD, UTC).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Created on or before (YYYY-MM-DD, UTC).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "backordered",
+            "in": "query",
+            "description": "`true`: only orders with backordered lines.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The site is not one the caller reads",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "sales-orders"
+        ],
+        "summary": "Writes a draft order. Requires `sales.order.create` at the selling site, `customers.read`\nand an `Idempotency-Key`. A blocked customer gets no new orders.",
+        "operationId": "create_sales_order",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The customer or site is not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "CUSTOMER_BLOCKED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (site, delivery address, a line's SKU, unit, quantity or price)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/backorders": {
+      "get": {
+        "tags": [
+          "sales-orders"
+        ],
+        "summary": "Backordered lines of confirmed orders at the sites where the caller confirms orders, oldest\nfirst, with the whole units free to reserve now.",
+        "operationId": "list_backorders",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sku_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-500, default 200.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BackorderDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/{order_id}": {
+      "get": {
+        "tags": [
+          "sales-orders"
+        ],
+        "summary": "One order with its lines, exceptions and, for a draft, what confirming would do now\n(prices, stock, credit, licence; the quotation view).",
+        "operationId": "get_sales_order",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "sales-orders"
+        ],
+        "summary": "Replaces a draft whole at its version (`expected_version`; a stale one is 409). Requires\n`sales.order.create` at the site and an `Idempotency-Key`. A confirmed order is never edited.",
+        "operationId": "replace_sales_order",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftOrderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (no longer a draft) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/{order_id}/cancel": {
+      "post": {
+        "tags": [
+          "sales-orders"
+        ],
+        "summary": "Cancels a draft or an order, or what is left of one line, with a reason; its reservations\nare released exactly. A draft needs `sales.order.create`, a confirmed or waiting order\n`sales.order.confirm` at the site.",
+        "operationId": "cancel_sales_order",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: reason, line_no",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/{order_id}/confirm": {
+      "post": {
+        "tags": [
+          "sales-orders"
+        ],
+        "summary": "Confirms a draft, or an order whose approval hold ran out: prices are frozen, stock is\nreserved earliest expiry first (short lines backordered or cancelled as each line says), and\nthe order is confirmed or, with an exception, waits for approval holding its stock 4 hours.\nRequires `sales.order.confirm` at the site and an `Idempotency-Key`; a retry with the same\nkey returns the same order.",
+        "operationId": "confirm_sales_order",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NO_PRICE, NOT_GENERAL_SALE, CUSTOMER_ON_HOLD, CUSTOMER_BLOCKED, VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (credit_reason: over the limit; licence_reason: licence expired)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/{order_id}/exceptions/{exception_id}/decision": {
+      "post": {
+        "tags": [
+          "sales-orders"
+        ],
+        "summary": "Approves or rejects one exception. Price: `pricing.override` at the site. Credit:\n`sales.order.approve_exception` at the site or `customers.credit.approve`. Licence:\n`sales.order.approve_exception` at the site. Never by whoever wrote, edited or confirmed the\norder. The last approval confirms the order; a rejection returns it to draft and releases\nits stock. Rejecting, and approving credit or licence, need a comment.",
+        "operationId": "decide_sales_order_exception",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "exception_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "HOLD_EXPIRED, CUSTOMER_ON_HOLD, CUSTOMER_BLOCKED, VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (comment)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/{order_id}/extend-hold": {
+      "post": {
+        "tags": [
+          "sales-orders"
+        ],
+        "summary": "Holds the stock of an order awaiting approval for 4 more hours from now (BD-08). Requires\n`sales.order.confirm` at the site; refused once the hold has run out (confirm again).",
+        "operationId": "extend_sales_order_hold",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "HOLD_EXPIRED, VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/{order_id}/lines/{line_no}/allocate": {
+      "post": {
+        "tags": [
+          "sales-orders"
+        ],
+        "summary": "Reserves stock for a backordered line now, in whole units, up to what is free (BD-57: staff\nallocate, oldest first suggested). Requires `sales.order.confirm` at the site.",
+        "operationId": "allocate_sales_order_line",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "line_no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AllocateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INSUFFICIENT_STOCK, VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (quantity)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/settings/pricing": {
       "get": {
         "tags": [
@@ -10075,6 +11915,61 @@
         ]
       }
     },
+    "/api/v1/telesales/desk": {
+      "get": {
+        "tags": [
+          "telesales"
+        ],
+        "summary": "The caller's call desk (T1): their open callbacks by when they are due (overdue, due now,\nlater today at the site, upcoming), their call in progress and their last 10 calls.",
+        "operationId": "get_call_desk",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "query",
+            "description": "The first site the caller works at when absent.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeskDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/transfers": {
       "get": {
         "tags": [
@@ -11776,6 +13671,26 @@
         },
         "additionalProperties": false
       },
+      "AllocateRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Units to reserve; default all backordered. What is free in whole units is reserved."
+          }
+        }
+      },
       "ApplyCustomerImportRequest": {
         "type": "object",
         "properties": {
@@ -11884,6 +13799,84 @@
           }
         }
       },
+      "BackorderDto": {
+        "type": "object",
+        "description": "One backordered line, oldest first (allocate the oldest first, BD-57).",
+        "required": [
+          "order_id",
+          "order_reference",
+          "order_version",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "site_id",
+          "line_no",
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "unit_code",
+          "backordered_quantity",
+          "backordered_at",
+          "available_units"
+        ],
+        "properties": {
+          "available_units": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole units free to reserve at the site now."
+          },
+          "backordered_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "backordered_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_reference": {
+            "type": "string"
+          },
+          "order_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string"
+          },
+          "unit_code": {
+            "type": "string"
+          }
+        }
+      },
       "BalanceDto": {
         "type": "object",
         "required": [
@@ -11895,10 +13888,17 @@
           "quantity",
           "expired",
           "usable",
+          "reserved",
+          "available_to_promise",
           "last_posting_id",
           "updated_at"
         ],
         "properties": {
+          "available_to_promise": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What a usable balance can still promise: `quantity - reserved` (0 when not usable)."
+          },
           "batch": {
             "oneOf": [
               {
@@ -11936,6 +13936,11 @@
             "type": "integer",
             "format": "int64",
             "description": "On hand, in the SKU's base unit."
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of a usable balance, held by reservations for orders (0 otherwise; ADR 0015)."
           },
           "sku_id": {
             "type": "string",
@@ -12700,7 +14705,7 @@
           },
           "status": {
             "$ref": "#/components/schemas/StockStatusDto",
-            "description": "`usable` against the rule."
+            "description": "`available_to_promise` against the rule."
           }
         }
       },
@@ -12764,13 +14769,20 @@
           "quarantine",
           "damaged",
           "expired",
-          "on_hand"
+          "on_hand",
+          "reserved",
+          "available_to_promise"
         ],
         "properties": {
           "available": {
             "type": "integer",
             "format": "int64",
             "description": "The `available` bucket, expired batches included (they are not sellable)."
+          },
+          "available_to_promise": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What can still be promised: `usable - reserved` (\"Available to sell\")."
           },
           "damaged": {
             "type": "integer",
@@ -12789,10 +14801,417 @@
             "type": "integer",
             "format": "int64"
           },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of `usable`, held by reservations for orders (ADR 0015)."
+          },
           "usable": {
             "type": "integer",
             "format": "int64",
             "description": "Sellable now: `available` stock of batches not expired at the branch's local date."
+          }
+        }
+      },
+      "CallDirectionDto": {
+        "type": "string",
+        "description": "Who rang whom.",
+        "enum": [
+          "inbound",
+          "outbound"
+        ]
+      },
+      "CallDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "site_id",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "direction",
+          "agent_id",
+          "agent_name",
+          "started_at",
+          "status",
+          "version"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "callback_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/CallDirectionDto"
+          },
+          "duration_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "ended_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "order_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "order_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SO-00001 of the linked order."
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CallOutcomeDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": "string",
+            "description": "CALL-00001."
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CallStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CallOutcomeDto": {
+        "type": "string",
+        "description": "How a call ended.",
+        "enum": [
+          "order_taken",
+          "callback_scheduled",
+          "information",
+          "no_answer",
+          "not_interested",
+          "complaint",
+          "other"
+        ]
+      },
+      "CallPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallDto"
+            }
+          },
+          "next_before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Pass as `before` for the next page; null on the last."
+          }
+        }
+      },
+      "CallStatusDto": {
+        "type": "string",
+        "description": "In progress while the agent is on the phone.",
+        "enum": [
+          "in_progress",
+          "ended"
+        ]
+      },
+      "CallbackDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "site_id",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "assignee_id",
+          "assignee_name",
+          "due_at",
+          "reason",
+          "status",
+          "created_by_name",
+          "created_at",
+          "version"
+        ],
+        "properties": {
+          "assignee_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "assignee_name": {
+            "type": "string"
+          },
+          "closed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "closed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "completed_call_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "due_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "next_callback_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "outcome": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What came of it (completed), or why it was cancelled."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source_call_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CallbackStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CallbackList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallbackDto"
+            }
+          }
+        }
+      },
+      "CallbackRequest": {
+        "type": "object",
+        "required": [
+          "site_id",
+          "customer_id",
+          "due_at",
+          "reason"
+        ],
+        "properties": {
+          "assignee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The caller when absent; must take callbacks at the site."
+          },
+          "call_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The call it was promised in."
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "due_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CallbackStateDto": {
+        "type": "string",
+        "enum": [
+          "open",
+          "closed"
+        ]
+      },
+      "CallbackStatusDto": {
+        "type": "string",
+        "description": "open → in progress → completed, or cancelled.",
+        "enum": [
+          "open",
+          "in_progress",
+          "completed",
+          "cancelled"
+        ]
+      },
+      "CallbackVersionRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "CancelCallbackRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "CancelRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "line_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Cancel only what is left of this line; leave out to cancel the order."
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },
@@ -13028,6 +15447,35 @@
           }
         }
       },
+      "ChangeCallbackRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "due_at",
+          "reason"
+        ],
+        "properties": {
+          "assignee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Unchanged when absent."
+          },
+          "due_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "Collection": {
         "type": "string",
         "description": "The kind of catalogue record a route works on.",
@@ -13042,6 +15490,67 @@
           "barcodes",
           "aliases"
         ]
+      },
+      "CompleteCallbackRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "outcome"
+        ],
+        "properties": {
+          "call_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The call that completed it."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NextCallbackRequest",
+                "description": "Schedules the next callback with the same customer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "type": "string"
+          }
+        }
+      },
+      "ConfirmRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "credit_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Asks for a credit exception when the order goes over the limit."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "licence_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Asks a head of branch to let the order go ahead with an expired PPB licence."
+          }
+        }
       },
       "ContactChangeRequest": {
         "type": "object",
@@ -13640,9 +16149,48 @@
           }
         }
       },
+      "CreditPreviewDto": {
+        "type": "object",
+        "required": [
+          "limit",
+          "open_orders",
+          "this_order",
+          "used_after",
+          "available_after",
+          "over_limit"
+        ],
+        "properties": {
+          "available_after": {
+            "type": "string",
+            "description": "Negative when over."
+          },
+          "balance": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "type": "string"
+          },
+          "open_orders": {
+            "type": "string",
+            "description": "The customer's other open orders."
+          },
+          "over_limit": {
+            "type": "boolean"
+          },
+          "this_order": {
+            "type": "string"
+          },
+          "used_after": {
+            "type": "string"
+          }
+        }
+      },
       "CreditSummaryDto": {
         "type": "object",
-        "description": "A customer's credit position. Used = latest balance + open orders (always \"0.00\" until\nsales orders exist); available = limit − used. Without a limit the customer buys for cash\nonly: `credit_limit`, `available` and `used_percent` are null.",
+        "description": "A customer's credit position. Used = latest balance + open orders (confirmed and awaiting-\napproval sales orders at their frozen prices); available = limit − used. Without a limit the customer buys for cash\nonly: `credit_limit`, `available` and `used_percent` are null.",
         "required": [
           "open_orders",
           "used",
@@ -14149,6 +16697,7 @@
           "customer_type",
           "price_level",
           "payment_terms",
+          "document_style",
           "status",
           "synthetic",
           "contacts",
@@ -14185,6 +16734,9 @@
           },
           "customer_type": {
             "$ref": "#/components/schemas/CustomerTypeDto"
+          },
+          "document_style": {
+            "$ref": "#/components/schemas/DocumentStyleDto"
           },
           "home_branch_id": {
             "type": [
@@ -14280,6 +16832,7 @@
           "status",
           "price_level",
           "payment_terms",
+          "document_style",
           "synthetic",
           "version",
           "today",
@@ -14305,6 +16858,10 @@
           },
           "customer_type": {
             "$ref": "#/components/schemas/CustomerTypeDto"
+          },
+          "document_style": {
+            "$ref": "#/components/schemas/DocumentStyleDto",
+            "description": "`plain`: documents carry no Medina branding (BD-58)."
           },
           "home_branch_id": {
             "type": [
@@ -14837,6 +17394,17 @@
           "customer_type": {
             "$ref": "#/components/schemas/CustomerTypeDto"
           },
+          "document_style": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DocumentStyleDto",
+                "description": "Branded or plain documents (BD-58). Left out: branded on creation, kept as it is on\nan edit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "expected_version": {
             "type": [
               "integer",
@@ -15047,12 +17615,13 @@
       },
       "CustomerTypeDto": {
         "type": "string",
-        "description": "`walk_in` is the counter's cash account: it has no home branch.",
+        "description": "`walk_in` is the counter's cash account: it has no home branch. `retail_outlet` is a\nshop without a pharmacy licence: it buys general sale products only (BD-58).",
         "enum": [
           "pharmacy",
           "clinic",
           "hospital",
-          "walk_in"
+          "walk_in",
+          "retail_outlet"
         ]
       },
       "CustomerUnitPriceDto": {
@@ -15122,6 +17691,57 @@
           }
         }
       },
+      "DecisionRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "decision"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to reject, and to approve a credit or licence exception."
+          },
+          "decision": {
+            "$ref": "#/components/schemas/ExceptionDecisionDto"
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "DeliveryDto": {
+        "type": "object",
+        "required": [
+          "label",
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "town": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "DeliveryRouteDto": {
         "type": "object",
         "required": [
@@ -15184,6 +17804,74 @@
           },
           "ok": {
             "type": "boolean"
+          }
+        }
+      },
+      "DeskDto": {
+        "type": "object",
+        "description": "The agent's call desk (T1). Open orders come from `GET /sales-orders?mine=true`.",
+        "required": [
+          "site_id",
+          "now",
+          "overdue",
+          "due_now",
+          "later_today",
+          "upcoming",
+          "recent_calls"
+        ],
+        "properties": {
+          "due_now": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallbackDto"
+            },
+            "description": "Due within 15 minutes either side of now."
+          },
+          "later_today": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallbackDto"
+            }
+          },
+          "now": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "open_call": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CallDto",
+                "description": "The caller's call in progress."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "overdue": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallbackDto"
+            },
+            "description": "More than 15 minutes late."
+          },
+          "recent_calls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallDto"
+            },
+            "description": "The caller's last 10 calls."
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallbackDto"
+            },
+            "description": "The next 20 open callbacks after today."
           }
         }
       },
@@ -15261,6 +17949,132 @@
           "agreement_scan",
           "other"
         ]
+      },
+      "DocumentStyleDto": {
+        "type": "string",
+        "description": "`plain`: the customer's quotations, order confirmations and share texts carry no Medina\nname, logo, address or contacts (BD-58).",
+        "enum": [
+          "branded",
+          "plain"
+        ]
+      },
+      "DraftLineRequest": {
+        "type": "object",
+        "required": [
+          "sku_id",
+          "unit_code",
+          "quantity"
+        ],
+        "properties": {
+          "if_short": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ShortActionDto",
+                "description": "Default `backorder`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "override_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A price typed by hand (needs approval by `pricing.override`); with a reason.",
+            "example": "320.00"
+          },
+          "override_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole units, 1-1000000."
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit_code": {
+            "type": "string",
+            "description": "One of the SKU's sale units (`BOX`, `STRIP` …).",
+            "example": "BOX"
+          }
+        }
+      },
+      "DraftOrderRequest": {
+        "type": "object",
+        "description": "A whole draft order. On replace, `expected_version` is required and the customer never\nchanges.",
+        "required": [
+          "customer_id",
+          "site_id",
+          "channel",
+          "fulfilment"
+        ],
+        "properties": {
+          "channel": {
+            "$ref": "#/components/schemas/OrderChannelDto"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "delivery_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The label of one of the customer's addresses; default its default address."
+          },
+          "expected_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Required on replace."
+          },
+          "fulfilment": {
+            "$ref": "#/components/schemas/FulfilmentDto"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DraftLineRequest"
+            },
+            "description": "Up to 200; may be empty while drafting."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requested_delivery_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "YYYY-MM-DD."
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The selling site (an active branch or the main warehouse)."
+          },
+          "source_reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The caller's phone, the email subject, the WhatsApp message …"
+          }
+        }
       },
       "DraftRequest": {
         "anyOf": [
@@ -15511,6 +18325,44 @@
           "same_kra_pin"
         ]
       },
+      "EndCallRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "outcome"
+        ],
+        "properties": {
+          "duration_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "From start to now when absent; 0 to 14400."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "order_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required with `order_taken`; an order of the same customer."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/CallOutcomeDto"
+          }
+        }
+      },
       "ErrorBody": {
         "type": "object",
         "required": [
@@ -15537,6 +18389,31 @@
             ]
           }
         }
+      },
+      "ExceptionDecisionDto": {
+        "type": "string",
+        "enum": [
+          "approve",
+          "reject"
+        ]
+      },
+      "ExceptionKindDto": {
+        "type": "string",
+        "description": "Why an order waits for a second person.",
+        "enum": [
+          "price",
+          "credit",
+          "licence"
+        ]
+      },
+      "ExceptionStatusDto": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "rejected",
+          "void"
+        ]
       },
       "ExistingCustomerDto": {
         "type": "object",
@@ -15947,6 +18824,14 @@
           }
         },
         "additionalProperties": false
+      },
+      "FulfilmentDto": {
+        "type": "string",
+        "description": "Delivered to the customer, or collected at the selling site.",
+        "enum": [
+          "delivery",
+          "collect"
+        ]
       },
       "GoodsReceiptDto": {
         "type": "object",
@@ -16924,6 +19809,79 @@
           "withdrawn"
         ]
       },
+      "LinePreviewDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "available_units",
+          "would_reserve",
+          "would_short",
+          "not_general_sale"
+        ],
+        "properties": {
+          "available_units": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole units free to reserve at the site now (lines of one SKU share them in order)."
+          },
+          "below_minimum": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "line_total": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "list_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The price in force at the customer's level or agreement; null: no price (BD-55)."
+          },
+          "minimum_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The site's minimum for the unit: cost readers only (BD-43)."
+          },
+          "not_general_sale": {
+            "type": "boolean",
+            "description": "The customer is a retail outlet and this product is not flagged general sale (BD-58)."
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`agreement`, `branch` or `organization`."
+          },
+          "unit_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the line would sell at (the override, else the price in force)."
+          },
+          "would_reserve": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "would_short": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "LiveResponse": {
         "type": "object",
         "required": [
@@ -17386,6 +20344,252 @@
           }
         }
       },
+      "NextCallbackRequest": {
+        "type": "object",
+        "required": [
+          "due_at",
+          "reason"
+        ],
+        "properties": {
+          "assignee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "due_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "OrderChannelDto": {
+        "type": "string",
+        "description": "How the order came in (recorded by hand).",
+        "enum": [
+          "phone",
+          "whatsapp",
+          "email",
+          "walk_in",
+          "other"
+        ]
+      },
+      "OrderExceptionDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "kind",
+          "reason",
+          "detail",
+          "status",
+          "requested_by",
+          "requested_by_name",
+          "requested_at",
+          "can_decide"
+        ],
+        "properties": {
+          "can_decide": {
+            "type": "boolean",
+            "description": "The caller may decide it now."
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "detail": {
+            "type": "object",
+            "description": "The figures at the time (prices; limit, balance, open orders, used after, over by;\nlicence expiry), as exact decimal strings."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ExceptionKindDto"
+          },
+          "line_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requested_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_by_name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExceptionStatusDto"
+          }
+        }
+      },
+      "OrderLineDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "unit_code",
+          "per_unit",
+          "quantity",
+          "if_short",
+          "reserved_quantity",
+          "backordered_quantity",
+          "cancelled_quantity",
+          "batches"
+        ],
+        "properties": {
+          "backordered_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "backordered_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "batches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReservedBatchDto"
+            },
+            "description": "The batches the line holds now, earliest expiry first, in base units."
+          },
+          "below_minimum": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cancel_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cancelled_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "if_short": {
+            "$ref": "#/components/schemas/ShortActionDto"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "line_total": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Frozen price × units not cancelled."
+          },
+          "list_price": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "override_price": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "override_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "per_unit": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Base units in one unit."
+          },
+          "price_source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`agreement`, `branch`, `organization` or `override`."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reserved_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string",
+            "example": "SKU-000004"
+          },
+          "unit_code": {
+            "type": "string"
+          },
+          "unit_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Frozen at confirmation."
+          }
+        }
+      },
       "OrderLineRequest": {
         "type": "object",
         "required": [
@@ -17421,6 +20625,77 @@
           }
         },
         "additionalProperties": false
+      },
+      "OrderPreviewDto": {
+        "type": "object",
+        "description": "What confirming now would do (design O3).",
+        "required": [
+          "today",
+          "lines",
+          "total",
+          "customer_status",
+          "licence_status",
+          "exceptions",
+          "blockers"
+        ],
+        "properties": {
+          "blockers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What stops confirmation: `NO_PRICE`, `NOT_GENERAL_SALE`, `CUSTOMER_ON_HOLD`,\n`CUSTOMER_BLOCKED`."
+          },
+          "credit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CreditPreviewDto",
+                "description": "Null: a cash customer, no credit test."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "customer_status": {
+            "type": "string",
+            "description": "`active`, `on_hold`, `blocked`."
+          },
+          "exceptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExceptionKindDto"
+            },
+            "description": "Exceptions confirming would raise (approval needed)."
+          },
+          "licence_status": {
+            "type": "string",
+            "description": "`ok`, `expiring`, `expired`, `none`."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LinePreviewDto"
+            }
+          },
+          "today": {
+            "type": "string",
+            "description": "Today at the selling site (prices are read for it).\nYYYY-MM-DD."
+          },
+          "total": {
+            "type": "string"
+          }
+        }
+      },
+      "OrderStatusDto": {
+        "type": "string",
+        "description": "Draft → awaiting approval → confirmed; or cancelled.",
+        "enum": [
+          "draft",
+          "awaiting_approval",
+          "confirmed",
+          "cancelled"
+        ]
       },
       "OrderStepPath": {
         "type": "string",
@@ -19754,6 +23029,14 @@
               "null"
             ]
           },
+          "available_to_promise": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`usable - reserved`; the stock status is judged on it."
+          },
           "brand_name": {
             "type": [
               "string",
@@ -19846,6 +23129,14 @@
               "string",
               "null"
             ]
+          },
+          "reserved": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Of `usable`, reserved for orders; null without stock access."
           },
           "schedule": {
             "oneOf": [
@@ -19941,6 +23232,7 @@
         "required": [
           "product_id",
           "cold_chain",
+          "general_sale",
           "version",
           "updated_by_you"
         ],
@@ -19958,6 +23250,10 @@
           "cold_chain": {
             "type": "boolean",
             "description": "Kept at 2-8°C."
+          },
+          "general_sale": {
+            "type": "boolean",
+            "description": "May be sold to retail outlets without a pharmacy licence (BD-58)."
           },
           "ppb_registration_number": {
             "type": [
@@ -20034,6 +23330,10 @@
             "type": "integer",
             "format": "int32",
             "description": "The profile's `version` you last read (0 before the first write)."
+          },
+          "general_sale": {
+            "type": "boolean",
+            "description": "May be sold to retail outlets without a pharmacy licence (BD-58)."
           },
           "ppb_registration_number": {
             "type": [
@@ -20147,6 +23447,14 @@
           "presentation"
         ],
         "properties": {
+          "available_to_promise": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "`usable - reserved`; the stock status is judged on it."
+          },
           "average_cost": {
             "type": [
               "string",
@@ -20175,6 +23483,14 @@
           "presentation": {
             "type": "string",
             "example": "box of 100"
+          },
+          "reserved": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Of `usable`, reserved for orders; null without stock access."
           },
           "stock_code": {
             "type": "string",
@@ -21725,6 +25041,27 @@
         ],
         "description": "Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`."
       },
+      "ReservedBatchDto": {
+        "type": "object",
+        "required": [
+          "lot_number",
+          "expires_on",
+          "base_quantity"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expires_on": {
+            "type": "string",
+            "description": "YYYY-MM-DD."
+          },
+          "lot_number": {
+            "type": "string"
+          }
+        }
+      },
       "ResolutionKindDto": {
         "type": "string",
         "enum": [
@@ -21972,6 +25309,324 @@
           }
         }
       },
+      "SalesOrderDto": {
+        "type": "object",
+        "description": "A sales order. A draft prints or shares as a quotation at today's prices (`preview`);\nprices are frozen when it is confirmed.",
+        "required": [
+          "id",
+          "reference",
+          "number",
+          "status",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "site",
+          "channel",
+          "fulfilment",
+          "total",
+          "hold_expired",
+          "created_by",
+          "created_by_name",
+          "created_at",
+          "updated_by_name",
+          "updated_at",
+          "version",
+          "lines",
+          "exceptions"
+        ],
+        "properties": {
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancel_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cancelled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelled_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "channel": {
+            "$ref": "#/components/schemas/OrderChannelDto"
+          },
+          "confirmed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "confirmed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "delivery": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeliveryDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "exceptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderExceptionDto"
+            }
+          },
+          "fulfilment": {
+            "$ref": "#/components/schemas/FulfilmentDto"
+          },
+          "hold_expired": {
+            "type": "boolean",
+            "description": "Awaiting approval and the hold ran out: confirm it again."
+          },
+          "hold_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderLineDto"
+            }
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "preview": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrderPreviewDto",
+                "description": "What confirming would do now (a draft, or an order whose hold ran out), for those who\nwrite or confirm orders at the site."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price_level": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": "string",
+            "example": "SO-00001"
+          },
+          "requested_delivery_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "site": {
+            "$ref": "#/components/schemas/SiteDto"
+          },
+          "source_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatusDto"
+          },
+          "total": {
+            "type": "string",
+            "description": "Frozen prices × units not cancelled; for a draft, at today's prices."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by_name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SalesOrderPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SalesOrderSummaryDto"
+            }
+          },
+          "next_before": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Pass as `before` for the next page; null on the last."
+          }
+        }
+      },
+      "SalesOrderSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "number",
+          "status",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "site_id",
+          "site_name",
+          "channel",
+          "line_count",
+          "backordered_lines",
+          "pending_exceptions",
+          "created_by_name",
+          "created_at"
+        ],
+        "properties": {
+          "backordered_lines": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "channel": {
+            "$ref": "#/components/schemas/OrderChannelDto"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "hold_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pending_exceptions": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "requested_delivery_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "site_name": {
+            "type": "string"
+          },
+          "source_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatusDto"
+          },
+          "total": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null for a draft."
+          }
+        }
+      },
       "ScheduleDto": {
         "type": "string",
         "description": "Over the counter or prescription only.",
@@ -22007,6 +25662,14 @@
             ],
             "format": "int64",
             "description": "Sum of the SKUs' `available` at the branch searched for; null without a branch."
+          },
+          "available_to_promise": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Sum of the SKUs' `available_to_promise`; null without a branch."
           },
           "brand_name": {
             "type": [
@@ -22236,6 +25899,34 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ShortActionDto": {
+        "type": "string",
+        "description": "What happens to the part of a line not in stock at confirmation.",
+        "enum": [
+          "backorder",
+          "cancel"
+        ]
+      },
+      "SiteDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -22692,7 +26383,9 @@
         "description": "One SKU's stock at the branch searched for, in its base unit.",
         "required": [
           "available",
-          "on_hand"
+          "on_hand",
+          "reserved",
+          "available_to_promise"
         ],
         "properties": {
           "available": {
@@ -22700,10 +26393,20 @@
             "format": "int64",
             "description": "Can be sold now: `available` stock of batches not expired at the branch's date."
           },
+          "available_to_promise": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What can still be promised: `available - reserved` (\"Available to sell\")."
+          },
           "on_hand": {
             "type": "integer",
             "format": "int64",
             "description": "Everything on hand, in any bucket (quarantine, damaged, expired included)."
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of `available`, held by reservations for orders (ADR 0015)."
           }
         }
       },
@@ -23029,9 +26732,76 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "Why a sales order waits (`price`, `credit`, `licence`) and the maker's reason.",
+            "required": [
+              "exception_kind",
+              "reason",
+              "kind"
+            ],
+            "properties": {
+              "exception_kind": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "order_exception"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              }
+            }
           }
         ],
         "description": "One part of what is at stake; the screen words it. Amounts are exact decimal strings."
+      },
+      "StartCallRequest": {
+        "type": "object",
+        "required": [
+          "site_id",
+          "customer_id",
+          "direction"
+        ],
+        "properties": {
+          "callback_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The callback this call works on."
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/CallDirectionDto"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The number rung or ringing."
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "started_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "For a call already made (at most 7 days ago); now when absent."
+          }
+        }
       },
       "StatusChangeRequest": {
         "type": "object",
@@ -23760,7 +27530,8 @@
           "transfer",
           "purchase_order",
           "catalogue",
-          "quality_release"
+          "quality_release",
+          "sales_order"
         ]
       },
       "TaskViewDto": {
@@ -24492,13 +28263,14 @@
           "lot_number",
           "expires_on",
           "expiry_precision",
-          "base_quantity"
+          "base_quantity",
+          "reserved"
         ],
         "properties": {
           "base_quantity": {
             "type": "integer",
             "format": "int64",
-            "description": "Available, in the SKU's base unit."
+            "description": "Free to pick, in the SKU's base unit: available less what is reserved for orders."
           },
           "batch_id": {
             "type": "string",
@@ -24519,6 +28291,11 @@
           },
           "lot_number": {
             "type": "string"
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Held there by reservations for customer orders (ADR 0015); not picked."
           },
           "sku_id": {
             "type": "string",
@@ -24661,6 +28438,18 @@
           "disabled"
         ]
       },
+      "VersionRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "WeekdayDto": {
         "type": "string",
         "enum": [
@@ -24791,6 +28580,14 @@
     {
       "name": "credit",
       "description": "Customer credit (sales module, phase 2; BD-48, BD-51): credit limits changed only by a request (customers.credit.manage) approved by a director, never the requester (customers.credit.approve); balances recorded by finance by hand or from a file, split by age, append-only, the latest in force; credit control. Every customer reader sees limit, used, available and overdue; age bands, balance history, requests and uploads need customers.credit.manage or customers.credit.approve"
+    },
+    {
+      "name": "telesales",
+      "description": "Telesales (sales module, slice 2): call records and callbacks entered by hand (no telephony). An agent starts a call record (CALL-00001), may take an order in it and ends it with an outcome; one call at a time per agent. Callbacks go open → in progress → completed (optionally scheduling the next) or cancelled. The call desk lists the agent's callbacks overdue, due now, later today and upcoming, their call in progress and recent calls. Everything needs sales.callback.manage at the site"
+    },
+    {
+      "name": "sales-orders",
+      "description": "Sales orders (sales module, slice 2): one workflow for every channel (phone, WhatsApp, email, walk-in; recorded by hand). Drafts are replaced whole at their version and show what confirming would do (prices at the customer's level or agreement, no fallback; stock; credit; licence). Confirming freezes prices, reserves stock earliest expiry first and confirms, or sends the order for approval with a 4-hour hold: a price set by hand or under the site's minimum (pricing.override), over the credit limit (head of the selling branch or the director), an expired licence (head of branch); never decided by a maker. What is left is cancelled with a reason, releasing its stock; backorders are allocated by staff"
     },
     {
       "name": "tasks",

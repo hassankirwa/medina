@@ -11,6 +11,10 @@
 //! - Finance confirms a suggestion, matches a line to a customer by hand (choosing invoices if
 //!   they like), confirms a bounce (the cheque payment is reversed), or sets a line aside
 //!   with a reason when it is no customer's money.
+//! - A line of money in may be split across several customers (G3): one payment each, oldest
+//!   invoice first, all recorded with the line in one transaction. A payment reversed as
+//!   entered in error puts its line back to unmatched; the rest of a split stays as parts and
+//!   only the open amount is matched again.
 //! - Cheques move received → banked → cleared; a bounced cheque is a reversed payment.
 //! - Reads need `finance.read`; everything else `finance.manage`.
 
@@ -491,6 +495,12 @@ where
     if line.reason == Some(MatchReason::Bounce) {
         return Err(precondition("NOT_MONEY_IN", "this line returns a cheque"));
     }
+    if line.partly_matched() {
+        return Err(precondition(
+            "LINE_PARTLY_MATCHED",
+            "part of this line stands as other customers' payments: split what is open",
+        ));
+    }
     let customer = customer
         .or(line.customer_id)
         .ok_or_else(|| AppError::field("customer_id", "is required"))?;
@@ -533,6 +543,118 @@ where
     )
     .await?;
     load_line(store, principal, id).await
+}
+
+/// Splits a line of money in across customers (G3): `parts` are (customer, amount) whose
+/// amounts add up to exactly what is open on the line. A line with nothing matched yet needs
+/// at least two customers; each customer once. One payment per customer is recorded in the
+/// statement's journal, oldest invoice first, and the line matched, in one transaction.
+/// Requires `finance.manage`.
+#[allow(clippy::too_many_arguments)]
+pub async fn split_line<S>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    idempotency: IdempotencyKey,
+    id: StatementLineId,
+    expected_version: i32,
+    parts: Vec<(CustomerId, String)>,
+) -> AppResult<StatementLine>
+where
+    S: StatementStore + CustomerPaymentStore + FinanceStore,
+{
+    require_manage(principal)?;
+    let line = load_line(store, principal, id).await?;
+    if !open(&line, expected_version, LineStatus::Matched)? {
+        return Ok(line);
+    }
+    if line.amount <= Decimal::ZERO || line.reason == Some(MatchReason::Bounce) {
+        return Err(precondition(
+            "NOT_MONEY_IN",
+            "only money in is split across customers",
+        ));
+    }
+    let open_amount = line.open_amount();
+    let min = if line.partly_matched() { 1 } else { 2 };
+    if parts.len() < min || parts.len() > 20 {
+        return Err(AppError::field(
+            "parts",
+            if min == 2 {
+                "split between 2 and 20 customers"
+            } else {
+                "give at least one customer for what is open"
+            },
+        ));
+    }
+    let mut errors = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut amounts = Vec::with_capacity(parts.len());
+    let mut total = Decimal::ZERO;
+    for (n, (customer, raw)) in parts.iter().enumerate() {
+        if !seen.insert(*customer) {
+            errors.push(crate::error::FieldError {
+                field: format!("parts[{n}].customer_id"),
+                message: "is already in the split".into(),
+            });
+        }
+        match raw.trim().parse::<Decimal>() {
+            Ok(a) if a > Decimal::ZERO && a.scale() <= 2 => {
+                total += a;
+                amounts.push(a);
+            }
+            _ => errors.push(crate::error::FieldError {
+                field: format!("parts[{n}].amount"),
+                message: "must be an amount above 0.00 with at most 2 decimals".into(),
+            }),
+        }
+    }
+    if !errors.is_empty() {
+        return Err(AppError::Validation(errors));
+    }
+    if total != open_amount {
+        return Err(AppError::field(
+            "parts",
+            format!("must add up to {open_amount:.2}, what is open on the line (now {total:.2})"),
+        ));
+    }
+    let paid_by = match (&line.payer_name, &line.payer_phone) {
+        (Some(n), Some(p)) => Some(format!("{n} {p}")),
+        (Some(n), None) => Some(n.clone()),
+        (None, Some(p)) => Some(p.clone()),
+        (None, None) => None,
+    };
+    let mut payments = Vec::with_capacity(parts.len());
+    for ((customer, _), amount) in parts.iter().zip(amounts) {
+        payments.push(
+            customer_payments::prepare_payment(
+                store,
+                principal,
+                PaymentInput {
+                    customer: Some(*customer),
+                    journal: Some(line.journal_id),
+                    method: Some(
+                        match line.source {
+                            StatementSource::Mpesa => "mpesa",
+                            StatementSource::Bank => "bank_transfer",
+                        }
+                        .to_owned(),
+                    ),
+                    date: Some(line.date.to_string()),
+                    amount: Some(format!("{amount:.2}")),
+                    reference: Some(line.reference.clone()),
+                    paid_by: paid_by.as_ref().map(|p| p.chars().take(200).collect()),
+                    // The parts share the line's reference by design.
+                    confirm_duplicate: true,
+                    ..PaymentInput::default()
+                },
+            )
+            .await?,
+        );
+    }
+    let meta = principal.command(request_id, Some(idempotency));
+    store
+        .split_line(&meta, id, expected_version, &payments)
+        .await
 }
 
 /// Confirms that a line of money out returned the suggested cheque: the cheque payment is
@@ -619,6 +741,12 @@ pub async fn set_aside<S: StatementStore>(
     let line = load_line(store, principal, id).await?;
     if !open(&line, expected_version, LineStatus::SetAside)? {
         return Ok(line);
+    }
+    if line.partly_matched() {
+        return Err(precondition(
+            "LINE_PARTLY_MATCHED",
+            "part of this line stands as customers' payments: split what is open",
+        ));
     }
     store
         .set_aside(

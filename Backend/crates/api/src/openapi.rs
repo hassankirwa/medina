@@ -137,7 +137,7 @@ impl Modify for BearerAuth {
         opening_invoices::check_import, opening_invoices::list_imports,
         opening_invoices::get_import, opening_invoices::step_import, opening_invoices::template,
         statements::import_statement, statements::list_imports, statements::get_import,
-        statements::list_lines, statements::get_line, statements::match_line,
+        statements::list_lines, statements::get_line, statements::match_line, statements::split_line,
         statements::bounce_line, statements::set_aside, statements::list_cheques,
         statements::step_cheque,
         month_end::list_periods, month_end::get_period, month_end::step_period,

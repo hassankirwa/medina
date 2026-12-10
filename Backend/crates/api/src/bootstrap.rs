@@ -413,6 +413,10 @@ fn api_v1() -> Router<AppState> {
             post(statements::match_line),
         )
         .route(
+            "/finance/statement-lines/{line_id}/split",
+            post(statements::split_line),
+        )
+        .route(
             "/finance/statement-lines/{line_id}/bounce",
             post(statements::bounce_line),
         )

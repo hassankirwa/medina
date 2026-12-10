@@ -2,7 +2,7 @@
 //! queue order and counts, what each match reason means to a person, which actions a line
 //! offers, and the cheque register's stages. Money stays in strings; sums are whole cents.
 
-import { cents, text } from "../receipts/payments";
+import { cents, normalizeAmount, text } from "../receipts/payments";
 import type {
   Cheque,
   LineStatus,
@@ -61,6 +61,9 @@ export const MATCHING_ERROR: Record<string, string> = {
   FORBIDDEN: "Your roles don't allow this.",
   NOT_FOUND: "This line doesn't exist.",
   PAYLOAD_TOO_LARGE: "The file is over 10 MB.",
+  LINE_PARTLY_MATCHED:
+    "Part of this line already stands as customers' payments. Split what is still open.",
+  SPLIT_NOT_WHOLE: "The parts must add up to what is open on the line.",
 };
 
 /** Lines and money per queue. */
@@ -90,11 +93,58 @@ export type LineAction = "confirm" | "match" | "bounce" | "set_aside";
 /** What finance may do with a line: open lines only; money out is never matched. */
 export function lineActions(l: StatementLine, manage: boolean): LineAction[] {
   if (!manage || (l.status !== "suggested" && l.status !== "unmatched")) return [];
+  // What is open of a reopened split goes to customers again; nothing else.
+  if (partlyMatched(l)) return ["match"];
   if (l.reason === "bounce" && l.status === "suggested") return ["bounce", "set_aside"];
   if (!isMoneyIn(l)) return ["set_aside"];
   return l.status === "suggested" && l.customer_id
     ? ["confirm", "match", "set_aside"]
     : ["match", "set_aside"];
+}
+
+/** Some of the line already stands as live split parts. */
+export function partlyMatched(l: Pick<StatementLine, "parts">): boolean {
+  return (l.parts ?? []).some((p) => !p.undone_at);
+}
+
+export interface SplitRow {
+  customerId: string | null;
+  amount: string;
+}
+
+/**
+ * Checks a split of `open` (the line's open amount): each customer once with an amount above
+ * zero, adding up exactly; at least `min` rows. `left` is what is still to assign.
+ */
+export function checkSplit(
+  rows: SplitRow[],
+  open: string,
+  min: number,
+): { left: string; errors: string[]; parts: Array<{ customer_id: string; amount: string }> } {
+  const errors: string[] = [];
+  let total = 0n;
+  const seen = new Set<string>();
+  const parts: Array<{ customer_id: string; amount: string }> = [];
+  rows.forEach((r, i) => {
+    const n = i + 1;
+    const a = normalizeAmount(r.amount);
+    if (!r.customerId) errors.push(`Row ${n}: choose the customer.`);
+    else if (seen.has(r.customerId))
+      errors.push(`Row ${n}: that customer is already in the split.`);
+    else seen.add(r.customerId);
+    if (!a || cents(a) <= 0n) errors.push(`Row ${n}: enter an amount above 0.00.`);
+    else total += cents(a);
+    if (r.customerId && a && cents(a) > 0n) parts.push({ customer_id: r.customerId, amount: a });
+  });
+  if (rows.length < min) errors.push(`Split between at least ${min} customers.`);
+  const left = cents(open) - total;
+  if (left !== 0n)
+    errors.push(
+      left > 0n
+        ? `KES ${text(left)} is still to assign.`
+        : `The parts are KES ${text(-left)} over the line.`,
+    );
+  return { left: text(left), errors, parts };
 }
 
 /** Who paid, as the statement says: the name and the phone when there are both. */

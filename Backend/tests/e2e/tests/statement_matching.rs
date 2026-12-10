@@ -577,3 +577,159 @@ async fn statements_are_imported_matched_and_cheques_followed(pool: PgPool) {
     assert!(keyed_cheque["reversed_at"].is_string());
     assert_eq!(keyed_cheque["reversal_kind"], "entered_in_error");
 }
+
+/// Finance gaps G3: one bank line paying for two customers is split, one payment each, in one
+/// go; a retry returns it; the parts must add up; reversing one part as entered in error
+/// reopens the line for what is open, and the rest is matched again; a bounced cheque's
+/// reversal would leave a line alone.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_line_is_split_across_customers_and_reopened_by_a_mistaken_part(pool: PgPool) {
+    let d = Desk::new(pool).await;
+    let afya = d
+        .customer("Afya Split Chemists", "S1", "+254711000001", "9000.00")
+        .await;
+    let baraka = d
+        .customer("Baraka Split Pharmacy", "S2", "+254711000002", "9000.00")
+        .await;
+    let chama = d
+        .customer("Chama Split Clinic", "S3", "+254711000003", "9000.00")
+        .await;
+    let bank = d.journal("bank").await;
+    let file = "Transaction Date,Value Date,Transaction Details,Reference,Money Out,Money In,Ledger Balance\n\
+                08/12/2026,08/12/2026,GROUP PAYMENT TWO SHOPS,FT26350SPLIT,,\"15,000.00\",\"15,000.00\"\n";
+    let (s, import) = d
+        .import(&d.finance, bank, "split.csv", file.as_bytes())
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{import}");
+    let l = line(&import, "FT26350SPLIT").clone();
+    assert_eq!(l["open_amount"], "15000.00");
+    let split = format!("{LINES}/{}/split", id(&l));
+
+    // The parts must add up, each customer once, at least two.
+    let (s, body) = d
+        .post(
+            &d.finance,
+            &split,
+            Some("split-short"),
+            json!({"expected_version": l["version"], "parts": [
+                {"customer_id": afya, "amount": "9000.00"},
+                {"customer_id": baraka, "amount": "5000.00"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (s, body) = d
+        .post(
+            &d.finance,
+            &split,
+            Some("split-one"),
+            json!({"expected_version": l["version"], "parts": [
+                {"customer_id": afya, "amount": "15000.00"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (s, _) = d
+        .post(
+            &d.auditor,
+            &split,
+            Some("split-auditor"),
+            json!({"expected_version": l["version"], "parts": [
+                {"customer_id": afya, "amount": "9000.00"},
+                {"customer_id": baraka, "amount": "6000.00"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    let body = json!({"expected_version": l["version"], "parts": [
+        {"customer_id": afya, "amount": "9000.00"},
+        {"customer_id": baraka, "amount": "6000.00"}]});
+    let (s, matched) = d
+        .post(&d.finance, &split, Some("split-ok"), body.clone())
+        .await;
+    assert_eq!(s, StatusCode::OK, "{matched}");
+    assert_eq!(matched["status"], "matched");
+    assert_eq!(matched["open_amount"], "0.00");
+    let parts = matched["parts"].as_array().expect("parts");
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0]["amount"], "9000.00");
+    assert_eq!(parts[1]["customer_name"], "Baraka Split Pharmacy");
+    // A retry returns the same line; nothing is recorded twice.
+    let (s, again) = d.post(&d.finance, &split, Some("split-ok"), body).await;
+    assert_eq!(s, StatusCode::OK, "{again}");
+    assert_eq!(again["version"], matched["version"]);
+    let (_, payments) = d
+        .get(&d.auditor, "/api/v1/finance/payments?search=FT26350SPLIT")
+        .await;
+    assert_eq!(
+        payments["items"].as_array().map(Vec::len),
+        Some(2),
+        "{payments}"
+    );
+    // Each paid its own invoice, oldest first: Afya's is settled, Baraka's part paid.
+    let afya_payment = parts[0]["payment_id"].as_str().expect("payment");
+    let (_, p) = d
+        .get(
+            &d.auditor,
+            &format!("/api/v1/finance/payments/{afya_payment}"),
+        )
+        .await;
+    assert_eq!(p["matches"][0]["amount"], "9000.00", "{p}");
+
+    // Baraka's part was keyed to the wrong shop: reversed as entered in error, the line
+    // reopens with 6,000.00 open and Afya's part standing.
+    let baraka_payment = parts[1]["payment_id"].as_str().expect("payment");
+    let (_, bp) = d
+        .get(
+            &d.auditor,
+            &format!("/api/v1/finance/payments/{baraka_payment}"),
+        )
+        .await;
+    let (s, rev) = d
+        .post(
+            &d.finance,
+            &format!("/api/v1/finance/payments/{baraka_payment}/reverse"),
+            Some("rev-baraka"),
+            json!({"expected_version": bp["version"], "reason": "Was Chama's money",
+                   "kind": "entered_in_error"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{rev}");
+    let (_, reopened) = d.get(&d.auditor, &format!("{LINES}/{}", id(&l))).await;
+    assert_eq!(reopened["status"], "unmatched", "{reopened}");
+    assert_eq!(reopened["open_amount"], "6000.00");
+    assert!(reopened["parts"][1]["undone_at"].is_string());
+    assert!(reopened["parts"][0]["undone_at"].is_null());
+    // A plain match would record the whole line again: refused.
+    let (s, body) = d
+        .post(
+            &d.finance,
+            &format!("{LINES}/{}/match", id(&l)),
+            Some("match-whole"),
+            json!({"expected_version": reopened["version"], "customer_id": chama}),
+        )
+        .await;
+    assert_eq!(
+        (s, &body["code"]),
+        (StatusCode::CONFLICT, &json!("LINE_PARTLY_MATCHED")),
+        "{body}"
+    );
+    // What is open goes to Chama: one part is enough now.
+    let (s, rematched) = d
+        .post(
+            &d.finance,
+            &split,
+            Some("split-rest"),
+            json!({"expected_version": reopened["version"], "parts": [
+                {"customer_id": chama, "amount": "6000.00"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{rematched}");
+    assert_eq!(rematched["status"], "matched");
+    assert_eq!(rematched["parts"].as_array().map(Vec::len), Some(3));
+    let audit: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE action = 'finance.statement_line_reopened'",
+    )
+    .fetch_one(&d.w.pool)
+    .await
+    .expect("audit");
+    assert_eq!(audit, 1);
+}

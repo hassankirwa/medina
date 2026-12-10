@@ -2524,6 +2524,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/statement-lines/{line_id}/split": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Splits a line of money in across customers (finance gaps G3): one payment per customer in
+     *     the statement's journal, dated the line's date, with its reference, oldest invoice first,
+     *     all recorded with the line in one transaction. The amounts add up to what is open on the
+     *     line. Requires `finance.manage` and an `Idempotency-Key`; a retry returns the matched line.
+     */
+    post: operations["split_statement_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/write-offs": {
     parameters: {
       query?: never;
@@ -13006,6 +13028,14 @@ export interface components {
       /** Format: uuid */
       journal_id: string;
       journal_name: string;
+      /**
+       * @description What is still to match: the line less its live split parts while unmatched or
+       *     suggested; 0.00 once decided.
+       * @example 30000.00
+       */
+      open_amount: string;
+      /** @description The payments the line was split into, live and undone, oldest first. */
+      parts: components["schemas"]["StatementLinePartDto"][];
       payer_name?: string | null;
       /** @description `+2547…`, when the file gives the whole number. */
       payer_phone?: string | null;
@@ -13091,11 +13121,42 @@ export interface components {
       /** Format: uuid */
       next_cursor?: string | null;
     };
+    /** @description One customer's share of a split line. */
+    StatementLinePartDto: {
+      amount: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      payment_code: string;
+      /** Format: uuid */
+      payment_id: string;
+      /**
+       * Format: date-time
+       * @description When its payment was reversed as entered in error.
+       */
+      undone_at?: string | null;
+    };
+    /** @description A customer's share in a split. */
+    StatementLinePartRequest: {
+      /** @example 12000.00 */
+      amount: string;
+      /** Format: uuid */
+      customer_id: string;
+    };
     StatementLineSetAsideRequest: {
       /** Format: int32 */
       expected_version: number;
       /** @description Why it is no customer's money (bank charges, a transfer between accounts). Up to 500. */
       reason?: string | null;
+    };
+    StatementLineSplitRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /**
+       * @description Each customer once, adding up to what is open on the line (at least two when nothing
+       *     is matched yet).
+       */
+      parts: components["schemas"]["StatementLinePartRequest"][];
     };
     /** @enum {string} */
     StatementLineStatusDto: "unmatched" | "suggested" | "matched" | "bounced" | "set_aside";
@@ -21330,7 +21391,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, DUPLICATE_REFERENCE, PAYMENT_ALREADY_MATCHED, MATCH_TOO_LARGE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      /** @description VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, LINE_PARTLY_MATCHED (split what is open), DUPLICATE_REFERENCE, PAYMENT_ALREADY_MATCHED, MATCH_TOO_LARGE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;
@@ -21389,7 +21450,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description VERSION_CONFLICT or INVALID_STATE */
+      /** @description VERSION_CONFLICT, INVALID_STATE or LINE_PARTLY_MATCHED */
       409: {
         headers: {
           [name: string]: unknown;
@@ -21399,6 +21460,67 @@ export interface operations {
         };
       };
       /** @description VALIDATION_FAILED: `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  split_statement_line: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        line_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StatementLineSplitRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementFileLineDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, SPLIT_NOT_WHOLE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `parts`, `parts[n].customer_id`, `parts[n].amount`, `customer_id` */
       422: {
         headers: {
           [name: string]: unknown;

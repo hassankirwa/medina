@@ -8,7 +8,7 @@
 
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import { Check, FileUp, RotateCcw, Ban, UserCheck } from "lucide-react";
+import { Check, FileUp, Plus, RotateCcw, Ban, Trash2, UserCheck } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { ApiError } from "../../../api/client";
 import { Dialog } from "../../../components/Dialog";
@@ -34,7 +34,9 @@ import {
   REASON_LABEL,
   SOURCE_LABEL,
   STATUS_TONE,
+  checkSplit,
   lineActions,
+  partlyMatched,
   payer,
   queueCounts,
   statementJournals,
@@ -45,6 +47,7 @@ import {
   useImportStatement,
   useMatchLine,
   useSetAside,
+  useSplitLine,
   useStatementImports,
   useStatementLines,
   type StatementImport,
@@ -345,6 +348,25 @@ function LineItem({
           </Link>
         )}
       </div>
+      {(l.parts ?? []).length > 0 && (
+        <ul className="flex flex-col gap-1 text-sm" aria-label={`Split of ${l.reference}`}>
+          {(l.parts ?? []).map((p) => (
+            <li key={p.payment_id} className={clsx(p.undone_at && "text-ink-subtle line-through")}>
+              <Link to="/customers/$customerId" params={{ customerId: p.customer_id }}>
+                {p.customer_name}
+              </Link>{" "}
+              KES {amount(p.amount)} ·{" "}
+              <Link to="/finance/payments" search={{ payment: p.payment_id }}>
+                {p.payment_code}
+              </Link>
+              {p.undone_at && " (reversed)"}
+            </li>
+          ))}
+          {partlyMatched(l) && (
+            <li className="font-semibold">Still open: KES {amount(l.open_amount)}</li>
+          )}
+        </ul>
+      )}
       {l.set_aside_reason && (
         <p className="text-sm">
           Set aside: {l.set_aside_reason}
@@ -401,7 +423,11 @@ function LineItem({
               className="btn btn-outline"
               onClick={() => onDialog({ kind: "match", line: l })}
             >
-              {l.status === "suggested" ? "Another customer" : "Match to a customer"}
+              {partlyMatched(l)
+                ? "Split what is open"
+                : l.status === "suggested"
+                  ? "Another customer"
+                  : "Match to a customer"}
             </button>
           )}
           {actions.includes("set_aside") && (
@@ -426,14 +452,40 @@ function describe(l: StatementLine) {
 
 function MatchDialog({ line: l, onClose }: { line: StatementLine; onClose: () => void }) {
   const match = useMatchLine();
+  const split = useSplitLine();
   const intent = useIdempotencyKey();
+  const partly = partlyMatched(l);
+  const [mode, setMode] = useState<"one" | "split">(partly ? "split" : "one");
   const [customer, setCustomer] = useState<PickedCustomer | null>(null);
   const [missing, setMissing] = useState(false);
+  const min = partly ? 1 : 2;
+  const blank = (): SplitRowState => ({ key: crypto.randomUUID(), customer: null, amount: "" });
+  const [rows, setRows] = useState<SplitRowState[]>(() => Array.from({ length: min }, blank));
+  const [tried, setTried] = useState(false);
+  const checked = checkSplit(
+    rows.map((r) => ({ customerId: r.customer?.id ?? null, amount: r.amount })),
+    l.open_amount,
+    min,
+  );
+  const edit = (key: string, change: Partial<SplitRowState>) => {
+    setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...change } : r)));
+    intent.renew();
+  };
+  const error = mode === "one" ? match.error : split.error;
+  const done = {
+    onSuccess: () => {
+      intent.renew();
+      onClose();
+    },
+    onError: (err: ApiError) => {
+      if (err.status >= 400 && err.status < 500) intent.renew();
+    },
+  };
   return (
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title="Match to a customer"
+      title={mode === "one" ? "Match to a customer" : "Split across customers"}
       description={describe(l)}
     >
       <form
@@ -441,61 +493,182 @@ function MatchDialog({ line: l, onClose }: { line: StatementLine; onClose: () =>
         noValidate
         onSubmit={(e) => {
           e.preventDefault();
-          if (!customer) {
-            setMissing(true);
+          if (mode === "one") {
+            if (!customer) {
+              setMissing(true);
+              return;
+            }
+            match.mutate(
+              {
+                id: l.id,
+                key: intent.key(),
+                body: { expected_version: l.version, customer_id: customer.id },
+              },
+              done,
+            );
             return;
           }
-          match.mutate(
+          setTried(true);
+          if (checked.errors.length) return;
+          split.mutate(
             {
               id: l.id,
               key: intent.key(),
-              body: { expected_version: l.version, customer_id: customer.id },
+              body: { expected_version: l.version, parts: checked.parts },
             },
-            {
-              onSuccess: () => {
-                intent.renew();
-                onClose();
-              },
-              onError: (err) => {
-                if (err.status >= 400 && err.status < 500) intent.renew();
-              },
-            },
+            done,
           );
         }}
       >
-        <CustomerPicker
-          value={customer}
-          onChange={(c) => {
-            setCustomer(c);
-            setMissing(false);
-            intent.renew();
-          }}
-          error={missing ? "Choose who paid." : undefined}
-        />
-        <p className="rounded-control bg-info-50 px-4 py-3 text-sm text-ink">
-          Records the customer's payment in this journal, dated {formatDate(l.date)} with reference{" "}
-          {l.reference}, matched to their oldest invoices first. Change the allocation from Payments
-          afterwards if needed.
-        </p>
-        {match.error &&
-          !(match.error instanceof ApiError && match.error.code === "VALIDATION_FAILED") && (
-            <ErrorNotice error={match.error} friendly={MATCHING_ERROR} />
-          )}
-        {match.error instanceof ApiError && match.error.code === "VALIDATION_FAILED" && (
-          <ErrorNotice error={match.error} />
+        {!partly && (
+          <div role="radiogroup" aria-label="How the line is paid" className="flex gap-2">
+            {(
+              [
+                ["one", "One customer"],
+                ["split", "Split across customers"],
+              ] as const
+            ).map(([m, label]) => (
+              <label
+                key={m}
+                className={clsx(
+                  "btn",
+                  mode === m ? "btn-primary" : "btn-outline",
+                  "cursor-pointer",
+                )}
+              >
+                <input
+                  type="radio"
+                  name="mode"
+                  className="sr-only"
+                  checked={mode === m}
+                  onChange={() => {
+                    setMode(m);
+                    intent.renew();
+                  }}
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        )}
+        {mode === "one" ? (
+          <>
+            <CustomerPicker
+              value={customer}
+              onChange={(c) => {
+                setCustomer(c);
+                setMissing(false);
+                intent.renew();
+              }}
+              error={missing ? "Choose who paid." : undefined}
+            />
+            <p className="rounded-control bg-info-50 px-4 py-3 text-sm text-ink">
+              Records the customer's payment in this journal, dated {formatDate(l.date)} with
+              reference {l.reference}, matched to their oldest invoices first. Change the allocation
+              from Payments afterwards if needed.
+            </p>
+          </>
+        ) : (
+          <>
+            <ol className="flex flex-col gap-3" aria-label="Parts">
+              {rows.map((r, i) => (
+                <li
+                  key={r.key}
+                  className="flex flex-col gap-2 rounded-control border border-line p-3"
+                >
+                  <CustomerPicker
+                    value={r.customer}
+                    onChange={(c) => edit(r.key, { customer: c })}
+                    label={`Customer ${i + 1}`}
+                  />
+                  <div className="flex items-end gap-2">
+                    <Field label={`Amount ${i + 1} (KES)`}>
+                      {(props) => (
+                        <input
+                          {...props}
+                          inputMode="decimal"
+                          className={clsx(inputClass, "w-40 tabular-nums")}
+                          value={r.amount}
+                          onChange={(e) => edit(r.key, { amount: e.target.value })}
+                        />
+                      )}
+                    </Field>
+                    {rows.length > min && (
+                      <button
+                        type="button"
+                        className="btn btn-ghost"
+                        aria-label={`Remove part ${i + 1}`}
+                        onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
+                      >
+                        <Trash2 aria-hidden className="size-4" />
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ol>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              {rows.length < 20 && (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setRows((rs) => [...rs, blank()])}
+                >
+                  <Plus aria-hidden className="size-4" /> Add a customer
+                </button>
+              )}
+              <span className="tabular-nums" aria-live="polite">
+                Open KES {amount(l.open_amount)} · left to assign KES {amount(checked.left)}
+              </span>
+            </div>
+            {tried && checked.errors.length > 0 && (
+              <ul
+                className="rounded-control bg-danger-50 px-4 py-3 text-sm text-danger"
+                role="alert"
+              >
+                {checked.errors.map((e) => (
+                  <li key={e}>{e}</li>
+                ))}
+              </ul>
+            )}
+            <p className="rounded-control bg-info-50 px-4 py-3 text-sm text-ink">
+              Records one payment per customer in this journal, dated {formatDate(l.date)} with
+              reference {l.reference}, each matched to that customer's oldest invoices first.
+            </p>
+          </>
+        )}
+        {error && !(error instanceof ApiError && error.code === "VALIDATION_FAILED") && (
+          <ErrorNotice error={error} friendly={MATCHING_ERROR} />
+        )}
+        {error instanceof ApiError && error.code === "VALIDATION_FAILED" && (
+          <ErrorNotice error={error} />
         )}
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" className="btn btn-ghost" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary" disabled={match.isPending}>
-            {match.isPending ? <Spinner /> : <Check aria-hidden className="size-4" />} Record
-            payment
+          <button
+            type="submit"
+            className="btn btn-primary"
+            disabled={match.isPending || split.isPending}
+          >
+            {match.isPending || split.isPending ? (
+              <Spinner />
+            ) : (
+              <Check aria-hidden className="size-4" />
+            )}{" "}
+            {mode === "one" ? "Record payment" : "Record payments"}
           </button>
         </div>
       </form>
     </Dialog>
   );
+}
+
+interface SplitRowState {
+  key: string;
+  customer: PickedCustomer | null;
+  amount: string;
 }
 
 const ASIDE_REASONS = [

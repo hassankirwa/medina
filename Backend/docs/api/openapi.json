@@ -11190,7 +11190,7 @@
             }
           },
           "409": {
-            "description": "VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, DUPLICATE_REFERENCE, PAYMENT_ALREADY_MATCHED, MATCH_TOO_LARGE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT",
+            "description": "VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, LINE_PARTLY_MATCHED (split what is open), DUPLICATE_REFERENCE, PAYMENT_ALREADY_MATCHED, MATCH_TOO_LARGE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -11274,7 +11274,7 @@
             }
           },
           "409": {
-            "description": "VERSION_CONFLICT or INVALID_STATE",
+            "description": "VERSION_CONFLICT, INVALID_STATE or LINE_PARTLY_MATCHED",
             "content": {
               "application/json": {
                 "schema": {
@@ -11285,6 +11285,98 @@
           },
           "422": {
             "description": "VALIDATION_FAILED: `reason`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/statement-lines/{line_id}/split": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Splits a line of money in across customers (finance gaps G3): one payment per customer in\nthe statement's journal, dated the line's date, with its reference, oldest invoice first,\nall recorded with the line in one transaction. The amounts add up to what is open on the\nline. Requires `finance.manage` and an `Idempotency-Key`; a retry returns the matched line.",
+        "operationId": "split_statement_line",
+        "parameters": [
+          {
+            "name": "line_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementLineSplitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementFileLineDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, SPLIT_NOT_WHOLE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `parts`, `parts[n].customer_id`, `parts[n].amount`, `customer_id`",
             "content": {
               "application/json": {
                 "schema": {
@@ -44146,6 +44238,8 @@
           "reference",
           "amount",
           "status",
+          "open_amount",
+          "parts",
           "version"
         ],
         "properties": {
@@ -44224,6 +44318,18 @@
           },
           "journal_name": {
             "type": "string"
+          },
+          "open_amount": {
+            "type": "string",
+            "description": "What is still to match: the line less its live split parts while unmatched or\nsuggested; 0.00 once decided.",
+            "example": "30000.00"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementLinePartDto"
+            },
+            "description": "The payments the line was split into, live and undone, oldest first."
           },
           "payer_name": {
             "type": [
@@ -44477,6 +44583,63 @@
           }
         }
       },
+      "StatementLinePartDto": {
+        "type": "object",
+        "description": "One customer's share of a split line.",
+        "required": [
+          "payment_id",
+          "payment_code",
+          "customer_id",
+          "customer_name",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "payment_code": {
+            "type": "string"
+          },
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "undone_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When its payment was reversed as entered in error."
+          }
+        }
+      },
+      "StatementLinePartRequest": {
+        "type": "object",
+        "description": "A customer's share in a split.",
+        "required": [
+          "customer_id",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "example": "12000.00"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
       "StatementLineSetAsideRequest": {
         "type": "object",
         "required": [
@@ -44493,6 +44656,27 @@
               "null"
             ],
             "description": "Why it is no customer's money (bank charges, a transfer between accounts). Up to 500."
+          }
+        },
+        "additionalProperties": false
+      },
+      "StatementLineSplitRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "parts"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementLinePartRequest"
+            },
+            "description": "Each customer once, adding up to what is open on the line (at least two when nothing\nis matched yet)."
           }
         },
         "additionalProperties": false

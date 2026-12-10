@@ -1391,3 +1391,16 @@ Finance readers and credit staff (`customers.credit.manage`, `customers.credit.a
 
 ### Dev seed
 Approves the sample `finance_credit_control` (finance proposes, the director approves) so the demo shows auto-holds and collections; production still needs the director's own values.
+
+## Finance gaps (plan `finance-gaps`, 2026-12-10)
+
+### Collectors (`GET /finance/collectors`, G1)
+Active members (membership and user active) holding `finance.collections` through a role, by name; read like the worklist (`finance.collections` or a finance reader). No table.
+
+### Cheque register (G6, added)
+`reversed_at` (any reversal) and `reversal_kind` (`bounced`, `entered_in_error`) from `customer_payments`; `bounced_at` is set only for kind `bounced`.
+
+### statement_line_payments (G3)
+Migration `20261223000001_statement_line_splits.sql`. One row per payment recorded from a split line: `line_id`, `payment_id` (primary key with the organization: a payment is one line's part once), `customer_id`, `amount` (> 0, cents), `created_by`/`at`, `undone_at`/`undone_by` (both or neither). Never deleted; trigger `statement_line_payments_guard`: only undone, once; deferred trigger `statement_line_payments_within`: the live parts never add up to more than the line. Index on the line's live parts.
+
+A split (`POST /finance/statement-lines/{id}/split`, idempotency scope `finance.statement_line.split`) records one customer payment per part (statement journal, line date and reference, oldest invoice first) and the parts in one transaction under the line's row lock; the parts add up to what is open (`SPLIT_NOT_WHOLE` otherwise); at least two customers when nothing is matched yet; each customer once. The line is matched, naming the first part's payment and customer, reason `by_hand`; audit `finance.statement_line_split`. A payment reversed as `entered_in_error` undoes its part (if any) and puts every matched line it stood for back to `unmatched` (payment, customer, reason, confidence and decision cleared, version raised; audit `finance.statement_line_reopened`); a `bounced` reversal leaves the line alone. A line with live parts takes only a split of what is open (`LINE_PARTLY_MATCHED` from match and set aside). Line reads add `open_amount` (unmatched or suggested: amount less live parts; otherwise 0.00) and `parts` (live and undone, oldest first).

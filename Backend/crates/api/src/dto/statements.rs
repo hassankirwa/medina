@@ -143,11 +143,49 @@ pub struct StatementFileLineDto {
     pub decided_by_name: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub decided_at: Option<OffsetDateTime>,
+    /// What is still to match: the line less its live split parts while unmatched or
+    /// suggested; 0.00 once decided.
+    #[schema(example = "30000.00")]
+    pub open_amount: String,
+    /// The payments the line was split into, live and undone, oldest first.
+    pub parts: Vec<StatementLinePartDto>,
     pub version: i32,
+}
+
+/// One customer's share of a split line.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StatementLinePartDto {
+    pub payment_id: Uuid,
+    pub payment_code: String,
+    pub customer_id: Uuid,
+    pub customer_name: String,
+    pub amount: String,
+    /// When its payment was reversed as entered in error.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub undone_at: Option<OffsetDateTime>,
+}
+
+/// A customer's share in a split.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StatementLinePartRequest {
+    pub customer_id: Uuid,
+    #[schema(example = "12000.00")]
+    pub amount: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StatementLineSplitRequest {
+    pub expected_version: i32,
+    /// Each customer once, adding up to what is open on the line (at least two when nothing
+    /// is matched yet).
+    pub parts: Vec<StatementLinePartRequest>,
 }
 
 impl From<StatementLine> for StatementFileLineDto {
     fn from(l: StatementLine) -> Self {
+        let open_amount = money(l.open_amount());
         Self {
             id: l.id.as_uuid(),
             import_id: l.import_id.as_uuid(),
@@ -176,6 +214,19 @@ impl From<StatementLine> for StatementFileLineDto {
             set_aside_reason: l.set_aside_reason,
             decided_by_name: l.decided_by_name,
             decided_at: l.decided_at,
+            open_amount,
+            parts: l
+                .parts
+                .into_iter()
+                .map(|p| StatementLinePartDto {
+                    payment_id: p.payment_id.as_uuid(),
+                    payment_code: p.payment_code,
+                    customer_id: p.customer_id.as_uuid(),
+                    customer_name: p.customer_name,
+                    amount: money(p.amount),
+                    undone_at: p.undone_at,
+                })
+                .collect(),
             version: l.version,
         }
     }

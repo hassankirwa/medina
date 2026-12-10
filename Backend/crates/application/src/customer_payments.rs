@@ -269,6 +269,18 @@ pub async fn record_payment<S: CustomerPaymentStore + FinanceStore>(
     idempotency: IdempotencyKey,
     input: PaymentInput,
 ) -> AppResult<CustomerPayment> {
+    let payment = prepare_payment(store, principal, input).await?;
+    let meta = principal.command(request_id, Some(idempotency));
+    store.record_payment(&meta, &payment).await
+}
+
+/// Checks a payment and drafts its entry and allocations, recording nothing: the payment as
+/// [`record_payment`] would record it. Statement splits record several at once (G3).
+pub(crate) async fn prepare_payment<S: CustomerPaymentStore + FinanceStore>(
+    store: &S,
+    principal: &Principal,
+    input: PaymentInput,
+) -> AppResult<NewPayment> {
     let org = principal.organization_id();
     if input.at_counter {
         principal.require_somewhere(Permission::FinanceCounter)?;
@@ -531,31 +543,25 @@ pub async fn record_payment<S: CustomerPaymentStore + FinanceStore>(
         code: "ENTRY_RULES",
         message: e.to_string(),
     })?;
-    let meta = principal.command(request_id, Some(idempotency));
-    store
-        .record_payment(
-            &meta,
-            &NewPayment {
-                id,
-                customer: customer_id,
-                branch,
-                journal,
-                method,
-                date,
-                amount,
-                reference,
-                paid_by,
-                cheque_bank,
-                cheque_date,
-                withholding,
-                note,
-                at_counter: input.at_counter,
-                entry,
-                allocations,
-                statement_line: input.statement_line,
-            },
-        )
-        .await
+    Ok(NewPayment {
+        id,
+        customer: customer_id,
+        branch,
+        journal,
+        method,
+        date,
+        amount,
+        reference,
+        paid_by,
+        cheque_bank,
+        cheque_date,
+        withholding,
+        note,
+        at_counter: input.at_counter,
+        entry,
+        allocations,
+        statement_line: input.statement_line,
+    })
 }
 
 async fn load<S: CustomerPaymentStore>(

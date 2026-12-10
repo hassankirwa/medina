@@ -263,6 +263,7 @@ function setPayment(l: Line, id: string | null) {
 }
 
 function decide(l: Line, by: Me) {
+  if (l.status !== "unmatched" && l.status !== "suggested") l.open_amount = "0.00";
   l.decided_by_name = by.display_name;
   l.decided_at = new Date().toISOString();
   l.version += 1;
@@ -337,6 +338,8 @@ function importFile(p: {
       set_aside_reason: null,
       decided_by_name: found.status === "matched" ? p.by.display_name : null,
       decided_at: found.status === "matched" ? p.at : null,
+      open_amount: found.status === "unmatched" || found.status === "suggested" ? r.amount : "0.00",
+      parts: [],
       version: 1,
     };
     setCustomer(line, found.customer ?? null);
@@ -598,6 +601,70 @@ export const financeMatchingHandlers = [
       } else {
         recordFromLine(l, customer, reason, me);
       }
+      return { status: 200, body: { ...l } };
+    })();
+    if (r.status < 500) state.keys.set(key, r);
+    return json(r);
+  }),
+
+  http.post("*/api/v1/finance/statement-lines/:id/split", async ({ request, params }) => {
+    const me = guard(request, true);
+    if (isErr(me)) return json(me);
+    const key = request.headers.get("Idempotency-Key");
+    if (!key) return json(err(422, "VALIDATION_FAILED", "Idempotency-Key is required"));
+    const seen = state.keys.get(key);
+    if (seen) return json(seen);
+    const body = (await request.json()) as Schemas["StatementLineSplitRequest"];
+    const r = ((): { status: number; body: unknown } => {
+      const l = openLine(String(params.id), body.expected_version, "matched");
+      if ("status" in l && "body" in l) return l;
+      if (l.status === "matched") return { status: 200, body: l };
+      if (l.amount.startsWith("-") || l.reason === "bounce")
+        return err(409, "NOT_MONEY_IN", "only money in is split across customers");
+      const live = (l.parts ?? []).some((p) => !p.undone_at);
+      const parts = body.parts ?? [];
+      if (parts.length < (live ? 1 : 2))
+        return invalid([{ field: "parts", message: "split between 2 and 20 customers" }]);
+      const ids = new Set(parts.map((p) => p.customer_id));
+      if (ids.size !== parts.length || parts.some((p) => !mockCustomer(p.customer_id)))
+        return invalid([{ field: "parts", message: "each customer once" }]);
+      const total = parts.reduce((t, p) => t + cents(p.amount), 0n);
+      if (total !== cents(l.open_amount))
+        return invalid([
+          { field: "parts", message: `must add up to ${l.open_amount}, what is open on the line` },
+        ]);
+      for (const part of parts) {
+        const p = statementPayment({
+          customerId: part.customer_id,
+          journalId: l.journal_id,
+          method: l.source === "mpesa" ? "mpesa" : "bank_transfer",
+          date: l.date,
+          amount: part.amount,
+          reference: l.reference,
+          paidBy: [l.payer_name, l.payer_phone].filter(Boolean).join(" ") || null,
+          by: me,
+          allocations: null,
+        });
+        const c = mockCustomer(part.customer_id)!;
+        l.parts = [
+          ...(l.parts ?? []),
+          {
+            payment_id: p.id,
+            payment_code: mockPaymentBrief(p.id)?.code ?? "",
+            customer_id: c.id,
+            customer_name: c.name,
+            amount: part.amount,
+            undone_at: null,
+          },
+        ];
+      }
+      const first = parts[0]!;
+      l.status = "matched";
+      setCustomer(l, first.customer_id);
+      setPayment(l, l.parts!.find((p) => p.customer_id === first.customer_id)!.payment_id);
+      l.reason = "by_hand";
+      l.confidence = CONFIDENCE.by_hand;
+      decide(l, me);
       return { status: 200, body: { ...l } };
     })();
     if (r.status < 500) state.keys.set(key, r);

@@ -1355,3 +1355,39 @@ Migration `20261222000003_write_offs.sql`. Enum `write_off_status` (`requested`,
 
 ### Posting
 Approval posts on the day, Adjustments journal: Dr 6100 Bad debts the gross (Partner none), Cr 1100 Receivables per invoice (the customer), each credit matched to its invoice. A closed month refuses it (`PERIOD_CLOSED`). Reversal undoes each match (with the reason) and posts the mirror: the invoices are open again.
+
+## Collections (plan `finance` phase 8.5, 8.6; designs F11, F11p, F10b; ADR 0017, 2026-12-10)
+
+Migration `20261222000004_collections.sql`. No new permission: `finance.collections` (finance officers, telesales agents, sales supervisors; organization) logs collection calls and callbacks, assigns customers, records promises and notes; the worklist, promises and notes are read by `finance.collections` holders and finance readers. Written by `postgres/collections.rs` and `postgres/telesales.rs`. Audit events: `finance.collections.assigned` (object `customer`, before and after assignee), `finance.promise.recorded` (object `payment_promise`: amount, date, call, note, the promise it replaces and whether that one was superseded), `finance.promise.broken` (service `service:credit-rules`: amount, date, paid, day of the run), `finance.collection_note.added` (object `collection_note`). Idempotency scopes `finance.promises.record`, `finance.collection_notes.add`.
+
+### sales_calls, sales_callbacks (added)
+`purpose` (enum `sales_call_purpose`: `sales` default, `collections`). A collection call is logged at the customer's home branch by a `finance.collections` holder and never links an order (`sales_calls_collections_no_order`); index `sales_calls_collections_idx` for the worklist's last call. A collection callback's assignee holds `finance.collections`. `finance.collections` holders read every collection call and callback; others as before (`sales.callback.manage` at the site).
+
+### collection_assignments
+One per customer (primary key organization, customer): `assignee_id` (holds `finance.collections`), `assigned_by`, `assigned_at`. Unassigning deletes the row (audited).
+
+### payment_promises
+`customer_id`, `amount` (> 0, cents), `promised_on` (the day it was made, Nairobi), `due_on` (`payment_promises_window`: `promised_on` to 30 days later), `call_id` (a collection call with the customer, checked by the application), `note` (≤ 1000), `created_by`/`at`, `replaced_by` (the promise after it; null for the current one: `payment_promises_current` unique per customer; the foreign key is deferred so the current one is marked before its successor is inserted), `superseded_at` (replaced while still open), `broken_at` (stamped once by the credit rules job when `due_on` passed short). Trigger `payment_promises_guard`: never deleted; the terms never change; `replaced_by`, `superseded_at` and `broken_at` are set once.
+
+Status (not stored, worked out on the day read; domain `finance::collections::promise_status`): `superseded`; `kept` when paid ≥ amount (even early); `open` until `due_on`; then `partly_kept` (something paid) or `broken`. Paid = `payment_promise_paid(org, customer, promised_on, least(due_on, today))`: customer payments not reversed (a bounced cheque keeps nothing) dated in that window.
+
+### collection_notes
+Append-only (`collection_notes_guard`): `customer_id`, `body` (1–2000), `suggests_write_off` (collections staff suggest; finance requests, gate Q3), `call_id`, `created_by`/`at`.
+
+### Worklist (`GET /finance/collections`)
+Customers with open receivable invoices past due on today (Nairobi) or a current promise open, broken or partly kept. Columns: overdue (balance due past due), days of the oldest overdue invoice, assignee, current promise with paid and status, a write-off waiting, the last collection call. Order: overdue × oldest days, then overdue, name. Filters: `assignee_id`, `branch_id` (home branch), `broken_only`, `band` (`1_30`, `31_60`, `61_90`, `over_90` on the oldest); `limit` 1–500 (100), `offset`; `total` counts every match.
+
+### Credit rules (added)
+Each run first stamps `broken_at` on current promises whose `due_on` is before the run's day and whose paid is short (once: the update re-checks `broken_at` under the row lock; one service audit event each), whether or not a credit control value is in force. The broken-promise rule (`warn` in the sample) reads current promises stamped broken while the customer still has an invoice past due; a new promise or clearing the overdue ends it.
+
+### Credit profile (`GET /finance/receivables/customers/{id}/credit-profile`)
+Finance readers and credit staff (`customers.credit.manage`, `customers.credit.approve`) only (BD-51). Exposure: the credit summary with age bands. Payment behaviour over 12 months to today: months of history (from the first invoice, ≤ 12), invoiced, average days to pay (matched payments, weighted by amount, 1 dp), invoices due and how many were settled after their due date or are still open past it, the last payment (a bounced one included, with when), the oldest overdue invoice, the current promise. The rules' last findings (`credit_rule_states`), the suggested limit (domain `suggested_limit` with the value in force; null without one) and the latest 20 status changes (`customer_status_changes`).
+
+### My Tasks (added types)
+`credit_hold`: customers on hold by `credit_rule`, for `finance.manage` and the head of the home branch (`sales.order.approve_exception` there), narrowed in the query; Done: a person released an auto-hold. `broken_promise` (notice): a current promise stamped broken with something still past due, for the customer's assignee and `finance.manage`. `write_off`: requested write-offs, for `finance.approve`, never the requester; Done: approved (posted, later reversed) or rejected. Stake part `reason` (text) added.
+
+### Month end (added checks)
+`write_offs_decided` (blocking): write-offs requested by the month's end still waiting. `written_off` (information): count and total of write-offs posted in the month and not reversed.
+
+### Dev seed
+Approves the sample `finance_credit_control` (finance proposes, the director approves) so the demo shows auto-holds and collections; production still needs the director's own values.

@@ -248,6 +248,23 @@ No new permission.
 | Withdraw a write-off | Its requester, or `finance.manage` |
 | Read write-offs and their evidence | `finance.read`, `finance.manage` or `finance.approve` |
 
+## Collections, credit profile and credit tasks (plan `finance` phase 8.5, 8.6, 2026-12-10)
+
+No new permission.
+
+| What | Who |
+| --- | --- |
+| Log a collection call (`purpose = collections`), schedule a collection callback | `finance.collections` (finance officer, telesales agent, sales supervisor), at the customer's home branch only; never an order |
+| Read collection calls and callbacks | Every `finance.collections` holder, and `sales.callback.manage` at their site |
+| Be assigned a collection callback or a customer's collections | Holders of `finance.collections` |
+| Assign a customer, record a promise to pay, add a note | `finance.collections` |
+| Read the worklist, promises and notes | `finance.collections`, `finance.read`, `finance.manage` or `finance.approve` |
+| Credit profile (F10b) | `finance.read`, `finance.manage`, `finance.approve`, `customers.credit.manage` or `customers.credit.approve` (BD-51) |
+| My Tasks: credit hold | `finance.manage`, and the head of the customer's home branch (`sales.order.approve_exception` there) |
+| My Tasks: broken promise | The customer's collections assignee, and `finance.manage` |
+| My Tasks: write-off | `finance.approve`, never the requester |
+| Stamping a promise broken | The service `service:credit-rules` |
+
 ## Safeguards
 
 - **No self-service escalation.** Users cannot change their own roles, branch scope or membership status.

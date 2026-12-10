@@ -96,6 +96,7 @@ function state(): State {
       customer_id: customerId(n),
       customer_code: c?.code ?? `CUS-${String(n).padStart(5, "0")}`,
       customer_name: c?.name ?? "Customer",
+      purpose: "sales",
       assignee_id: AGENT,
       assignee_name: nameOf(AGENT),
       due_at: iso(dueOffset),
@@ -135,6 +136,7 @@ function state(): State {
       customer_id: customerId(n),
       customer_code: c?.code ?? "",
       customer_name: c?.name ?? "Customer",
+      purpose: "sales",
       direction,
       phone: "0700 000 412",
       agent_id: AGENT,
@@ -185,7 +187,13 @@ function dueCheck(due: unknown, field = "due_at"): Result | null {
 
 function newCallback(
   me: Me,
-  body: { site_id: string; customer_id: string; due_at: string; reason: string },
+  body: {
+    site_id: string;
+    customer_id: string;
+    due_at: string;
+    reason: string;
+    purpose?: "sales" | "collections" | null;
+  },
   sourceCall: string | null,
 ): CallbackDto {
   const c = customerRecord(body.customer_id);
@@ -195,6 +203,7 @@ function newCallback(
     customer_id: body.customer_id,
     customer_code: c?.code ?? "",
     customer_name: c?.name ?? "Customer",
+    purpose: body.purpose ?? "sales",
     assignee_id: me.user_id,
     assignee_name: nameOf(me.user_id),
     due_at: new Date(body.due_at).toISOString(),
@@ -289,6 +298,7 @@ export const telesalesHandlers = [
         customer_id: cust.id,
         customer_code: cust.code,
         customer_name: cust.name,
+        purpose: body.purpose ?? "sales",
         direction: body.direction,
         phone: body.phone?.trim() || null,
         agent_id: me.user_id,

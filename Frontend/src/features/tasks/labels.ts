@@ -29,6 +29,9 @@ export const TASK_TYPES: TaskType[] = [
   "manual_adjustment",
   "credit_note",
   "deliveries_to_invoice",
+  "credit_hold",
+  "broken_promise",
+  "write_off",
 ];
 
 export const TASK_TYPE_LABEL: Record<TaskType, string> = {
@@ -47,6 +50,9 @@ export const TASK_TYPE_LABEL: Record<TaskType, string> = {
   manual_adjustment: "Manual adjustment",
   credit_note: "Credit note",
   deliveries_to_invoice: "Deliveries to invoice",
+  credit_hold: "Credit hold",
+  broken_promise: "Broken promise to pay",
+  write_off: "Write-off",
 };
 
 export function isTaskType(v: unknown): v is TaskType {
@@ -80,6 +86,9 @@ export function documentLabel(t: Task): string {
     case "payment_run":
     case "manual_adjustment":
     case "credit_note":
+    case "credit_hold":
+    case "broken_promise":
+    case "write_off":
       return t.title;
     case "deliveries_to_invoice":
     case "sales_order":
@@ -139,6 +148,8 @@ function stakePart(p: StakePart, type: TaskType): string {
       return p.record_type;
     case "order_exception":
       return `${p.exception_kind} exception: ${p.reason}`;
+    case "reason":
+      return p.text;
   }
 }
 
@@ -180,7 +191,9 @@ export type TaskLink =
   | { to: "/finance/payment-runs/$runId"; params: { runId: string } }
   | { to: "/finance/adjustments/$adjustmentId"; params: { adjustmentId: string } }
   | { to: "/finance/credit-notes/$creditNoteId"; params: { creditNoteId: string } }
-  | { to: "/finance/invoices/ready" };
+  | { to: "/finance/invoices/ready" }
+  | { to: "/customers/$customerId"; params: { customerId: string } }
+  | { to: "/customers" };
 
 export function taskLink(t: Task): TaskLink {
   switch (t.type) {
@@ -233,6 +246,12 @@ export function taskLink(t: Task): TaskLink {
       };
     case "deliveries_to_invoice":
       return { to: "/finance/invoices/ready" };
+    // Credit control: the customer (document_id); write-offs get their screen in phase 8.9.
+    case "credit_hold":
+    case "broken_promise":
+      return { to: "/customers/$customerId", params: { customerId: t.document_id } };
+    case "write_off":
+      return { to: "/customers" };
   }
 }
 

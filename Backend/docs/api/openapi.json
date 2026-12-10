@@ -1150,6 +1150,14 @@
             }
           },
           {
+            "name": "purpose",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CallPurposeDto"
+            }
+          },
+          {
             "name": "mine",
             "in": "query",
             "description": "`true`: only callbacks assigned to the caller.",
@@ -1715,7 +1723,7 @@
         "tags": [
           "telesales"
         ],
-        "summary": "Calls at the sites where the caller works calls, newest first (a customer's Calls tab with\n`customer_id`; the caller's own with `mine=true`).",
+        "summary": "Calls at the sites where the caller works calls, and every collection call for a\n`finance.collections` holder, newest first (a customer's Calls tab with\n`customer_id`; the caller's own with `mine=true`).",
         "operationId": "list_calls",
         "parameters": [
           {
@@ -1734,6 +1742,14 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "purpose",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CallPurposeDto"
             }
           },
           {
@@ -1815,7 +1831,7 @@
         "tags": [
           "telesales"
         ],
-        "summary": "Starts a call record (CALL-00001). Requires `sales.callback.manage` at the site and an\n`Idempotency-Key`. An agent is on one call at a time (`CALL_IN_PROGRESS`). A caller who is\nnot yet a customer is created as one first.",
+        "summary": "Starts a call record (CALL-00001). Requires `sales.callback.manage` at the site (a\ncollection call: `finance.collections`, at the customer's home branch) and an\n`Idempotency-Key`. An agent is on one call at a time (`CALL_IN_PROGRESS`). A caller who is\nnot yet a customer is created as one first.",
         "operationId": "start_call",
         "parameters": [
           {
@@ -6863,6 +6879,472 @@
         ]
       }
     },
+    "/api/v1/finance/collections": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The collections worklist: customers with something overdue or a current promise open,\nbroken or partly kept, most at stake first (overdue amount × days of the oldest overdue\ninvoice). Requires `finance.collections` or a finance reader.",
+        "operationId": "collections_worklist",
+        "parameters": [
+          {
+            "name": "assignee_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "The customers' home branch.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "broken_only",
+            "in": "query",
+            "description": "Only customers whose current promise is broken or partly kept.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "band",
+            "in": "query",
+            "description": "The oldest overdue invoice's band: `1_30`, `31_60`, `61_90`, `over_90`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/OverdueBandDto"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-500, default 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorklistPageDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `limit`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/collections/customers/{customer_id}/assignee": {
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Assigns the customer's collections to a person holding `finance.collections`, or to nobody\n(`assignee_id` null). Requires `finance.collections`. Audited.",
+        "operationId": "assign_collections",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssignmentDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `assignee_id`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/collections/customers/{customer_id}/notes": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The customer's collection notes, newest first (at most 100).",
+        "operationId": "list_collection_notes",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionNoteList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Adds a collection note (append-only); `suggests_write_off` asks finance to consider one.\nRequires `finance.collections` and an `Idempotency-Key`.",
+        "operationId": "add_collection_note",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectionNoteDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `body`, `call_id`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/collections/customers/{customer_id}/promises": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The customer's promises to pay, the current one first, then newest first (at most 50).",
+        "operationId": "list_promises",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromiseList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Records a promise to pay an amount by a date at most 30 days ahead. The customer's current\npromise is replaced (superseded when still open). Requires `finance.collections` and an\n`Idempotency-Key`.",
+        "operationId": "record_promise",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromiseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromiseDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (another promise was just recorded) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `amount`, `due_on`, `call_id`, `note`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/credit-notes": {
       "get": {
         "tags": [
@@ -10039,6 +10521,60 @@
           },
           "422": {
             "description": "VALIDATION_FAILED: `as_of`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/receivables/customers/{customer_id}/credit-profile": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "A customer's credit profile today (Nairobi): exposure and ageing, how they pay (average\ndays to pay, invoices paid late in 12 months, the last payment including a bounced one,\nthe oldest overdue invoice, the current promise), what the credit rules found, the\nsuggested limit (when a credit control value is in force) and the hold history. Finance\nreaders and credit staff only (BD-51).",
+        "operationId": "credit_profile",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditProfileDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -22920,6 +23456,43 @@
           }
         }
       },
+      "AssignRequest": {
+        "type": "object",
+        "properties": {
+          "assignee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Holds `finance.collections`; null to unassign."
+          }
+        }
+      },
+      "AssignmentDto": {
+        "type": "object",
+        "required": [
+          "customer_id",
+          "changed"
+        ],
+        "properties": {
+          "assignee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "changed": {
+            "type": "boolean",
+            "description": "False when it was already so."
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "AuditEventDto": {
         "type": "object",
         "required": [
@@ -24841,6 +25414,7 @@
           "customer_id",
           "customer_code",
           "customer_name",
+          "purpose",
           "direction",
           "agent_id",
           "agent_name",
@@ -24930,6 +25504,9 @@
               "null"
             ]
           },
+          "purpose": {
+            "$ref": "#/components/schemas/CallPurposeDto"
+          },
           "reference": {
             "type": "string",
             "description": "CALL-00001."
@@ -24986,6 +25563,14 @@
           }
         }
       },
+      "CallPurposeDto": {
+        "type": "string",
+        "description": "What a call or callback is for: selling, or collecting what is owed (logged by\n`finance.collections` holders at the customer's home branch; never takes an order).",
+        "enum": [
+          "sales",
+          "collections"
+        ]
+      },
       "CallStatusDto": {
         "type": "string",
         "description": "In progress while the agent is on the phone.",
@@ -25002,6 +25587,7 @@
           "customer_id",
           "customer_code",
           "customer_name",
+          "purpose",
           "assignee_id",
           "assignee_name",
           "due_at",
@@ -25078,6 +25664,9 @@
             ],
             "description": "What came of it (completed), or why it was cancelled."
           },
+          "purpose": {
+            "$ref": "#/components/schemas/CallPurposeDto"
+          },
           "reason": {
             "type": "string"
           },
@@ -25147,6 +25736,17 @@
           "due_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "purpose": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CallPurposeDto",
+                "description": "`sales` when absent."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "reason": {
             "type": "string"
@@ -25544,7 +26144,7 @@
           },
           "key": {
             "type": "string",
-            "description": "`month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,\n`deliveries_invoiced`, `credit_notes_posted` (blocking); `transfers_in_transit`,\n`stock_valuation` (for information)."
+            "description": "`month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,\n`deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided` (blocking);\n`transfers_in_transit`, `written_off`,\n`stock_valuation` (for information)."
           },
           "label": {
             "type": "string"
@@ -25685,6 +26285,62 @@
           "barcodes",
           "aliases"
         ]
+      },
+      "CollectionNoteDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "customer_id",
+          "body",
+          "suggests_write_off",
+          "created_by_name",
+          "created_at"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "call_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "suggests_write_off": {
+            "type": "boolean",
+            "description": "Suggests that finance request a write-off."
+          }
+        }
+      },
+      "CollectionNoteList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectionNoteDto"
+            }
+          }
+        }
       },
       "CompleteCallbackRequest": {
         "type": "object",
@@ -27047,6 +27703,99 @@
           },
           "used_after": {
             "type": "string"
+          }
+        }
+      },
+      "CreditProfileDto": {
+        "type": "object",
+        "description": "A customer's credit profile (F10b): exposure and ageing, payment behaviour, what the\ncredit rules found, the suggested limit and the hold history. Finance readers and credit\nstaff only (BD-51).",
+        "required": [
+          "as_of",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "status",
+          "status_source",
+          "exposure",
+          "behaviour",
+          "history"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string"
+          },
+          "behaviour": {
+            "$ref": "#/components/schemas/PaymentBehaviourDto"
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "exposure": {
+            "$ref": "#/components/schemas/CreditSummaryDto",
+            "description": "Limit, balance, open orders, used, available, overdue and the age bands."
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatusChangeDto"
+            },
+            "description": "Newest first, at most 20."
+          },
+          "home_branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "home_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rules": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuleStateDto",
+                "description": "Null before the rules first ran for the customer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`active`, `on_hold` or `blocked`."
+          },
+          "status_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status_source": {
+            "type": "string",
+            "description": "`person` or `credit_rule`."
+          },
+          "suggestion": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionDto",
+                "description": "Null when no credit control value is in force."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -30789,6 +31538,34 @@
           }
         }
       },
+      "FindingDto": {
+        "type": "object",
+        "description": "What a credit rule found.",
+        "required": [
+          "rule",
+          "mode",
+          "key",
+          "text"
+        ],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Stable across runs: `overdue:<line>`, `over_limit`, `bounced:<id>`, `promise:<id>`."
+          },
+          "mode": {
+            "type": "string",
+            "description": "`off`, `warn` or `hold`."
+          },
+          "rule": {
+            "type": "string",
+            "description": "`overdue`, `over_limit`, `bounced_cheque`, `broken_promise`."
+          },
+          "text": {
+            "type": "string",
+            "example": "INV-2026-00141 66 days overdue (rule > 60)"
+          }
+        }
+      },
       "FlagAnswer": {
         "type": "string",
         "description": "How a duplicate flag was answered.",
@@ -32707,6 +33484,44 @@
         },
         "additionalProperties": false
       },
+      "LastPaymentDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "document",
+          "date",
+          "amount",
+          "method"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "bounced_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it bounced (was reversed); null otherwise."
+          },
+          "date": {
+            "type": "string"
+          },
+          "document": {
+            "type": "string",
+            "example": "RCP-2026-00889"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "method": {
+            "type": "string",
+            "description": "`cash`, `mpesa`, `bank`, `cheque`."
+          }
+        }
+      },
       "LedgerDifferenceDto": {
         "type": "object",
         "required": [
@@ -33904,6 +34719,51 @@
           }
         }
       },
+      "NoteRequest": {
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "call_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "suggests_write_off": {
+            "type": "boolean"
+          }
+        }
+      },
+      "OldestOverdueDto": {
+        "type": "object",
+        "required": [
+          "document",
+          "due_date",
+          "days",
+          "balance_due"
+        ],
+        "properties": {
+          "balance_due": {
+            "type": "string"
+          },
+          "days": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "document": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": "string"
+          }
+        }
+      },
       "OpeningImportDto": {
         "type": "object",
         "description": "A checked opening invoice file, with every row.",
@@ -34715,6 +35575,16 @@
         },
         "additionalProperties": false
       },
+      "OverdueBandDto": {
+        "type": "string",
+        "description": "The oldest overdue invoice's age: 1-30, 31-60, 61-90 or over 90 days past due.",
+        "enum": [
+          "1_30",
+          "31_60",
+          "61_90",
+          "over_90"
+        ]
+      },
       "OverdueRuleDto": {
         "type": "object",
         "required": [
@@ -34977,6 +35847,84 @@
           }
         },
         "additionalProperties": false
+      },
+      "PaymentBehaviourDto": {
+        "type": "object",
+        "description": "How the customer pays, over the last 12 months.",
+        "required": [
+          "months_of_history",
+          "invoiced",
+          "invoices_due",
+          "paid_late"
+        ],
+        "properties": {
+          "average_days_to_pay": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Days from invoice to the payment matched to it, weighted by amount, 1 decimal place.",
+            "example": "58.0"
+          },
+          "invoiced": {
+            "type": "string",
+            "description": "Invoiced in the 12 months, with VAT."
+          },
+          "invoices_due": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Invoices due in the 12 months."
+          },
+          "last_payment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastPaymentDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "months_of_history": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole months since the first invoice, up to 12."
+          },
+          "oldest_overdue": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OldestOverdueDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paid_late": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, settled after the due date or still open past it."
+          },
+          "promise": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PromiseDto",
+                "description": "The current promise to pay."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "terms_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The customer's terms in days; null for a cash customer."
+          }
+        }
       },
       "PaymentReallocateRequest": {
         "type": "object",
@@ -38566,6 +39514,133 @@
           }
         }
       },
+      "PromiseDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "customer_id",
+          "amount",
+          "promised_on",
+          "due_on",
+          "paid",
+          "status",
+          "created_by_name",
+          "created_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "example": "20000.00"
+          },
+          "broken_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the credit rules found it broken (or partly kept)."
+          },
+          "call_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The collection call it was made in."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "due_on": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paid": {
+            "type": "string",
+            "description": "Payments (not reversed) dated from the promise to its date, or to today before then.",
+            "example": "0.00"
+          },
+          "promised_on": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PromiseStatusDto"
+          }
+        }
+      },
+      "PromiseList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PromiseDto"
+            }
+          }
+        }
+      },
+      "PromiseRequest": {
+        "type": "object",
+        "required": [
+          "amount",
+          "due_on"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "example": "20000.00"
+          },
+          "call_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A collection call with the customer."
+          },
+          "due_on": {
+            "type": "string",
+            "description": "YYYY-MM-DD, today to 30 days ahead (Nairobi)."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PromiseStatusDto": {
+        "type": "string",
+        "description": "Where a promise to pay stands: open until its date; kept when the amount was paid (even\nearly); partly kept or broken when the date passed short; superseded when a newer promise\nreplaced it while open.",
+        "enum": [
+          "open",
+          "kept",
+          "partly_kept",
+          "broken",
+          "superseded"
+        ]
+      },
       "ProposalFieldsDto": {
         "type": "object",
         "description": "What every proposal carries, whatever its key.",
@@ -40734,6 +41809,50 @@
           "hold"
         ]
       },
+      "RuleStateDto": {
+        "type": "object",
+        "description": "The credit rules' last run of the customer.",
+        "required": [
+          "as_of",
+          "evaluated_at",
+          "exempt",
+          "holds",
+          "warnings",
+          "waived"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string"
+          },
+          "evaluated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "exempt": {
+            "type": "boolean",
+            "description": "The customer is exempt from the rules."
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FindingDto"
+            }
+          },
+          "waived": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FindingDto"
+            },
+            "description": "Facts behind a hold a person released, not holding again within the grace."
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FindingDto"
+            }
+          }
+        }
+      },
       "RunBillDto": {
         "type": "object",
         "required": [
@@ -42750,6 +43869,25 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "Why: a credit hold's reason, a broken promise's terms.",
+            "required": [
+              "text",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "reason"
+                ]
+              },
+              "text": {
+                "type": "string"
+              }
+            }
           }
         ],
         "description": "One part of what is at stake; the screen words it. Amounts are exact decimal strings."
@@ -42783,6 +43921,17 @@
               "null"
             ],
             "description": "The number rung or ringing."
+          },
+          "purpose": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CallPurposeDto",
+                "description": "`sales` when absent."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "site_id": {
             "type": "string",
@@ -43255,6 +44404,41 @@
           "bank"
         ]
       },
+      "StatusChangeDto": {
+        "type": "object",
+        "description": "One change of the customer's status.",
+        "required": [
+          "from_status",
+          "to_status",
+          "source",
+          "reason",
+          "by",
+          "changed_at"
+        ],
+        "properties": {
+          "by": {
+            "type": "string",
+            "description": "The person's name, or the service (`service:credit-rules`)."
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "from_status": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "description": "`person` or `credit_rule`."
+          },
+          "to_status": {
+            "type": "string"
+          }
+        }
+      },
       "StatusChangeRequest": {
         "type": "object",
         "required": [
@@ -43583,6 +44767,38 @@
           }
         },
         "additionalProperties": false
+      },
+      "SuggestionDto": {
+        "type": "object",
+        "description": "The suggested credit limit: `cash_customer` (none for cash terms), `not_enough_history`\n(`months` of history, under the minimum) or `limit` (`amount`, one step lower when\n`slow_payer`). A suggestion only: a limit changes through a request.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "description": "`cash_customer`, `not_enough_history` or `limit`."
+          },
+          "months": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "slow_payer": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
       },
       "SummaryLineDto": {
         "type": "object",
@@ -44330,7 +45546,10 @@
           "payment_run",
           "manual_adjustment",
           "credit_note",
-          "deliveries_to_invoice"
+          "deliveries_to_invoice",
+          "credit_hold",
+          "broken_promise",
+          "write_off"
         ]
       },
       "TaskViewDto": {
@@ -45968,6 +47187,120 @@
           },
           "number": {
             "type": "string"
+          }
+        }
+      },
+      "WorklistPageDto": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorklistRowDto"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Every customer matching the filter."
+          }
+        }
+      },
+      "WorklistRowDto": {
+        "type": "object",
+        "description": "One customer on the collections worklist.",
+        "required": [
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "status",
+          "status_source",
+          "overdue",
+          "write_off_requested"
+        ],
+        "properties": {
+          "assignee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "assignee_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "home_branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "home_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_call_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "oldest_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Days past due of the oldest overdue invoice; null when nothing is overdue."
+          },
+          "overdue": {
+            "type": "string",
+            "description": "Open invoices past due.",
+            "example": "43200.00"
+          },
+          "promise": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PromiseDto",
+                "description": "The customer's current promise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "type": "string",
+            "description": "`active`, `on_hold` or `blocked`."
+          },
+          "status_source": {
+            "type": "string",
+            "description": "`person` or `credit_rule`."
+          },
+          "write_off_requested": {
+            "type": "boolean",
+            "description": "A write-off waits for the director."
           }
         }
       },

@@ -68,6 +68,10 @@ function CreditControlView({ value: v }: { value: CreditControlValue }) {
         <Fact label="Grace after a person releases" value={`${v.release_grace_days} days`} />
         <Fact label="Write-off VAT" value={VAT_LABEL[v.write_off_vat]} />
         <Fact
+          label="VAT relief on age"
+          value={`Invoices older than ${v.relief_years ?? 3} years`}
+        />
+        <Fact
           label="Suggested limit"
           value={`${v.suggested_limit.months} months × cover ${v.suggested_limit.cover}, rounded up to ${v.suggested_limit.round_to}; one step lower past terms + ${v.suggested_limit.slow_days} days; at least ${v.suggested_limit.min_months} months of history`}
         />
@@ -239,6 +243,13 @@ function CreditControlEditor({ value: v, onChange, errors }: ValueEditor<"credit
               label: VAT_LABEL[x],
             }))}
             onChange={(x) => set({ write_off_vat: x as CreditControlValue["write_off_vat"] })}
+          />
+          <NumberField
+            label="VAT relief on age after (years)"
+            value={v.relief_years ?? 3}
+            onChange={(n) => set({ relief_years: n })}
+            error={errors["value.relief_years"]}
+            hint="Or sooner when the customer is insolvent, with evidence."
           />
         </div>
         <CheckboxField

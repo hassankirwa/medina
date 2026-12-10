@@ -329,6 +329,7 @@ export const SAMPLE_CREDIT_CONTROL: CreditControlValue = {
   run_at: "06:00",
   release_grace_days: 7,
   write_off_vat: "gross",
+  relief_years: 3,
   suggested_limit: { months: 12, cover: "1.2", round_to: "10000.00", slow_days: 15, min_months: 3 },
 };
 
@@ -343,6 +344,7 @@ export function checkCreditControl(v: CreditControlValue): Record<string, string
   if (!whole(v.bounced_cheque.days, 1, 365)) e["value.bounced_cheque.days"] = "1 to 365 days.";
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v.run_at)) e["value.run_at"] = "A time such as 06:00.";
   if (!whole(v.release_grace_days, 0, 90)) e["value.release_grace_days"] = "0 to 90 days.";
+  if (!whole(v.relief_years ?? 3, 1, 10)) e["value.relief_years"] = "1 to 10 years.";
   const s = v.suggested_limit;
   if (!whole(s.months, 1, 36)) e["value.suggested_limit.months"] = "1 to 36 months.";
   if (!whole(s.min_months, 1, 36) || s.min_months > s.months)
@@ -360,7 +362,7 @@ export function checkCreditControl(v: CreditControlValue): Record<string, string
 
 export const VAT_LABEL: Record<CreditControlValue["write_off_vat"], string> = {
   gross: "Full amount to bad debts",
-  claim_relief: "Claim VAT relief (not ready yet)",
+  claim_relief: "Full amount, then claim the VAT back (relief)",
 };
 
 export const CREDIT_ERROR: Record<string, string> = {
@@ -369,9 +371,46 @@ export const CREDIT_ERROR: Record<string, string> = {
   VERSION_CONFLICT: "This changed since you opened it. Reload to see the latest.",
   PERIOD_CLOSED: "That month is closed. Choose a date in an open month.",
   AMOUNT_OVER_DUE: "An amount is more than the invoice's balance due. Reload and check.",
-  VAT_RELIEF_NOT_READY:
-    "The setting says to claim VAT relief, which isn't built yet. Set write-off VAT to the full amount.",
+  VAT_RELIEF_OFF:
+    "The credit control setting doesn't claim VAT relief. Ask for write-off VAT to claim relief first.",
+  VAT_RELIEF_LIVE:
+    "This write-off has a VAT relief claim in progress or refunded. Finish that claim first.",
+  RELIEF_NOT_DUE: "The invoices aren't old enough for relief on age yet.",
+  RELIEF_EVIDENCE_REQUIRED: "Add the evidence of insolvency to the write-off first.",
+  NO_VAT_TO_RELIEVE: "The invoices written off carry no VAT.",
+  VAT_RELIEF_ACCOUNTS: "An account or journal for VAT relief is missing. Check the chart.",
   EVIDENCE_LIMIT: "At most 5 files of evidence.",
   INVALID_STATE: "This write-off has already moved on. Reload to see where it is.",
   CALL_IN_PROGRESS: "You are already on a call. End it before logging another.",
 };
+
+// ------------------------------------------------------------------- VAT relief (G4)
+
+export type VatReliefStatus = Schemas["VatReliefStatusDto"];
+
+export const RELIEF_STATUS_LABEL: Record<VatReliefStatus, string> = {
+  requested: "Awaiting approval",
+  claimed: "Claimed",
+  rejected: "Rejected",
+  withdrawn: "Withdrawn",
+  refunded: "Refunded by KRA",
+  refused: "Refused by KRA",
+};
+
+export const RELIEF_STATUS_TONE: Record<VatReliefStatus, string> = {
+  requested: "bg-warning-50 text-warning",
+  claimed: "bg-info-50 text-brand-700",
+  rejected: "bg-danger-50 text-danger",
+  withdrawn: "bg-line/60 text-ink-muted",
+  refunded: "bg-success-50 text-success",
+  refused: "bg-danger-50 text-danger",
+};
+
+export const RELIEF_GROUND_LABEL: Record<Schemas["ReliefGroundDto"], string> = {
+  age: "The invoices are old enough",
+  insolvency: "The customer is insolvent",
+};
+
+/** A live claim blocks another one and the write-off's reversal. */
+export const reliefLive = (s: VatReliefStatus) =>
+  s === "requested" || s === "claimed" || s === "refunded";

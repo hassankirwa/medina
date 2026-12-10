@@ -49,6 +49,7 @@ pub mod supplier_bills;
 pub mod tasks;
 pub mod telesales;
 pub mod transfers;
+pub mod vat_relief;
 pub mod write_offs;
 
 pub use error::{AppError, AppResult};

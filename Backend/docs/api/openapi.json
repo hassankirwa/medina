@@ -8082,7 +8082,7 @@
             }
           },
           "409": {
-            "description": "ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed), USE_WRITE_OFF_REVERSE (a write-off is reversed from the write-off) or IDEMPOTENCY_CONFLICT",
+            "description": "ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed), USE_WRITE_OFF_REVERSE (a write-off is reversed from the write-off), USE_VAT_RELIEF_REFUSED (VAT relief is reversed by recording the refusal on the claim) or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -11636,6 +11636,161 @@
         ]
       }
     },
+    "/api/v1/finance/vat-relief/{claim_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One claim. Requires `finance.read`, `finance.manage` or `finance.approve`.",
+        "operationId": "get_vat_relief",
+        "parameters": [
+          {
+            "name": "claim_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VatReliefDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/vat-relief/{claim_id}/{step}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Approves (the director, never the requester: posts VR-YYYY-NNNNN in the Adjustments journal,\nDr 2215 / Cr 6100), rejects, withdraws, or records KRA's answer: `refunded` (Dr the bank or\nM-Pesa journal's account / Cr 2215) or `refused` (the relief entry is reversed).",
+        "operationId": "step_vat_relief",
+        "parameters": [
+          {
+            "name": "claim_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/VatReliefStepDto"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VatReliefStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VatReliefDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, VAT_RELIEF_ACCOUNTS or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `comment`, `date`, `journal_id`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/write-offs": {
       "get": {
         "tags": [
@@ -11858,7 +12013,7 @@
         "tags": [
           "finance"
         ],
-        "summary": "Keeps a piece of evidence with a requested write-off: the body is the file (PDF, JPEG or\nPNG, read from its bytes; up to 10 MiB); at most 5. Requires `finance.manage`.",
+        "summary": "Keeps a piece of evidence with a requested or posted write-off (evidence for VAT relief): the body is the file (PDF, JPEG or\nPNG, read from its bytes; up to 10 MiB); at most 5. Requires `finance.manage`.",
         "operationId": "upload_write_off_evidence",
         "parameters": [
           {
@@ -11924,7 +12079,7 @@
             }
           },
           "409": {
-            "description": "INVALID_STATE (not requested any more) or EVIDENCE_LIMIT",
+            "description": "INVALID_STATE (not requested or posted) or EVIDENCE_LIMIT",
             "content": {
               "application/json": {
                 "schema": {
@@ -12030,6 +12185,98 @@
         ]
       }
     },
+    "/api/v1/finance/write-offs/{write_off_id}/vat-relief": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Asks for VAT bad-debt relief on a posted write-off: the VAT in each written-off invoice\n(its VAT times the written-off share of its gross). Ground `age`: every invoice older than\nthe setting's `relief_years`; `insolvency`: a note, and evidence on the write-off. Requires\n`finance.manage` and the credit control setting `write_off_vat = claim_relief`.",
+        "operationId": "request_vat_relief",
+        "parameters": [
+          {
+            "name": "write_off_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VatReliefRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VatReliefDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (not posted), VAT_RELIEF_OFF, VAT_RELIEF_LIVE, RELIEF_NOT_DUE, RELIEF_EVIDENCE_REQUIRED, NO_VAT_TO_RELIEVE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `ground`, `note`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/write-offs/{write_off_id}/{step}": {
       "post": {
         "tags": [
@@ -12104,7 +12351,7 @@
             }
           },
           "409": {
-            "description": "VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, WRITE_OFF_EXCEEDS_DUE, WRITE_OFF_ACCOUNTS, VAT_RELIEF_NOT_READY or IDEMPOTENCY_CONFLICT",
+            "description": "VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, WRITE_OFF_EXCEEDS_DUE, WRITE_OFF_ACCOUNTS, VAT_RELIEF_LIVE (reversing with a live VAT relief claim) or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -26513,7 +26760,7 @@
           },
           "key": {
             "type": "string",
-            "description": "`month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,\n`deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided` (blocking);\n`transfers_in_transit`, `written_off`,\n`stock_valuation` (for information)."
+            "description": "`month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,\n`deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided` (blocking);\n`transfers_in_transit`, `written_off`,\n`stock_valuation` (for information)."
           },
           "label": {
             "type": "string"
@@ -27574,6 +27821,12 @@
           "release_when_clear": {
             "type": "boolean",
             "description": "Release the rules' own hold when nothing holds any more."
+          },
+          "relief_years": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Invoices older than this many years qualify for VAT relief (1-10).",
+            "example": 3
           },
           "run_at": {
             "type": "string",
@@ -41450,6 +41703,14 @@
           }
         }
       },
+      "ReliefGroundDto": {
+        "type": "string",
+        "description": "Why the VAT is relieved: the invoices are older than the setting's `relief_years`, or the\ncustomer is insolvent (with evidence).",
+        "enum": [
+          "age",
+          "insolvency"
+        ]
+      },
       "ReorderRuleDto": {
         "type": "object",
         "required": [
@@ -46303,7 +46564,8 @@
           "deliveries_to_invoice",
           "credit_hold",
           "broken_promise",
-          "write_off"
+          "write_off",
+          "vat_relief"
         ]
       },
       "TaskViewDto": {
@@ -47646,6 +47908,242 @@
           "disabled"
         ]
       },
+      "VatReliefDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "write_off_id",
+          "ground",
+          "amount",
+          "status",
+          "requested_by",
+          "requested_by_name",
+          "requested_at",
+          "lines",
+          "version"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "The VAT relieved: Dr 2215 VAT bad-debt relief, Cr 6100 Bad debts."
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "VR-2026-00001, once claimed."
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision_comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "ground": {
+            "$ref": "#/components/schemas/ReliefGroundDto"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VatReliefLineDto"
+            }
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the evidence is (required for insolvency)."
+          },
+          "outcome_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "outcome_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome_entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The refund entry, or the relief's reversal."
+          },
+          "outcome_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requested_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_by_name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/VatReliefStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "write_off_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "VatReliefLineDto": {
+        "type": "object",
+        "required": [
+          "document",
+          "invoice_date",
+          "invoice_gross",
+          "invoice_vat",
+          "written_off",
+          "vat"
+        ],
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "invoice_date": {
+            "type": "string"
+          },
+          "invoice_gross": {
+            "type": "string"
+          },
+          "invoice_vat": {
+            "type": "string",
+            "description": "0.00 for opening invoices (no VAT breakdown)."
+          },
+          "vat": {
+            "type": "string",
+            "description": "The invoice's VAT times the written-off share of its gross, in cents."
+          },
+          "written_off": {
+            "type": "string"
+          }
+        }
+      },
+      "VatReliefRequest": {
+        "type": "object",
+        "required": [
+          "ground"
+        ],
+        "properties": {
+          "ground": {
+            "type": "string",
+            "description": "`age` or `insolvency`."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required for insolvency: what the evidence is (a gazette notice, a liquidator's letter)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "VatReliefStatusDto": {
+        "type": "string",
+        "description": "Where a claim stands: requested (waiting for the director), claimed (relief posted),\nrejected, withdrawn, refunded (KRA paid it) or refused (KRA said no; the relief is reversed).",
+        "enum": [
+          "requested",
+          "claimed",
+          "rejected",
+          "withdrawn",
+          "refunded",
+          "refused"
+        ]
+      },
+      "VatReliefStepDto": {
+        "type": "string",
+        "description": "A step on a claim.",
+        "enum": [
+          "approve",
+          "reject",
+          "withdraw",
+          "refunded",
+          "refused"
+        ]
+      },
+      "VatReliefStepRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to reject (why) and when KRA refused (what KRA said); optional otherwise."
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When KRA refunded or refused (2026-12-10); today when absent.",
+            "example": "2026-12-10"
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          },
+          "journal_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The bank or M-Pesa journal the refund came into; the first bank journal when absent."
+          }
+        },
+        "additionalProperties": false
+      },
       "VersionRequest": {
         "type": "object",
         "required": [
@@ -48074,6 +48572,7 @@
           "requested_at",
           "lines",
           "evidence",
+          "relief",
           "version"
         ],
         "properties": {
@@ -48153,6 +48652,13 @@
           },
           "reason": {
             "type": "string"
+          },
+          "relief": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VatReliefDto"
+            },
+            "description": "VAT relief claims on it, newest first."
           },
           "requested_at": {
             "type": "string",
@@ -48374,7 +48880,7 @@
       },
       "WriteOffVatDto": {
         "type": "string",
-        "description": "How a write-off treats VAT: the full amount to bad debts (now), or claiming the relief by\nadjustment (later, BD-05).",
+        "description": "How a write-off treats VAT: the gross always goes to bad debts; `claim_relief` lets finance\nclaim the VAT back afterwards (VAT bad-debt relief).",
         "enum": [
           "gross",
           "claim_relief"

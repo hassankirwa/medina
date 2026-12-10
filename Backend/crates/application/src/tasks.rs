@@ -118,7 +118,7 @@ fn permission(t: TaskType) -> Permission {
         TaskType::CreditHold => Permission::FinanceManage,
         // The assignee holds it; finance sees every one (narrowed in the query).
         TaskType::BrokenPromise => Permission::FinanceCollections,
-        TaskType::WriteOff => Permission::FinanceApprove,
+        TaskType::WriteOff | TaskType::VatRelief => Permission::FinanceApprove,
     }
 }
 

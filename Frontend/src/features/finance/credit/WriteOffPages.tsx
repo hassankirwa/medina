@@ -26,6 +26,7 @@ import { AccountingPanel } from "../receipts/parts";
 import { text } from "../receipts/payments";
 import { useCustomerOpen } from "../receipts/paymentsApi";
 import { CreditNav } from "./CreditNav";
+import { VatReliefPanel } from "./VatReliefPanel";
 import {
   useBlockCustomer,
   useCreateWriteOff,
@@ -47,6 +48,7 @@ import {
   evidenceProblem,
   hasErrors,
   isWriteOffStatus,
+  reliefLive,
   writeOffDecision,
   writeOffTotal,
   type WriteOff,
@@ -625,31 +627,33 @@ function Detail({ w, onReload }: { w: WriteOff; onReload: () => void }) {
             ))}
           </ul>
         )}
-        {access.writeOff && w.status === "requested" && w.evidence.length < EVIDENCE_MAX_FILES && (
-          <Field
-            label="Add evidence"
-            error={uploadError ?? undefined}
-            hint="PDF, JPG or PNG, 10 MB each."
-          >
-            {(p) => (
-              <input
-                {...p}
-                type="file"
-                accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
-                className="text-sm"
-                disabled={upload.isPending}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  e.target.value = "";
-                  if (!file) return;
-                  const bad = evidenceProblem(file);
-                  setUploadError(bad);
-                  if (!bad) upload.mutate({ id: w.id, file });
-                }}
-              />
-            )}
-          </Field>
-        )}
+        {access.writeOff &&
+          (w.status === "requested" || w.status === "posted") &&
+          w.evidence.length < EVIDENCE_MAX_FILES && (
+            <Field
+              label="Add evidence"
+              error={uploadError ?? undefined}
+              hint="PDF, JPG or PNG, 10 MB each."
+            >
+              {(p) => (
+                <input
+                  {...p}
+                  type="file"
+                  accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"
+                  className="text-sm"
+                  disabled={upload.isPending}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    const bad = evidenceProblem(file);
+                    setUploadError(bad);
+                    if (!bad) upload.mutate({ id: w.id, file });
+                  }}
+                />
+              )}
+            </Field>
+          )}
         <ErrorNotice error={upload.error ?? download.error} friendly={CREDIT_ERROR} />
       </section>
 
@@ -711,6 +715,8 @@ function Detail({ w, onReload }: { w: WriteOff; onReload: () => void }) {
         </p>
       )}
 
+      <VatReliefPanel w={w} />
+
       {w.status === "requested" && canDecideView && (
         <Decision w={w} onReload={onReload} block={block} />
       )}
@@ -748,6 +754,12 @@ function Detail({ w, onReload }: { w: WriteOff; onReload: () => void }) {
             <button
               type="button"
               className="btn btn-danger-outline"
+              disabled={w.relief.some((r) => reliefLive(r.status))}
+              title={
+                w.relief.some((r) => reliefLive(r.status))
+                  ? "A VAT relief claim on it is in progress or refunded"
+                  : undefined
+              }
               onClick={() => setReversing(true)}
             >
               <Undo2 aria-hidden className="size-5" /> Reverse

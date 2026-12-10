@@ -57,10 +57,13 @@ pub enum TaskType {
     BrokenPromise,
     /// A write-off waiting for the director's approval (plan `finance` 8.4, 8.6).
     WriteOff,
+    /// A VAT bad-debt relief claim waiting for the director (finance gaps G4). `document_id`
+    /// is the write-off the claim is on (its page decides the claim).
+    VatRelief,
 }
 
 impl TaskType {
-    pub const ALL: [TaskType; 18] = [
+    pub const ALL: [TaskType; 19] = [
         TaskType::PriceChange,
         TaskType::PriceAgreement,
         TaskType::CreditLimit,
@@ -79,6 +82,7 @@ impl TaskType {
         TaskType::CreditHold,
         TaskType::BrokenPromise,
         TaskType::WriteOff,
+        TaskType::VatRelief,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -101,6 +105,7 @@ impl TaskType {
             Self::CreditHold => "credit_hold",
             Self::BrokenPromise => "broken_promise",
             Self::WriteOff => "write_off",
+            Self::VatRelief => "vat_relief",
         }
     }
 }

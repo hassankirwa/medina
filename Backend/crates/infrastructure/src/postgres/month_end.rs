@@ -163,6 +163,10 @@ async fn figures_in(
              WHERE w.organization_id = $1 AND w.status = 'requested'
                AND (w.requested_at AT TIME ZONE 'Africa/Nairobi')::date < m.stop)
              AS write_offs_waiting,
+           (SELECT count(*) FROM vat_relief_claims v, m
+             WHERE v.organization_id = $1 AND v.status = 'requested'
+               AND (v.requested_at AT TIME ZONE 'Africa/Nairobi')::date < m.stop)
+             AS vat_relief_waiting,
            (SELECT count(*) FROM write_offs w, m
              WHERE w.organization_id = $1 AND w.status = 'posted'
                AND w.write_off_date >= m.start AND w.write_off_date < m.stop)
@@ -198,6 +202,7 @@ async fn figures_in(
         deliveries_not_invoiced: r.try_get("deliveries_not_invoiced").map_err(db)?,
         credit_notes_not_posted: r.try_get("credit_notes_not_posted").map_err(db)?,
         write_offs_waiting: r.try_get("write_offs_waiting").map_err(db)?,
+        vat_relief_waiting: r.try_get("vat_relief_waiting").map_err(db)?,
         written_off_count: r.try_get("written_off_count").map_err(db)?,
         written_off: decimal_of(&r, "written_off")?,
         deliveries_waiting_for_order: r.try_get("deliveries_waiting_for_order").map_err(db)?,

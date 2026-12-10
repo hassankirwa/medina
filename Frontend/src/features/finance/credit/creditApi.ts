@@ -354,3 +354,68 @@ export function useBlockCustomer() {
     },
   });
 }
+
+// ------------------------------------------------------------------- VAT relief (G4)
+
+export type VatRelief = Schemas["VatReliefDto"];
+export type VatReliefStep = Schemas["VatReliefStepDto"];
+
+function useReliefChanged(writeOffId: string) {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: [...writeOffsKey, "one", writeOffId] });
+    void qc.invalidateQueries({ queryKey: [...writeOffsKey, "list"] });
+    void qc.invalidateQueries({ queryKey: financeKey });
+  };
+}
+
+/** Asks for VAT bad-debt relief on a posted write-off. */
+export function useRequestRelief(writeOffId: string) {
+  const changed = useReliefChanged(writeOffId);
+  return useMutation<
+    VatRelief,
+    ApiError,
+    { ground: Schemas["ReliefGroundDto"]; note: string; key: string }
+  >({
+    mutationFn: ({ ground, note, key }) =>
+      call(
+        api.POST("/api/v1/finance/write-offs/{write_off_id}/vat-relief", {
+          params: { path: { write_off_id: writeOffId }, ...header(key) },
+          body: { ground, note: note.trim() || null },
+        }),
+      ),
+    onSuccess: changed,
+  });
+}
+
+/** Approve, reject, withdraw, or KRA's answer (refunded, refused). */
+export function useStepRelief(writeOffId: string) {
+  const changed = useReliefChanged(writeOffId);
+  return useMutation<
+    VatRelief,
+    ApiError,
+    {
+      id: string;
+      step: VatReliefStep;
+      expected_version: number;
+      comment?: string;
+      date?: string;
+      journal_id?: string;
+      key: string;
+    }
+  >({
+    mutationFn: ({ id, step, expected_version, comment, date, journal_id, key }) =>
+      call(
+        api.POST("/api/v1/finance/vat-relief/{claim_id}/{step}", {
+          params: { path: { claim_id: id, step }, ...header(key) },
+          body: {
+            expected_version,
+            comment: comment?.trim() || null,
+            date: date || null,
+            journal_id: journal_id || null,
+          },
+        }),
+      ),
+    onSuccess: changed,
+  });
+}

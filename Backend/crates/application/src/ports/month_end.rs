@@ -109,6 +109,9 @@ pub struct MonthFigures {
     pub credit_notes_not_posted: i64,
     /// Write-offs requested by the month's end still waiting for the director (blocking).
     pub write_offs_waiting: i64,
+    /// VAT relief claims requested by the month's end still waiting for the director
+    /// (blocking; finance gaps G4).
+    pub vat_relief_waiting: i64,
     /// Write-offs posted in the month and not reversed (listed, never blocking).
     pub written_off_count: i64,
     pub written_off: Decimal,

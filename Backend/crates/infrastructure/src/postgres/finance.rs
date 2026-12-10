@@ -70,6 +70,10 @@ pub(crate) fn refused(e: sqlx::Error, what: &'static str) -> AppError {
                 message: "this entry has payments matched to it: unmatch them before reversing"
                     .into(),
             },
+            "vat_relief_live" => AppError::Precondition {
+                code: "VAT_RELIEF_LIVE",
+                message,
+            },
             "sales_invoices_credit_notes" => AppError::Precondition {
                 code: "INVOICE_HAS_CREDIT_NOTES",
                 message: "this invoice has credit notes: cancel them, or reverse the posted ones, \
@@ -612,6 +616,12 @@ async fn refuse_own_reversal(
         return Err(AppError::Precondition {
             code: "USE_WRITE_OFF_REVERSE",
             message: "this entry is a write-off: reverse it from the write-off".into(),
+        });
+    }
+    if matches!(source.as_deref(), Some("vat_relief" | "vat_relief_refund")) {
+        return Err(AppError::Precondition {
+            code: "USE_VAT_RELIEF_REFUSED",
+            message: "this entry is VAT bad-debt relief: record KRA's refusal on the claim".into(),
         });
     }
     Ok(())

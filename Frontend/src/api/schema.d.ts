@@ -2605,6 +2605,44 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/vat-relief/{claim_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One claim. Requires `finance.read`, `finance.manage` or `finance.approve`. */
+    get: operations["get_vat_relief"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/vat-relief/{claim_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approves (the director, never the requester: posts VR-YYYY-NNNNN in the Adjustments journal,
+     *     Dr 2215 / Cr 6100), rejects, withdraws, or records KRA's answer: `refunded` (Dr the bank or
+     *     M-Pesa journal's account / Cr 2215) or `refused` (the relief entry is reversed).
+     */
+    post: operations["step_vat_relief"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/write-offs": {
     parameters: {
       query?: never;
@@ -2656,7 +2694,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Keeps a piece of evidence with a requested write-off: the body is the file (PDF, JPEG or
+     * Keeps a piece of evidence with a requested or posted write-off (evidence for VAT relief): the body is the file (PDF, JPEG or
      *     PNG, read from its bytes; up to 10 MiB); at most 5. Requires `finance.manage`.
      */
     post: operations["upload_write_off_evidence"];
@@ -2677,6 +2715,28 @@ export interface paths {
     get: operations["download_write_off_evidence"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/write-offs/{write_off_id}/vat-relief": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Asks for VAT bad-debt relief on a posted write-off: the VAT in each written-off invoice
+     *     (its VAT times the written-off share of its gross). Ground `age`: every invoice older than
+     *     the setting's `relief_years`; `insolvency`: a note, and evidence on the write-off. Requires
+     *     `finance.manage` and the credit control setting `write_off_vat = claim_relief`.
+     */
+    post: operations["request_vat_relief"];
     delete?: never;
     options?: never;
     head?: never;
@@ -6392,7 +6452,7 @@ export interface components {
       detail?: string | null;
       /**
        * @description `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,
-       *     `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided` (blocking);
+       *     `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided` (blocking);
        *     `transfers_in_transit`, `written_off`,
        *     `stock_valuation` (for information).
        */
@@ -6795,6 +6855,12 @@ export interface components {
       release_grace_days: number;
       /** @description Release the rules' own hold when nothing holds any more. */
       release_when_clear: boolean;
+      /**
+       * Format: int64
+       * @description Invoices older than this many years qualify for VAT relief (1-10).
+       * @example 3
+       */
+      relief_years?: number;
       /** @example 06:00 */
       run_at: string;
       suggested_limit: components["schemas"]["SuggestedLimitRuleDto"];
@@ -11850,6 +11916,12 @@ export interface components {
       checked_at: string;
       differences: components["schemas"]["LedgerDifferenceDto"][];
     };
+    /**
+     * @description Why the VAT is relieved: the invoices are older than the setting's `relief_years`, or the
+     *     customer is insolvent (with evidence).
+     * @enum {string}
+     */
+    ReliefGroundDto: "age" | "insolvency";
     ReorderRuleDto: {
       /** Format: uuid */
       branch_id: string;
@@ -13746,7 +13818,8 @@ export interface components {
       | "deliveries_to_invoice"
       | "credit_hold"
       | "broken_promise"
-      | "write_off";
+      | "write_off"
+      | "vat_relief";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
     TaxCodeDto: {
@@ -14243,6 +14316,89 @@ export interface components {
     };
     /** @enum {string} */
     UserStatusDto: "invited" | "active" | "disabled";
+    VatReliefDto: {
+      /** @description The VAT relieved: Dr 2215 VAT bad-debt relief, Cr 6100 Bad debts. */
+      amount: string;
+      /** @description VR-2026-00001, once claimed. */
+      code?: string | null;
+      /** Format: date-time */
+      decided_at?: string | null;
+      decided_by_name?: string | null;
+      decision_comment?: string | null;
+      /** Format: uuid */
+      entry_id?: string | null;
+      ground: components["schemas"]["ReliefGroundDto"];
+      /** Format: uuid */
+      id: string;
+      lines: components["schemas"]["VatReliefLineDto"][];
+      /** @description What the evidence is (required for insolvency). */
+      note?: string | null;
+      /** Format: date-time */
+      outcome_at?: string | null;
+      outcome_by_name?: string | null;
+      /**
+       * Format: uuid
+       * @description The refund entry, or the relief's reversal.
+       */
+      outcome_entry_id?: string | null;
+      outcome_note?: string | null;
+      /** Format: date-time */
+      requested_at: string;
+      /** Format: uuid */
+      requested_by: string;
+      requested_by_name: string;
+      status: components["schemas"]["VatReliefStatusDto"];
+      /** Format: int32 */
+      version: number;
+      /** Format: uuid */
+      write_off_id: string;
+    };
+    VatReliefLineDto: {
+      document: string;
+      invoice_date: string;
+      invoice_gross: string;
+      /** @description 0.00 for opening invoices (no VAT breakdown). */
+      invoice_vat: string;
+      /** @description The invoice's VAT times the written-off share of its gross, in cents. */
+      vat: string;
+      written_off: string;
+    };
+    VatReliefRequest: {
+      /** @description `age` or `insolvency`. */
+      ground: string;
+      /** @description Required for insolvency: what the evidence is (a gazette notice, a liquidator's letter). */
+      note?: string | null;
+    };
+    /**
+     * @description Where a claim stands: requested (waiting for the director), claimed (relief posted),
+     *     rejected, withdrawn, refunded (KRA paid it) or refused (KRA said no; the relief is reversed).
+     * @enum {string}
+     */
+    VatReliefStatusDto: "requested" | "claimed" | "rejected" | "withdrawn" | "refunded" | "refused";
+    /**
+     * @description A step on a claim.
+     * @enum {string}
+     */
+    VatReliefStepDto: "approve" | "reject" | "withdraw" | "refunded" | "refused";
+    VatReliefStepRequest: {
+      /** @description Required to reject (why) and when KRA refused (what KRA said); optional otherwise. */
+      comment?: string | null;
+      /**
+       * @description When KRA refunded or refused (2026-12-10); today when absent.
+       * @example 2026-12-10
+       */
+      date?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      /**
+       * Format: uuid
+       * @description The bank or M-Pesa journal the refund came into; the first bank journal when absent.
+       */
+      journal_id?: string | null;
+    };
     VersionRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -14419,6 +14575,8 @@ export interface components {
       id: string;
       lines: components["schemas"]["WriteOffLineDto"][];
       reason: string;
+      /** @description VAT relief claims on it, newest first. */
+      relief: components["schemas"]["VatReliefDto"][];
       /** Format: date-time */
       requested_at: string;
       /** Format: uuid */
@@ -14506,8 +14664,8 @@ export interface components {
       expected_version: number;
     };
     /**
-     * @description How a write-off treats VAT: the full amount to bad debts (now), or claiming the relief by
-     *     adjustment (later, BD-05).
+     * @description How a write-off treats VAT: the gross always goes to bad debts; `claim_relief` lets finance
+     *     claim the VAT back afterwards (VAT bad-debt relief).
      * @enum {string}
      */
     WriteOffVatDto: "gross" | "claim_relief";
@@ -19571,7 +19729,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed), USE_WRITE_OFF_REVERSE (a write-off is reversed from the write-off) or IDEMPOTENCY_CONFLICT */
+      /** @description ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed), USE_WRITE_OFF_REVERSE (a write-off is reversed from the write-off), USE_VAT_RELIEF_REFUSED (VAT relief is reversed by recording the refusal on the claim) or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;
@@ -21820,6 +21978,106 @@ export interface operations {
       };
     };
   };
+  get_vat_relief: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        claim_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VatReliefDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_vat_relief: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        claim_id: string;
+        step: components["schemas"]["VatReliefStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["VatReliefStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VatReliefDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, VAT_RELIEF_ACCOUNTS or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment`, `date`, `journal_id` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_write_offs: {
     parameters: {
       query?: {
@@ -21999,7 +22257,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description INVALID_STATE (not requested any more) or EVIDENCE_LIMIT */
+      /** @description INVALID_STATE (not requested or posted) or EVIDENCE_LIMIT */
       409: {
         headers: {
           [name: string]: unknown;
@@ -22067,6 +22325,67 @@ export interface operations {
       };
     };
   };
+  request_vat_relief: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        write_off_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["VatReliefRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VatReliefDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (not posted), VAT_RELIEF_OFF, VAT_RELIEF_LIVE, RELIEF_NOT_DUE, RELIEF_EVIDENCE_REQUIRED, NO_VAT_TO_RELIEVE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `ground`, `note` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   step_write_off: {
     parameters: {
       query?: never;
@@ -22110,7 +22429,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, WRITE_OFF_EXCEEDS_DUE, WRITE_OFF_ACCOUNTS, VAT_RELIEF_NOT_READY or IDEMPOTENCY_CONFLICT */
+      /** @description VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, WRITE_OFF_EXCEEDS_DUE, WRITE_OFF_ACCOUNTS, VAT_RELIEF_LIVE (reversing with a live VAT relief claim) or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;

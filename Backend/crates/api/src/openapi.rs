@@ -11,7 +11,7 @@ use crate::routes::{
     imports, invoices, me, month_end, opening_invoices, payables, payment_runs, pick_lists,
     price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
     search, statement_runs, statements, stock, supplier_bills, suppliers, tasks, telesales,
-    transfers, users, warehouse, write_offs,
+    transfers, users, vat_relief, warehouse, write_offs,
 };
 
 struct BearerAuth;
@@ -124,6 +124,7 @@ impl Modify for BearerAuth {
         collections::credit_profile,
         write_offs::list, write_offs::create, write_offs::get_one, write_offs::step,
         write_offs::upload_evidence, write_offs::download_evidence,
+        vat_relief::request, vat_relief::get_one, vat_relief::step,
         supplier_bills::list_bills, supplier_bills::unbilled_receipts,
         supplier_bills::create_bill, supplier_bills::get_bill, supplier_bills::update_bill,
         supplier_bills::step_bill,
@@ -148,7 +149,7 @@ impl Modify for BearerAuth {
         month_end::step_adjustment,
     ),
     components(schemas(
-        ErrorBody, crate::dto::credit_notes::CreditNoteStepDto, crate::dto::write_offs::WriteOffStepDto, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, crate::dto::opening_invoices::OpeningImportStepDto, crate::dto::statements::ChequeStepDto, crate::dto::month_end::PeriodStepDto, crate::dto::month_end::ExportFormatDto, crate::dto::month_end::ManualAdjustmentStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
+        ErrorBody, crate::dto::credit_notes::CreditNoteStepDto, crate::dto::write_offs::WriteOffStepDto, crate::dto::vat_relief::VatReliefStepDto, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, crate::dto::opening_invoices::OpeningImportStepDto, crate::dto::statements::ChequeStepDto, crate::dto::month_end::PeriodStepDto, crate::dto::month_end::ExportFormatDto, crate::dto::month_end::ManualAdjustmentStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
         imports::MappingStep, crate::dto::purchase_orders::OrderStepPath,
         crate::dto::products::ExpiryWindowDto, crate::dto::products::ProductStockStatusDto,
         crate::dto::products::ScheduleDto, crate::dto::pricing::ProposalStepPath,

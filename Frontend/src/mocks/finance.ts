@@ -31,6 +31,8 @@ export const ACCOUNTS: Account[] = [
   ["5100", "Purchase price variance", "expense"],
   ["6100", "Bad debts", "expense"],
   ["6200", "Bank charges", "expense"],
+  // Appended, so the ids above keep their places (finance gaps G4).
+  ["2215", "VAT bad-debt relief", "tax"],
 ].map(([code, name, kind], i) => ({
   id: uid(0x100 + i),
   code: code!,

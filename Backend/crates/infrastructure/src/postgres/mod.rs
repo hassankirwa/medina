@@ -43,6 +43,7 @@ mod support;
 mod tasks;
 mod telesales;
 mod transfers;
+mod vat_relief;
 mod write_offs;
 
 use sqlx::migrate::Migrator;

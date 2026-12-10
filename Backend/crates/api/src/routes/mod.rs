@@ -38,5 +38,6 @@ pub mod tasks;
 pub mod telesales;
 pub mod transfers;
 pub mod users;
+pub mod vat_relief;
 pub mod warehouse;
 pub mod write_offs;

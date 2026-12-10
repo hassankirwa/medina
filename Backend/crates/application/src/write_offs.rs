@@ -16,7 +16,6 @@
 
 use std::collections::BTreeMap;
 
-use medina_domain::finance::credit_control::WriteOffVat;
 use medina_domain::finance::entry::{EntryDraft, Source};
 use medina_domain::finance::money::Money;
 use medina_domain::finance::write_off::{
@@ -30,7 +29,6 @@ use uuid::Uuid;
 
 use crate::context::{IdempotencyKey, Page, Paged};
 use crate::error::{AppError, AppResult, FieldError};
-use crate::finance_settings::effective_credit_control;
 use crate::identity::Principal;
 use crate::opening_invoices::{ADJUSTMENTS_JOURNAL, RECEIVABLES_ACCOUNT, today};
 use crate::ports::customer_payments::CustomerPaymentStore;
@@ -169,17 +167,8 @@ async fn posting<S: FinanceStore + SettingsStore>(
     w: &WriteOff,
 ) -> AppResult<EntryDraft> {
     let org = p.organization_id();
-    // Q2: the gross to bad debts now; claiming VAT relief is for later (BD-05).
-    if let Some(s) = effective_credit_control(store, org).await?
-        && s.write_off_vat == WriteOffVat::ClaimRelief
-    {
-        return Err(AppError::Precondition {
-            code: "VAT_RELIEF_NOT_READY",
-            message: "write-offs claiming VAT relief are not available yet: set write_off_vat \
-                      to gross"
-                .into(),
-        });
-    }
+    // Q2: the gross to bad debts; with `claim_relief` the VAT is claimed back afterwards
+    // (`vat_relief`, finance gaps G4).
     let missing = |what: &str| AppError::Precondition {
         code: "WRITE_OFF_ACCOUNTS",
         message: format!("{what} is missing from the chart"),
@@ -320,7 +309,7 @@ pub async fn reverse<S: WriteOffStore>(
     reason: &str,
 ) -> AppResult<WriteOff> {
     p.require(Permission::FinanceManage)?;
-    load(store, p, id).await?;
+    crate::vat_relief::check_reversible(&load(store, p, id).await?)?;
     let reason = reason.trim();
     if reason.is_empty() || reason.chars().count() > 500 {
         return Err(AppError::field("reason", "say why, in 1-500 characters"));
@@ -336,7 +325,7 @@ pub async fn reverse<S: WriteOffStore>(
         .await
 }
 
-/// Keeps a file with a requested write-off: the body is the file (PDF, JPEG or PNG, read from
+/// Keeps a file with a requested write-off, or a posted one (evidence for VAT relief): the body is the file (PDF, JPEG or PNG, read from
 /// its bytes; up to 10 MiB); at most 5. Requires `finance.manage`.
 pub async fn add_evidence<S: WriteOffStore>(
     store: &S,
@@ -348,7 +337,7 @@ pub async fn add_evidence<S: WriteOffStore>(
 ) -> AppResult<WriteOff> {
     p.require(Permission::FinanceManage)?;
     let w = load(store, p, id).await?;
-    if w.status != WriteOffStatus::Requested {
+    if !matches!(w.status, WriteOffStatus::Requested | WriteOffStatus::Posted) {
         return Err(AppError::InvalidState(format!(
             "a {} write-off takes no more evidence",
             w.status

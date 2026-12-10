@@ -10,4 +10,5 @@ pub mod invoice;
 pub mod money;
 pub mod payment_run;
 pub mod settings;
+pub mod vat_relief;
 pub mod write_off;

@@ -62,6 +62,8 @@ can change at go-live.
 | VAT relief grounds | Older than `relief_years` (default 3, from the invoice date) or insolvency with evidence, as alternatives | Best-practice default, governed setting, changeable at go-live; VAT Act 2013 s.31, commentary differs on whether the grounds are alternatives: accountant to confirm |
 | VAT relief amount | Invoice VAT × written-off share of the invoice's gross, per invoice, rounded to cents | The write-off posts the gross; relief returns only the VAT part |
 | VAT relief approval | Finance requests, director approves, never own request | Same four eyes as write-offs |
+| VAT relief outcome | Refunded into a bank or M-Pesa journal (Dr bank / Cr 2215), or refused (relief reversed) | As briefed; if relief is taken in the VAT return instead, the outcome account becomes VAT output: accountant to confirm |
+| VAT relief and the setting | Claims only when `write_off_vat = claim_relief`; the write-off always posts the gross | Keeps the write-off and the claim as separate approvals |
 | Logo formats | JPEG drawn as is (DCTDecode); PNG decoded to RGB (alpha flattened on white) | The PDF writer takes raw image data |
 
 ## Not yet specified
@@ -76,9 +78,9 @@ can change at go-live.
 ## Progress
 | Step | Status |
 | --- | --- |
-| G1 | not started |
-| G2 | not started |
-| G3 | not started |
-| G4 | not started |
-| G5 | not started |
-| G6 | not started |
+| G1 | done (6463343) |
+| G2 | done (1e5ac22): links and "Mark sent"; no email service |
+| G3 | done (c37c6eb) |
+| G4 | done: grounds as alternatives and `relief_years` = 3 for the accountant to confirm |
+| G5 | done (3e26913) |
+| G6 | done (cfd529f) |

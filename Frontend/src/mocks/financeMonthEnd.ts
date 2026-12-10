@@ -183,6 +183,7 @@ function checks(month: string, f: Schemas["MonthFiguresDto"]): Schemas["CheckIte
     item("deliveries_invoiced", "All deliveries invoiced", true, true, null),
     item("credit_notes_posted", "No credit note left unposted", true, true, null),
     item("write_offs_decided", "No write-off left undecided", true, true, null),
+    item("vat_relief_decided", "No VAT relief claim left undecided", true, true, null),
     item("written_off", "Written off this month", true, false, "Nothing written off"),
     item(
       "stock_valuation",

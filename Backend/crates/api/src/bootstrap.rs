@@ -35,7 +35,7 @@ fn api_v1() -> Router<AppState> {
         goods_receipts, imports, invoices, me, month_end, opening_invoices, payables, payment_runs,
         pick_lists, price_agreements, prices, pricing, products, purchase_orders, receivables,
         sales_orders, search, statement_runs, statements, stock, supplier_bills, suppliers, tasks,
-        telesales, transfers, users, warehouse, write_offs,
+        telesales, transfers, users, vat_relief, warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -258,8 +258,17 @@ fn api_v1() -> Router<AppState> {
             get(write_offs::download_evidence),
         )
         .route(
+            "/finance/write-offs/{write_off_id}/vat-relief",
+            post(vat_relief::request),
+        )
+        .route(
             "/finance/write-offs/{write_off_id}/{step}",
             post(write_offs::step),
+        )
+        .route("/finance/vat-relief/{claim_id}", get(vat_relief::get_one))
+        .route(
+            "/finance/vat-relief/{claim_id}/{step}",
+            post(vat_relief::step),
         )
         .route(
             "/finance/credit-notes",

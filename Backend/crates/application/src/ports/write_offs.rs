@@ -62,6 +62,8 @@ pub struct WriteOff {
     pub reversal_entry_id: Option<FinanceEntryId>,
     pub lines: Vec<WriteOffLine>,
     pub evidence: Vec<Evidence>,
+    /// VAT relief claims on it, newest first (finance gaps G4).
+    pub relief: Vec<super::vat_relief::VatRelief>,
     pub version: i32,
 }
 
@@ -146,7 +148,7 @@ pub trait WriteOffStore: Send + Sync {
         reason: &str,
     ) -> impl Future<Output = AppResult<WriteOff>> + Send;
 
-    /// Keeps a file with a requested write-off (at most 5: `EVIDENCE_LIMIT`).
+    /// Keeps a file with a requested or posted write-off (at most 5: `EVIDENCE_LIMIT`).
     fn add_evidence(
         &self,
         meta: &CommandMeta,

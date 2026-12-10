@@ -3,6 +3,7 @@
 
 use medina_application::context::{CommandMeta, Page, Paged};
 use medina_application::ports::finance::NewMatch;
+use medina_application::ports::vat_relief::VatRelief;
 use medina_application::ports::write_offs::{
     Evidence, NewEvidence, NewWriteOff, WriteOff, WriteOffFilter, WriteOffLine, WriteOffStep,
     WriteOffStore,
@@ -27,6 +28,7 @@ use super::finance::{match_in, parse_money, post_in, refused, reverse_in, unmatc
 use super::support::{
     AuditEntry, Claim, audit_meta, check_version, claim, complete, constraint, db, peek,
 };
+use super::vat_relief::reliefs_of;
 
 const CREATE_SCOPE: &str = "finance.write_off.create";
 
@@ -109,7 +111,12 @@ fn evidence_row(r: &PgRow) -> AppResult<Evidence> {
     })
 }
 
-fn row(r: &PgRow, lines: Vec<WriteOffLine>, evidence: Vec<Evidence>) -> AppResult<WriteOff> {
+fn row(
+    r: &PgRow,
+    lines: Vec<WriteOffLine>,
+    evidence: Vec<Evidence>,
+    relief: Vec<VatRelief>,
+) -> AppResult<WriteOff> {
     let year: Option<i16> = r.try_get("year").map_err(db)?;
     let number: Option<i64> = r.try_get("number").map_err(db)?;
     let status: String = r.try_get("status_text").map_err(db)?;
@@ -152,6 +159,7 @@ fn row(r: &PgRow, lines: Vec<WriteOffLine>, evidence: Vec<Evidence>) -> AppResul
             .map(FinanceEntryId::from_uuid),
         lines,
         evidence,
+        relief,
         version: r.try_get("version").map_err(db)?,
     })
 }
@@ -174,7 +182,8 @@ async fn load(
     };
     let lines = lines_of(conn, id).await?;
     let evidence = evidence_of(conn, id).await?;
-    row(&r, lines, evidence).map(Some)
+    let relief = reliefs_of(conn, id).await?;
+    row(&r, lines, evidence, relief).map(Some)
 }
 
 async fn must_load(conn: &mut PgConnection, org: OrganizationId, id: Uuid) -> AppResult<WriteOff> {
@@ -588,7 +597,7 @@ impl WriteOffStore for PgDirectory {
         let uploader = user(meta)?;
         let mut tx = self.pool.begin().await.map_err(db)?;
         let (status, _, _, _) = lock(&mut tx, org, id, None).await?;
-        if status != WriteOffStatus::Requested {
+        if !matches!(status, WriteOffStatus::Requested | WriteOffStatus::Posted) {
             return Err(wrong_status(status, "given more evidence"));
         }
         let count: i64 =
@@ -693,7 +702,8 @@ impl WriteOffStore for PgDirectory {
             let id: Uuid = r.try_get("id").map_err(db)?;
             let lines = lines_of(&mut conn, id).await?;
             let evidence = evidence_of(&mut conn, id).await?;
-            items.push(row(r, lines, evidence)?);
+            let relief = reliefs_of(&mut conn, id).await?;
+            items.push(row(r, lines, evidence, relief)?);
         }
         let next_cursor = if more {
             items.last().map(|w| w.id)

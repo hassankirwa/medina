@@ -1474,6 +1474,78 @@ async fn write_offs(
         .collect()
 }
 
+const VAT_RELIEFS: &str = "
+    SELECT v.write_off_id AS id, v.requested_by, u.display_name AS requested_by_name,
+           v.requested_at, v.decided_at, w.branch_id, b.name AS branch_name,
+           v.amount::text AS total, c.name AS customer_name, v.status::text AS status,
+           v.ground
+    FROM vat_relief_claims v
+    JOIN write_offs w ON w.id = v.write_off_id
+    JOIN branches b ON b.id = w.branch_id
+    JOIN customers c ON c.id = w.customer_id
+    JOIN users u ON u.id = v.requested_by
+    WHERE v.organization_id = $1";
+
+async fn vat_reliefs(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows =
+        match decided {
+            None => sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{VAT_RELIEFS} AND v.status = 'requested' ORDER BY v.requested_at, v.id LIMIT $2"
+            )))
+            .bind(org.as_uuid())
+            .bind(WAITING_CAP)
+            .fetch_all(&store.pool)
+            .await,
+            Some((by, since)) => {
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "{VAT_RELIEFS} AND v.decided_by = $2 AND v.decided_at >= $3
+                   AND v.status IN ('claimed', 'refunded', 'refused', 'rejected')
+                 ORDER BY v.decided_at DESC, v.id LIMIT $4"
+                )))
+                .bind(org.as_uuid())
+                .bind(by.as_uuid())
+                .bind(since)
+                .bind(DONE_CAP)
+                .fetch_all(&store.pool)
+                .await
+            }
+        }
+        .map_err(db)?;
+    rows.iter()
+        .map(|r| {
+            let customer: String = r.try_get("customer_name").map_err(db)?;
+            let ground: String = r.try_get("ground").map_err(db)?;
+            let mut t = base(r, TaskType::VatRelief, customer.clone())?;
+            t.makers = makers(r, &["requested_by"])?;
+            t.stake.push(StakePart::Total {
+                amount: r.try_get("total").map_err(db)?,
+            });
+            t.stake.push(StakePart::Party { name: customer });
+            t.stake.push(StakePart::Reason {
+                text: if ground == "insolvency" {
+                    "VAT relief: the customer is insolvent".into()
+                } else {
+                    "VAT relief: the invoices are old enough".into()
+                },
+            });
+            if decided.is_some() {
+                let status: String = r.try_get("status").map_err(db)?;
+                t.decision = Some(if status == "rejected" {
+                    TaskDecision::Rejected
+                } else {
+                    TaskDecision::Approved
+                });
+                t.decided_at = decided_at(r)?;
+            }
+            Ok(t)
+        })
+        .collect()
+}
+
 impl TaskStore for PgDirectory {
     async fn waiting_tasks(
         &self,
@@ -1541,6 +1613,9 @@ impl TaskStore for PgDirectory {
         if wants(TaskType::WriteOff) {
             out.extend(write_offs(self, organization, None).await?);
         }
+        if wants(TaskType::VatRelief) {
+            out.extend(vat_reliefs(self, organization, None).await?);
+        }
         Ok(out)
     }
 
@@ -1606,6 +1681,9 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::WriteOff) {
             out.extend(write_offs(self, organization, by).await?);
+        }
+        if wants(TaskType::VatRelief) {
+            out.extend(vat_reliefs(self, organization, by).await?);
         }
         Ok(out)
     }

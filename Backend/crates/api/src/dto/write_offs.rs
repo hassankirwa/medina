@@ -207,6 +207,8 @@ pub struct WriteOffDto {
     pub reversal_entry_id: Option<Uuid>,
     pub lines: Vec<WriteOffLineDto>,
     pub evidence: Vec<WriteOffEvidenceDto>,
+    /// VAT relief claims on it, newest first.
+    pub relief: Vec<crate::dto::vat_relief::VatReliefDto>,
     pub version: i32,
 }
 
@@ -237,6 +239,7 @@ impl From<WriteOff> for WriteOffDto {
             reversal_entry_id: w.reversal_entry_id.map(|e| e.as_uuid()),
             lines: w.lines.into_iter().map(Into::into).collect(),
             evidence: w.evidence.into_iter().map(Into::into).collect(),
+            relief: w.relief.into_iter().map(Into::into).collect(),
             version: w.version,
         }
     }

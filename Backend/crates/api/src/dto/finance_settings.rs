@@ -522,8 +522,8 @@ pub enum RuleModeDto {
     Hold,
 }
 
-/// How a write-off treats VAT: the full amount to bad debts (now), or claiming the relief by
-/// adjustment (later, BD-05).
+/// How a write-off treats VAT: the gross always goes to bad debts; `claim_relief` lets finance
+/// claim the VAT back afterwards (VAT bad-debt relief).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum WriteOffVatDto {
@@ -615,7 +615,15 @@ pub struct CreditControlValueDto {
     #[schema(example = 7)]
     pub release_grace_days: i64,
     pub write_off_vat: WriteOffVatDto,
+    /// Invoices older than this many years qualify for VAT relief (1-10).
+    #[serde(default = "default_relief_years")]
+    #[schema(example = 3)]
+    pub relief_years: i64,
     pub suggested_limit: SuggestedLimitRuleDto,
+}
+
+fn default_relief_years() -> i64 {
+    medina_domain::finance::vat_relief::DEFAULT_RELIEF_YEARS
 }
 
 impl CreditControlValueDto {

@@ -58,6 +58,7 @@ const CREDIT_SAMPLE: CreditControl = {
   run_at: "06:00",
   release_grace_days: 7,
   write_off_vat: "gross",
+  relief_years: 3,
   suggested_limit: { months: 12, cover: "1.2", round_to: "10000.00", slow_days: 15, min_months: 3 },
 };
 
@@ -162,7 +163,8 @@ export function resetFinanceSettings(): void {
     approvedSample(
       finance,
       director,
-      CREDIT_SAMPLE,
+      // The demo claims VAT relief on write-offs (the API's sample writes off the gross only).
+      { ...CREDIT_SAMPLE, write_off_vat: "claim_relief" },
       "Sample thresholds until the director's numbers",
     ),
   );
@@ -312,6 +314,7 @@ function checkCredit(v: CreditControl | undefined, e: FieldErr[]): CreditControl
   range("over_limit.percent", v.over_limit.percent, 50, 500);
   range("bounced_cheque.days", v.bounced_cheque.days, 1, 365);
   range("release_grace_days", v.release_grace_days, 0, 90);
+  range("relief_years", v.relief_years ?? 3, 1, 10);
   range("suggested_limit.months", v.suggested_limit.months, 1, 36);
   range("suggested_limit.slow_days", v.suggested_limit.slow_days, 0, 180);
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(v.run_at))

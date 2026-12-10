@@ -221,7 +221,9 @@ pub trait CustomerStore: Send + Sync {
     /// the reason and the facts behind it, as the service `service:credit-rules`. Checked again
     /// under the customer's row lock: a blocked customer, a person's hold or a customer already
     /// so is left alone (`None`). Raises the version, so a stale form gets 409; keeps
-    /// `updated_by`; writes the history and a service audit event.
+    /// `updated_by`; writes the history and a service audit event. `seen` is the latest status
+    /// change when the rules read the facts: a later change (a person's release during the
+    /// run) leaves the customer alone too.
     fn apply_credit_rule_status(
         &self,
         organization: OrganizationId,
@@ -229,6 +231,7 @@ pub trait CustomerStore: Send + Sync {
         to: CustomerStatus,
         reason: &str,
         facts: &serde_json::Value,
+        seen: Option<uuid::Uuid>,
     ) -> impl Future<Output = AppResult<Option<Customer>>> + Send;
 
     fn get_customer(

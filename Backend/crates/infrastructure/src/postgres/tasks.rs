@@ -1363,7 +1363,7 @@ async fn broken_promises(
                 p.broken_at AS requested_at, c.home_branch_id AS branch_id,
                 b.name AS branch_name, c.name AS customer_name, p.amount::text AS amount,
                 p.due_on,
-                payment_promise_paid(p.organization_id, p.customer_id, p.promised_on, p.due_on)::text
+                payment_promise_paid(p.organization_id, p.customer_id, p.created_at, p.due_on)::text
                     AS paid
          FROM payment_promises p
          JOIN customers c ON c.id = p.customer_id

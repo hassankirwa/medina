@@ -21,6 +21,9 @@ pub struct CustomerFacts {
     pub person_released_on: Option<Date>,
     /// The facts behind the rules' latest hold.
     pub hold_keys: BTreeSet<String>,
+    /// The customer's latest status change when the facts were read (`None`: never changed).
+    /// The rules change the status only if it is still the latest (finding 6 of the review).
+    pub last_change: Option<uuid::Uuid>,
 }
 
 /// What the rules found for one customer on `as_of`.

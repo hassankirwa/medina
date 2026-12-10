@@ -247,7 +247,12 @@ where
         .await?
         .remove(&customer)
         .unwrap_or_default();
-    let behaviour = store.payment_behaviour(org, customer, as_of).await?;
+    let settings = effective_credit_control(store, org).await?;
+    // The months the suggestion looks at (rule 3); 12 before a value is approved.
+    let months = settings.as_ref().map_or(12, |s| s.suggested_limit.months);
+    let behaviour = store
+        .payment_behaviour(org, customer, as_of, months)
+        .await?;
     let promise = store
         .promises(org, customer, as_of, 1)
         .await?
@@ -260,9 +265,7 @@ where
         average_days_to_pay: behaviour.average_days_to_pay,
         terms_days: terms,
     };
-    let suggestion = effective_credit_control(store, org)
-        .await?
-        .map(|s| credit_control::suggested_limit(&record, &s.suggested_limit));
+    let suggestion = settings.map(|s| credit_control::suggested_limit(&record, &s.suggested_limit));
     Ok(CreditProfile {
         as_of,
         terms_days: terms,

@@ -111,7 +111,7 @@ pub async fn get_entry(
         (status = 201, body = EntryDto, description = "The reversal"),
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody, description = "ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed) or IDEMPOTENCY_CONFLICT"),
+        (status = 409, body = ErrorBody, description = "ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed), USE_WRITE_OFF_REVERSE (a write-off is reversed from the write-off) or IDEMPOTENCY_CONFLICT"),
         (status = 422, body = ErrorBody, description = "VALIDATION_FAILED: `entry_date` or `reason`"),
     ))]
 pub async fn reverse_entry(

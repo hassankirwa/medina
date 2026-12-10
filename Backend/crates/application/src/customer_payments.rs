@@ -30,7 +30,7 @@ use crate::identity::Principal;
 use crate::opening_invoices::today;
 use crate::ports::customer_payments::{
     Allocation, CustomerOpen, CustomerPayment, CustomerPaymentStore, NewPayment, OpenInvoice,
-    PaymentFilter, PaymentMethod, PaymentStatus, Withholding,
+    PaymentFilter, PaymentMethod, PaymentStatus, ReversalKind, Withholding,
 };
 use crate::ports::finance::FinanceStore;
 use crate::ports::payment_runs::PaymentJournal;
@@ -656,7 +656,9 @@ pub async fn reallocate<S: CustomerPaymentStore>(
 }
 
 /// Reverses a payment: its matches are undone (the invoices owe again) and the mirror entry is
-/// posted on `date` (blank: today), with a reason. Requires `finance.manage`.
+/// posted on `date` (blank: today), with a reason and why: `bounced` (a cheque returned unpaid)
+/// or `entered_in_error`. A cheque must say which, since only a bounce counts for the
+/// bounced-cheque credit rule; anything else is entered in error. Requires `finance.manage`.
 #[allow(clippy::too_many_arguments)]
 pub async fn reverse_payment<S: CustomerPaymentStore>(
     store: &S,
@@ -667,12 +669,14 @@ pub async fn reverse_payment<S: CustomerPaymentStore>(
     expected_version: i32,
     date_raw: Option<&str>,
     reason: Option<&str>,
+    kind_raw: Option<&str>,
 ) -> AppResult<CustomerPayment> {
     require_manage(principal)?;
     let payment = load(store, principal, id).await?;
     let today = today();
     let mut errors = Vec::new();
     let reason = text(&mut errors, "reason", reason, 500, true);
+    let kind = reversal_kind(&mut errors, payment.method, kind_raw);
     let on = match date_raw.map(str::trim).filter(|t| !t.is_empty()) {
         None => Some(today),
         some => past_date(&mut errors, "date", some, today),
@@ -683,13 +687,46 @@ pub async fn reverse_payment<S: CustomerPaymentStore>(
     if !errors.is_empty() {
         return Err(AppError::Validation(errors));
     }
-    let (Some(reason), Some(on)) = (reason, on) else {
+    let (Some(reason), Some(on), Some(kind)) = (reason, on, kind) else {
         return Err(AppError::internal("checked reversal missing a field"));
     };
     let meta = principal.command(request_id, Some(idempotency));
     store
-        .reverse_payment(&meta, id, expected_version, on, &reason)
+        .reverse_payment(&meta, id, expected_version, on, &reason, kind)
         .await
+}
+
+/// Why a payment is reversed: a cheque must say; anything else is entered in error.
+fn reversal_kind(
+    errors: &mut Vec<FieldError>,
+    method: PaymentMethod,
+    raw: Option<&str>,
+) -> Option<ReversalKind> {
+    let parsed = match raw.map(str::trim).filter(|t| !t.is_empty()) {
+        None => None,
+        Some(r) => {
+            let Some(kind) = ReversalKind::parse(r) else {
+                errors.push(fe("kind", "is bounced or entered_in_error"));
+                return None;
+            };
+            Some(kind)
+        }
+    };
+    match (method, parsed) {
+        (PaymentMethod::Cheque, Some(kind)) => Some(kind),
+        (PaymentMethod::Cheque, None) => {
+            errors.push(fe(
+                "kind",
+                "is required for a cheque: bounced or entered_in_error",
+            ));
+            None
+        }
+        (_, Some(ReversalKind::Bounced)) => {
+            errors.push(fe("kind", "only a cheque bounces"));
+            None
+        }
+        _ => Some(ReversalKind::EnteredInError),
+    }
 }
 
 /// What a customer owes, oldest first, and has on account. Requires `finance.read` or

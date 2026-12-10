@@ -13,10 +13,12 @@ use std::time::Duration;
 
 use invoice_floor::*;
 use medina_application::credit_rules::{self, CreditRulesHandler, RulesPayload};
+use medina_application::customers::apply_credit_rule_status;
 use medina_application::jobs::{JobRunner, RunnerConfig, TickOutcome};
 use medina_application::ports::credit_rules::{CreditRulesStore, RulesRun};
 use medina_domain::finance::credit_control::CreditControl;
 use medina_domain::platform::jobs::RetryPolicy;
+use medina_domain::sales::customers::CustomerStatus;
 use medina_domain::shared::ids::{CustomerId, OrganizationId};
 use medina_infrastructure::postgres::PgDirectory;
 use medina_infrastructure::postgres::jobs::PgJobQueue;
@@ -297,6 +299,140 @@ async fn overdue_holds_payment_releases_and_people_keep_their_holds(pool: PgPool
     assert_eq!(
         status(&f.customer_row(&b).await),
         ("on_hold", "credit_rule")
+    );
+}
+
+/// Review fixes: a cheque reversed as bounced holds, a payment reversed as entered in error
+/// does not, and a cheque must say which (finding 4); a status change after the rules read the
+/// facts wins (6); a daily run that fails still queues the next day's (5).
+#[sqlx::test(migrations = "../../migrations")]
+async fn bounces_hold_mistakes_do_not_and_a_failed_day_queues_the_next(pool: PgPool) {
+    let f = Floor::new(pool.clone()).await;
+    f.credit_control("cc", &CreditControl::sample()).await;
+    let a = f.customer("Example Pharmacy").await;
+    let a_id = CustomerId::from_uuid(a.parse().expect("uuid"));
+    let org = f.w.org.id;
+    let dir = PgDirectory::new(pool.clone());
+    let today = f.today().await;
+    let pay = |key: &'static str, method: &'static str, reference: &'static str| {
+        let mut body = json!({"customer_id": a, "method": method, "amount": "5000.00",
+                              "date": today});
+        if method == "cheque" {
+            body["reference"] = json!(reference);
+            body["cheque_bank"] = json!("Synthetic Bank");
+            body["cheque_date"] = json!(today);
+        }
+        f.post(&f.finance, "/api/v1/finance/payments", key, body)
+    };
+    let reverse = |key: &'static str, p: &Value, kind: Value| {
+        let mut body = json!({"expected_version": p["version"], "reason": "Test reversal"});
+        if !kind.is_null() {
+            body["kind"] = kind;
+        }
+        Call::post(format!("/api/v1/finance/payments/{}/reverse", id(p)))
+            .token(&f.finance.token)
+            .idempotency(key)
+            .json(body)
+            .send(&f.w.app)
+    };
+
+    // A cheque must say why; a mistake does not hold.
+    let (s, mistake) = pay("pay-1", "cheque", "000101").await;
+    assert_eq!(s, StatusCode::CREATED, "{mistake}");
+    let (s, body) = reverse("rev-1a", &mistake, Value::Null).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["details"]["fields"][0]["field"], "kind", "{body}");
+    let (s, body) = reverse("rev-1b", &mistake, json!("entered_in_error")).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(body["reversal_kind"], "entered_in_error");
+    drain(&pool).await;
+    assert_eq!(status(&f.customer_row(&a).await), ("active", "person"));
+
+    // Only a cheque bounces.
+    let (s, cash) = pay("pay-2", "cash", "CASH-1").await;
+    assert_eq!(s, StatusCode::CREATED, "{cash}");
+    let (s, body) = reverse("rev-2", &cash, json!("bounced")).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // A bounce holds.
+    let (s, bounced) = pay("pay-3", "cheque", "000102").await;
+    assert_eq!(s, StatusCode::CREATED, "{bounced}");
+    let (s, body) = reverse("rev-3", &bounced, json!("bounced")).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(body["reversal_kind"], "bounced");
+    drain(&pool).await;
+    assert_eq!(
+        status(&f.customer_row(&a).await),
+        ("on_hold", "credit_rule")
+    );
+
+    // A person releases; the rules acting on facts read before that change nothing.
+    let (s, released) = set_status(
+        &f,
+        &f.finance,
+        &f.customer_row(&a).await,
+        "active",
+        "Cheque replaced with cash",
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{released}");
+    let held_before: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM customer_status_changes WHERE customer_id = $1
+         AND source = 'credit_rule' ORDER BY changed_at DESC, id DESC LIMIT 1",
+    )
+    .bind(a_id.as_uuid())
+    .fetch_optional(&pool)
+    .await
+    .expect("hold");
+    let stale = apply_credit_rule_status(
+        &dir,
+        org,
+        a_id,
+        CustomerStatus::OnHold,
+        "Auto-hold: stale",
+        &json!({}),
+        held_before,
+    )
+    .await
+    .expect("stale run");
+    assert!(stale.is_none(), "a release after the facts were read wins");
+    assert_eq!(status(&f.customer_row(&a).await), ("active", "person"));
+
+    // A day that fails for good still queues the next one.
+    f.unguarded(
+        "UPDATE setting_proposals SET value = '{\"broken\": true}'::jsonb
+         WHERE organization_id = $1 AND key = 'finance_credit_control'",
+        org.as_uuid(),
+    )
+    .await;
+    let day = credit_rules::today_in_nairobi() + time::Duration::days(3);
+    dir.schedule_rules(&RulesRun {
+        run_after: None,
+        ..RulesRun::daily(org, day, (6, 0))
+    })
+    .await
+    .expect("schedule");
+    let outcome = runner(&pool).tick().await.expect("tick");
+    assert!(
+        matches!(
+            outcome,
+            TickOutcome::Retried(_) | TickOutcome::DeadLettered(_)
+        ),
+        "{outcome:?}"
+    );
+    let next: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM jobs WHERE kind = 'credit_rules' AND dedupe_key = $1",
+    )
+    .bind(format!(
+        "credit_rules:{org}:{}",
+        day + time::Duration::days(1)
+    ))
+    .fetch_one(&pool)
+    .await
+    .expect("next");
+    assert_eq!(
+        next, 1,
+        "the next day's run is queued before the failing one ran"
     );
 }
 

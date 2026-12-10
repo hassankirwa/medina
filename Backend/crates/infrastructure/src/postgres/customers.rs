@@ -600,11 +600,27 @@ impl CustomerStore for PgDirectory {
         to: CustomerStatus,
         reason: &str,
         facts: &serde_json::Value,
+        seen: Option<Uuid>,
     ) -> AppResult<Option<Customer>> {
         let mut tx = self.pool.begin().await.map_err(db)?;
         let Some(before) = load_customer(&mut tx, organization, id, true).await? else {
             return Err(AppError::NotFound("customer"));
         };
+        // A status change after the rules read the facts (a person's release, another run)
+        // wins: the next run looks again.
+        let latest: Option<Uuid> = sqlx::query_scalar(
+            "SELECT id FROM customer_status_changes
+             WHERE organization_id = $1 AND customer_id = $2
+             ORDER BY changed_at DESC, id DESC LIMIT 1",
+        )
+        .bind(organization.as_uuid())
+        .bind(id.as_uuid())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?;
+        if latest != seen {
+            return Ok(None);
+        }
         // Hold an active customer; release only a hold the rules placed (rule 2).
         let applies = match to {
             CustomerStatus::OnHold => before.status == CustomerStatus::Active,

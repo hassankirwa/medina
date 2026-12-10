@@ -351,19 +351,20 @@ impl From<OldestOverdue> for OldestOverdueDto {
     }
 }
 
-/// How the customer pays, over the last 12 months.
+/// How the customer pays, over the months the suggested limit looks at (its `months`
+/// setting; 12 before credit control is approved).
 #[derive(Debug, Serialize, ToSchema)]
 pub struct PaymentBehaviourDto {
-    /// Whole months since the first invoice, up to 12.
+    /// Whole months since the first invoice, up to the months looked at.
     pub months_of_history: i64,
-    /// Invoiced in the 12 months, with VAT.
+    /// Invoiced in the months looked at, with VAT.
     pub invoiced: String,
     /// Days from invoice to the payment matched to it, weighted by amount, 1 decimal place.
     #[schema(example = "58.0")]
     pub average_days_to_pay: Option<String>,
     /// The customer's terms in days; null for a cash customer.
     pub terms_days: Option<i64>,
-    /// Invoices due in the 12 months.
+    /// Invoices due in the months looked at.
     pub invoices_due: i64,
     /// Of those, settled after the due date or still open past it.
     pub paid_late: i64,

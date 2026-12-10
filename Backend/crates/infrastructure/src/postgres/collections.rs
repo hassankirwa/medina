@@ -30,7 +30,7 @@ use super::support::{AuditEntry, Claim, audit_meta, claim, complete, constraint,
 fn promise_columns(as_of: &str) -> String {
     format!(
         "p.id, p.customer_id, p.amount::text AS amount, p.promised_on, p.due_on,
-         payment_promise_paid(p.organization_id, p.customer_id, p.promised_on,
+         payment_promise_paid(p.organization_id, p.customer_id, p.created_at,
                               LEAST(p.due_on, {as_of}))::text AS paid,
          p.superseded_at IS NOT NULL AS superseded, p.call_id, p.note, p.created_by,
          p.created_at, p.broken_at"
@@ -140,7 +140,7 @@ impl CollectionsStore for PgDirectory {
                  SELECT p.id, p.customer_id, {status} AS state
                  FROM payment_promises p
                  CROSS JOIN LATERAL (
-                     SELECT payment_promise_paid(p.organization_id, p.customer_id, p.promised_on,
+                     SELECT payment_promise_paid(p.organization_id, p.customer_id, p.created_at,
                                                  LEAST(p.due_on, $2)) AS paid) q
                  WHERE p.organization_id = $1 AND p.replaced_by IS NULL),
              w AS (
@@ -338,12 +338,14 @@ impl CollectionsStore for PgDirectory {
         }
         let id = PaymentPromiseId::new();
         let today = new.promised_on;
-        // The current promise, locked: replaced now, superseded when still open today.
+        // The current promise, locked: replaced now, superseded when still open today, and
+        // stamped broken when its date passed short before the rules job saw it.
         let sql = format!(
-            "SELECT p.id, {status} AS state
+            "SELECT p.id, {status} AS state, p.broken_at IS NULL AS unstamped,
+                    p.amount::text AS amount, p.due_on, q.paid::text AS paid
              FROM payment_promises p
              CROSS JOIN LATERAL (
-                 SELECT payment_promise_paid(p.organization_id, p.customer_id, p.promised_on,
+                 SELECT payment_promise_paid(p.organization_id, p.customer_id, p.created_at,
                                              LEAST(p.due_on, $3)) AS paid) q
              WHERE p.organization_id = $1 AND p.customer_id = $2 AND p.replaced_by IS NULL
              FOR UPDATE OF p",
@@ -361,18 +363,47 @@ impl CollectionsStore for PgDirectory {
             let old: Uuid = r.try_get("id").map_err(db)?;
             let state: String = r.try_get("state").map_err(db)?;
             let open = state == PromiseStatus::Open.as_str();
+            let unstamped: bool = r.try_get("unstamped").map_err(db)?;
+            let broken = unstamped
+                && (state == PromiseStatus::Broken.as_str()
+                    || state == PromiseStatus::PartlyKept.as_str());
             sqlx::query(
                 "UPDATE payment_promises
-                 SET replaced_by = $3, superseded_at = CASE WHEN $4 THEN now() END
+                 SET replaced_by = $3, superseded_at = CASE WHEN $4 THEN now() END,
+                     broken_at = CASE WHEN $5 THEN now() ELSE broken_at END
                  WHERE organization_id = $1 AND id = $2",
             )
             .bind(org.as_uuid())
             .bind(old)
             .bind(id.as_uuid())
             .bind(open)
+            .bind(broken)
             .execute(&mut *tx)
             .await
             .map_err(db)?;
+            if broken {
+                // The same record the rules job writes, by the person who replaced it.
+                let due_on: Date = r.try_get("due_on").map_err(db)?;
+                audit_meta(
+                    &mut tx,
+                    meta,
+                    AuditEntry {
+                        action: "finance.promise.broken",
+                        object_type: "payment_promise",
+                        object_id: Some(old),
+                        reason: None,
+                        changes: json!({
+                            "customer_id": new.customer,
+                            "amount": r.try_get::<String, _>("amount").map_err(db)?,
+                            "due_on": due_on.to_string(),
+                            "paid": r.try_get::<String, _>("paid").map_err(db)?,
+                            "as_of": today.to_string(),
+                            "replaced_by": id.as_uuid(),
+                        }),
+                    },
+                )
+                .await?;
+            }
             replaced = Some((old, open));
         }
         sqlx::query(
@@ -527,6 +558,7 @@ impl CollectionsStore for PgDirectory {
         organization: OrganizationId,
         customer: CustomerId,
         as_of: Date,
+        months: i64,
     ) -> AppResult<PaymentBehaviour> {
         let mut conn = self.pool.acquire().await.map_err(db)?;
         // Invoices: receivable debits of sales and opening invoices that are not reversals.
@@ -543,20 +575,20 @@ impl CollectionsStore for PgDirectory {
              SELECT
                (SELECT min(entry_date) FROM inv) AS first_invoice,
                (SELECT coalesce(sum(debit), 0)::text FROM inv
-                 WHERE entry_date > ($3::date - interval '12 months')::date) AS invoiced,
+                 WHERE entry_date > ($3::date - make_interval(months => $4::int))::date) AS invoiced,
                (SELECT round(sum(m.amount * (pe.entry_date - inv.entry_date)) / sum(m.amount), 1)::text
                 FROM inv
                 JOIN finance_matches m ON m.debit_line_id = inv.id AND m.undone_at IS NULL
                 JOIN finance_lines pl ON pl.id = m.credit_line_id
                 JOIN finance_entries pe ON pe.id = pl.entry_id
-                WHERE inv.entry_date > ($3::date - interval '12 months')::date
+                WHERE inv.entry_date > ($3::date - make_interval(months => $4::int))::date
                   AND pe.source_type = 'customer_payment') AS days_to_pay,
                (SELECT count(*) FROM inv
-                 WHERE inv.due > ($3::date - interval '12 months')::date AND inv.due < $3)
+                 WHERE inv.due > ($3::date - make_interval(months => $4::int))::date AND inv.due < $3)
                  AS invoices_due,
                (SELECT count(*) FROM inv
                  LEFT JOIN finance_open_items oi ON oi.line_id = inv.id
-                 WHERE inv.due > ($3::date - interval '12 months')::date AND inv.due < $3
+                 WHERE inv.due > ($3::date - make_interval(months => $4::int))::date AND inv.due < $3
                    AND (coalesce(oi.balance_due, 0) > 0
                         OR EXISTS (SELECT 1 FROM finance_matches m
                                    JOIN finance_lines pl ON pl.id = m.credit_line_id
@@ -567,20 +599,17 @@ impl CollectionsStore for PgDirectory {
         .bind(organization.as_uuid())
         .bind(customer.as_uuid())
         .bind(as_of)
+        .bind(i32::try_from(months).unwrap_or(12))
         .fetch_one(&mut *conn)
         .await
         .map_err(db)?;
         let first: Option<Date> = r.try_get("first_invoice").map_err(db)?;
-        let months = first.map_or(0, |f| {
-            let m = (i64::from(as_of.year()) - i64::from(f.year())) * 12
-                + (i64::from(u8::from(as_of.month())) - i64::from(u8::from(f.month())))
-                - i64::from(as_of.day() < f.day());
-            m.clamp(0, 12)
-        });
+        let window = months;
+        let months = first.map_or(0, |f| months_since(f, as_of).clamp(0, window));
         let days: Option<String> = r.try_get("days_to_pay").map_err(db)?;
         let last = sqlx::query(
             "SELECT id, year, number, payment_date, amount::text AS amount, method::text AS method,
-                    reversed_at
+                    CASE WHEN reversal_kind = 'bounced' THEN reversed_at END AS bounced_at
              FROM customer_payments WHERE organization_id = $1 AND customer_id = $2
              ORDER BY payment_date DESC, year DESC, number DESC LIMIT 1",
         )
@@ -598,7 +627,7 @@ impl CollectionsStore for PgDirectory {
                 date: p.try_get("payment_date").map_err(db)?,
                 amount: parse_money(&p.try_get::<String, _>("amount").map_err(db)?)?,
                 method: p.try_get("method").map_err(db)?,
-                bounced_at: p.try_get("reversed_at").map_err(db)?,
+                bounced_at: p.try_get("bounced_at").map_err(db)?,
             })
         })
         .transpose()?;
@@ -709,5 +738,35 @@ impl CollectionsStore for PgDirectory {
             })
         })
         .collect()
+    }
+}
+
+/// Whole months from `first` to `as_of`.
+fn months_since(first: Date, as_of: Date) -> i64 {
+    (i64::from(as_of.year()) - i64::from(first.year())) * 12
+        + (i64::from(u8::from(as_of.month())) - i64::from(u8::from(first.month())))
+        - i64::from(as_of.day() < first.day())
+}
+
+#[cfg(test)]
+mod tests {
+    use time::macros::date;
+
+    use super::months_since;
+
+    #[test]
+    fn whole_months_count_from_the_first_invoice() {
+        assert_eq!(
+            months_since(date!(2025 - 12 - 10), date!(2026 - 12 - 10)),
+            12
+        );
+        assert_eq!(
+            months_since(date!(2025 - 12 - 11), date!(2026 - 12 - 10)),
+            11
+        );
+        assert_eq!(
+            months_since(date!(2024 - 10 - 01), date!(2026 - 12 - 10)),
+            26
+        );
     }
 }

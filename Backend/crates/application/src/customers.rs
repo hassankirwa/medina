@@ -522,6 +522,7 @@ pub async fn apply_credit_rule_status<S: CustomerStore>(
     to: CustomerStatus,
     reason: &str,
     facts: &serde_json::Value,
+    seen: Option<uuid::Uuid>,
 ) -> AppResult<Option<Customer>> {
     let from = match to {
         CustomerStatus::OnHold => CustomerStatus::Active,
@@ -535,7 +536,7 @@ pub async fn apply_credit_rule_status<S: CustomerStore>(
     let (reason, _) = customers::status_change(from, to, reason)
         .map_err(|e| AppError::field(e.field, e.message))?;
     store
-        .apply_credit_rule_status(organization, id, to, &reason, facts)
+        .apply_credit_rule_status(organization, id, to, &reason, facts, seen)
         .await
 }
 

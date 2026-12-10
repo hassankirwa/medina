@@ -8048,7 +8048,7 @@
             }
           },
           "409": {
-            "description": "ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed) or IDEMPOTENCY_CONFLICT",
+            "description": "ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed), USE_WRITE_OFF_REVERSE (a write-off is reversed from the write-off) or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -10027,7 +10027,7 @@
         "tags": [
           "finance"
         ],
-        "summary": "Reverses a payment with a reason (for example a bounced cheque): its matches are undone, so\nthe invoices owe again, and the mirror entry is posted on `date`. Requires `finance.manage`\nand an `Idempotency-Key`.",
+        "summary": "Reverses a payment with a reason and why (`kind`: `bounced` or `entered_in_error`; required\nfor a cheque, since only a bounce counts for the bounced-cheque credit rule): its matches are\nundone, so the invoices owe again, and the mirror entry is posted on `date`. Requires\n`finance.manage` and an `Idempotency-Key`.",
         "operationId": "reverse_customer_payment",
         "parameters": [
           {
@@ -10097,7 +10097,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED: `reason` or `date`",
+            "description": "VALIDATION_FAILED: `reason`, `date` or `kind`",
             "content": {
               "application/json": {
                 "schema": {
@@ -29282,6 +29282,17 @@
             ],
             "format": "uuid"
           },
+          "reversal_kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaymentReversalKindDto",
+                "description": "Why it was reversed; null while it stands."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "reverse_reason": {
             "type": [
               "string",
@@ -35850,7 +35861,7 @@
       },
       "PaymentBehaviourDto": {
         "type": "object",
-        "description": "How the customer pays, over the last 12 months.",
+        "description": "How the customer pays, over the months the suggested limit looks at (its `months`\nsetting; 12 before credit control is approved).",
         "required": [
           "months_of_history",
           "invoiced",
@@ -35868,12 +35879,12 @@
           },
           "invoiced": {
             "type": "string",
-            "description": "Invoiced in the 12 months, with VAT."
+            "description": "Invoiced in the months looked at, with VAT."
           },
           "invoices_due": {
             "type": "integer",
             "format": "int64",
-            "description": "Invoices due in the 12 months."
+            "description": "Invoices due in the months looked at."
           },
           "last_payment": {
             "oneOf": [
@@ -35888,7 +35899,7 @@
           "months_of_history": {
             "type": "integer",
             "format": "int64",
-            "description": "Whole months since the first invoice, up to 12."
+            "description": "Whole months since the first invoice, up to the months looked at."
           },
           "oldest_overdue": {
             "oneOf": [
@@ -35973,6 +35984,14 @@
         },
         "additionalProperties": false
       },
+      "PaymentReversalKindDto": {
+        "type": "string",
+        "description": "Why a payment was reversed.",
+        "enum": [
+          "bounced",
+          "entered_in_error"
+        ]
+      },
       "PaymentReverseRequest": {
         "type": "object",
         "required": [
@@ -35989,6 +36008,13 @@
           "expected_version": {
             "type": "integer",
             "format": "int32"
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`bounced` (a cheque returned unpaid) or `entered_in_error`. Required for a cheque;\nanything else is entered in error."
           },
           "reason": {
             "type": [

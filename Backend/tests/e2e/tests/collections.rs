@@ -562,3 +562,102 @@ async fn broken_promises_warn_tasks_route_and_the_credit_profile(pool: PgPool) {
     let (s, _) = get(&f, &agent, &path).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
 }
+
+/// Review fixes: money recorded before a promise does not keep it (finding 7); a promise
+/// replaced after its date passed short is stamped broken by the replacement (8); the payment
+/// record looks at the suggested limit's months, not a fixed 12 (2).
+#[sqlx::test(migrations = "../../migrations")]
+async fn promises_count_later_money_and_the_record_follows_the_setting(pool: PgPool) {
+    use medina_application::ports::collections::CollectionsStore;
+
+    let f = Floor::new(pool.clone()).await;
+    let a = f.customer("Example Pharmacy").await;
+    let b = f.customer("Second Pharmacy").await;
+    invoiced(&f, &[&a, &b]).await;
+    let org = f.w.org.id;
+    let dir = PgDirectory::new(pool.clone());
+    let today = parse_day(&f.today().await);
+
+    // A pays 100.00 this morning, then promises 100.00: the promise is still open.
+    let (s, paid) = f
+        .post(
+            &f.finance,
+            "/api/v1/finance/payments",
+            "pay-a",
+            json!({"customer_id": a, "method": "cash", "amount": "100.00",
+                   "date": today.to_string()}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{paid}");
+    let (s, first) = promise(
+        &f,
+        &f.finance,
+        "p-a1",
+        &a,
+        json!({"amount": "100.00", "due_on": (today + Duration::days(5)).to_string()}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{first}");
+    assert_eq!(first["status"], "open", "{first}");
+    assert_eq!(first["paid"], "0.00", "{first}");
+
+    // Its date passes short before the rules job runs (a fixture: time passing); a new
+    // promise replaces it and stamps it broken, once, with an audit event.
+    f.unguarded(
+        "UPDATE payment_promises SET promised_on = promised_on - 10, due_on = due_on - 10
+         WHERE id = $1",
+        id(&first).parse().expect("uuid"),
+    )
+    .await;
+    let (s, second) = promise(
+        &f,
+        &f.finance,
+        "p-a2",
+        &a,
+        json!({"amount": "50.00", "due_on": (today + Duration::days(3)).to_string()}),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{second}");
+    let (stamped, audits): (bool, i64) = sqlx::query_as(
+        "SELECT (SELECT broken_at IS NOT NULL FROM payment_promises WHERE id = $1::uuid),
+                (SELECT count(*) FROM audit_events WHERE object_id = $1::uuid
+                   AND action = 'finance.promise.broken')",
+    )
+    .bind(id(&first))
+    .fetch_one(&pool)
+    .await
+    .expect("stamp");
+    assert_eq!((stamped, audits), (true, 1));
+
+    // B's invoice, moved about 10 months back: six months look at nothing invoiced, twelve
+    // see it with 9 months of history.
+    let b_id = CustomerId::from_uuid(b.parse().expect("uuid"));
+    let back = |days: i64| {
+        format!(
+            "UPDATE finance_entries SET entry_date = entry_date - {days},
+                 year = extract(year FROM entry_date - {days})::int
+             WHERE id IN (SELECT entry_id FROM finance_lines WHERE customer_id = $1)"
+        )
+    };
+    f.unguarded(&back(300), b_id.as_uuid()).await;
+    let six = dir
+        .payment_behaviour(org, b_id, today, 6)
+        .await
+        .expect("six");
+    assert_eq!(six.months_of_history, 6);
+    assert!(six.invoiced.is_zero(), "{six:?}");
+    let twelve = dir
+        .payment_behaviour(org, b_id, today, 12)
+        .await
+        .expect("twelve");
+    assert_eq!(twelve.months_of_history, 9);
+    assert!(!twelve.invoiced.is_zero(), "{twelve:?}");
+    // About two years back: 24 months count past 12, so a 20-month minimum can be met.
+    f.unguarded(&back(400), b_id.as_uuid()).await;
+    let long = dir
+        .payment_behaviour(org, b_id, today, 24)
+        .await
+        .expect("long");
+    assert!(long.months_of_history >= 22, "{long:?}");
+    assert!(!long.invoiced.is_zero(), "{long:?}");
+}

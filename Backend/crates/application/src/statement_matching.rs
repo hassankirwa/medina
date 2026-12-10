@@ -583,6 +583,7 @@ where
             p.version,
             Some(&date),
             Some(&reason),
+            Some("bounced"),
         )
         .await?;
     }

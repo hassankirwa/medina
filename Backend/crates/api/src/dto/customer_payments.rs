@@ -3,6 +3,7 @@
 
 use medina_application::ports::customer_payments::{
     CustomerOpen, CustomerPayment, OpenInvoice, PaymentMatch, PaymentMethod, PaymentStatus,
+    ReversalKind,
 };
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -196,6 +197,8 @@ pub struct CustomerPaymentDto {
     #[serde(with = "time::serde::rfc3339::option")]
     pub reversed_at: Option<OffsetDateTime>,
     pub reverse_reason: Option<String>,
+    /// Why it was reversed; null while it stands.
+    pub reversal_kind: Option<PaymentReversalKindDto>,
     pub reversal_entry_id: Option<Uuid>,
     pub reversal_entry_code: Option<String>,
     /// The invoices it is matched to; empty in lists.
@@ -240,6 +243,7 @@ impl From<CustomerPayment> for CustomerPaymentDto {
             reversed_by_name: p.reversed_by_name,
             reversed_at: p.reversed_at,
             reverse_reason: p.reverse_reason,
+            reversal_kind: p.reversal_kind.map(Into::into),
             reversal_entry_id: p.reversal_entry_id.map(|e| e.as_uuid()),
             reversal_entry_code: p.reversal_entry_code,
             matches: p.matches.into_iter().map(Into::into).collect(),
@@ -337,4 +341,26 @@ pub struct PaymentReverseRequest {
     pub date: Option<String>,
     /// Why, for example a bounced cheque.
     pub reason: Option<String>,
+    /// `bounced` (a cheque returned unpaid) or `entered_in_error`. Required for a cheque;
+    /// anything else is entered in error.
+    pub kind: Option<String>,
+}
+
+/// Why a payment was reversed.
+#[derive(Debug, Clone, Copy, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PaymentReversalKindDto {
+    /// A cheque returned unpaid.
+    Bounced,
+    /// Keyed to the wrong customer, amount or method.
+    EnteredInError,
+}
+
+impl From<ReversalKind> for PaymentReversalKindDto {
+    fn from(k: ReversalKind) -> Self {
+        match k {
+            ReversalKind::Bounced => Self::Bounced,
+            ReversalKind::EnteredInError => Self::EnteredInError,
+        }
+    }
 }

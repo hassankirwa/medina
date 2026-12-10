@@ -252,6 +252,22 @@ async fn write_offs_take_four_eyes_stay_within_what_is_due_and_reverse_to_open(p
         .await;
     assert_eq!(s, StatusCode::OK, "{body}");
 
+    // Its journal entry is not reversed from the journal: that would leave the invoices
+    // settled and the write-off without a reason (review finding 3).
+    let (s, body) = f
+        .post(
+            &f.finance,
+            &format!(
+                "/api/v1/finance/entries/{}/reverse",
+                posted["entry_id"].as_str().expect("entry")
+            ),
+            "journal-reverse",
+            json!({"entry_date": f.today().await, "reason": "From the journal"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "USE_WRITE_OFF_REVERSE");
+
     // Reversal re-opens both invoices and runs the rules again.
     let (s, body) = f.step_wo(&f.finance, &posted, "reverse", None).await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");

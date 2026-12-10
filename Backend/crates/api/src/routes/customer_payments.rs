@@ -211,9 +211,10 @@ pub async fn reallocate(
     Ok(Json(payment.into()))
 }
 
-/// Reverses a payment with a reason (for example a bounced cheque): its matches are undone, so
-/// the invoices owe again, and the mirror entry is posted on `date`. Requires `finance.manage`
-/// and an `Idempotency-Key`.
+/// Reverses a payment with a reason and why (`kind`: `bounced` or `entered_in_error`; required
+/// for a cheque, since only a bounce counts for the bounced-cheque credit rule): its matches are
+/// undone, so the invoices owe again, and the mirror entry is posted on `date`. Requires
+/// `finance.manage` and an `Idempotency-Key`.
 #[utoipa::path(post, path = "/api/v1/finance/payments/{payment_id}/reverse", operation_id = "reverse_customer_payment", tag = "finance", security(("bearer" = [])),
     params(("payment_id" = Uuid, Path), ("Idempotency-Key" = String, Header)),
     request_body = PaymentReverseRequest,
@@ -222,7 +223,7 @@ pub async fn reallocate(
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody),
         (status = 409, body = ErrorBody, description = "VERSION_CONFLICT, INVALID_STATE (reversed), PERIOD_CLOSED or IDEMPOTENCY_CONFLICT"),
-        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED: `reason` or `date`"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED: `reason`, `date` or `kind`"),
     ))]
 pub async fn reverse(
     State(state): State<AppState>,
@@ -248,6 +249,7 @@ pub async fn reverse(
         req.expected_version,
         req.date.as_deref(),
         req.reason.as_deref(),
+        req.kind.as_deref(),
     )
     .await
     .map_err(|e| ctx.err(e))?;

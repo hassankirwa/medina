@@ -5,7 +5,8 @@
 use medina_application::context::{CommandMeta, Page, Paged};
 use medina_application::ports::customer_payments::{
     Allocation, CustomerOpen, CustomerPayment, CustomerPaymentStore, NewPayment, OpenInvoice,
-    PayingCustomer, PaymentFilter, PaymentMatch, PaymentMethod, PaymentStatus, Withholding,
+    PayingCustomer, PaymentFilter, PaymentMatch, PaymentMethod, PaymentStatus, ReversalKind,
+    Withholding,
 };
 use medina_application::ports::finance::NewMatch;
 use medina_application::ports::payment_runs::PaymentJournal;
@@ -55,7 +56,8 @@ fn select() -> String {
                   p.reference, p.paid_by, p.cheque_bank, p.cheque_date, p.withholding_number,
                   p.withholding_date, p.withholding_amount::text AS withholding_text, p.note,
                   p.at_counter, p.entry_id, p.recorded_by, p.recorded_at, p.reversed_at,
-                  p.reverse_reason, p.reversal_entry_id, p.version, p.organization_id,
+                  p.reverse_reason, p.reversal_kind::text AS reversal_kind_text,
+                  p.reversal_entry_id, p.version, p.organization_id,
                   {CODE_SQL} AS code,
                   c.code AS customer_code, c.name AS customer_name, b.name AS branch_name,
                   j.name AS journal_name, e.year AS entry_year, e.number AS entry_number,
@@ -152,6 +154,14 @@ fn payment_row(r: &PgRow) -> AppResult<CustomerPayment> {
         reversed_by_name: r.try_get("reversed_by_name").map_err(db)?,
         reversed_at: r.try_get("reversed_at").map_err(db)?,
         reverse_reason: r.try_get("reverse_reason").map_err(db)?,
+        reversal_kind: r
+            .try_get::<Option<String>, _>("reversal_kind_text")
+            .map_err(db)?
+            .map(|k| {
+                ReversalKind::parse(&k)
+                    .ok_or_else(|| AppError::internal(format!("stored reversal kind {k}")))
+            })
+            .transpose()?,
         reversal_entry_id: r
             .try_get::<Option<Uuid>, _>("reversal_entry_id")
             .map_err(db)?
@@ -633,6 +643,7 @@ impl CustomerPaymentStore for PgDirectory {
         expected_version: i32,
         date: Date,
         reason: &str,
+        kind: ReversalKind,
     ) -> AppResult<CustomerPayment> {
         const SCOPE: &str = "finance.customer_payment.reverse";
         let org = meta.organization_id;
@@ -645,13 +656,15 @@ impl CustomerPaymentStore for PgDirectory {
             sqlx::query(
                 "UPDATE customer_payments
                  SET reversed_by = $2, reversed_at = now(), reverse_reason = $3,
-                     reversal_entry_id = $4, version = version + 1
+                     reversal_entry_id = $4, reversal_kind = $5::payment_reversal_kind,
+                     version = version + 1
                  WHERE id = $1",
             )
             .bind(id.as_uuid())
             .bind(reverser.as_uuid())
             .bind(reason)
             .bind(reversal.as_uuid())
+            .bind(kind.as_str())
             .execute(&mut *tx)
             .await
             .map_err(payment_refused)?;
@@ -662,7 +675,7 @@ impl CustomerPaymentStore for PgDirectory {
                 id,
                 Some(reason),
                 json!({"undone": undone, "reversal_entry_id": reversal.as_uuid(),
-                       "date": date.to_string()}),
+                       "date": date.to_string(), "kind": kind.as_str()}),
             )
             .await?;
             // A bounced cheque or a mistaken payment: the credit rules look again (phase 8.3).

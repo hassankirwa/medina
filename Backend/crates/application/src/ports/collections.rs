@@ -134,17 +134,18 @@ pub struct OldestOverdue {
     pub balance_due: Money,
 }
 
-/// How a customer pays, over the last 12 months to `as_of`.
+/// How a customer pays, over the months looked at (the suggested limit's `months` setting, 12
+/// without one) to `as_of`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PaymentBehaviour {
-    /// Whole months since the first invoice, up to 12.
+    /// Whole months since the first invoice, up to the months looked at.
     pub months_of_history: i64,
-    /// Invoiced (gross) in the 12 months.
+    /// Invoiced (gross) in the months looked at.
     pub invoiced: Money,
     /// Days from invoice to the payment matched to it, weighted by the amount matched, over
-    /// the 12 months.
+    /// the months looked at.
     pub average_days_to_pay: Option<Decimal>,
-    /// Invoices due in the 12 months.
+    /// Invoices due in the months looked at.
     pub invoices_due: i64,
     /// Of those, settled after the due date or still open past it.
     pub paid_late: i64,
@@ -230,6 +231,7 @@ pub trait CollectionsStore: Send + Sync {
         organization: OrganizationId,
         customer: CustomerId,
         as_of: Date,
+        months: i64,
     ) -> impl Future<Output = AppResult<PaymentBehaviour>> + Send;
 
     fn rule_state(

@@ -89,11 +89,12 @@ impl CreditRulesStore for PgDirectory {
                     (lc.source = 'person' AND lc.from_source = 'credit_rule'
                      AND lc.from_status = 'on_hold' AND lc.to_status = 'active') AS person_release,
                     (lc.changed_at AT TIME ZONE 'Africa/Nairobi')::date AS changed_on,
+                    lc.id AS last_change,
                     COALESCE(st.hold_keys, '{{}}') AS hold_keys
              FROM customers c
              {FIGURES_JOINS}
              LEFT JOIN LATERAL (
-                 SELECT h.source, h.from_source, h.from_status, h.to_status, h.changed_at
+                 SELECT h.id, h.source, h.from_source, h.from_status, h.to_status, h.changed_at
                  FROM customer_status_changes h
                  WHERE h.organization_id = c.organization_id AND h.customer_id = c.id
                  ORDER BY h.changed_at DESC, h.id DESC LIMIT 1) lc ON true
@@ -144,13 +145,14 @@ impl CreditRulesStore for PgDirectory {
                     balance_due: parse_money(&r.try_get::<String, _>("due_text").map_err(db)?)?,
                 });
         }
-        // Cheques reversed (bounced) in the last year; the rule's window is in the setting.
+        // Cheques reversed as bounced in the last year (not a payment reversed as entered in
+        // error); the rule's window is in the setting.
         let mut bounced: BTreeMap<Uuid, Vec<BouncedCheque>> = BTreeMap::new();
         for r in sqlx::query(
             "SELECT customer_id, id, year, number, amount::text AS amount_text,
                     (reversed_at AT TIME ZONE 'Africa/Nairobi')::date AS bounced_on
              FROM customer_payments
-             WHERE organization_id = $1 AND method = 'cheque' AND reversed_at IS NOT NULL
+             WHERE organization_id = $1 AND reversal_kind = 'bounced'
                AND (reversed_at AT TIME ZONE 'Africa/Nairobi')::date BETWEEN $3::date - 366 AND $3
                AND ($2::uuid IS NULL OR customer_id = $2)
              ORDER BY customer_id, reversed_at, id",
@@ -237,6 +239,7 @@ impl CreditRulesStore for PgDirectory {
                         None
                     },
                     hold_keys: keys.into_iter().collect::<BTreeSet<_>>(),
+                    last_change: r.try_get("last_change").map_err(db)?,
                 })
             })
             .collect()
@@ -254,10 +257,10 @@ impl CreditRulesStore for PgDirectory {
             "UPDATE payment_promises p SET broken_at = now()
              WHERE p.organization_id = $1 AND p.replaced_by IS NULL AND p.broken_at IS NULL
                AND p.due_on < $2 AND ($3::uuid IS NULL OR p.customer_id = $3)
-               AND payment_promise_paid(p.organization_id, p.customer_id, p.promised_on, p.due_on)
+               AND payment_promise_paid(p.organization_id, p.customer_id, p.created_at, p.due_on)
                    < p.amount
              RETURNING p.id, p.customer_id, p.amount::text AS amount, p.due_on,
-                       payment_promise_paid(p.organization_id, p.customer_id, p.promised_on,
+                       payment_promise_paid(p.organization_id, p.customer_id, p.created_at,
                                             p.due_on)::text AS paid",
         )
         .bind(organization.as_uuid())

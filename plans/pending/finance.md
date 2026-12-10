@@ -350,6 +350,13 @@ manual adjustment with approval.
 | Bulk issue over 100 (phase 7 review) | Ready to invoice issues a larger selection in runs of 100 (keys `key-0`, `key-1`, …) and merges the results | The API takes 100 per request |
 | Credit note raise replay (phase 7 review) | The Idempotency-Key replays before invoice checks | A retry after the invoice changed must answer the note it made |
 | Closed-month re-draft after reversal (phase 7 review) | Known limitation, not fixed: a freed delivery re-drafts with its own date; issuing in a closed month is refused (`PERIOD_CLOSED`); correct by re-opening the month or by a credit note | No simple consistent fix: the tax point is the delivery date |
+| Bounced vs mistaken payment reversal (phase 8 review, 2026-12-10) | A reversal says why: `bounced` (cheques only) or `entered_in_error`; required for a cheque, anything else is entered in error; the bounced-cheque rule reads `bounced` only; reversals before the column: cheques backfilled as bounced | Best-practice default (user 2026-12-10: defaults now, changeable at go-live). A clerk correcting a mistake must not hold the customer for 90 days; the bounce flag is a fact about the cheque, not a threshold, so it is not a governed setting |
+| Grace keys after repeated holds (phase 8 review) | While the rules hold, `hold_keys` keeps held, waived and already-known keys | A second release must cover the first hold's facts (Q1) |
+| Rules vs a person's change mid-run (phase 8 review) | The rules apply a status only if the latest status change is the one read with the facts | A release during a long daily run wins; the next run looks again |
+| Daily run chain (phase 8 review) | The next day's run is queued before the day runs, at the sample's time if the setting cannot be read | A dead-lettered day must not stop the days after it |
+| Suggested limit window (phase 8 review) | Payment behaviour looks at `suggested_limit.months` (12 before a value is approved); history counts up to those months | No hard-coded 12 (Never: hard-coded thresholds); `min_months` above 12 can be met |
+| Write-off entry reversal (phase 8 review) | The journal's reversal refuses a write-off's entry (`USE_WRITE_OFF_REVERSE`); the entry page links to the write-off instead | Only the write-off's reversal undoes the matches, queues the rules and records why |
+| Promise paid window (phase 8 review) | Payments recorded after the promise was made, dated by its date; a promise replaced after its date passed short is stamped broken by the replacement | Money already paid does not keep a new promise; no break goes unrecorded |
 
 ## Not yet specified
 - Phase 3, 7: VAT rates per tax class, withholding VAT, eTIMS required or not, VAT rounded per line or per

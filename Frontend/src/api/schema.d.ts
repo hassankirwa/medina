@@ -1222,6 +1222,1178 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/accounts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The chart of accounts, by code. Requires `finance.read` or `finance.manage`. */
+    get: operations["list_finance_accounts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/adjustments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Manual adjustments, newest first, without lines. Requires `finance.read`. */
+    get: operations["list_adjustments"];
+    put?: never;
+    /**
+     * Sends a manual adjustment for approval. Debits must equal credits; the ledger's rules
+     *     (active accounts, a customer on receivable lines, a supplier on payable lines, the month
+     *     open) are checked now. Requires `finance.manage` and an `Idempotency-Key`.
+     */
+    post: operations["create_adjustment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/adjustments/{adjustment_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One manual adjustment with its lines. Requires `finance.read`. */
+    get: operations["get_adjustment"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/adjustments/{adjustment_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approve or send back (the director, never the maker); post to the Adjustments journal
+     *     (finance, never the approver); cancel (finance, until posted). Requires an
+     *     `Idempotency-Key`; a retry returns the adjustment.
+     */
+    post: operations["step_adjustment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/bills": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Supplier bills, newest first, filtered by supplier, status, due date or open exceptions,
+     *     or searched by invoice number, BILL number or supplier. Requires `finance.read`.
+     */
+    get: operations["list_supplier_bills"];
+    put?: never;
+    /**
+     * Enters a draft bill from posted receipts of one supplier at one site: each line not yet
+     *     billed is prefilled with what was received at the received price, under `tax_code`. The
+     *     due date defaults to the supplier's terms. Requires `finance.manage`, approved tax codes and
+     *     an `Idempotency-Key`.
+     */
+    post: operations["create_supplier_bill"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/bills/unbilled-receipts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The supplier's posted receipts with lines not yet billed, oldest first, each line with what
+     *     was ordered and received and at what price. Requires `finance.manage`.
+     */
+    get: operations["list_unbilled_receipts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/bills/{bill_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One bill with its lines, the match of each, and while it has not posted the entry it
+     *     would post. Requires `finance.read`.
+     */
+    get: operations["get_supplier_bill"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edits a draft: the header, and lines' billed quantity, price, tax code and decision. A
+     *     decision on a line that no longer differs is cleared; hold and dispute need a note.
+     *     Requires `finance.manage`.
+     */
+    patch: operations["update_supplier_bill"];
+    trace?: never;
+  };
+  "/api/v1/finance/bills/{bill_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Moves a bill on:
+     *     - `submit` a draft with accepted differences for approval (`finance.manage`);
+     *     - `approve` it, or `reject` it back to draft with a `comment` (`finance.approve`, never by
+     *       whoever drafted, last edited or submitted it);
+     *     - `post` a draft with nothing to approve, or an approved bill (`finance.manage`, not its
+     *       approver): the Purchases entry is posted on the bill date and the bill is numbered;
+     *     - `cancel` any bill that has not posted, with a `comment` as the reason (`finance.manage`);
+     *       its receipt lines can then be billed again.
+     * @description Requires an `Idempotency-Key`.
+     */
+    post: operations["step_supplier_bill"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/cheques": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The cheque register, newest first: received, banked, cleared or bounced. Requires
+     *     `finance.read`.
+     */
+    get: operations["list_cheques"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/cheques/{payment_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Records that a cheque was `banked`, or `cleared` (after it was banked), on a date (blank:
+     *     today). Requires `finance.manage`.
+     */
+    post: operations["step_cheque"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/credit-notes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Credit notes, newest first, by status, customer or invoice. Requires `finance.read` (all)
+     *     or `finance.credit_note.raise` (your sites).
+     */
+    get: operations["list_credit_notes"];
+    put?: never;
+    /**
+     * Raises a draft credit note on an issued invoice: units off lines for damage or a short
+     *     delivery, or an amount for a price correction (finance only). What is credited never passes
+     *     what was invoiced, counting every live note. Requires an `Idempotency-Key`.
+     */
+    post: operations["create_credit_note"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/credit-notes/{credit_note_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One credit note with its lines. Same permissions as the list. */
+    get: operations["get_credit_note"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Edits a draft or sent-back note (reason, note, lines as a set). Only its maker. */
+    patch: operations["update_credit_note"];
+    trace?: never;
+  };
+  "/api/v1/finance/credit-notes/{credit_note_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Submits (the maker), approves and posts or sends back (the director, never the maker), or
+     *     cancels (the maker or finance) a credit note. Approval posts CN-YYYY-NNNNN on today's date
+     *     and applies it to the invoice up to what is still due; the rest stays on account.
+     */
+    post: operations["step_credit_note"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/customers/{customer_id}/open-invoices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What a customer owes, oldest first (due date, then date), and has paid on account: what a
+     *     payment is allocated to. Requires `finance.read` or `finance.counter`.
+     */
+    get: operations["customer_open_invoices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/entries": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Journal entries, newest first, filtered by journal, status, month, branch, account or a
+     *     search on the entry code and customer or supplier names. Requires `finance.read` or
+     *     `finance.manage`.
+     */
+    get: operations["list_finance_entries"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/entries/{entry_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One posted entry with its lines, each line's matches (undone ones included) and its
+     *     reversal links. Requires `finance.read` or `finance.manage`.
+     */
+    get: operations["get_finance_entry"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/entries/{entry_id}/reverse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reverses a posted entry: posts its mirror on `entry_date` with the reason, once. Its open
+     *     lines are settled by the reversal's. Requires `finance.manage` and an `Idempotency-Key`.
+     */
+    post: operations["reverse_finance_entry"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/invoices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Invoices, newest first, filtered by status, customer, site and invoice dates, or searched
+     *     by INV number, SO number or customer. Requires `finance.read`.
+     */
+    get: operations["list_sales_invoices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/invoices/generate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Drafts invoices from every delivery not yet invoiced, grouped by the timing setting. Again
+     *     makes nothing new; two at once make each draft once. Requires `finance.manage`, approved
+     *     tax codes and invoicing settings, and an `Idempotency-Key`.
+     */
+    post: operations["generate_sales_invoices"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/invoices/issue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Issues drafts in bulk (Q1), each on its own: the answer lists each one issued or refused
+     *     with the code a single issue would give, and one refusal never stops the others. Requires
+     *     `finance.manage` and an `Idempotency-Key`; a retry with the same key answers the issued
+     *     ones from the first call and tries the refused ones again.
+     */
+    post: operations["issue_sales_invoices"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/invoices/ready-to-invoice": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Deliveries not yet on a live invoice, oldest first (at most 500), by site, customer or
+     *     delivery date. Requires `finance.read`.
+     */
+    get: operations["list_deliveries_ready_to_invoice"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/invoices/{invoice_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One invoice: its lines, posted entry, seller details, eTIMS fields and share links.
+     *     Requires `finance.read`.
+     */
+    get: operations["get_sales_invoice"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/invoices/{invoice_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancels a draft with a reason; its deliveries can be invoiced again. An issued invoice is
+     *     corrected by a credit note or by reversing its entry. Requires `finance.manage` and an
+     *     `Idempotency-Key`.
+     */
+    post: operations["cancel_sales_invoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/invoices/{invoice_id}/issue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Issues a draft: numbers it INV-<year>-<n> and posts it to the Sales journal on the invoice
+     *     date. Requires `finance.manage` and an `Idempotency-Key`.
+     */
+    post: operations["issue_sales_invoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/invoices/{invoice_id}/pdf": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The invoice as a PDF in the customer's style: branded, or plain (no Medina band, colours or
+     *     contact block; the seller's registered name and KRA PIN in small print, and eTIMS when on).
+     *     Requires `finance.read`.
+     */
+    get: operations["sales_invoice_pdf"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/journals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The journals, by code. Requires `finance.read` or `finance.manage`. */
+    get: operations["list_finance_journals"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/opening-imports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Opening invoice files, newest first, without rows. Requires `finance.read`. */
+    get: operations["list_opening_imports"];
+    put?: never;
+    /**
+     * Reads a file of invoices still open in the old system (the body: .xlsx, .xls or UTF-8
+     *     .csv, up to 10 MiB and 5,000 rows) and checks every row: the customer by code or old code,
+     *     the invoice number (once), its date (not in the future), the due date (blank: the
+     *     customer's payment terms), what is still owed, and the branch (blank: the customer's home
+     *     branch). The check is kept; nothing is posted until the file is approved and applied.
+     *     Requires `finance.manage`.
+     */
+    post: operations["check_opening_import"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/opening-imports/template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A CSV with the columns an opening invoice file reads and one synthetic example row.
+     *     Requires `finance.manage`.
+     */
+    get: operations["opening_import_template"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/opening-imports/{import_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One opening invoice file with every row. Requires `finance.read`. */
+    get: operations["get_opening_import"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/opening-imports/{import_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Moves a file on:
+     *     - `approve` it, or `reject` it (send it back) with a `comment` (`finance.approve`, never
+     *       whoever checked it);
+     *     - `apply` an approved file (`finance.manage`, never whoever approved it): one entry per ok
+     *       row, dated the invoice's date in the Adjustments journal, Receivables debited for the
+     *       customer with the due date, Opening balances credited. A file is applied once; an old
+     *       invoice number is brought in once. A retry with the same key returns the applied file.
+     * @description Requires an `Idempotency-Key`.
+     */
+    post: operations["step_opening_import"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payables/ageing": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What Medina owes each supplier on Payables, by days past due on `as_of`: not due, 1-30,
+     *     31-60, 61-90, over 90; less payments not yet matched. Requires `finance.read`.
+     */
+    get: operations["supplier_ageing"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payables/suppliers/{supplier_id}/statement-check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A supplier's open items on Payables and, given the balance on their statement, the
+     *     difference from Medina's. Requires `finance.read`.
+     */
+    get: operations["supplier_statement_check"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payment-runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Payment runs, newest first. Requires `finance.read`. */
+    get: operations["list_payment_runs"];
+    put?: never;
+    /**
+     * Proposes a payment run: the bills picked (or every bill due by `due_by`), each for its whole
+     *     balance due, paid from a bank or M-Pesa journal on `pay_date`. Numbered PR-<year>-<n>; the
+     *     director approves it. Requires `finance.manage` and an `Idempotency-Key`.
+     */
+    post: operations["create_payment_run"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payment-runs/payable-bills": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Posted bills still owed and on no open run, oldest due first: what a run can pay.
+     *     Requires `finance.manage`.
+     */
+    get: operations["list_payable_bills"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payment-runs/{run_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One payment run with its suppliers and bills. Requires `finance.read`. */
+    get: operations["get_payment_run"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payment-runs/{run_id}/suppliers/{supplier_id}/remittance": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The remittance advice of one supplier of a paid run, as a PDF to download or send.
+     *     Requires `finance.read`.
+     */
+    get: operations["payment_run_remittance"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payment-runs/{run_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Moves a run on:
+     *     - `approve` it, or `reject` it (send it back) with a `comment` (`finance.approve`, never its
+     *       proposer); a run sent back frees its bills;
+     *     - `cancel` a run not yet paid, with a `comment` as the reason (`finance.manage`);
+     *     - `pay` an approved run (`finance.manage`, not its approver): one payment entry per supplier
+     *       on the pay date, matched to each bill.
+     * @description Requires an `Idempotency-Key`.
+     */
+    post: operations["step_payment_run"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Payments, newest recorded first, without matches. Finance reads all (`finance.read`);
+     *     counter staff those of their branches (`finance.counter`).
+     */
+    get: operations["list_customer_payments"];
+    put?: never;
+    /**
+     * Records a payment from a customer and allocates it: to the invoices given, else oldest
+     *     first; the rest stays on account. Posts one entry: the journal's money account debited, VAT
+     *     withheld debited for a withholding certificate, Receivables credited for the customer.
+     *     Numbered RCP-<year>-<n>. A reference recorded before is refused unless `confirm_duplicate`.
+     *     Requires `finance.manage`, or with `at_counter` `finance.counter` at the branch (today, no
+     *     certificate, oldest first); and an `Idempotency-Key`.
+     */
+    post: operations["record_customer_payment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payments/by-reference": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Payments recorded with a reference, newest first: the duplicate warning. Counter staff see
+     *     those of their branches.
+     */
+    get: operations["customer_payments_by_reference"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payments/{payment_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One payment with the invoices it is matched to. */
+    get: operations["get_customer_payment"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payments/{payment_id}/reallocate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Re-allocates a payment: its matches are undone and it is matched again, to the invoices
+     *     given or oldest first. Requires `finance.manage` and an `Idempotency-Key`.
+     */
+    post: operations["reallocate_customer_payment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/payments/{payment_id}/reverse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reverses a payment with a reason (for example a bounced cheque): its matches are undone, so
+     *     the invoices owe again, and the mirror entry is posted on `date`. Requires `finance.manage`
+     *     and an `Idempotency-Key`.
+     */
+    post: operations["reverse_customer_payment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/periods": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The months from this one back to the first with an entry (at most three years), newest
+     *     first, with their status. Requires `finance.read`.
+     */
+    get: operations["list_periods"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/periods/{month}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One month (`YYYY-MM`): its status, history, figures and the close checklist. Requires
+     *     `finance.read`.
+     */
+    get: operations["get_period"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/periods/{month}/exports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The month's exports, newest first. Requires `finance.read`. */
+    get: operations["list_journal_exports"];
+    put?: never;
+    /**
+     * Downloads the month's summary journals for the accounting package (columns: month,
+     *     journal_code, journal_name, account_code, account_name, package_code, debit, credit,
+     *     entries) and keeps the export in the history. An open month's file is a preview, and the
+     *     history says so. Requires `finance.read`.
+     */
+    post: operations["export_journals"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/periods/{month}/summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The month's summary journals: debits and credits per journal and account, with each
+     *     account's code in the accounting package. Requires `finance.read`.
+     */
+    get: operations["journal_summary"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/periods/{month}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Moves a month on. `request-close` (finance) needs every blocking check passing;
+     *     `close` (the director, never the one who asked) checks again and stops postings into the
+     *     month; `send-back` (comment) returns it to open; `reopen` (reason) opens a closed month
+     *     when no later month is closed. A month never touched is at version 0. Requires an
+     *     `Idempotency-Key`; a retry returns the month.
+     */
+    post: operations["step_period"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/receivables/ageing": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What each customer owes on Receivables, by days past due on `as_of`: not due, 1-30, 31-60,
+     *     61-90, over 90; less payments not yet matched. Requires `finance.read`.
+     */
+    get: operations["receivables_ageing"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/receivables/customers/{customer_id}/statement": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A customer's statement: posted lines on Receivables from `from` to `to` with a running
+     *     balance, the balance brought forward and the closing one; what is open by age on `to`; the
+     *     open invoices and the payments not yet matched. At most a year. Requires `finance.read`.
+     */
+    get: operations["customer_statement"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-imports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Statement files imported, newest first, without lines. Requires `finance.read`. */
+    get: operations["list_statement_imports"];
+    put?: never;
+    /**
+     * Imports an M-Pesa or bank statement into its journal (the body: .csv, .xlsx or .xls, up to
+     *     10 MiB and 5,000 lines; layouts in `docs/statement_files.md`). A line already imported on
+     *     the journal is skipped, so overlapping statements are fine. Each new line is matched:
+     *     a payment already recorded with its reference is linked; one naming a customer's code (the
+     *     M-Pesa account number, or `CUS-…` in the bank details) becomes that customer's payment at
+     *     once, oldest invoice first; a payer phone that is a customer contact, or a customer's name
+     *     in the bank details, is suggested; money out naming a cheque a customer paid with is
+     *     suggested as a bounce. Requires `finance.manage`.
+     */
+    post: operations["import_statement"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-imports/{import_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One statement file with the lines it brought in. Requires `finance.read`. */
+    get: operations["get_statement_import"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-lines": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Statement lines, newest first: the matching queue by journal and status. Requires
+     *     `finance.read`.
+     */
+    get: operations["list_statement_lines"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-lines/{line_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One statement line. Requires `finance.read`. */
+    get: operations["get_statement_line"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-lines/{line_id}/bounce": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirms that a line of money out returned the suggested cheque: the cheque payment is
+     *     reversed (dated the line's date) and the line marked bounced; the customer owes the
+     *     invoices again. Requires `finance.manage`; a retry returns the bounced line.
+     */
+    post: operations["bounce_statement_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-lines/{line_id}/match": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Matches a line of money in to a customer (blank: the suggested one). A payment recorded
+     *     earlier with the line's reference, amount and customer is linked; otherwise the customer's
+     *     payment is recorded in the statement's journal, dated the line's date, with its reference,
+     *     allocated to the invoices given (blank: oldest first). Requires `finance.manage` and an
+     *     `Idempotency-Key`; a retry returns the matched line.
+     */
+    post: operations["match_statement_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-lines/{line_id}/set-aside": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sets a line aside with a reason: it is no customer's money (bank charges, a transfer
+     *     between accounts). Requires `finance.manage`; a retry returns the line.
+     */
+    post: operations["set_aside_statement_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/goods-receipts": {
     parameters: {
       query?: never;
@@ -1612,6 +2784,27 @@ export interface paths {
      *     nothing.
      */
     get: operations["list_my_tasks"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/organization/document-details": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The document details in force, for printing a branded document (order confirmation,
+     *     delivery note, invoice). Any signed-in person of the organization reads it; `null` until
+     *     approved. Plain documents never show it (BD-58).
+     */
+    get: operations["get_organization_document_details"];
     put?: never;
     post?: never;
     delete?: never;
@@ -2295,6 +3488,405 @@ export interface paths {
      *     allocate, oldest first suggested). Requires `sales.order.confirm` at the site.
      */
     post: operations["allocate_sales_order_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-accounts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The account mapping in force (`null` until one is approved) and the proposal under way.
+     *     Requires `finance.read`, `finance.manage` or `finance.approve`.
+     */
+    get: operations["get_account_mapping"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-accounts/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Every account mapping proposal, newest first. Same permissions as reading it. */
+    get: operations["list_account_mapping_history"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-accounts/proposals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Drafts a change to the account mapping, with a comment. Every account must be on Medina's
+     *     chart. Requires `finance.manage` and an `Idempotency-Key`; one change at a time.
+     */
+    post: operations["propose_account_mapping"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-accounts/proposals/{proposal_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One account mapping proposal. Same permissions as reading the setting. */
+    get: operations["get_account_mapping_proposal"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer
+     *     decide it.
+     */
+    patch: operations["update_account_mapping_proposal"];
+    trace?: never;
+  };
+  "/api/v1/settings/finance-accounts/proposals/{proposal_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Submits, approves, rejects or withdraws an account mapping proposal. Submit and withdraw
+     *     need `finance.manage`; approve and reject `finance.approve`, never by a maker; a reject
+     *     needs a `comment`. Requires an `Idempotency-Key`. An approved proposal is in force at once.
+     */
+    post: operations["step_account_mapping_proposal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-invoicing": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The invoicing settings in force (`null` until approved) and the proposal under way.
+     *     Requires `finance.read`, `finance.manage` or `finance.approve`.
+     */
+    get: operations["get_invoicing_settings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-invoicing/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Every invoicing proposal, newest first. Same permissions as reading the setting. */
+    get: operations["list_invoicing_settings_history"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-invoicing/proposals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Drafts a change to the invoicing settings and the product tax overrides, with a comment.
+     *     Every code must be an approved sales tax code and every product the catalogue's. Requires
+     *     `finance.manage` and an `Idempotency-Key`; one change at a time.
+     */
+    post: operations["propose_invoicing_settings"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-invoicing/proposals/{proposal_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One invoicing proposal. Same permissions as reading the setting. */
+    get: operations["get_invoicing_proposal"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer
+     *     decide it.
+     */
+    patch: operations["update_invoicing_proposal"];
+    trace?: never;
+  };
+  "/api/v1/settings/finance-invoicing/proposals/{proposal_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Submits, approves, rejects (sends back) or withdraws an invoicing proposal: finance
+     *     proposes, the director (`finance.approve`) decides, never the maker. In force at once.
+     */
+    post: operations["step_invoicing_proposal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-tax": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The tax codes in force (`null` until approved) and the proposal under way. Requires
+     *     `finance.read`, `finance.manage` or `finance.approve`.
+     */
+    get: operations["get_tax_settings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-tax/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Every tax proposal, newest first. Same permissions as reading the setting. */
+    get: operations["list_tax_settings_history"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-tax/proposals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Drafts a change to the tax codes, with a comment. Accounts must be Medina's tax accounts.
+     *     Requires `finance.manage` and an `Idempotency-Key`; one change at a time.
+     */
+    post: operations["propose_tax_settings"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/finance-tax/proposals/{proposal_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One tax proposal. Same permissions as reading the setting. */
+    get: operations["get_tax_proposal"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer
+     *     decide it.
+     */
+    patch: operations["update_tax_proposal"];
+    trace?: never;
+  };
+  "/api/v1/settings/finance-tax/proposals/{proposal_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Submits, approves, rejects or withdraws a tax proposal, with the same rules as the account
+     *     mapping. An approved proposal is in force at once; each rate applies from its own date.
+     */
+    post: operations["step_tax_proposal"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/organization-documents": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The organization's document details in force (`null` until approved) and the proposal
+     *     under way.
+     *     Requires `finance.read`, `finance.manage` or `finance.approve`.
+     */
+    get: operations["get_document_details"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/organization-documents/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Every document-details proposal, newest first, each without its logo (`value.logo` is
+     *     `null`; read the proposal for it). Same permissions as reading the setting.
+     */
+    get: operations["list_document_details_history"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/organization-documents/proposals": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Drafts a change to the address, phone, email, website and logo printed on branded documents
+     *     (never on plain ones, BD-58), with a comment. The logo is a PNG or JPEG `data:` URL of at
+     *     most 500 KB. Requires `finance.manage` and an `Idempotency-Key`; one change at a time.
+     */
+    post: operations["propose_document_details"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/settings/organization-documents/proposals/{proposal_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One document-details proposal. Same permissions as reading the setting. */
+    get: operations["get_document_details_proposal"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer
+     *     decide it.
+     */
+    patch: operations["update_document_details_proposal"];
+    trace?: never;
+  };
+  "/api/v1/settings/organization-documents/proposals/{proposal_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Submits, approves, rejects (sends back) or withdraws a document-details proposal: finance
+     *     proposes, the director (`finance.approve`) decides, never the maker. In force at once.
+     */
+    post: operations["step_document_details_proposal"];
     delete?: never;
     options?: never;
     head?: never;
@@ -3187,6 +4779,67 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
+    /** @description One posted line on the customer's account. */
+    AccountLineDto: {
+      /** @description Still open: an invoice's balance due or a payment not yet matched. */
+      balance_due: string;
+      credit: string;
+      date: string;
+      /** @description `0.00` on the other side. */
+      debit: string;
+      /** @description How it was paid and the reference, or the entry's description. */
+      detail?: string | null;
+      /**
+       * @description The invoice's or receipt's number, else the entry's code.
+       * @example RCP-2026-00001
+       */
+      document: string;
+      due_date?: string | null;
+      /** @example JE-2026-00012 */
+      entry_code: string;
+      /** Format: uuid */
+      entry_id: string;
+      /** @description `invoice`, `payment`, `reversal` or `other`. */
+      kind: string;
+      /** Format: uuid */
+      line_id: string;
+    };
+    /** @description Medina's accounts mapped to the package's codes; an account left out has no code yet. */
+    AccountMappingDto: {
+      /** @description 1-500 rows, one per account; sorted by account code when stored. */
+      accounts: components["schemas"]["MappedAccountDto"][];
+    };
+    AccountMappingProposalDto: components["schemas"]["ProposalFieldsDto"] & {
+      value: components["schemas"]["AccountMappingDto"];
+    };
+    AccountMappingProposalPage: {
+      /** @description Newest first. */
+      items: components["schemas"]["AccountMappingProposalDto"][];
+      /** Format: uuid */
+      next_before?: string | null;
+    };
+    AccountMappingProposalPatch: {
+      comment?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      value?: components["schemas"]["AccountMappingDto"] | null;
+    };
+    AccountMappingProposalRequest: {
+      /**
+       * @description Why, 1-1000 characters (required).
+       * @example Codes agreed with the accountant
+       */
+      comment: string;
+      value: components["schemas"]["AccountMappingDto"];
+    };
+    AccountMappingSettingsDto: {
+      effective?: components["schemas"]["AccountMappingProposalDto"] | null;
+      /** @description The draft or submitted proposal, if any (at most one at a time). */
+      pending: components["schemas"]["AccountMappingProposalDto"][];
+    };
     /**
      * @description Where the balance and age bands come from: `recorded` (finance's recorded balances, BD-48)
      *     until the finance ledger takes over.
@@ -3696,6 +5349,211 @@ export interface components {
       items: components["schemas"]["BatchStockDto"][];
       next_cursor?: string | null;
     };
+    BillDto: {
+      /** Format: date-time */
+      approved_at?: string | null;
+      /** Format: uuid */
+      approved_by?: string | null;
+      approved_by_name?: string | null;
+      /** @description Still owed on a posted bill. */
+      balance_due?: string | null;
+      /** @example 2026-12-08 */
+      bill_date: string;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      cancel_reason?: string | null;
+      /** Format: date-time */
+      cancelled_at?: string | null;
+      cancelled_by_name?: string | null;
+      /** @description BILL-2026-00054 once posted; null before. */
+      code?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      created_by_name: string;
+      /** @description The approver's comment, or why it was sent back. */
+      decision_comment?: string | null;
+      /** @example 2026-12-08 */
+      due_date: string;
+      entry_code?: string | null;
+      /** Format: uuid */
+      entry_id?: string | null;
+      /**
+       * Format: int32
+       * @description Lines that differ from their receipt.
+       */
+      exception_count: number;
+      /**
+       * @description Before VAT.
+       * @example 2625.00
+       */
+      goods_total: string;
+      /** Format: uuid */
+      id: string;
+      lines: components["schemas"]["BillLineDto"][];
+      match_status: components["schemas"]["BillMatchDto"];
+      /** @description Whether an accepted difference needs a second person before posting. */
+      needs_approval: boolean;
+      notes?: string | null;
+      /** Format: date-time */
+      posted_at?: string | null;
+      posted_by_name?: string | null;
+      /**
+       * @description The entry it would post today, while it has not posted; null when tax codes are not
+       *     approved or there is nothing to post.
+       */
+      preview?: components["schemas"]["PreviewLineDto"][] | null;
+      status: components["schemas"]["BillStatusDto"];
+      /** Format: date-time */
+      submitted_at?: string | null;
+      /** Format: uuid */
+      submitted_by?: string | null;
+      submitted_by_name?: string | null;
+      supplier_code: string;
+      /** Format: uuid */
+      supplier_id: string;
+      /** @example GSK-INV-77812 */
+      supplier_invoice: string;
+      supplier_name: string;
+      /** @example 420.00 */
+      tax_total: string;
+      /** @example 3045.00 */
+      total: string;
+      /** Format: date-time */
+      updated_at: string;
+      /** Format: uuid */
+      updated_by: string;
+      updated_by_name: string;
+      /**
+       * Format: int32
+       * @description Send back as `expected_version`.
+       */
+      version: number;
+    };
+    /** @description One bill line: the receipt line it bills, the supplier's figures and the match. */
+    BillLineDto: components["schemas"]["BillReceiptLineDto"] & {
+      /**
+       * @description What this line pays before VAT, after its decision, in whole cents.
+       * @example 2625.00
+       */
+      amount: string;
+      decision?: components["schemas"]["LineDecisionDto"] | null;
+      decision_note?: string | null;
+      /** Format: uuid */
+      goods_receipt_id: string;
+      /** Format: int32 */
+      line_no: number;
+      /** Format: int64 */
+      order_number: number;
+      price_differs: boolean;
+      /** Format: uuid */
+      purchase_order_id: string;
+      /**
+       * Format: int64
+       * @description As billed.
+       */
+      quantity: number;
+      quantity_differs: boolean;
+      /** Format: int64 */
+      receipt_number: number;
+      /** @example S16 */
+      tax_code: string;
+      /**
+       * @description As billed, VAT-exclusive per unit, up to 4 places.
+       * @example 262.50
+       */
+      unit_price: string;
+    };
+    BillLineEdit: {
+      decision?: components["schemas"]["LineDecisionDto"] | null;
+      /** @description Required to hold or dispute. */
+      decision_note?: string | null;
+      /** Format: int32 */
+      line_no: number;
+      /** Format: int64 */
+      quantity: number;
+      tax_code: string;
+      /**
+       * @description VAT-exclusive per unit, up to 4 places.
+       * @example 262.50
+       */
+      unit_price: string;
+    };
+    /**
+     * @description How the lines match, worst first.
+     * @enum {string}
+     */
+    BillMatchDto: "disputed" | "held" | "undecided" | "resolved" | "matched";
+    BillPage: {
+      items: components["schemas"]["BillSummaryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @description A posted receipt line not yet billed. */
+    BillReceiptLineDto: {
+      /**
+       * Format: int64
+       * @description Free goods: shown at zero, never billed.
+       */
+      bonus_quantity: number;
+      /** Format: int32 */
+      order_line_no: number;
+      /** @example 250.00 */
+      order_price?: string | null;
+      /** Format: int64 */
+      ordered_quantity: number;
+      /** Format: int32 */
+      receipt_line_no: number;
+      /** @description The price the goods were received at (the receipt's, else the order's). */
+      receipt_price?: string | null;
+      /** Format: int64 */
+      received_quantity: number;
+      /** Format: uuid */
+      sku_id: string;
+      sku_name: string;
+      /** @example box */
+      unit_code: string;
+    };
+    /** @enum {string} */
+    BillStatusDto: "draft" | "awaiting_approval" | "approved" | "posted" | "cancelled";
+    /**
+     * @description A step on a bill.
+     * @enum {string}
+     */
+    BillStepDto: "submit" | "approve" | "reject" | "post" | "cancel";
+    BillStepRequest: {
+      /** @description Approving: optional. Sending back (`reject`) or cancelling: required, the reason. */
+      comment?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+    };
+    BillSummaryDto: {
+      balance_due?: string | null;
+      /** @example 2026-12-08 */
+      bill_date: string;
+      branch_name: string;
+      code?: string | null;
+      /** @example 2026-12-08 */
+      due_date: string;
+      /** Format: int32 */
+      exception_count: number;
+      /** Format: uuid */
+      id: string;
+      match_status: components["schemas"]["BillMatchDto"];
+      order_numbers: number[];
+      receipt_numbers: number[];
+      status: components["schemas"]["BillStatusDto"];
+      /** Format: uuid */
+      supplier_id: string;
+      supplier_invoice: string;
+      supplier_name: string;
+      total: string;
+    };
     /** @description Order counts by stage for one site, in total and by route. */
     BoardDto: {
       counts: components["schemas"]["StageCountsDto"];
@@ -3825,6 +5683,38 @@ export interface components {
        * @description Sellable now: `available` stock of batches not expired at the branch's local date.
        */
       usable: number;
+    };
+    BulkIssueDto: {
+      /** @description In the order asked; one refusal never stops the others. */
+      results: components["schemas"]["BulkIssueResultDto"][];
+    };
+    BulkIssueError: {
+      /**
+       * @description The code the single issue would answer (`OPENING_INVOICES_REQUIRED`, `PERIOD_CLOSED`,
+       *     `VERSION_CONFLICT`, `INVALID_STATE` …).
+       */
+      code: string;
+      message: string;
+    };
+    BulkIssueItem: {
+      /** Format: int32 */
+      expected_version: number;
+      /** Format: uuid */
+      id: string;
+    };
+    BulkIssueRequest: {
+      /** @description 1-100 drafts, each issued on its own. */
+      invoices: components["schemas"]["BulkIssueItem"][];
+    };
+    BulkIssueResultDto: {
+      /** @description The INV number and new version, when issued. */
+      code?: string | null;
+      error?: components["schemas"]["BulkIssueError"] | null;
+      /** Format: uuid */
+      id: string;
+      issued: boolean;
+      /** Format: int32 */
+      version?: number | null;
     };
     /**
      * @description Who rang whom.
@@ -3961,6 +5851,15 @@ export interface components {
       expected_version: number;
       reason: string;
     };
+    CancelInvoiceRequest: {
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      /** @description Why, 1-500 characters. */
+      reason: string;
+    };
     CancelRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -4039,6 +5938,54 @@ export interface components {
       /** Format: int32 */
       expected_version: number;
       reason: string;
+    };
+    CheckItemDto: {
+      /** @description A failing blocking item stops the close. */
+      blocking: boolean;
+      detail?: string | null;
+      /**
+       * @description `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,
+       *     `deliveries_invoiced`, `credit_notes_posted` (blocking); `transfers_in_transit`,
+       *     `stock_valuation` (for information).
+       */
+      key: string;
+      label: string;
+      ok: boolean;
+    };
+    ChequeDto: {
+      amount: string;
+      bank?: string | null;
+      banked_on?: string | null;
+      /**
+       * Format: date-time
+       * @description When the cheque payment was reversed because the cheque bounced.
+       */
+      bounced_at?: string | null;
+      cleared_on?: string | null;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** @description The cheque number. */
+      number: string;
+      payment_code: string;
+      /** Format: uuid */
+      payment_id: string;
+      received_on: string;
+      /** Format: int32 */
+      version: number;
+    };
+    ChequePage: {
+      items: components["schemas"]["ChequeDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @enum {string} */
+    ChequeStepDto: "banked" | "cleared";
+    ChequeStepRequest: {
+      /** @description Blank: today. Never in the future. */
+      date?: string | null;
+      /** Format: int32 */
+      expected_version: number;
     };
     /**
      * @description The kind of catalogue record a route works on.
@@ -4201,6 +6148,27 @@ export interface components {
       /** Format: uuid */
       next_before?: string | null;
     };
+    CreateBillRequest: {
+      /** @example 2026-12-08 */
+      bill_date: string;
+      /** @description Left out: the bill date plus the supplier's payment terms. */
+      due_date?: string | null;
+      notes?: string | null;
+      /**
+       * @description 1-50 posted receipts of the supplier, all at one site; every line not yet billed is
+       *     prefilled with what was received at the received price.
+       */
+      receipt_ids: string[];
+      /** Format: uuid */
+      supplier_id: string;
+      /** @example GSK-INV-77812 */
+      supplier_invoice: string;
+      /**
+       * @description The tax code every line starts with (an approved VAT code).
+       * @example S16
+       */
+      tax_code: string;
+    };
     CreateBranchRequest: {
       /**
        * @description Stable code: A-Z, 0-9, '-' or '_', up to 20 characters. Upper-cased. Cannot change later.
@@ -4213,6 +6181,18 @@ export interface components {
       name: string;
       /** @description IANA zone for business-day boundaries. Defaults to `Africa/Nairobi`. */
       timezone?: string | null;
+    };
+    CreateCreditNoteRequest: {
+      /**
+       * Format: uuid
+       * @description An issued invoice.
+       */
+      invoice_id: string;
+      /** @description 1-500 lines. */
+      lines: components["schemas"]["CreditNoteLineRequest"][];
+      /** @description What happened, 1-1000 characters. */
+      note: string;
+      reason: components["schemas"]["CreditReasonDto"];
     };
     CreateLocationRequest: {
       /**
@@ -4234,6 +6214,23 @@ export interface components {
       order_ids: string[];
       /** Format: uuid */
       site_id: string;
+    };
+    CreateRunRequest: {
+      /**
+       * @description The bills to pay, each for its whole balance due; every bill due by `due_by` when left
+       *     out.
+       */
+      bill_ids?: string[] | null;
+      /** @description `YYYY-MM-DD`: bills due on or before this day. */
+      due_by: string;
+      /**
+       * Format: uuid
+       * @description An active bank or M-Pesa journal; its money account pays.
+       */
+      journal_id: string;
+      note?: string | null;
+      /** @description `YYYY-MM-DD`: the day the payments are dated. */
+      pay_date: string;
     };
     CreditControlPage: {
       /** @description By name. */
@@ -4331,17 +6328,135 @@ export interface components {
       /** Format: uuid */
       next_cursor?: string | null;
     };
+    CreditNoteDto: {
+      /** @description Matched to the invoice when posted. */
+      applied?: string | null;
+      cancel_reason?: string | null;
+      /** @description CN-2026-00001, once posted. */
+      code?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      created_by_name: string;
+      /** @description The posting date. */
+      credit_date?: string | null;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      /** Format: uuid */
+      decided_by?: string | null;
+      decided_by_name?: string | null;
+      /** @description The approver's comment, or why it was sent back. */
+      decision_comment?: string | null;
+      entry_code?: string | null;
+      /** Format: uuid */
+      entry_id?: string | null;
+      gross: string;
+      /** Format: uuid */
+      id: string;
+      invoice_code?: string | null;
+      /** Format: uuid */
+      invoice_id: string;
+      /** @description Empty in lists. */
+      lines: components["schemas"]["CreditNoteLineDto"][];
+      net: string;
+      note: string;
+      /** @description The rest of the gross, left on the customer's account. */
+      on_account?: string | null;
+      reason: components["schemas"]["CreditReasonDto"];
+      /** Format: uuid */
+      site_id: string;
+      site_name: string;
+      status: components["schemas"]["CreditNoteStatusDto"];
+      /** Format: date-time */
+      submitted_at?: string | null;
+      vat: string;
+      /** Format: int32 */
+      version: number;
+    };
+    CreditNoteLineDto: {
+      gross: string;
+      /** Format: int32 */
+      invoice_line_no: number;
+      /** Format: int32 */
+      line_no: number;
+      net: string;
+      product_name: string;
+      /**
+       * Format: int64
+       * @description Units credited; 0 for a price correction.
+       */
+      quantity: number;
+      /** @description The invoice line's code and rate. */
+      tax_code: string;
+      tax_rate?: string | null;
+      unit_code: string;
+      vat: string;
+    };
+    CreditNoteLineRequest: {
+      /**
+       * Format: int32
+       * @description The invoice line credited (`line_no` on the invoice), once per note.
+       */
+      invoice_line_no: number;
+      /** @description Price correction: the VAT-exclusive amount, such as "150.00". */
+      net?: string | null;
+      /**
+       * Format: int64
+       * @description Damage or short delivery: units, above 0.
+       */
+      quantity?: number | null;
+    };
+    CreditNotePage: {
+      /** @description Newest first. */
+      items: components["schemas"]["CreditNoteDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /**
+     * @description `draft` → `awaiting_approval` → `posted`; `sent_back` (edit and submit again) or
+     *     `cancelled` before posting; `reversed` once a posted note's entry is reversed (it no longer
+     *     credits the invoice).
+     * @enum {string}
+     */
+    CreditNoteStatusDto:
+      "draft" | "awaiting_approval" | "sent_back" | "posted" | "cancelled" | "reversed";
+    /**
+     * @description `submit` (the maker), `approve` and `send_back` (the director, never the maker; approval
+     *     posts it), `cancel` (the maker or finance, before posting).
+     * @enum {string}
+     */
+    CreditNoteStepDto: "submit" | "approve" | "send_back" | "cancel";
+    CreditNoteStepRequest: {
+      /** @description Approving: optional. Sending back or cancelling: required, the reason. */
+      comment?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+    };
     CreditPreviewDto: {
       /** @description Negative when over. */
       available_after: string;
       balance?: string | null;
       limit: string;
-      /** @description The customer's other open orders. */
+      /** @description The customer's other open orders not yet invoiced, with VAT. */
       open_orders: string;
       over_limit: boolean;
+      /** @description This order's value with VAT (VAT from the approved tax settings; none until approved). */
       this_order: string;
       used_after: string;
     };
+    /**
+     * @description `price_correction` credits an amount (finance only); `damage` and `short_delivery` credit
+     *     units at the invoice's price (finance or a sales supervisor).
+     * @enum {string}
+     */
+    CreditReasonDto: "price_correction" | "damage" | "short_delivery";
     /**
      * @description A customer's credit position. Used = latest balance + open orders (confirmed and awaiting-
      *     approval sales orders at their frozen prices); available = limit − used. Without a limit the customer buys for cash
@@ -4361,9 +6476,18 @@ export interface components {
       balance?: string | null;
       /** @description Its date (YYYY-MM-DD). */
       balance_as_of?: string | null;
+      /**
+       * @description The balance comes from posted entries (the customer has ledger history); recorded
+       *     balances and balance files no longer apply to it.
+       */
+      balance_from_ledger: boolean;
       /** @example 100000.00 */
       credit_limit?: string | null;
-      /** @example 0.00 */
+      /**
+       * @description Orders not yet invoiced, with VAT: what is not delivered, and what is delivered but not
+       *     on an issued invoice.
+       * @example 0.00
+       */
       open_orders: string;
       over_limit: boolean;
       /**
@@ -4705,12 +6829,142 @@ export interface components {
       id: string;
       status: components["schemas"]["CustomerImportStatusDto"];
     };
+    /** @description What a customer owes, oldest first, and has paid on account. */
+    CustomerOpenDto: {
+      invoices: components["schemas"]["CustomerOpenInvoiceDto"][];
+      /** @description Payments not yet matched to an invoice. */
+      on_account: string;
+      /** @description What the open invoices still owe. */
+      owed: string;
+    };
+    /** @description An invoice of the customer still owed. */
+    CustomerOpenInvoiceDto: {
+      amount: string;
+      balance_due: string;
+      date: string;
+      /** @description The invoice's number: an opening invoice's old number, else the entry's code. */
+      document: string;
+      due_date?: string | null;
+      /** Format: uuid */
+      entry_id: string;
+      /**
+       * Format: uuid
+       * @description Its Receivables line: what an allocation names.
+       */
+      line_id: string;
+    };
     CustomerPage: {
       /** @description By name. */
       items: components["schemas"]["CustomerSummaryDto"][];
       /** Format: uuid */
       next_cursor?: string | null;
     };
+    CustomerPaymentCreate: {
+      /** @description Blank: oldest first. Never at the counter. */
+      allocations?: components["schemas"]["PaymentAllocationRequest"][] | null;
+      amount?: string | null;
+      /** @description Recorded at a branch counter (`finance.counter`). */
+      at_counter?: boolean;
+      /**
+       * Format: uuid
+       * @description Blank: the customer's home branch. Required at the counter.
+       */
+      branch_id?: string | null;
+      cheque_bank?: string | null;
+      cheque_date?: string | null;
+      /** @description The caller saw the earlier payment with this reference: this is a different one. */
+      confirm_duplicate?: boolean;
+      /** Format: uuid */
+      customer_id?: string | null;
+      /** @description `YYYY-MM-DD`; blank: today. Never at the counter. */
+      date?: string | null;
+      /**
+       * Format: uuid
+       * @description Blank: the method's journal (cash: the branch's till).
+       */
+      journal_id?: string | null;
+      /** @description `mpesa`, `bank_transfer`, `cash` or `cheque`. */
+      method?: string | null;
+      note?: string | null;
+      paid_by?: string | null;
+      /** @description The M-Pesa code, the bank's reference or the cheque number; cash has none. */
+      reference?: string | null;
+      withholding_amount?: string | null;
+      withholding_date?: string | null;
+      withholding_number?: string | null;
+    };
+    /** @description A payment from a customer. */
+    CustomerPaymentDto: {
+      /** @description Matched to invoices. */
+      allocated: string;
+      /** @description The money received. */
+      amount: string;
+      at_counter: boolean;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      cheque_bank?: string | null;
+      cheque_date?: string | null;
+      /** @description RCP-2026-00891. */
+      code: string;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      date: string;
+      entry_code: string;
+      /** Format: uuid */
+      entry_id: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      journal_id: string;
+      journal_name: string;
+      /** @description The invoices it is matched to; empty in lists. */
+      matches: components["schemas"]["CustomerPaymentMatchDto"][];
+      method: components["schemas"]["CustomerPaymentMethodDto"];
+      note?: string | null;
+      /** @description Not matched: used against the next invoice. */
+      on_account: string;
+      paid_by?: string | null;
+      /** Format: date-time */
+      recorded_at: string;
+      /** Format: uuid */
+      recorded_by_id: string;
+      recorded_by_name: string;
+      /** @description The M-Pesa code, the bank's reference or the cheque number. */
+      reference?: string | null;
+      reversal_entry_code?: string | null;
+      /** Format: uuid */
+      reversal_entry_id?: string | null;
+      reverse_reason?: string | null;
+      /** Format: date-time */
+      reversed_at?: string | null;
+      reversed_by_name?: string | null;
+      status: components["schemas"]["CustomerPaymentStatusDto"];
+      /** Format: int32 */
+      version: number;
+      withholding?: components["schemas"]["WithholdingCertificateDto"] | null;
+    };
+    CustomerPaymentMatchDto: {
+      amount: string;
+      document: string;
+      /** Format: uuid */
+      id: string;
+      invoice_date: string;
+      /** Format: uuid */
+      invoice_line_id: string;
+    };
+    /** @enum {string} */
+    CustomerPaymentMethodDto: "mpesa" | "bank_transfer" | "cash" | "cheque";
+    CustomerPaymentPage: {
+      /** @description Newest recorded first, without matches. */
+      items: components["schemas"]["CustomerPaymentDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @enum {string} */
+    CustomerPaymentStatusDto: "allocated" | "part_allocated" | "on_account" | "reversed";
     /**
      * @description What a customer pays for a SKU at a site on a day: their agreement price there, else the
      *     site's own list at their level, else the organization's.
@@ -4768,6 +7022,22 @@ export interface components {
        */
       ppb_licence_expires_on?: string | null;
       price_level: components["schemas"]["PriceLevelDto"];
+    };
+    /** @description A customer's statement from posted entries only. */
+    CustomerStatementDto: {
+      ageing: components["schemas"]["StatementAgeingDto"];
+      closing_balance: string;
+      customer: components["schemas"]["StatementCustomerDto"];
+      from: string;
+      /** @description Oldest first. */
+      lines: components["schemas"]["StatementLineDto"][];
+      /** @description Invoices still owed, oldest due first. */
+      open_invoices: components["schemas"]["AccountLineDto"][];
+      /** @description Owed before `from`. */
+      opening_balance: string;
+      to: string;
+      /** @description Payments and credits not yet matched to an invoice. */
+      unmatched: components["schemas"]["AccountLineDto"][];
     };
     /**
      * @description `on_hold`: new orders are saved as drafts but not confirmed. `blocked`: no new orders.
@@ -4904,11 +7174,40 @@ export interface components {
       run_date: string;
       /** Format: uuid */
       site_id: string;
-      status: components["schemas"]["RunStatusDto"];
+      status: components["schemas"]["DeliveryRunStatusDto"];
       stops: components["schemas"]["RunStopDto"][];
       vehicle?: string | null;
       /** Format: int32 */
       version: number;
+    };
+    DeliveryRunPage: {
+      items: components["schemas"]["DeliveryRunSummaryDto"][];
+    };
+    /**
+     * @description Planned (stops can change), dispatched (on the road), completed (every outcome in) or
+     *     cancelled (while planned; its stops released).
+     * @enum {string}
+     */
+    DeliveryRunStatusDto: "planned" | "dispatched" | "completed" | "cancelled";
+    DeliveryRunSummaryDto: {
+      driver?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: int32 */
+      number: number;
+      /**
+       * Format: int64
+       * @description Stops without an outcome yet.
+       */
+      pending_count: number;
+      route_name?: string | null;
+      run_date: string;
+      /** Format: uuid */
+      site_id: string;
+      status: components["schemas"]["DeliveryRunStatusDto"];
+      /** Format: int64 */
+      stop_count: number;
+      vehicle?: string | null;
     };
     DependencyCheckDto: {
       detail: string;
@@ -4957,6 +7256,48 @@ export interface components {
     DispatchRunRequest: {
       /** Format: int32 */
       expected_version: number;
+    };
+    DocumentDetailsProposalDto: components["schemas"]["ProposalFieldsDto"] & {
+      value: components["schemas"]["DocumentDetailsValueDto"];
+    };
+    DocumentDetailsProposalPage: {
+      /** @description Newest first. */
+      items: components["schemas"]["DocumentDetailsProposalDto"][];
+      /** Format: uuid */
+      next_before?: string | null;
+    };
+    DocumentDetailsProposalPatch: {
+      comment?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      value?: components["schemas"]["DocumentDetailsValueDto"] | null;
+    };
+    DocumentDetailsProposalRequest: {
+      /**
+       * @description Why, 1-1000 characters (required).
+       * @example Head office moved
+       */
+      comment: string;
+      value: components["schemas"]["DocumentDetailsValueDto"];
+    };
+    DocumentDetailsSettingsDto: {
+      effective?: components["schemas"]["DocumentDetailsProposalDto"] | null;
+      /** @description The draft or submitted proposal, if any (at most one at a time). */
+      pending: components["schemas"]["DocumentDetailsProposalDto"][];
+    };
+    /** @description What branded documents print under the organization's name. Blank fields are left off. */
+    DocumentDetailsValueDto: {
+      email?: string;
+      /** @description `data:image/png;base64,…` or `data:image/jpeg;base64,…`, at most 500 KB; `null` for none. */
+      logo?: string | null;
+      /** @example +254 700 000 000 */
+      phone?: string;
+      /** @example P.O. Box 1, Nairobi */
+      registered_address?: string;
+      website?: string;
     };
     /**
      * @description What a document kept with a customer is.
@@ -5144,6 +7485,127 @@ export interface components {
       order_id?: string | null;
       outcome: components["schemas"]["CallOutcomeDto"];
     };
+    /** @description One posted entry with its lines (J2). */
+    EntryDto: {
+      /** Format: uuid */
+      approved_by?: string | null;
+      approved_by_name?: string | null;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** @example JE-2026-01371 */
+      code: string;
+      description?: string | null;
+      entry_date: string;
+      /** Format: uuid */
+      id: string;
+      journal_code: string;
+      /** Format: uuid */
+      journal_id: string;
+      journal_name: string;
+      lines: components["schemas"]["EntryLineDto"][];
+      /** Format: date-time */
+      posted_at: string;
+      /** Format: uuid */
+      posted_by: string;
+      posted_by_name: string;
+      reversed_by?: components["schemas"]["EntryLinkDto"] | null;
+      reverses?: components["schemas"]["EntryLinkDto"] | null;
+      source: components["schemas"]["EntrySourceDto"];
+      status: components["schemas"]["EntryStatusDto"];
+      /** @description Debit total, equal to the credit total. */
+      total: string;
+    };
+    EntryLineDto: {
+      /** @example 1100 */
+      account_code: string;
+      /** Format: uuid */
+      account_id: string;
+      /** @example Receivables control */
+      account_name: string;
+      /** @example 9500.00 */
+      amount: string;
+      /** @description What is still due, on receivable and payable lines only. */
+      balance_due?: string | null;
+      /** Format: uuid */
+      customer_id?: string | null;
+      description?: string | null;
+      due_date?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: int32 */
+      line_no: number;
+      /** @description Oldest first, undone ones included. */
+      matches: components["schemas"]["LineMatchDto"][];
+      partner_name?: string | null;
+      side: components["schemas"]["SideDto"];
+      /** Format: uuid */
+      supplier_id?: string | null;
+      tax_code?: string | null;
+    };
+    /** @description Another entry: the one this reverses, or the one that reversed it. */
+    EntryLinkDto: {
+      /** @example JE-2026-01422 */
+      code: string;
+      /** @example 2026-12-09 */
+      entry_date: string;
+      /** Format: uuid */
+      id: string;
+      /** @description Why it was reversed. */
+      reason?: string | null;
+    };
+    EntryPage: {
+      /** @description Newest first: by date, then number. */
+      items: components["schemas"]["EntrySummaryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @description What posted the entry: a document type and its id. */
+    EntrySourceDto: {
+      /** Format: uuid */
+      id: string;
+      /**
+       * @description `opening_invoice`, `customer_payment`, `supplier_bill`, `entry_reversal`…
+       * @example customer_payment
+       */
+      kind: string;
+    };
+    /** @enum {string} */
+    EntryStatusDto: "posted" | "reversed";
+    /** @description One row of the journal entries list (J1). */
+    EntrySummaryDto: {
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** @example JE-2026-01390 */
+      code: string;
+      description?: string | null;
+      /** @example 2026-12-09 */
+      entry_date: string;
+      /** Format: uuid */
+      id: string;
+      /** @example SAL */
+      journal_code: string;
+      /** Format: uuid */
+      journal_id: string;
+      /** @example Sales */
+      journal_name: string;
+      /**
+       * Format: int64
+       * @description How many customers and suppliers its lines name.
+       */
+      partner_count: number;
+      /** @description The customer or supplier when the entry names exactly one. */
+      partner_name?: string | null;
+      reverses?: components["schemas"]["EntryLinkDto"] | null;
+      source: components["schemas"]["EntrySourceDto"];
+      status: components["schemas"]["EntryStatusDto"];
+      /**
+       * @description Debit total, KES.
+       * @example 7900.60
+       */
+      total: string;
+    };
     ErrorBody: {
       /** @description Stable machine-readable code, e.g. `NOT_FOUND`, `VERSION_CONFLICT`. */
       code: string;
@@ -5151,6 +7613,15 @@ export interface components {
       details: Record<string, never>;
       message: string;
       request_id?: string | null;
+    };
+    /** @description eTIMS (rule 7): all `null` while `etims_enabled` is off or until the invoice is signed. */
+    EtimsDto: {
+      cu_serial?: string | null;
+      enabled: boolean;
+      invoice_no?: string | null;
+      qr?: string | null;
+      /** Format: date-time */
+      signed_at?: string | null;
     };
     /** @enum {string} */
     ExceptionDecisionDto: "approve" | "reject";
@@ -5179,11 +7650,65 @@ export interface components {
      * @enum {string}
      */
     ExpiryWindowDto: "expired" | "within_30_days" | "within_31_to_90_days" | "short_dated";
+    /** @enum {string} */
+    ExportFormatDto: "csv" | "xlsx";
     /**
      * @description Why nothing was delivered: `refused` goes to quarantine; the others back to staging.
      * @enum {string}
      */
     FailureReasonDto: "closed" | "refused" | "wrong_address" | "other";
+    FinanceAccountDto: {
+      active: boolean;
+      /**
+       * Format: uuid
+       * @description A cash account's branch.
+       */
+      branch_id?: string | null;
+      /** @example 1100 */
+      code: string;
+      /** Format: uuid */
+      id: string;
+      /** @description `receivable`, `payable`, `bank`, `cash`, `mpesa`, `revenue`, `tax`, `expense`, `equity`, `other`. */
+      kind: string;
+      /** @example Receivables control */
+      name: string;
+    };
+    FinanceExportDto: {
+      credits: string;
+      debits: string;
+      /** Format: date-time */
+      exported_at: string;
+      exported_by_name: string;
+      /** @description `csv` or `xlsx`. */
+      format: string;
+      /** Format: uuid */
+      id: string;
+      month: string;
+      /** @description The month's status when exported: an open month's file is a preview. */
+      period_status: components["schemas"]["PeriodStatusDto"];
+      /** Format: int32 */
+      rows: number;
+    };
+    FinanceExportList: {
+      /** @description Newest first, at most 100. */
+      items: components["schemas"]["FinanceExportDto"][];
+    };
+    FinanceJournalDto: {
+      active: boolean;
+      /**
+       * Format: uuid
+       * @description A cash journal's branch.
+       */
+      branch_id?: string | null;
+      /** @example MPESA */
+      code: string;
+      /** Format: uuid */
+      id: string;
+      /** @description `sale`, `purchase`, `bank`, `cash`, `mpesa`, `adjustment`. */
+      kind: string;
+      /** @example M-Pesa */
+      name: string;
+    };
     /**
      * @description How a duplicate flag was answered.
      * @enum {string}
@@ -5368,6 +7893,12 @@ export interface components {
      * @enum {string}
      */
     FulfilmentDto: "delivery" | "collect";
+    /** @description Generating takes no input: every delivery not yet invoiced is drafted. */
+    GenerateInvoicesRequest: Record<string, never>;
+    GeneratedInvoicesDto: {
+      /** @description The drafts made (none when every delivery is already on an invoice). */
+      invoice_ids: string[];
+    };
     GoodsReceiptDto: {
       /**
        * Format: uuid
@@ -5681,11 +8212,211 @@ export interface components {
        */
       roles: string[];
     };
+    InvoiceDto: {
+      balance_due?: string | null;
+      cancel_reason?: string | null;
+      code?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_kra_pin?: string | null;
+      customer_name: string;
+      /** @description Frozen from the customer when drafted (BD-58): the PDF's layout. */
+      document_style: components["schemas"]["DocumentStyleDto"];
+      due_date: string;
+      entry_code?: string | null;
+      /**
+       * Format: uuid
+       * @description The posted entry (open it at `/finance/entries/{entry_id}`).
+       */
+      entry_id?: string | null;
+      etims: components["schemas"]["EtimsDto"];
+      gross: string;
+      /** Format: uuid */
+      id: string;
+      invoice_date: string;
+      /** Format: date-time */
+      issued_at?: string | null;
+      lines: components["schemas"]["InvoiceLineDto"][];
+      net: string;
+      /** Format: uuid */
+      order_id: string;
+      /** Format: int32 */
+      order_number: number;
+      rounding: components["schemas"]["RoundingDto"];
+      seller_kra_pin?: string | null;
+      /** @description The seller's registered name and KRA PIN, printed on every invoice. */
+      seller_name?: string | null;
+      share: components["schemas"]["InvoiceShareDto"];
+      /** Format: uuid */
+      site_id: string;
+      site_name: string;
+      status: components["schemas"]["InvoiceStatusDto"];
+      /** Format: uuid */
+      stop_id?: string | null;
+      vat: string;
+      /** Format: int32 */
+      version: number;
+    };
+    InvoiceLineDto: {
+      /** Format: uuid */
+      delivery_id: string;
+      gross: string;
+      /** Format: int32 */
+      line_no: number;
+      net: string;
+      /** Format: int32 */
+      order_line_no: number;
+      /** Format: uuid */
+      product_id: string;
+      product_name: string;
+      /** Format: int64 */
+      quantity: number;
+      /** Format: uuid */
+      sku_id: string;
+      /** @description Frozen when drafted: the code and its rate on the invoice date. */
+      tax_code: string;
+      /** @description `vat_standard`, `vat_zero` or `vat_exempt`. */
+      tax_kind: string;
+      /** @description Percent; `null` for an exempt code. */
+      tax_rate?: string | null;
+      unit_code: string;
+      unit_price: string;
+      vat: string;
+    };
+    InvoicePage: {
+      /** @description Newest first. */
+      items: components["schemas"]["InvoiceSummaryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /**
+     * @description Who the invoice goes to and ready-made links: the customer's contact flagged to receive
+     *     invoices, else the primary contact. A plain customer's messages carry no Medina name.
+     */
+    InvoiceShareDto: {
+      email?: string | null;
+      /** @description `mailto:` with subject and body. */
+      email_link?: string | null;
+      phone?: string | null;
+      recipient_name?: string | null;
+      /** @description `https://wa.me/…?text=…`. */
+      whatsapp_link?: string | null;
+    };
+    /**
+     * @description `draft` (generated, not posted), `issued` (numbered and posted), `cancelled` (a draft
+     *     cancelled; its deliveries free again), `reversed` (its entry reversed).
+     * @enum {string}
+     */
+    InvoiceStatusDto: "draft" | "issued" | "cancelled" | "reversed";
+    InvoiceSummaryDto: {
+      /** @description What is still owed, once issued. */
+      balance_due?: string | null;
+      /** @description INV-2026-00001, once issued. */
+      code?: string | null;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      document_style: components["schemas"]["DocumentStyleDto"];
+      due_date: string;
+      gross: string;
+      /** Format: uuid */
+      id: string;
+      invoice_date: string;
+      /** Format: int64 */
+      line_count: number;
+      net: string;
+      /** Format: uuid */
+      order_id: string;
+      /** Format: int32 */
+      order_number: number;
+      /** Format: uuid */
+      site_id: string;
+      site_name: string;
+      status: components["schemas"]["InvoiceStatusDto"];
+      vat: string;
+      /** Format: int32 */
+      version: number;
+    };
+    /**
+     * @description One invoice per hand-over or stop, or one per order once fully delivered.
+     * @enum {string}
+     */
+    InvoiceTimingDto: "per_delivery" | "per_order_complete";
+    InvoicingProposalDto: components["schemas"]["ProposalFieldsDto"] & {
+      value: components["schemas"]["InvoicingValueDto"];
+    };
+    InvoicingProposalPage: {
+      /** @description Newest first. */
+      items: components["schemas"]["InvoicingProposalDto"][];
+      /** Format: uuid */
+      next_before?: string | null;
+    };
+    InvoicingProposalPatch: {
+      comment?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      value?: components["schemas"]["InvoicingValueDto"] | null;
+    };
+    InvoicingProposalRequest: {
+      /**
+       * @description Why, 1-1000 characters (required).
+       * @example Provisional defaults (BD-05)
+       */
+      comment: string;
+      value: components["schemas"]["InvoicingValueDto"];
+    };
+    InvoicingSettingsDto: {
+      effective?: components["schemas"]["InvoicingProposalDto"] | null;
+      /** @description The draft or submitted proposal, if any (at most one at a time). */
+      pending: components["schemas"]["InvoicingProposalDto"][];
+    };
+    /** @description How invoices are made. Every code is an approved sales tax code (not withholding). */
+    InvoicingValueDto: {
+      /**
+       * @description The code a product without an override is sold under.
+       * @example S16
+       */
+      default_tax_code: string;
+      /** @description eTIMS signing (rule 7); off by default. */
+      etims_enabled: boolean;
+      invoice_timing: components["schemas"]["InvoiceTimingDto"];
+      /** @description Up to 5000 products, each once. */
+      products?: components["schemas"]["ProductTaxCodeDto"][];
+      rounding: components["schemas"]["RoundingDto"];
+    };
+    IssueInvoiceRequest: {
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+    };
     /**
      * @description How the order reached the supplier.
      * @enum {string}
      */
     IssueMethodDto: "email" | "phone" | "in_person" | "portal" | "other";
+    JournalSummaryDto: {
+      credits: string;
+      debits: string;
+      /** @description By journal code, then account code. */
+      lines: components["schemas"]["SummaryLineDto"][];
+      /** @description False while no account mapping is approved. */
+      mapping_approved: boolean;
+      month: string;
+      period_status: components["schemas"]["PeriodStatusDto"];
+      /** @description Account codes used in the month with no package code. */
+      unmapped: string[];
+    };
     LandedCostDto: {
       /**
        * @description KES, 2 places.
@@ -5758,6 +8489,29 @@ export interface components {
     LicenceStatusDto: "none" | "ok" | "expiring" | "expired";
     /** @enum {string} */
     LimitRequestStatusDto: "submitted" | "approved" | "rejected" | "withdrawn";
+    /** @enum {string} */
+    LineDecisionDto: "accept" | "pay_received" | "hold" | "dispute";
+    /** @description A match seen from one line. */
+    LineMatchDto: {
+      /** @example 9500.00 */
+      amount: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      matched_at: string;
+      /** @example JE-2026-01390 */
+      other_entry_code: string;
+      /** Format: uuid */
+      other_entry_id: string;
+      /** Format: uuid */
+      other_line_id: string;
+      undo_reason?: string | null;
+      /**
+       * Format: date-time
+       * @description Set when the match was undone; it stays as history.
+       */
+      undone_at?: string | null;
+    };
     LinePreviewDto: {
       /**
        * Format: int64
@@ -5816,6 +8570,110 @@ export interface components {
     };
     /** @enum {string} */
     LocationTypeDto: "warehouse" | "store" | "bin" | "transit" | "dispatch";
+    ManualAdjustmentDto: {
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** @description `MA-YYYY-NNNNN`. */
+      code: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      created_by_name: string;
+      date: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      /** Format: uuid */
+      decided_by?: string | null;
+      decided_by_name?: string | null;
+      decision_comment?: string | null;
+      description: string;
+      entry_code?: string | null;
+      /**
+       * Format: uuid
+       * @description The ledger entry, once posted.
+       */
+      entry_id?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** @description Empty in the list. */
+      lines: components["schemas"]["ManualAdjustmentLineDto"][];
+      /** Format: date-time */
+      posted_at?: string | null;
+      posted_by_name?: string | null;
+      /** Format: uuid */
+      statement_line_id?: string | null;
+      statement_reference?: string | null;
+      status: components["schemas"]["ManualAdjustmentStatusDto"];
+      total: string;
+      /** Format: int32 */
+      version: number;
+    };
+    ManualAdjustmentLineDto: {
+      account_code: string;
+      /** Format: uuid */
+      account_id: string;
+      account_name: string;
+      credit?: string | null;
+      /** Format: uuid */
+      customer_id?: string | null;
+      customer_name?: string | null;
+      /** @description Exactly one of debit and credit is set. */
+      debit?: string | null;
+      description?: string | null;
+      /** Format: uuid */
+      supplier_id?: string | null;
+      supplier_name?: string | null;
+    };
+    ManualAdjustmentLineRequest: {
+      /** Format: uuid */
+      account_id?: string | null;
+      credit?: string | null;
+      /**
+       * Format: uuid
+       * @description Required on a receivable account line.
+       */
+      customer_id?: string | null;
+      /** @description A debit or a credit, not both: `"1500.00"`. */
+      debit?: string | null;
+      description?: string | null;
+      /**
+       * Format: uuid
+       * @description Required on a payable account line.
+       */
+      supplier_id?: string | null;
+    };
+    ManualAdjustmentPage: {
+      items: components["schemas"]["ManualAdjustmentDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    ManualAdjustmentRequest: {
+      /** Format: uuid */
+      branch_id?: string | null;
+      /** @description Blank: today. Never in the future; its month must be open. */
+      date?: string | null;
+      description?: string | null;
+      /** @description 2 to 200 lines; debits must equal credits. */
+      lines: components["schemas"]["ManualAdjustmentLineRequest"][];
+      /**
+       * Format: uuid
+       * @description The statement line set aside that this adjustment accounts for.
+       */
+      statement_line_id?: string | null;
+    };
+    /** @enum {string} */
+    ManualAdjustmentStatusDto:
+      "awaiting_approval" | "approved" | "posted" | "rejected" | "cancelled";
+    /** @enum {string} */
+    ManualAdjustmentStepDto: "approve" | "reject" | "post" | "cancel";
+    ManualAdjustmentStepRequest: {
+      /** @description Required to send back; at most 1000 characters. */
+      comment?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+    };
     ManufacturerDto: components["schemas"]["ReviewStateDto"] & {
       country_code?: string | null;
       /** Format: uuid */
@@ -5831,6 +8689,18 @@ export interface components {
       /** @example Cosmos Ltd */
       name: string;
     };
+    MappedAccountDto: {
+      /**
+       * @description A Medina account code from `GET /finance/accounts`.
+       * @example 1100
+       */
+      account_code: string;
+      /**
+       * @description The accounting package's code for it.
+       * @example 1100
+       */
+      package_code: string;
+    };
     /**
      * @description A review step on a mapping.
      * @enum {string}
@@ -5838,6 +8708,9 @@ export interface components {
     MappingStep: "approve" | "retire";
     /** @enum {string} */
     MarkupBasisDto: "markup" | "margin";
+    /** @enum {string} */
+    MatchReasonDto:
+      "reference" | "account_ref" | "code_in_details" | "phone" | "name" | "bounce" | "by_hand";
     /**
      * @description How strongly a product matched, best first; results come in this order.
      * @enum {string}
@@ -5902,6 +8775,42 @@ export interface components {
     };
     /** @enum {string} */
     MembershipStatusDto: "active" | "suspended";
+    MonthFiguresDto: {
+      /** Format: int64 */
+      adjustments_not_posted: number;
+      /** Format: int64 */
+      bills_not_posted: number;
+      /**
+       * Format: int64
+       * @description Credit notes raised in the month neither posted nor cancelled.
+       */
+      credit_notes_not_posted: number;
+      credits: string;
+      debits: string;
+      /**
+       * Format: int64
+       * @description Deliveries in the month not on an issued invoice.
+       */
+      deliveries_not_invoiced: number;
+      /**
+       * Format: int64
+       * @description Deliveries in the month waiting for their order to complete (invoice timing
+       *     `per_order_complete`; never blocking).
+       */
+      deliveries_waiting_for_order: number;
+      /** @description `YYYY-MM`: the earliest earlier month with entries that is not closed. */
+      earlier_open?: string | null;
+      /** Format: int64 */
+      entries: number;
+      /** @description `YYYY-MM`: the latest later month that is closed. */
+      later_closed?: string | null;
+      /** Format: int64 */
+      runs_not_paid: number;
+      /** Format: int64 */
+      statement_lines_open: number;
+      /** Format: int64 */
+      transfers_in_transit: number;
+    };
     /** @description A posting that moved the SKU, with its lines for that SKU. */
     MovementDto: {
       branch_code: string;
@@ -5962,6 +8871,100 @@ export interface components {
       /** Format: date-time */
       due_at: string;
       reason: string;
+    };
+    /** @description A checked opening invoice file, with every row. */
+    OpeningImportDto: {
+      /** Format: date-time */
+      applied_at?: string | null;
+      applied_by_name?: string | null;
+      /**
+       * Format: int32
+       * @description Invoices posted, once applied.
+       */
+      applied_rows?: number | null;
+      /** Format: date-time */
+      approved_at?: string | null;
+      /** Format: uuid */
+      approved_by_id?: string | null;
+      approved_by_name?: string | null;
+      /** Format: date-time */
+      checked_at: string;
+      /** Format: uuid */
+      checked_by_id: string;
+      checked_by_name: string;
+      /** @description Empty in the list. */
+      columns: components["schemas"]["BalanceUploadColumnDto"][];
+      /** @description The approver's comment, or why the file was sent back. */
+      decision_comment?: string | null;
+      /** Format: int32 */
+      error_rows: number;
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: int32 */
+      ok_rows: number;
+      /** Format: date-time */
+      rejected_at?: string | null;
+      rejected_by_name?: string | null;
+      /** @description Empty in the list. */
+      rows: components["schemas"]["OpeningInvoiceRowDto"][];
+      /** @description The sheet read, for a workbook. */
+      sheet?: string | null;
+      status: components["schemas"]["OpeningImportStatusDto"];
+      /** @description What the ok rows add up to. */
+      total: string;
+      /** Format: int32 */
+      total_rows: number;
+      /** Format: int32 */
+      version: number;
+    };
+    OpeningImportPage: {
+      /** @description Newest first, without columns and rows. */
+      items: components["schemas"]["OpeningImportDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @enum {string} */
+    OpeningImportStatusDto: "checked" | "approved" | "applied" | "rejected";
+    /**
+     * @description A step on an opening invoice file.
+     * @enum {string}
+     */
+    OpeningImportStepDto: "approve" | "reject" | "apply";
+    OpeningImportStepRequest: {
+      /** @description Approving: optional. Sending back (`reject`): required, the reason. */
+      comment?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+    };
+    /** @description What an ok row brings in. */
+    OpeningInvoiceCheckedDto: {
+      amount: string;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** @description The file's, or the invoice date plus the customer's payment terms. */
+      due_date: string;
+      invoice_date: string;
+      invoice_number: string;
+    };
+    OpeningInvoiceRowDto: {
+      checked?: components["schemas"]["OpeningInvoiceCheckedDto"] | null;
+      customer_code?: string | null;
+      /** Format: uuid */
+      customer_id?: string | null;
+      customer_name?: string | null;
+      errors: components["schemas"]["BalanceUploadRowErrorDto"][];
+      /**
+       * Format: int32
+       * @description The file's row number (the header is row 1).
+       */
+      row: number;
+      status: components["schemas"]["BalanceUploadRowStatusDto"];
+      /** @description The values read, by field, as typed. */
+      values: {
+        [key: string]: string;
+      };
     };
     /**
      * @description How the order came in (recorded by hand).
@@ -6222,6 +9225,89 @@ export interface components {
       /** @description Dosage-form wordings with no approved mapping, most rows first: what to map next. */
       unmapped_forms: components["schemas"]["UnmappedFormDto"][];
     };
+    /** @description A posted bill still owed that a run can pay. */
+    PayableBillDto: {
+      /** @example 3161.00 */
+      balance_due: string;
+      bill_date: string;
+      /** Format: uuid */
+      bill_id: string;
+      /** @example BILL-2026-00054 */
+      code: string;
+      due_date: string;
+      supplier_code: string;
+      /** Format: uuid */
+      supplier_id: string;
+      supplier_invoice: string;
+      supplier_name: string;
+    };
+    PaymentAllocationRequest: {
+      amount: string;
+      /**
+       * Format: uuid
+       * @description An open invoice's `line_id`.
+       */
+      line_id: string;
+    };
+    PaymentReallocateRequest: {
+      /** @description Blank: oldest first. */
+      allocations?: components["schemas"]["PaymentAllocationRequest"][] | null;
+      /** Format: int32 */
+      expected_version: number;
+      reason?: string | null;
+    };
+    PaymentReferenceDto: {
+      /** @description 1-100 characters, as the bank or M-Pesa gave it. */
+      reference: string;
+      /** Format: uuid */
+      supplier_id: string;
+    };
+    PaymentReverseRequest: {
+      /** @description `YYYY-MM-DD`; blank: today. */
+      date?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+      /** @description Why, for example a bounced cheque. */
+      reason?: string | null;
+    };
+    PaymentRunDto: {
+      /** Format: date-time */
+      approved_at?: string | null;
+      /** Format: uuid */
+      approved_by?: string | null;
+      approved_by_name?: string | null;
+      cancel_reason?: string | null;
+      /** Format: date-time */
+      cancelled_at?: string | null;
+      cancelled_by_name?: string | null;
+      /** @example PR-2026-00003 */
+      code: string;
+      /** @description The approver's comment, or why the run was sent back. */
+      decision_comment?: string | null;
+      due_by: string;
+      /** Format: uuid */
+      id: string;
+      journal_code: string;
+      /** Format: uuid */
+      journal_id: string;
+      journal_name: string;
+      note?: string | null;
+      organization_name: string;
+      /** Format: date-time */
+      paid_at?: string | null;
+      paid_by_name?: string | null;
+      pay_date: string;
+      /** Format: date-time */
+      proposed_at: string;
+      /** Format: uuid */
+      proposed_by: string;
+      proposed_by_name: string;
+      status: components["schemas"]["RunStatusDto"];
+      suppliers: components["schemas"]["RunSupplierDto"][];
+      total: string;
+      /** Format: int32 */
+      version: number;
+    };
     /**
      * @description How long the customer has to pay: cash, or 7, 14, 30 or 60 days.
      * @enum {string}
@@ -6235,6 +9321,57 @@ export interface components {
       id: string;
       /** @example 130000.00 */
       requested_limit: string;
+    };
+    PeriodDto: {
+      /** Format: date-time */
+      changed_at?: string | null;
+      changed_by_name?: string | null;
+      /** @description Oldest first; empty in the list. */
+      events: components["schemas"]["PeriodEventDto"][];
+      /** @description `YYYY-MM`. */
+      month: string;
+      /** Format: date-time */
+      requested_at?: string | null;
+      /**
+       * Format: uuid
+       * @description Who asked to close, while the month is closing.
+       */
+      requested_by?: string | null;
+      requested_by_name?: string | null;
+      status: components["schemas"]["PeriodStatusDto"];
+      /**
+       * Format: int32
+       * @description 0 for a month nobody has touched yet.
+       */
+      version: number;
+    };
+    PeriodEventDto: {
+      /** @description `close_requested`, `closed`, `sent_back` or `reopened`. */
+      action: string;
+      /** Format: date-time */
+      at: string;
+      by_name: string;
+      /** @description The director's comment (sent back) or reason (re-opened). */
+      comment?: string | null;
+    };
+    PeriodList: {
+      /** @description This month first, back to the first month with an entry (at most three years). */
+      items: components["schemas"]["PeriodDto"][];
+    };
+    /** @enum {string} */
+    PeriodStatusDto: "open" | "closing" | "closed";
+    /** @enum {string} */
+    PeriodStepDto: "request-close" | "close" | "send-back" | "reopen";
+    PeriodStepRequest: {
+      /** @description Required to send back or re-open; at most 500 characters. */
+      comment?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+    };
+    PeriodViewDto: {
+      checks: components["schemas"]["CheckItemDto"][];
+      figures: components["schemas"]["MonthFiguresDto"];
+      period: components["schemas"]["PeriodDto"];
     };
     /** @description Base units of one batch at one location: held for the line, or picked. */
     PickBatchDto: {
@@ -6496,6 +9633,16 @@ export interface components {
       /** Format: uuid */
       source_id: string;
       source_type: string;
+    };
+    /** @description One line of the entry the bill would post (the Accounting panel). */
+    PreviewLineDto: {
+      /** @example 5000 */
+      account_code: string;
+      account_name: string;
+      /** @example 2500.00 */
+      amount: string;
+      side: components["schemas"]["SideDto"];
+      tax_code?: string | null;
     };
     PriceAgreementAmendment: {
       /** @description `YYYY-MM-DD`, today or later and within the agreement's period. */
@@ -7359,6 +10506,13 @@ export interface components {
      * @enum {string}
      */
     ProductStockStatusDto: "in_stock" | "below_reorder" | "out_of_stock" | "no_sku";
+    /** @description A product sold under another tax code than the default (the bulk override, A4). */
+    ProductTaxCodeDto: {
+      /** Format: uuid */
+      product_id: string;
+      /** @example EX */
+      tax_code: string;
+    };
     /** @description Figures for the catalogue's summary cards. */
     ProductsOverviewDto: {
       /** Format: int64 */
@@ -7377,6 +10531,58 @@ export interface components {
       prescription_products: number;
       stock?: components["schemas"]["StockOverviewDto"] | null;
       stock_branch_ids: string[];
+    };
+    /** @description What every proposal carries, whatever its key. */
+    ProposalFieldsDto: {
+      /** @description Why the change was proposed. */
+      comment: string;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      created_by_name: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      /**
+       * Format: uuid
+       * @description Who approved, rejected or withdrew it.
+       */
+      decided_by?: string | null;
+      decided_by_name?: string | null;
+      decision_comment?: string | null;
+      /**
+       * Format: date-time
+       * @description Approved: in force from this moment until a later approval.
+       */
+      effective_from?: string | null;
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: int32
+       * @description Per organization and key, from 1.
+       */
+      number: number;
+      /**
+       * Format: uuid
+       * @description The version in force when this one was approved.
+       */
+      replaces_id?: string | null;
+      status: components["schemas"]["ProposalStatusDto"];
+      /** Format: date-time */
+      submitted_at?: string | null;
+      /** Format: uuid */
+      submitted_by?: string | null;
+      submitted_by_name?: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      /** Format: uuid */
+      updated_by: string;
+      updated_by_name: string;
+      /**
+       * Format: int32
+       * @description Send back as `expected_version` when editing a draft.
+       */
+      version: number;
     };
     /** @enum {string} */
     ProposalStatusDto: "draft" | "submitted" | "approved" | "rejected" | "withdrawn";
@@ -7628,6 +10834,35 @@ export interface components {
     };
     /** @enum {string} */
     QualityOutcomeDto: "release" | "hold";
+    /** @description A delivery not yet on a live invoice. */
+    ReadyDeliveryDto: {
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      delivered_on: string;
+      /** Format: uuid */
+      delivery_id: string;
+      /** @description Nothing left to deliver on the order (what `per_order_complete` waits for). */
+      order_complete: boolean;
+      /** Format: uuid */
+      order_id: string;
+      /** Format: int32 */
+      order_line_no: number;
+      /** Format: int32 */
+      order_number: number;
+      product_name: string;
+      /** Format: int64 */
+      quantity: number;
+      /** Format: uuid */
+      site_id: string;
+      site_name: string;
+      /** Format: uuid */
+      sku_id: string;
+      /** Format: uuid */
+      stop_id?: string | null;
+      unit_code: string;
+      unit_price: string;
+    };
     ReadyList: {
       items: components["schemas"]["ReadyOrderDto"][];
     };
@@ -7795,6 +11030,41 @@ export interface components {
     };
     /** @enum {string} */
     ReceiptStatusDto: "draft" | "posted";
+    ReceivablesAgeingDto: {
+      as_of: string;
+      rows: components["schemas"]["ReceivablesAgeingRowDto"][];
+    };
+    ReceivablesAgeingRowDto: {
+      /**
+       * Format: int32
+       * @description Days from invoice to payment, weighted by the amount matched; null before any match.
+       */
+      average_days_to_pay?: number | null;
+      /** @description Invoices open less unallocated payments. */
+      balance: string;
+      /** @description Null: the customer buys for cash only. */
+      credit_limit?: string | null;
+      /** @example CUS-00118 */
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      days_1_30: string;
+      days_31_60: string;
+      days_61_90: string;
+      /** Format: uuid */
+      home_branch_id?: string | null;
+      home_branch_name?: string | null;
+      last_payment_amount?: string | null;
+      last_payment_date?: string | null;
+      /** @example 72700.60 */
+      not_due: string;
+      over_90: string;
+      /** @description `active`, `on_hold` or `blocked`. */
+      status: string;
+      /** @description Payments not yet matched to an invoice. */
+      unallocated: string;
+    };
     ReceiveRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -8173,6 +11443,19 @@ export interface components {
        */
       reason: string;
     };
+    /** @description Reverses a posted entry: its mirror is posted on `entry_date` with the reason. */
+    ReverseEntryRequest: {
+      /**
+       * @description `YYYY-MM-DD`, in an open month.
+       * @example 2026-12-09
+       */
+      entry_date: string;
+      /**
+       * @description 1-500 characters.
+       * @example Bounced cheque, returned unpaid by KCB
+       */
+      reason: string;
+    };
     /** @description Review state shared by every catalogue record. */
     ReviewStateDto: {
       /** Format: date-time */
@@ -8221,8 +11504,27 @@ export interface components {
       name: string;
       permissions: string[];
     };
+    /**
+     * @description Where VAT rounds to cents: each line, or once per tax code per invoice.
+     * @enum {string}
+     */
+    RoundingDto: "per_line" | "per_invoice";
+    RunBillDto: {
+      /** @description What the run pays on the bill. */
+      amount: string;
+      /** @description What the bill still owes now. */
+      balance_due: string;
+      bill_code: string;
+      bill_date: string;
+      /** Format: uuid */
+      bill_id: string;
+      due_date: string;
+      supplier_invoice: string;
+    };
     RunPage: {
       items: components["schemas"]["RunSummaryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
     };
     RunRequest: {
       driver?: string | null;
@@ -8237,12 +11539,21 @@ export interface components {
       stops: components["schemas"]["StopRequest"][];
       vehicle?: string | null;
     };
+    /** @enum {string} */
+    RunStatusDto: "awaiting_approval" | "approved" | "paid" | "rejected" | "cancelled";
     /**
-     * @description Planned (stops can change), dispatched (on the road), completed (every outcome in) or
-     *     cancelled (while planned; its stops released).
+     * @description A step on a payment run.
      * @enum {string}
      */
-    RunStatusDto: "planned" | "dispatched" | "completed" | "cancelled";
+    RunStepDto: "approve" | "reject" | "cancel" | "pay";
+    RunStepRequest: {
+      /** @description Approving: optional. Sending back (`reject`) or cancelling: required, the reason. */
+      comment?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+      /** @description Paying: the bank's or M-Pesa's reference per supplier, where there is one. */
+      references?: components["schemas"]["PaymentReferenceDto"][] | null;
+    };
     RunStopDto: {
       delivered_on?: string | null;
       delivery_address?: string | null;
@@ -8274,24 +11585,37 @@ export interface components {
       transfer_number?: number | null;
     };
     RunSummaryDto: {
-      driver?: string | null;
+      /** Format: int64 */
+      bill_count: number;
+      code: string;
+      due_by: string;
       /** Format: uuid */
       id: string;
-      /** Format: int32 */
-      number: number;
-      /**
-       * Format: int64
-       * @description Stops without an outcome yet.
-       */
-      pending_count: number;
-      route_name?: string | null;
-      run_date: string;
-      /** Format: uuid */
-      site_id: string;
+      journal_name: string;
+      pay_date: string;
+      /** Format: date-time */
+      proposed_at: string;
+      proposed_by_name: string;
       status: components["schemas"]["RunStatusDto"];
       /** Format: int64 */
-      stop_count: number;
-      vehicle?: string | null;
+      supplier_count: number;
+      total: string;
+    };
+    RunSupplierDto: {
+      amount: string;
+      bills: components["schemas"]["RunBillDto"][];
+      entry_code?: string | null;
+      /**
+       * Format: uuid
+       * @description The payment entry, once the run is paid.
+       */
+      entry_id?: string | null;
+      /** @description The transfer's reference, typed when the run was paid. */
+      reference?: string | null;
+      supplier_code: string;
+      /** Format: uuid */
+      supplier_id: string;
+      supplier_name: string;
     };
     /** @description A unit the SKU is sold in (approved, `can_sell`). */
     SaleUnitDto: {
@@ -8547,6 +11871,8 @@ export interface components {
      * @enum {string}
      */
     ShortReasonDto: "not_found" | "damaged" | "expired" | "count_short" | "other";
+    /** @enum {string} */
+    SideDto: "debit" | "credit";
     SiteDto: {
       code: string;
       /** Format: uuid */
@@ -8938,6 +12264,151 @@ export interface components {
        */
       started_at?: string | null;
     };
+    /** @description What is open, by days past due on the statement's last day. */
+    StatementAgeingDto: {
+      days_1_30: string;
+      days_31_60: string;
+      days_61_90: string;
+      not_due: string;
+      over_90: string;
+      total_due: string;
+      /** @description Payments not yet matched; they lower the total due. */
+      unallocated: string;
+    };
+    StatementCustomerDto: {
+      code: string;
+      /** @description The accounts contact, where the statement goes. */
+      contact_name?: string | null;
+      email?: string | null;
+      /** Format: uuid */
+      id: string;
+      name: string;
+      phone?: string | null;
+    };
+    StatementFileLineDto: {
+      /** @description The M-Pesa account number the payer typed. */
+      account_ref?: string | null;
+      /**
+       * @description Money in above zero, money out below.
+       * @example 30000.00
+       */
+      amount: string;
+      /**
+       * Format: int32
+       * @description How sure the suggestion or match is, in percent.
+       */
+      confidence?: number | null;
+      customer_code?: string | null;
+      /** Format: uuid */
+      customer_id?: string | null;
+      customer_name?: string | null;
+      date: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      decided_by_name?: string | null;
+      details?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      import_id: string;
+      /** Format: uuid */
+      journal_id: string;
+      journal_name: string;
+      payer_name?: string | null;
+      /** @description `+2547…`, when the file gives the whole number. */
+      payer_phone?: string | null;
+      payment_code?: string | null;
+      /**
+       * Format: uuid
+       * @description The payment that stands for it (matched), or the cheque it returns (bounce).
+       */
+      payment_id?: string | null;
+      reason?: components["schemas"]["MatchReasonDto"] | null;
+      /** @description The M-Pesa receipt or the bank's reference. */
+      reference: string;
+      /**
+       * Format: int32
+       * @description The file's row.
+       */
+      row: number;
+      set_aside_reason?: string | null;
+      source: components["schemas"]["StatementSourceDto"];
+      status: components["schemas"]["StatementLineStatusDto"];
+      /** @description `HH:MM:SS` when the file gives it. */
+      time?: string | null;
+      /** Format: int32 */
+      version: number;
+    };
+    StatementImportDto: {
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      imported_at: string;
+      imported_by_name: string;
+      /** Format: uuid */
+      journal_id: string;
+      journal_name: string;
+      /** @description The lines this file brought in, as matched. Empty in lists. */
+      lines: components["schemas"]["StatementFileLineDto"][];
+      /**
+       * Format: int32
+       * @description New lines kept.
+       */
+      lines_new: number;
+      /**
+       * Format: int32
+       * @description Lines read from the file.
+       */
+      lines_read: number;
+      /**
+       * Format: int32
+       * @description Lines imported before (an overlapping statement), skipped.
+       */
+      lines_skipped: number;
+      source: components["schemas"]["StatementSourceDto"];
+      /** @description Rows not read: not completed, or unreadable. */
+      unreadable: components["schemas"]["UnreadableRowDto"][];
+    };
+    StatementImportPage: {
+      items: components["schemas"]["StatementImportDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    StatementLineBounceRequest: {
+      /** Format: int32 */
+      expected_version: number;
+    };
+    StatementLineDto: components["schemas"]["AccountLineDto"] & {
+      /** @description The balance after this line. */
+      balance: string;
+    };
+    StatementLineMatchRequest: {
+      /** @description Blank: oldest invoice first. */
+      allocations?: components["schemas"]["PaymentAllocationRequest"][] | null;
+      /**
+       * Format: uuid
+       * @description Blank: the suggested customer.
+       */
+      customer_id?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+    };
+    StatementLinePage: {
+      items: components["schemas"]["StatementFileLineDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    StatementLineSetAsideRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /** @description Why it is no customer's money (bank charges, a transfer between accounts). Up to 500. */
+      reason?: string | null;
+    };
+    /** @enum {string} */
+    StatementLineStatusDto: "unmatched" | "suggested" | "matched" | "bounced" | "set_aside";
+    /** @enum {string} */
+    StatementSourceDto: "mpesa" | "bank";
     StatusChangeRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -9072,6 +12543,42 @@ export interface components {
        */
       unit: "mcg" | "mg" | "g" | "ml" | "iu" | "mmol" | "percent";
     };
+    SummaryLineDto: {
+      account_code: string;
+      /** Format: uuid */
+      account_id: string;
+      account_name: string;
+      credit: string;
+      debit: string;
+      /** Format: int64 */
+      entries: number;
+      journal_code: string;
+      /** Format: uuid */
+      journal_id: string;
+      journal_name: string;
+      /** @description The accounting package's code from the approved mapping; null when unmapped. */
+      package_code?: string | null;
+    };
+    SupplierAgeingDto: {
+      as_of: string;
+      rows: components["schemas"]["SupplierAgeingRowDto"][];
+    };
+    SupplierAgeingRowDto: {
+      /** @description Bills owed less unallocated payments. */
+      balance: string;
+      days_1_30: string;
+      days_31_60: string;
+      days_61_90: string;
+      /** @example 12000.00 */
+      not_due: string;
+      over_90: string;
+      supplier_code: string;
+      /** Format: uuid */
+      supplier_id: string;
+      supplier_name: string;
+      /** @description Payments not yet matched to a bill. */
+      unallocated: string;
+    };
     SupplierDto: {
       active: boolean;
       blocked: boolean;
@@ -9151,6 +12658,20 @@ export interface components {
        */
       unit_code: string;
     };
+    SupplierOpenItemDto: {
+      amount: string;
+      balance_due: string;
+      due_date?: string | null;
+      entry_code: string;
+      entry_date: string;
+      /** Format: uuid */
+      entry_id: string;
+      /** @description `bill` (owed to the supplier) or `payment` (paid, not yet matched to a bill). */
+      kind: string;
+      /** @description The bill's number, or the payment's description. */
+      reference?: string | null;
+      supplier_invoice?: string | null;
+    };
     SupplierPage: {
       /** @description By code. */
       items: components["schemas"]["SupplierDto"][];
@@ -9192,6 +12713,17 @@ export interface components {
       payment_terms_days?: number | null;
       /** @description A made-up supplier (all prototype suppliers). Never changes after creation. */
       synthetic: boolean;
+    };
+    SupplierStatementCheckDto: {
+      /** @description Statement less ours: above zero, the supplier claims more than Medina has recorded. */
+      difference?: string | null;
+      items: components["schemas"]["SupplierOpenItemDto"][];
+      our_balance: string;
+      statement_balance?: string | null;
+      supplier_code: string;
+      /** Format: uuid */
+      supplier_id: string;
+      supplier_name: string;
     };
     TaskBranchDto: {
       /** Format: uuid */
@@ -9270,9 +12802,94 @@ export interface components {
       | "quality_release"
       | "sales_order"
       | "short_pick"
-      | "delivery_run";
+      | "delivery_run"
+      | "supplier_bill"
+      | "payment_run"
+      | "manual_adjustment"
+      | "credit_note"
+      | "deliveries_to_invoice";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
+    TaxCodeDto: {
+      /**
+       * @description The tax account it posts to (VAT output; VAT withheld by customers). Required except
+       *     for an exempt code.
+       * @example 2200
+       */
+      account_code?: string | null;
+      /** @example S16 */
+      code: string;
+      /**
+       * @description VAT input on purchases; standard-rated codes only.
+       * @example 1300
+       */
+      input_account_code?: string | null;
+      /**
+       * @description `vat_standard`, `vat_zero`, `vat_exempt` or `withholding_vat`.
+       * @example vat_standard
+       */
+      kind: string;
+      /** @example VAT standard */
+      name: string;
+      /**
+       * @description Oldest first, each later than the one before; none for an exempt code. Standard and
+       *     withholding rates are above 0; a zero-rated code's rate is 0.
+       */
+      rates: components["schemas"]["TaxRateDto"][];
+    };
+    TaxProposalDto: components["schemas"]["ProposalFieldsDto"] & {
+      value: components["schemas"]["TaxSettingsValueDto"];
+    };
+    TaxProposalPage: {
+      /** @description Newest first. */
+      items: components["schemas"]["TaxProposalDto"][];
+      /** Format: uuid */
+      next_before?: string | null;
+    };
+    TaxProposalPatch: {
+      comment?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      value?: components["schemas"]["TaxSettingsValueDto"] | null;
+    };
+    TaxProposalRequest: {
+      /**
+       * @description Why, 1-1000 characters (required).
+       * @example Sample rates, to be confirmed by the accountant (BD-05)
+       */
+      comment: string;
+      value: components["schemas"]["TaxSettingsValueDto"];
+    };
+    TaxRateDto: {
+      /**
+       * @description Percent, 0-100, at most 2 places.
+       * @example 16
+       */
+      rate: string;
+      /**
+       * @description Documents dated from this day use this rate.
+       * @example 2021-01-01
+       */
+      valid_from: string;
+    };
+    TaxSettingsDto: {
+      effective?: components["schemas"]["TaxProposalDto"] | null;
+      /** @description The draft or submitted proposal, if any (at most one at a time). */
+      pending: components["schemas"]["TaxProposalDto"][];
+    };
+    TaxSettingsValueDto: {
+      /** @description 1-500 codes, unique. */
+      codes: components["schemas"]["TaxCodeDto"][];
+      /**
+       * @description A letter, 9 digits and a letter.
+       * @example P051234567X
+       */
+      kra_pin?: string | null;
+      registered_name?: string | null;
+    };
     ToPickList: {
       /** @description Requested delivery date first, then the oldest confirmation. */
       items: components["schemas"]["ToPickOrderDto"][];
@@ -9621,11 +13238,48 @@ export interface components {
       /** Format: int32 */
       version: number;
     };
+    /** @description A posted receipt of the supplier with lines left to bill. */
+    UnbilledReceiptDto: {
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** Format: uuid */
+      goods_receipt_id: string;
+      lines: components["schemas"]["BillReceiptLineDto"][];
+      /** Format: int64 */
+      order_number: number;
+      /** Format: uuid */
+      purchase_order_id: string;
+      /** Format: int64 */
+      receipt_number: number;
+      /** @example 2026-12-08 */
+      received_on: string;
+      /** @description The supplier's delivery note or invoice number on the receipt. */
+      supplier_document: string;
+    };
     UnmappedFormDto: {
       /** Format: int64 */
       rows: number;
       /** @description As first seen in the file. */
       wording: string;
+    };
+    UnreadableRowDto: {
+      reason: string;
+      /** Format: int32 */
+      row: number;
+    };
+    UpdateBillRequest: {
+      bill_date?: string | null;
+      due_date?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      /** @description Lines to change; others keep their figures. */
+      lines?: components["schemas"]["BillLineEdit"][];
+      notes?: string | null;
+      supplier_invoice?: string | null;
     };
     UpdateBranchRequest: {
       /** @description Deactivating hides the branch from workspaces; history is kept. */
@@ -9637,6 +13291,16 @@ export interface components {
       expected_version: number;
       name?: string | null;
       timezone?: string | null;
+    };
+    UpdateCreditNoteRequest: {
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      lines: components["schemas"]["CreditNoteLineRequest"][];
+      note: string;
+      reason: components["schemas"]["CreditReasonDto"];
     };
     /** @enum {string} */
     UserStatusDto: "invited" | "active" | "disabled";
@@ -9746,6 +13410,11 @@ export interface components {
        * @example 248.00
        */
       unit_cost?: string | null;
+    };
+    WithholdingCertificateDto: {
+      amount: string;
+      date: string;
+      number: string;
     };
   };
   responses: never;
@@ -13020,7 +16689,7 @@ export interface operations {
     parameters: {
       query?: {
         site_id?: string;
-        status?: components["schemas"]["RunStatusDto"];
+        status?: components["schemas"]["DeliveryRunStatusDto"];
         /** @description `YYYY-MM-DD`. */
         run_date?: string;
         /** @description 1-200, default 50. */
@@ -13037,7 +16706,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["RunPage"];
+          "application/json": components["schemas"]["DeliveryRunPage"];
         };
       };
       422: {
@@ -13452,6 +17121,3014 @@ export interface operations {
         };
       };
       /** @description VALIDATION_FAILED: file (not a JPEG or PDF) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_finance_accounts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FinanceAccountDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_adjustments: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["ManualAdjustmentStatusDto"];
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManualAdjustmentPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_adjustment: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ManualAdjustmentRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManualAdjustmentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description PERIOD_CLOSED, ENTRY_RULES, ADJUSTMENT_JOURNAL or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `branch_id`, `date`, `description`, `lines` ("not balanced: debits KES …, credits KES …"), `lines[n].…` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_adjustment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        adjustment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManualAdjustmentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_adjustment: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        adjustment_id: string;
+        step: components["schemas"]["ManualAdjustmentStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ManualAdjustmentStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ManualAdjustmentDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, ENTRY_RULES or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_supplier_bills: {
+    parameters: {
+      query?: {
+        supplier_id?: string;
+        status?: components["schemas"]["BillStatusDto"];
+        /** @description Posted bills with something owed, due on or before this day (`YYYY-MM-DD`). */
+        due_by?: string;
+        /** @description Only bills with a line undecided, held or disputed. */
+        exceptions?: boolean;
+        /** @description Part of the supplier's invoice number, the BILL number or the supplier's name. */
+        q?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BillPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `due_by`, `q` or `limit` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_supplier_bill: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateBillRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BillDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description No such supplier */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description DUPLICATE_SUPPLIER_INVOICE, BILLED_ALREADY, TAX_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `receipt_ids` (not posted, not this supplier's, nothing left to bill, more than one site), `tax_code`, `supplier_invoice`, dates */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_unbilled_receipts: {
+    parameters: {
+      query: {
+        supplier_id: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UnbilledReceiptDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_supplier_bill: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        bill_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BillDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_supplier_bill: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        bill_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateBillRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BillDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (not a draft), DUPLICATE_SUPPLIER_INVOICE or TAX_SETTINGS_NOT_APPROVED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `lines[i].…`, `supplier_invoice`, dates */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_supplier_bill: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        bill_id: string;
+        step: components["schemas"]["BillStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BillStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BillDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, BILL_EXCEPTIONS (a line undecided), BILL_ON_HOLD (held or disputed), BILL_NEEDS_APPROVAL, NO_APPROVAL_NEEDED, BILL_LINE_UNPRICED, BILL_ACCOUNTS, TAX_SETTINGS_NOT_APPROVED, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_cheques: {
+    parameters: {
+      query?: {
+        /** @description Only cheques not yet cleared nor bounced. */
+        open?: boolean;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChequePage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_cheque: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        payment_id: string;
+        step: components["schemas"]["ChequeStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChequeStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChequeDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (cleared or bounced) or NOT_BANKED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `date` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_credit_notes: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["CreditNoteStatusDto"];
+        customer_id?: string;
+        invoice_id?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditNotePage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_credit_note: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateCreditNoteRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditNoteDto"];
+        };
+      };
+      /** @description FORBIDDEN: no raising right here, or a price correction by a supervisor */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (the invoice is not issued), CREDIT_EXCEEDS_INVOICE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each field (`lines[0].quantity`) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_credit_note: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        credit_note_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditNoteDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_credit_note: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        credit_note_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateCreditNoteRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditNoteDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE or CREDIT_EXCEEDS_INVOICE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_credit_note: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        credit_note_id: string;
+        step: components["schemas"]["CreditNoteStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreditNoteStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditNoteDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, INVOICE_ACCOUNTS or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment` (required to send back or cancel) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  customer_open_invoices: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerOpenDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_finance_entries: {
+    parameters: {
+      query?: {
+        journal_id?: string;
+        status?: components["schemas"]["EntryStatusDto"];
+        /** @description A calendar month, `YYYY-MM`. */
+        period?: string;
+        branch_id?: string;
+        /** @description Entries with a line on this account. */
+        account_id?: string;
+        /** @description Part of the entry code or of a customer's or supplier's name, at most 100 characters. */
+        q?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EntryPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `period`, `q` or `limit` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_finance_entry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EntryDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  reverse_finance_entry: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReverseEntryRequest"];
+      };
+    };
+    responses: {
+      /** @description The reversal */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EntryDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `entry_date` or `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_sales_invoices: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["InvoiceStatusDto"];
+        customer_id?: string;
+        site_id?: string;
+        /** @description Invoice dates from (`YYYY-MM-DD`), inclusive. */
+        from?: string;
+        /** @description Invoice dates to (`YYYY-MM-DD`), inclusive. */
+        to?: string;
+        /** @description Part of the INV number, SO number, customer name or code. */
+        q?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvoicePage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `from`, `to` or `limit` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  generate_sales_invoices: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GenerateInvoicesRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GeneratedInvoicesDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description TAX_SETTINGS_NOT_APPROVED, INVOICING_SETTINGS_NOT_APPROVED, INVOICE_TAX or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  issue_sales_invoices: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["BulkIssueRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BulkIssueDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `invoices` empty, over 100 or listing one twice */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_deliveries_ready_to_invoice: {
+    parameters: {
+      query?: {
+        site_id?: string;
+        customer_id?: string;
+        /** @description Delivery dates from (`YYYY-MM-DD`), inclusive. */
+        from?: string;
+        /** @description Delivery dates to (`YYYY-MM-DD`), inclusive. */
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReadyDeliveryDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_sales_invoice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        invoice_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvoiceDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  cancel_sales_invoice: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        invoice_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CancelInvoiceRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvoiceDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  issue_sales_invoice: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        invoice_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IssueInvoiceRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvoiceDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, OPENING_INVOICES_REQUIRED, SELLER_DETAILS_MISSING, INVOICE_ACCOUNTS or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  sales_invoice_pdf: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        invoice_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The invoice (.pdf) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/pdf": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_finance_journals: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FinanceJournalDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_opening_imports: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpeningImportPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  check_opening_import: {
+    parameters: {
+      query: {
+        /**
+         * @description The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.
+         * @example open-invoices-2026-12-31.xlsx
+         */
+        file_name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpeningImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 10 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `file_name`, `file`, or `columns.<field>` when a required column is missing */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  opening_import_template: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template (.csv) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_opening_import: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpeningImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_opening_import: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        import_id: string;
+        step: components["schemas"]["OpeningImportStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["OpeningImportStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OpeningImportDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, NOTHING_TO_APPLY, IMPORT_NEEDS_APPROVAL, OPENING_ACCOUNTS, PERIOD_CLOSED, FILE_ALREADY_IMPORTED, INVOICE_ALREADY_IMPORTED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  supplier_ageing: {
+    parameters: {
+      query?: {
+        /** @description `YYYY-MM-DD`; today (Nairobi) when left out. */
+        as_of?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierAgeingDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `as_of` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  supplier_statement_check: {
+    parameters: {
+      query?: {
+        /**
+         * @description The balance on the supplier's statement, such as `12500.00` (negative when they owe
+         *     Medina).
+         */
+        statement_balance?: string;
+      };
+      header?: never;
+      path: {
+        supplier_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SupplierStatementCheckDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `statement_balance` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_payment_runs: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["RunStatusDto"];
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RunPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_payment_run: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateRunRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaymentRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description NOTHING_DUE, ON_ANOTHER_RUN, RUN_BALANCE_CHANGED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `journal_id`, `bill_ids` (not posted, owes nothing, due later, on another run), dates, `note` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_payable_bills: {
+    parameters: {
+      query?: {
+        /** @description Bills due on or before this day (`YYYY-MM-DD`); every bill owed when left out. */
+        due_by?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PayableBillDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `due_by` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_payment_run: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaymentRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  payment_run_remittance: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+        supplier_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The remittance advice (.pdf) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/pdf": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description RUN_NOT_PAID */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_payment_run: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        run_id: string;
+        step: components["schemas"]["RunStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RunStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaymentRunDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, RUN_NEEDS_APPROVAL, RUN_BALANCE_CHANGED, RUN_ACCOUNTS, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_customer_payments: {
+    parameters: {
+      query?: {
+        /** @description Receipt code, reference, or customer name or code. */
+        search?: string;
+        method?: components["schemas"]["CustomerPaymentMethodDto"];
+        status?: components["schemas"]["CustomerPaymentStatusDto"];
+        customer_id?: string;
+        branch_id?: string;
+        /** @description `YYYY-MM-DD`, payment date on or after. */
+        from?: string;
+        /** @description `YYYY-MM-DD`, payment date on or before. */
+        to?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPaymentPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `from` or `to` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  record_customer_payment: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CustomerPaymentCreate"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPaymentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description DUPLICATE_REFERENCE, PAYMENT_ACCOUNTS, MATCH_TOO_LARGE (an invoice was paid meanwhile), PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `customer_id`, `branch_id`, `journal_id`, `method`, `date`, `amount`, `reference`, `cheque_bank`, `withholding_*`, `allocations…` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  customer_payments_by_reference: {
+    parameters: {
+      query: {
+        /** @description An M-Pesa code, bank reference or cheque number (case and spaces ignored). */
+        reference: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPaymentDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_customer_payment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPaymentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  reallocate_customer_payment: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaymentReallocateRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPaymentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (reversed), MATCH_TOO_LARGE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `allocations…` or `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  reverse_customer_payment: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PaymentReverseRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPaymentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (reversed), PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason` or `date` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_periods: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PeriodList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_period: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `YYYY-MM` */
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PeriodViewDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `month` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_journal_exports: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `YYYY-MM` */
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FinanceExportList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `month` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  export_journals: {
+    parameters: {
+      query: {
+        format: components["schemas"]["ExportFormatDto"];
+      };
+      header?: never;
+      path: {
+        /** @description `YYYY-MM` */
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The summary journals (.csv or .xlsx) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `month` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  journal_summary: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description `YYYY-MM` */
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["JournalSummaryDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `month` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_period: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        /** @description `YYYY-MM` */
+        month: string;
+        step: components["schemas"]["PeriodStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PeriodStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PeriodViewDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL (closing a month you asked to close) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, CLOSE_CHECKS (a blocking check fails), LATER_MONTH_CLOSED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `month`, `comment` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  receivables_ageing: {
+    parameters: {
+      query?: {
+        /** @description `YYYY-MM-DD`; today (Nairobi) when left out. */
+        as_of?: string;
+        /** @description Only customers whose home branch this is. */
+        branch_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ReceivablesAgeingDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `as_of` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  customer_statement: {
+    parameters: {
+      query?: {
+        /** @description `YYYY-MM-DD`; the first of last month when left out. */
+        from?: string;
+        /** @description `YYYY-MM-DD`; today (Nairobi) when left out. */
+        to?: string;
+      };
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerStatementDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `from`, `to` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_statement_imports: {
+    parameters: {
+      query?: {
+        journal_id?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementImportPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  import_statement: {
+    parameters: {
+      query: {
+        /** @description The M-Pesa or bank journal the statement is for. */
+        journal_id: string;
+        /**
+         * @description `.csv`, `.xlsx` or `.xls` decides how it is read.
+         * @example mpesa-statement-10-dec-2026.csv
+         */
+        file_name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 10 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `journal_id`, `file_name`, `file`, or `columns.<field>` when a required column is missing */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_statement_import: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_statement_lines: {
+    parameters: {
+      query?: {
+        journal_id?: string;
+        import_id?: string;
+        status?: components["schemas"]["StatementLineStatusDto"];
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementLinePage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_statement_line: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        line_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementFileLineDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  bounce_statement_line: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        line_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StatementLineBounceRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementFileLineDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, NOT_A_BOUNCE or PERIOD_CLOSED */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  match_statement_line: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        line_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StatementLineMatchRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementFileLineDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, DUPLICATE_REFERENCE, PAYMENT_ALREADY_MATCHED, MATCH_TOO_LARGE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `customer_id`, `allocations…` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  set_aside_statement_line: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        line_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StatementLineSetAsideRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementFileLineDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -14580,6 +21257,33 @@ export interface operations {
         };
       };
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_organization_document_details: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentDetailsValueDto"] | null;
+        };
+      };
+      401: {
         headers: {
           [name: string]: unknown;
         };
@@ -16697,6 +23401,1106 @@ export interface operations {
         };
       };
       /** @description VALIDATION_FAILED (quantity) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_account_mapping: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountMappingSettingsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_account_mapping_history: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_before` from the previous page. */
+        before?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountMappingProposalPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  propose_account_mapping: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccountMappingProposalRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountMappingProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description PROPOSAL_PENDING or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each row field (`value.accounts[0].package_code`), or a missing comment */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_account_mapping_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountMappingProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_account_mapping_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AccountMappingProposalPatch"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountMappingProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_account_mapping_proposal: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        proposal_id: string;
+        step: components["schemas"]["ProposalStepPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProposalStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AccountMappingProposalDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_invoicing_settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvoicingSettingsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_invoicing_settings_history: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_before` from the previous page. */
+        before?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvoicingProposalPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  propose_invoicing_settings: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InvoicingProposalRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvoicingProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description PROPOSAL_PENDING, TAX_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each field (`value.products[3].tax_code`), or a missing comment */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_invoicing_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvoicingProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_invoicing_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["InvoicingProposalPatch"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvoicingProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_invoicing_proposal: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        proposal_id: string;
+        step: components["schemas"]["ProposalStepPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProposalStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InvoicingProposalDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_tax_settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaxSettingsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_tax_settings_history: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_before` from the previous page. */
+        before?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaxProposalPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  propose_tax_settings: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TaxProposalRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaxProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description PROPOSAL_PENDING or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each field (`value.codes[0].rates[1].valid_from`), or a missing comment */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_tax_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaxProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_tax_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TaxProposalPatch"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaxProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_tax_proposal: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        proposal_id: string;
+        step: components["schemas"]["ProposalStepPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProposalStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaxProposalDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_document_details: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentDetailsSettingsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_document_details_history: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_before` from the previous page. */
+        before?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentDetailsProposalPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  propose_document_details: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentDetailsProposalRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentDetailsProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description PROPOSAL_PENDING or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each field (`value.logo`), or a missing comment */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_document_details_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentDetailsProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_document_details_proposal: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        proposal_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DocumentDetailsProposalPatch"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentDetailsProposalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_document_details_proposal: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        proposal_id: string;
+        step: components["schemas"]["ProposalStepPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProposalStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DocumentDetailsProposalDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       422: {
         headers: {
           [name: string]: unknown;

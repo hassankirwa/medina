@@ -95,6 +95,7 @@ describe("picker rows and contacts", () => {
       credit_limit: "100000.00",
       balance: "94800.00",
       balance_as_of: "2026-12-01",
+      balance_from_ledger: false,
       open_orders: "0.00",
       used: "94800.00",
       available: "5200.00",

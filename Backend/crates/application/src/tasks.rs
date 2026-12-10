@@ -104,6 +104,12 @@ fn permission(t: TaskType) -> Permission {
         // Sales supervisors and heads of branch hold pricing.override at their sites.
         TaskType::ShortPick => Permission::PriceOverride,
         TaskType::DeliveryRun => Permission::OrderApproveException,
+        TaskType::SupplierBill
+        | TaskType::PaymentRun
+        | TaskType::ManualAdjustment
+        | TaskType::CreditNote => Permission::FinanceApprove,
+        // A notice for whoever issues invoices.
+        TaskType::DeliveriesToInvoice => Permission::FinanceManage,
     }
 }
 
@@ -351,6 +357,8 @@ mod tests {
                     || p.code().ends_with("approve_exception")
                     // A notice (short picks): whoever may override a price at the site.
                     || (t == TaskType::ShortPick && p.code() == "pricing.override")
+                    // A notice (deliveries to invoice): whoever issues invoices.
+                    || (t == TaskType::DeliveriesToInvoice && p.code() == "finance.manage")
             );
         }
     }

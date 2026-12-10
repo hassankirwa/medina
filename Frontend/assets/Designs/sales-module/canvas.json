@@ -604,6 +604,420 @@
    "page": "page-4tjmsl",
    "is_interactive": true,
    "expand": "fill"
+  },
+  "Artboard-e1xo.dc.html": {
+   "h": 1700,
+   "handmade": true,
+   "page": "page-gyze6q",
+   "title": "INDEX · Finance screen index · start here",
+   "w": 1440,
+   "x": 0,
+   "y": 0,
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F0-Overview.dc.html": {
+   "x": 0,
+   "y": 2160,
+   "w": 1440,
+   "h": 900,
+   "title": "F0 · Finance overview",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F1-ReadyToInvoice.dc.html": {
+   "x": 1520,
+   "y": 2160,
+   "w": 1440,
+   "h": 660,
+   "title": "F1 · Ready to invoice → draft invoices → issue",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F2-Invoices.dc.html": {
+   "x": 3040,
+   "y": 2160,
+   "w": 1440,
+   "h": 800,
+   "title": "F2 · Invoices list",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F2p-Invoices-Phone.dc.html": {
+   "x": 4560,
+   "y": 2160,
+   "w": 390,
+   "h": 844,
+   "title": "F2 · Invoices list · phone (read-only)",
+   "page": "page-gyze6q",
+   "is_interactive": true
+  },
+  "F3-InvoiceDetail.dc.html": {
+   "x": 5030,
+   "y": 2160,
+   "w": 1440,
+   "h": 1260,
+   "title": "F3 · Invoice detail · posted, with Accounting panel",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F3b-InvoiceMatches.dc.html": {
+   "x": 0,
+   "y": 3540,
+   "w": 1440,
+   "h": 620,
+   "title": "F3 · Invoice matches · payment + write-off",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F3d-InvoiceDraft.dc.html": {
+   "x": 1520,
+   "y": 3540,
+   "w": 1440,
+   "h": 560,
+   "title": "F3 · Invoice detail · draft (Edit + Issue)",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F3p-InvoicePDF.dc.html": {
+   "x": 3040,
+   "y": 3540,
+   "w": 794,
+   "h": 1123,
+   "title": "F3p · Invoice PDF (A4)",
+   "page": "page-gyze6q",
+   "is_interactive": true
+  },
+  "F4a-CreditNotes.dc.html": {
+   "x": 3914,
+   "y": 3540,
+   "w": 1440,
+   "h": 580,
+   "title": "F4 · Credit notes list",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F4b-CreditNoteDetail.dc.html": {
+   "x": 5434,
+   "y": 3540,
+   "w": 1440,
+   "h": 1100,
+   "title": "F4 · Credit note detail + approval",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F5-RecordPayment.dc.html": {
+   "x": 0,
+   "y": 5123,
+   "w": 1440,
+   "h": 900,
+   "title": "F5 · Record payment + allocation",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F5s-RecordPayment-States.dc.html": {
+   "x": 1520,
+   "y": 5123,
+   "w": 1440,
+   "h": 1180,
+   "title": "F5 · Record payment · states",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F5c-CounterReceipt.dc.html": {
+   "x": 3040,
+   "y": 5123,
+   "w": 1440,
+   "h": 620,
+   "title": "F5c · Counter receipt (desktop)",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F5cp-CounterReceipt-Phone.dc.html": {
+   "x": 4560,
+   "y": 5123,
+   "w": 390,
+   "h": 844,
+   "title": "F5c · Counter receipt · phone",
+   "page": "page-gyze6q",
+   "is_interactive": true
+  },
+  "F5cr-Receipt80mm.dc.html": {
+   "x": 5030,
+   "y": 5123,
+   "w": 302,
+   "h": 640,
+   "title": "F5c · Counter receipt · 80 mm print",
+   "page": "page-gyze6q",
+   "is_interactive": true
+  },
+  "F6-Payments.dc.html": {
+   "x": 5412,
+   "y": 5123,
+   "w": 1440,
+   "h": 1060,
+   "title": "F6 · Payments list + detail drawer + reverse",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F7-MpesaMatching.dc.html": {
+   "x": 0,
+   "y": 6423,
+   "w": 1440,
+   "h": 780,
+   "title": "F7 · M-Pesa matching",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F8-BankMatching.dc.html": {
+   "x": 1520,
+   "y": 6423,
+   "w": 1440,
+   "h": 680,
+   "title": "F8 · Bank matching + cheque register",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F9-Statement.dc.html": {
+   "x": 3040,
+   "y": 6423,
+   "w": 1440,
+   "h": 780,
+   "title": "F9 · Customer statement",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F9p-Statement-Phone.dc.html": {
+   "x": 4560,
+   "y": 6423,
+   "w": 390,
+   "h": 844,
+   "title": "F9 · Customer statement · phone",
+   "page": "page-gyze6q",
+   "is_interactive": true
+  },
+  "F9r-StatementRun.dc.html": {
+   "x": 5030,
+   "y": 6423,
+   "w": 1440,
+   "h": 600,
+   "title": "F9r · Statement run",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F9a-Customer-Account.dc.html": {
+   "x": 0,
+   "y": 7387,
+   "w": 1440,
+   "h": 900,
+   "title": "F9a · Customer page · new Account tab",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F10-Ageing.dc.html": {
+   "x": 0,
+   "y": 8747,
+   "w": 1440,
+   "h": 860,
+   "title": "F10 · Receivables ageing (replaces CR1)",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F10b-CreditProfile.dc.html": {
+   "x": 1520,
+   "y": 8747,
+   "w": 1440,
+   "h": 820,
+   "title": "F10b · Credit profile · live, auto-hold fired (replaces CR2)",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F11-Collections.dc.html": {
+   "x": 3040,
+   "y": 8747,
+   "w": 1440,
+   "h": 640,
+   "title": "F11 · Collections worklist",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "F11p-Collections-Phone.dc.html": {
+   "x": 4560,
+   "y": 8747,
+   "w": 390,
+   "h": 844,
+   "title": "F11 · Collections · phone",
+   "page": "page-gyze6q",
+   "is_interactive": true
+  },
+  "F12-WriteOff.dc.html": {
+   "x": 5030,
+   "y": 8747,
+   "w": 1440,
+   "h": 1260,
+   "title": "F12 · Write-off request + approval",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "P1-Bills.dc.html": {
+   "x": 0,
+   "y": 10127,
+   "w": 1440,
+   "h": 620,
+   "title": "P1 · Supplier bills list",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "P2-EnterMatch.dc.html": {
+   "x": 1520,
+   "y": 10127,
+   "w": 1440,
+   "h": 1120,
+   "title": "P2 · Enter and match a bill (3-way) + Accounting",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "P3-PaymentRun.dc.html": {
+   "x": 3040,
+   "y": 10127,
+   "w": 1440,
+   "h": 980,
+   "title": "P3 · Payment run · proposal + approval",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "P3p-PaymentRun-Phone.dc.html": {
+   "x": 4560,
+   "y": 10127,
+   "w": 390,
+   "h": 844,
+   "title": "P3 · Payment run approval · phone",
+   "page": "page-gyze6q",
+   "is_interactive": true
+  },
+  "P4-SupplierAgeing.dc.html": {
+   "x": 5030,
+   "y": 10127,
+   "w": 1440,
+   "h": 640,
+   "title": "P4 · Supplier ageing + statement check",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "J1-JournalEntries.dc.html": {
+   "x": 0,
+   "y": 11707,
+   "w": 1440,
+   "h": 840,
+   "title": "J1 · Journal entries",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "J2-EntryDetail.dc.html": {
+   "x": 1520,
+   "y": 11707,
+   "w": 1440,
+   "h": 860,
+   "title": "J2 · Entry detail · with reversal link",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "J3-ManualAdjustment.dc.html": {
+   "x": 3040,
+   "y": 11707,
+   "w": 1440,
+   "h": 880,
+   "title": "J3 · Manual adjustment (maker–checker)",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "A1-Close.dc.html": {
+   "x": 0,
+   "y": 13047,
+   "w": 1440,
+   "h": 900,
+   "title": "A1 · Month-end close",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "A2-JournalExport.dc.html": {
+   "x": 1520,
+   "y": 13047,
+   "w": 1440,
+   "h": 1180,
+   "title": "A2 · Journal export (totals of posted entries)",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "A3-AccountMapping.dc.html": {
+   "x": 3040,
+   "y": 13047,
+   "w": 1440,
+   "h": 1120,
+   "title": "A3 · Accounts & mapping (settings)",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "A4-TaxSettings.dc.html": {
+   "x": 4560,
+   "y": 13047,
+   "w": 1440,
+   "h": 720,
+   "title": "A4 · Tax settings (settings)",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "X1f-MyTasks-Finance.dc.html": {
+   "x": 6080,
+   "y": 13047,
+   "w": 1440,
+   "h": 700,
+   "title": "X1 · My Tasks · finance task types added",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
+  },
+  "STf-States-Finance.dc.html": {
+   "x": 0,
+   "y": 14347,
+   "w": 1440,
+   "h": 1000,
+   "title": "ST · Finance state additions",
+   "page": "page-gyze6q",
+   "is_interactive": true,
+   "expand": "fill"
   }
  },
  "createdOnFiles": {
@@ -624,7 +1038,12 @@
   "sal_wh",
   "sal_dis",
   "sal_x",
-  "sal_cr"
+  "sal_cr",
+  "fin_recv",
+  "fin_pay",
+  "fin_cap",
+  "fin_close",
+  "fin_ledger"
  ],
  "notes": {
   "flow": {
@@ -704,6 +1123,46 @@
    "y": 14647,
    "maxW": 7600,
    "page": "page-4tjmsl"
+  },
+  "fin_recv": {
+   "kind": "title1",
+   "text": "Overview & invoices · F0–F4",
+   "x": 0,
+   "y": 1920,
+   "maxW": 7600,
+   "page": "page-gyze6q"
+  },
+  "fin_pay": {
+   "kind": "title1",
+   "text": "Payments, matching & statements · F5–F9",
+   "x": 0,
+   "y": 4883,
+   "maxW": 7600,
+   "page": "page-gyze6q"
+  },
+  "fin_cap": {
+   "kind": "title1",
+   "text": "Credit control & payables · F10–F12 · P1–P4",
+   "x": 0,
+   "y": 8507,
+   "maxW": 7600,
+   "page": "page-gyze6q"
+  },
+  "fin_close": {
+   "kind": "title1",
+   "text": "Close, settings & shared · A1–A4 · X1 · ST",
+   "x": 0,
+   "y": 12807,
+   "maxW": 7600,
+   "page": "page-gyze6q"
+  },
+  "fin_ledger": {
+   "kind": "title1",
+   "text": "Journal entries · J1–J3",
+   "x": 0,
+   "y": 11467,
+   "maxW": 7600,
+   "page": "page-gyze6q"
   }
  },
  "order": [
@@ -769,7 +1228,49 @@
   "DC1-DiscountPicker.dc.html",
   "DC2-DiscountRules.dc.html",
   "CR1-CreditControl.dc.html",
-  "CR2-CreditProfile.dc.html"
+  "CR2-CreditProfile.dc.html",
+  "Artboard-e1xo.dc.html",
+  "F0-Overview.dc.html",
+  "F1-ReadyToInvoice.dc.html",
+  "F2-Invoices.dc.html",
+  "F2p-Invoices-Phone.dc.html",
+  "F3-InvoiceDetail.dc.html",
+  "F3b-InvoiceMatches.dc.html",
+  "F3d-InvoiceDraft.dc.html",
+  "F3p-InvoicePDF.dc.html",
+  "F4a-CreditNotes.dc.html",
+  "F4b-CreditNoteDetail.dc.html",
+  "F5-RecordPayment.dc.html",
+  "F5s-RecordPayment-States.dc.html",
+  "F5c-CounterReceipt.dc.html",
+  "F5cp-CounterReceipt-Phone.dc.html",
+  "F5cr-Receipt80mm.dc.html",
+  "F6-Payments.dc.html",
+  "F7-MpesaMatching.dc.html",
+  "F8-BankMatching.dc.html",
+  "F9-Statement.dc.html",
+  "F9p-Statement-Phone.dc.html",
+  "F9r-StatementRun.dc.html",
+  "F9a-Customer-Account.dc.html",
+  "F10-Ageing.dc.html",
+  "F10b-CreditProfile.dc.html",
+  "F11-Collections.dc.html",
+  "F11p-Collections-Phone.dc.html",
+  "F12-WriteOff.dc.html",
+  "P1-Bills.dc.html",
+  "P2-EnterMatch.dc.html",
+  "P3-PaymentRun.dc.html",
+  "P3p-PaymentRun-Phone.dc.html",
+  "P4-SupplierAgeing.dc.html",
+  "J1-JournalEntries.dc.html",
+  "J2-EntryDetail.dc.html",
+  "J3-ManualAdjustment.dc.html",
+  "A1-Close.dc.html",
+  "A2-JournalExport.dc.html",
+  "A3-AccountMapping.dc.html",
+  "A4-TaxSettings.dc.html",
+  "X1f-MyTasks-Finance.dc.html",
+  "STf-States-Finance.dc.html"
  ],
  "pages": [
   {
@@ -779,6 +1280,10 @@
   {
    "id": "page-4tjmsl",
    "name": "Medina Sales Module"
+  },
+  {
+   "id": "page-gyze6q",
+   "name": "Medina Finance Module"
   }
  ],
  "title": "Medina Products Module"

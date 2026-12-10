@@ -668,16 +668,16 @@ One row per received SKU of an organization: its one cost pool (BD-07). Changed 
 Reading costs needs `pricing.manage` or `pricing.approve`; a SKU of another organization is not found.
 
 ## Governed settings (ADR 0007), first key `pricing` (BD-04, BD-42, 2026-12-06)
-Migration `20261206000003_governed_settings.sql`: permission `pricing.approve` (organization; `finance_officer`, `director`, and `super_admin` through the BD-40 trigger), `setting_proposal_numbers` and `setting_proposals`. Written by `postgres/settings.rs`; audit events `settings.proposal.created`, `.updated` (before and after), `.submitted`, `.approved` (with the value and the version it replaces), `.rejected` and `.withdrawn` (object `setting_proposal`; the comment as the reason); idempotency scopes `settings.proposal.create` and `settings.proposal.{submit,approve,reject,withdraw}`. **No migration approves a value**: until a person approves one the setting has none, and `settings::effective_pricing` refuses (`PRICING_SETTINGS_NOT_APPROVED`).
+Migration `20261206000003_governed_settings.sql`: permission `pricing.approve` (organization; `finance_officer`, `director`, and `super_admin` through the BD-40 trigger), `setting_proposal_numbers` and `setting_proposals`. Written by `postgres/settings.rs`; audit events `settings.proposal.created`, `.updated` (before and after), `.submitted`, `.approved` (with the value and the version it replaces), `.rejected` and `.withdrawn` (object `setting_proposal`; the comment as the reason); idempotency scopes `settings.proposal.create` and `settings.proposal.{submit,approve,reject,withdraw}`. **No migration approves a value**: until a person approves one the setting has none, and `settings::effective_pricing` refuses (`PRICING_SETTINGS_NOT_APPROVED`). The finance keys (migration `20261220000004_finance_settings.sql`) follow the same flow with `finance.manage` to draft and `finance.approve` to decide, read with `finance.read` too; `finance_settings::effective_tax` refuses without approved tax codes (`TAX_SETTINGS_NOT_APPROVED`).
 
 ### setting_proposals
 | Column | Type | Meaning |
 | --- | --- | --- |
 | id, organization_id | uuid | |
-| key | text | `pricing` only, for now |
+| key | text | `pricing`, `finance_accounts`, `finance_tax`, `finance_invoicing` or `organization_documents` (check `setting_proposals_key_check`, widened by `20261220000004_finance_settings.sql`, `20261221000001_sales_invoices.sql` and `20261221000004_organization_documents.sql`; a later widening keeps every key) |
 | number | integer | Per organization and key from 1 (`setting_proposal_numbers`, no gaps) |
 | status | `setting_proposal_status` | `draft → submitted → approved` or `rejected`; `withdrawn` from draft or submitted. One draft or submitted proposal per organization and key (`setting_proposals_one_pending`) |
-| value | jsonb | The whole value, canonical. For `pricing`: `markup_basis` (`markup` or `margin`), `min_markup_main_to_branch` and `min_markup_branch_selling` (percent, 0-1000, at most 2 places), `margin_flag_below` (percent, 0 to below 100) and `rounding` (`half_up_whole_shilling` or `half_up_cent`); every number a decimal string |
+| value | jsonb | The whole value, canonical. For `pricing`: `markup_basis` (`markup` or `margin`), `min_markup_main_to_branch` and `min_markup_branch_selling` (percent, 0-1000, at most 2 places), `margin_flag_below` (percent, 0 to below 100) and `rounding` (`half_up_whole_shilling` or `half_up_cent`); every number a decimal string. For `finance_accounts` (A3): `accounts`, 1-500 rows of `account_code` (a Medina account, active, once each) and `package_code` (the accounting package's code: letters, digits, `. _ - /`, at most 30), sorted by account code. For `finance_tax` (A4): `codes`, 1-500 of `code` (unique, `A-Z 0-9 _ -`, at most 20), `name`, `kind` (`vat_standard`, `vat_zero`, `vat_exempt`, `withholding_vat`), `rates` (oldest first, strictly later dates: `rate` percent 0-100 at most 2 places, above 0 for standard and withholding, 0 for zero-rated; `valid_from` `YYYY-MM-DD`; none for exempt), `account_code` (a tax account; required except exempt), `input_account_code` (a tax account; standard-rated only); and `kra_pin` (a letter, 9 digits and a letter, upper-cased) and `registered_name`, both optional. A document uses the rate whose `valid_from` is the latest on or before its date |
 | comment | text | Why, 1-1000 characters, required |
 | created_by/at, updated_by/at | | The drafter and the last editor |
 | submitted_by/at | | |
@@ -994,7 +994,8 @@ One request for a second person's decision.
 | requested_by/at, decided_by/at, comment | | A comment is required to reject and to approve credit or licence. The guard refuses a decider who is one of the order's makers (`sales_order_exceptions_four_eyes`) |
 
 ### customer_open_orders(organization, customer) (function)
-`customer_open_orders_except(organization, customer, NULL)`: the sum of (quantity − cancelled − delivered) × unit price over the customer's orders that are neither draft nor cancelled, plus the value of `sales_deliveries` with no customer balance dated on or after the delivery (G11; slice 3 phase 2). The `_except` form leaves one order out (the order being confirmed). It feeds `open_orders` in the credit summary, the credit-control over-limit filter, and the credit check at confirmation.
+`customer_open_orders_except(organization, customer, NULL)`, with VAT (finance phase 7.3, Q3; migration `20261221000002_open_orders_invoiced.sql`): (quantity − cancelled − delivered) × unit price over the customer's orders that are neither draft nor cancelled, plus VAT at today's rate (Nairobi); plus each `sales_deliveries` row not on a line of an issued invoice (no line, a draft, a cancelled draft or a reversed invoice), plus VAT at its delivery date's rate, except that a balance recorded on or after the delivery already holds it, for every customer (G11; `sales_delivery_billed_before`, migration `20261221000006_invoicing_review_fixes.sql`). VAT per line rounded to cents, half away from zero; the rate comes from `finance_sales_vat_rate(organization, product, date)`, which reads the approved `finance_invoicing` (product override, else default code) and `finance_tax` values and gives 0 when none is approved, for an exempt code or before the code's first rate. Credit used = balance + this, so delivered value moves from open orders to the ledger when its invoice is issued. The `_except` form leaves one order out (the order being confirmed). It feeds `open_orders` in the credit summary, the credit-control over-limit filter, and the credit check at confirmation.
+Since `20261220000011_open_orders_ledger.sql` (integration with finance, 2026-12-10): for a customer whose balance comes from the finance ledger (entries on a receivable account), delivered value is never covered by a recorded balance and stays counted until invoiced (finance phase 7).
 
 ## Picking (sales slice 3, phase 1; plan `sales-delivery`, ADR 0016, 2026-12-09)
 
@@ -1067,7 +1068,7 @@ Per order line, batch and the store location it was picked from, in base units: 
 Unique partial indexes `delivery_run_stops_one_order` and `_one_transfer`: an order or transfer is on at most one pending stop.
 
 ### sales_deliveries (append-only)
-One row per order line delivered at a stop or handed over: quantity (sale units), delivered_on, stop_id (null for a hand-over), recorded_by/at. Feeds `customer_open_orders` (G11) and the board's delivered-today count.
+One row per order line delivered at a stop or handed over: quantity (sale units), delivered_on, stop_id (null for a hand-over), recorded_by/at. Feeds `customer_open_orders` (until issued on an invoice), the board's delivered-today count and invoice drafts (`sales_invoice_lines`).
 
 ## Telesales calls and callbacks (sales slice 2, step 4; plan `sales-orders` phase 4, 2026-12-08)
 
@@ -1108,3 +1109,211 @@ The last CALL number per organization (CALL-00001 onwards). A refused start (`CA
 | version | integer | `expected_version` on every change |
 
 The call desk (`GET /telesales/desk`) groups the caller's open callbacks: overdue (more than 15 minutes late), due now (within 15 minutes either side), later today (before midnight at the site, in its time zone) and upcoming (next 20).
+
+## Finance sub-ledger (BD-33, BD-53, BD-54, ADR 0017, plan `finance` phase 1, 2026-12-08)
+Migrations `20261220000001_finance_ledger.sql`, `20261220000002_finance_matching.sql`. Written by `postgres/finance.rs`; audit events `finance.entry_posted`, `finance.entry_reversed` (object `finance_entry`), `finance.lines_matched`, `finance.lines_unmatched` (object `finance_match`); idempotency scopes `finance.entry.{post,reverse}`, `finance.lines.{match,unmatch}`. Amounts are KES in whole cents: plain `numeric` with `scale <= 2` and below 10^12, never a float, strings in JSON.
+
+### finance_accounts
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| code | text | Unique per organization, upper case and digits (`1100`, `1030-MAIN`) |
+| name | text | 1-120 characters |
+| kind | `finance_account_kind` | `receivable`, `payable`, `bank`, `cash`, `mpesa`, `revenue`, `tax`, `expense`, `equity`, `other`. Receivable lines name a customer and payable lines a supplier |
+| branch_id | uuid | Set exactly for `cash`: the branch's till (`finance_accounts_cash_branch`) |
+| active | boolean | An inactive account takes no new lines |
+
+Code, kind and branch never change. Seeded per organization by `seed_finance_defaults` (1010 M-Pesa, 1020 bank, 1100 receivables control, 1150 VAT withheld by customers, 1300 VAT input, 2100 payables control, 2200 VAT output, 3900 opening balances, 4000/4010/4020 sales standard-rated, zero-rated and exempt, 5000 purchases, 5100 purchase price variance, 6100 bad debts, 6200 bank charges, 6900 rounding) and per branch by `seed_finance_cash` (`1030-<branch code>`).
+
+### finance_journals
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| code, name | text | `SAL`, `PUR`, `MPESA`, `BANK`, `ADJ`, `CASH-<branch code>` |
+| kind | `finance_journal_kind` | `sale`, `purchase`, `bank`, `cash`, `mpesa`, `adjustment` |
+| default_account_id | uuid | Required exactly for bank, cash and M-Pesa journals: the money account |
+| branch_id | uuid | Required exactly for cash journals |
+
+### finance_periods
+| Column | Type | Meaning |
+| --- | --- | --- |
+| organization_id, month | | The first day of a calendar month |
+| status | `finance_period_status` | `open`, `closing`, `closed`; no row means open. A closed month refuses postings (`PERIOD_CLOSED`) |
+| changed_by/at, reason | | Who last changed it and why |
+
+### finance_document_numbers
+Last number per organization, document type (`JE`, `INV`, `CN`, `RCP`, `BILL`, `PR`, `WO`) and year; written only by `next_finance_number`, under a row lock, so numbers have no gaps (BD-54). Shown as `JE-2026-01390`.
+
+### finance_entries (never updated or deleted)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, branch_id, journal_id | uuid | |
+| year, number | smallint, bigint | Assigned by the database from the entry date (`JE-<year>-<number>`) |
+| entry_date | date | In an open month |
+| source_type, source_id | text, uuid | The document that posted it; unique (`finance_entries_source_once`). A reversal's source is `entry_reversal` and the entry it reverses |
+| description | text | Optional, 1-500 characters |
+| reverses_entry_id, reason | | Set together on a reversal; an entry is reversed once (`finance_entries_reversed_once`) |
+| posted_by, approved_by | uuid | The approver, when a document needed one, is never the poster (`finance_entries_second_person`) |
+| session_id, request_id, posted_at | | |
+
+At commit (`finance_entries_rules`): two lines at least, debits equal credits, active accounts, receivable lines with a customer and payable lines with a supplier, a reversal the exact mirror of an entry that is not itself a reversal, and no live match on a reversed entry's lines other than with its reversal (`finance_entries_reversal_unmatched`).
+
+### finance_lines (never updated or deleted)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, entry_id, line_no | | 1-1000 lines; added only in the entry's own transaction |
+| account_id | uuid | |
+| customer_id, supplier_id | uuid | At most one |
+| description, tax_code | text | Tax code is a label until tax is decided (BD-05) |
+| due_date | date | When a receivable or payable falls due (ageing) |
+| debit, credit | numeric | Exactly one above zero, whole cents (`finance_lines_one_side`, `finance_lines_cents`) |
+
+### finance_open_items (written only by the database)
+One per receivable or payable line with a partner: account, partner, `side`, `amount`, `balance_due` (0 to amount, `finance_open_items_within`), entry and due dates. Matches lower and undoing them restores `balance_due`; nothing else writes it.
+
+### finance_matches
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| debit_line_id, credit_line_id | uuid | Open items on the debit and credit side (`finance_matches_sides`) of the same account and partner (`finance_matches_same_partner`) |
+| amount | numeric | Above zero, whole cents, never more than either still has due |
+| matched_by/at | | |
+| undone_by/at, undo_reason | | Set once, together, to undo; never deleted (`finance_matches_fixed`) |
+| session_id, request_id | text | |
+
+## Supplier bills (plan `finance` phase 4.1, design P2, ADR 0017, 2026-12-08)
+
+Migration `20261220000005_supplier_bills.sql`. Written by `postgres/supplier_bills.rs`; audit events `finance.bill_created`, `.bill_updated` (before and after), `.bill_submitted`, `.bill_approved`, `.bill_rejected` (the comment as the reason), `.bill_cancelled` (the reason) and `.bill_posted` (the number and the entry), object `supplier_bill`; idempotency scopes `finance.bill.create` and `finance.bill.{submit,approve,reject,cancel,post}`. Nothing is deleted.
+
+### supplier_bills
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| supplier_id | uuid | The supplier billing |
+| branch_id | uuid | The site of every receipt on the bill; the Purchases entry is posted there |
+| supplier_invoice | text | The supplier's invoice number as printed, 1-100; once per supplier among bills not cancelled (`supplier_bills_invoice_once`, case and spaces ignored) |
+| bill_date, due_date | date | The invoice date; due on or after it (`supplier_bills_due`), by default the bill date plus the supplier's payment terms |
+| notes | text | Optional, 1-1000 |
+| status | supplier_bill_status | `draft`, `awaiting_approval`, `approved`, `posted`, `cancelled` |
+| match_status | supplier_bill_match | Worked on every save: `matched` (no line differs), `resolved` (every difference decided), `undecided`, `held`, `disputed` |
+| exception_count | smallint | Lines that differ from their receipt on quantity or price |
+| goods_total, tax_total, total | numeric | VAT-exclusive amount, VAT, and their sum; whole cents, never negative (`supplier_bills_cents`) |
+| year, number | | Given on posting: `BILL-<year>-<number>`, gapless per organization and year (BD-54) |
+| entry_id | uuid | The Purchases entry posted (`supplier_bills_posted`: set exactly when posted) |
+| created_by/at, updated_by/at | | Makers |
+| submitted_by/at, approved_by/at | | Approval; the approver is neither the creator nor the submitter (`supplier_bills_four_eyes`; the application also refuses the last editor) |
+| decision_comment | text | The approver's comment, or why the bill went back to draft |
+| posted_by/at | | Whoever posted; never the approver (application) |
+| cancelled_by/at, cancel_reason | | Set together on cancelling (`supplier_bills_cancelled`) |
+| version | integer | Optimistic concurrency |
+
+A posted or cancelled bill never changes, and the supplier, site and maker never change (`supplier_bills_fixed`); delete is refused.
+
+### supplier_bill_lines
+| Column | Type | Meaning |
+| --- | --- | --- |
+| bill_id, line_no | | Key; 1-500 lines |
+| goods_receipt_id, receipt_line_no | | The posted receipt line billed; on one live bill at most (`supplier_bill_lines_billed_once`, among lines not released) |
+| purchase_order_id, order_line_no, sku_id | | Its order line and SKU |
+| ordered_quantity, received_quantity, bonus_quantity | bigint | As matched, in the order line's unit: ordered, received (ordered goods) and free goods, which are never billed |
+| order_price, receipt_price | numeric(14,2) | As matched; the receipt price is the receipt line's, else the order line's |
+| quantity, unit_price | | As billed: quantity in the order unit, VAT-exclusive price per unit (numeric(18,4), as suppliers print it) |
+| tax_code | text | One of the approved tax codes (never withholding VAT) |
+| decision | supplier_bill_decision | On a line that differs: `accept` (the supplier's figures; the bill then needs approval), `pay_received` (received quantity at the receipt price), `hold`, `dispute`; cleared when the line no longer differs |
+| decision_note | text | Required to hold or dispute, 1-500 |
+| released | boolean | Set when the bill is cancelled, so the receipt line can be billed again |
+
+Lines change only while their bill is a draft; cancelling only releases them (`supplier_bill_lines_fixed`). Posting a bill debits Purchases (5000) with the goods at the receipt price, debits or credits Purchase price variance (5100) with the difference to what is paid, debits each tax code's VAT input account, and credits Payables (2100) with the total, for the supplier, due on the due date.
+
+## Supplier payment runs (plan `finance` phase 4.3, designs P3, P3p, ADR 0017, 2026-12-08)
+
+Migration `20261220000006_payment_runs.sql`. Written by `postgres/payment_runs.rs`; audit events `finance.payment_run_proposed` (the bills and amounts), `.payment_run_approved` (the comment as the reason), `.payment_run_rejected` (the reason), `.payment_run_cancelled` (the reason) and `.payment_run_paid` (the entries), object `payment_run`; each payment also writes `finance.entry_posted` and one `finance.lines_matched` per bill. Idempotency scopes `finance.payment_run.create` and `finance.payment_run.{approve,reject,cancel,pay}`. Nothing is deleted.
+
+### payment_runs
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| year, number | | `PR-<year>-<number>`, given on proposal, gapless per organization and year of the pay date (BD-54); a run sent back or cancelled keeps its number |
+| journal_id | uuid | The bank or M-Pesa journal paying; its default account is credited |
+| pay_date | date | The payments' date |
+| due_by | date | Bills due on or before it were proposed |
+| note | text | Optional, 1-1000 |
+| status | payment_run_status | `awaiting_approval`, `approved`, `paid`, `rejected` (sent back), `cancelled` |
+| total | numeric | What the run pays, whole cents, above 0 |
+| proposed_by/at | | The proposer |
+| approved_by/at | | Set exactly when approved or paid (`payment_runs_approved`); never the proposer, never whoever pays (`payment_runs_four_eyes`) |
+| decision_comment | text | The approver's comment, or why it was sent back (required then) |
+| paid_by/at | | Set exactly when paid |
+| cancelled_by/at, cancel_reason | | Set together on cancelling |
+| version | integer | Optimistic concurrency |
+
+A paid, sent back or cancelled run never changes, and the number, journal, pay date, total and proposer never change (`payment_runs_fixed`); delete is refused.
+
+### payment_run_suppliers
+One row per supplier a run pays, and the source (`supplier_payment`) of that supplier's payment entry: `amount` (above 0, whole cents), `entry_id` and `reference` (the bank's or M-Pesa's reference, 1-100, optional), both set once when the run is paid. Nothing else changes.
+
+### payment_run_bills
+| Column | Type | Meaning |
+| --- | --- | --- |
+| run_id, bill_id | | Key |
+| supplier_id | uuid | The bill's supplier (one of the run's supplier rows) |
+| line_id | uuid | The bill's payables line: the open item the payment settles |
+| amount | numeric | The bill's balance due when proposed; paying refuses if it changed (`RUN_BALANCE_CHANGED`) |
+| released | boolean | Set when the run is paid, sent back or cancelled; a bill is on one open run at most (`payment_run_bills_once`) |
+
+Paying posts, per supplier, on the pay date in the run's journal: Payables (2100) debited for the supplier (line 1) and the journal's money account credited, approved by the run's approver; line 1 is matched to each bill's payables line for the run's amount.
+
+## Supplier ageing and statement check (plan `finance` phase 4.4, design P4, ADR 0017, 2026-12-08)
+
+Reads only, from `finance_open_items` on accounts of kind `payable` (`postgres/payables.rs`); no table, no audit. Ageing per supplier on a date: `not_due`, `days_1_30`, `days_31_60`, `days_61_90`, `over_90` (bills' balance due by days past due), `unallocated` (payments not yet matched to a bill) and `balance` (bills less unallocated; negative when the supplier owes Medina). The statement check lists one supplier's open items (`bill` with its BILL code and supplier invoice, or `payment`) and compares the supplier's typed balance with Medina's: `difference` = statement − Medina.
+
+My Tasks (`postgres/tasks.rs`) also lists `supplier_bills` awaiting approval (type `supplier_bill`) and `payment_runs` awaiting approval (type `payment_run`, title the run's code), both decided with `finance.approve` organization-wide.
+
+## Opening invoices (plan `finance` phase 5.1, BD-55, designs F9a and F10, ADR 0017, 2026-12-09)
+
+`opening_invoice_imports`: one checked file of invoices still open in the old system. `file_name`, `file_sha256`, `sheet` (for a workbook), `columns` and `rows` (jsonb: every row as read, its errors, and for ok rows the checked invoice number, dates, amount and branch), `total_rows`, `ok_rows`, `error_rows`, `total` (the ok rows' amounts, whole cents). `status` (`opening_import_status`): `checked` → `approved` → `applied`, or `checked` → `rejected` (sent back, `decision_comment` required). `checked_by`/`at`, `approved_by`/`at`, `rejected_by`/`at`, `applied_by`/`at`, `applied_rows`, `version`. Checks: the approver neither checked nor applies the file (`opening_imports_four_eyes`); whoever sends it back did not check it. Unique `opening_imports_file_once` (organization, SHA-256) among applied files. Rows, checker and figures never change; an applied or sent back file never changes (`opening_imports_fixed`); no delete.
+
+`opening_invoices`: one invoice brought in, append-only; its `id` is the `source_id` of its entry (`source_type` `opening_invoice`). `import_id`, `row_no`, `customer_id`, `branch_id`, `invoice_number` (as printed, 1-50 characters), `invoice_date`, `due_date` (on or after the invoice date), `amount` (still owed when brought in, whole cents above zero), `entry_id`. Unique `opening_invoices_number_once` on (organization, `upper(btrim(invoice_number))`).
+
+Audit actions: `finance.opening_import_checked`, `finance.opening_import_approved`, `finance.opening_import_rejected` (reason the comment), `finance.opening_import_applied` (invoices and total).
+
+## Customer payments (plan `finance` phase 5.2, designs F5, F5c, F6, ADR 0017, 2026-12-09)
+
+`customer_payments`: one payment from a customer, `RCP-<year>-<number>` (`year`, `number` from `next_finance_number(org, 'RCP', year)`). `customer_id`, `branch_id` (where received), `journal_id` (M-Pesa, bank or cash journal; its default account is debited), `method` (`customer_payment_method`: `mpesa`, `bank_transfer`, `cash`, `cheque`), `payment_date`, `amount` (money received, whole cents), `reference` (required except for cash), `paid_by`, `cheque_bank` and `cheque_date` (cheques only), `withholding_number`, `withholding_date`, `withholding_amount` (all or none), `note`, `at_counter`, `entry_id` (its entry, source `customer_payment`), `recorded_by`/`at`, and once reversed `reversed_by`/`at`, `reverse_reason`, `reversal_entry_id` (all or none). `version`. The allocation is not stored here: it is the live `finance_matches` of the entry's Receivables credit line. Index on `upper(btrim(reference))` for the duplicate warning. Only the reversal is ever written to a payment (`customer_payments_fixed`); no delete.
+
+Audit actions: `finance.customer_payment_recorded` (code, method, amount, reference, certificate, allocation), `finance.customer_payment_reallocated` (reason; matches undone, new allocation), `finance.customer_payment_reversed` (reason; matches undone, reversal entry), plus the ledger's `finance.lines_matched` and `finance.lines_unmatched` for each match.
+
+## Sales invoices (plan `finance` phase 7.1–7.3, designs F1–F3, ADR 0017, 2026-12-10)
+
+Migration `20261221000001_sales_invoices.sql`. Account `4090` Sales credits (revenue, for credit notes) is added for every organization now and by the new-organization trigger (`seed_finance_sales_credits`). Governed key `finance_invoicing` (value: `default_tax_code`, `rounding` `per_line` | `per_invoice`, `invoice_timing` `per_delivery` | `per_order_complete`, `etims_enabled`, `products` [`product_id`, `tax_code`] the bulk override); codes must be sales codes of the approved `finance_tax` value, products must exist. `finance_settings::effective_invoicing` refuses without one (`INVOICING_SETTINGS_NOT_APPROVED`).
+
+Governed key `organization_documents` (migration `20261221000004_organization_documents.sql`, plan `finance` phase 7.8): what branded documents print under the organization's name. Value: `registered_address`, `phone`, `email`, `website` (each optional text, blank left off) and `logo` (a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URL of at most 500 KB decoded, checked by its magic bytes; SVG and other types refused), validated by `organization::documents::DocumentDetails`. Drafted with `finance.manage`, decided with `finance.approve`, read in full with `finance.read`; the approved value is read by any signed-in member through `GET /organization/document-details` for the print pages. Used on branded documents only (invoice PDF header: address and contacts; order confirmation, delivery note and invoice print pages: logo too); never on plain ones (BD-58). No value until one is approved: branded documents then show the name only.
+
+### sales_invoices
+One invoice of one order: `status` (`draft`, `issued`, `cancelled`, `reversed`), `year` and `number` (`INV-<year>-<number>` from `next_finance_number(org, 'INV', year)`, given on issue), `order_id`, `stop_id` (the delivery stop, when every line came from it; null for a hand-over or a whole order), `customer_id`, `site_id` (the entry's branch), snapshots `customer_code`, `customer_name`, `customer_kra_pin`, `document_style`, `invoice_date` (the latest delivery on it, the tax point), `due_date` (from the payment terms; cash = the invoice date), `rounding`, `net`, `vat`, `gross` (whole cents, gross = net + vat), `entry_id` (its Sales entry, source `sales_invoice`), eTIMS `etims_invoice_no`, `etims_cu_serial`, `etims_qr`, `etims_signed_at` (empty while eTIMS is off), `created_by`/`at`, `issued_by`/`at`, `cancelled_by`/`at`, `cancel_reason`, `reversed_at`, `version`. Checks: numbered, posted and issued together; cancelled with who, when and why; `sales_invoices_fixed` (trigger) allows only draft → issued | cancelled and issued → reversed, keeps the customer, dates and money, and refuses deletes. Unique `sales_invoices_number_once` (organization, year, number) and one invoice per entry.
+
+### sales_invoice_lines
+One delivery each: `invoice_id`, `line_no`, `delivery_id`, `order_id`, `order_line_no`, `sku_id`, `product_id`, `unit_code`, `quantity` (the delivery's, sale units), `unit_price` (the order line's frozen VAT-exclusive price), `tax_code`, `tax_kind` (`vat_standard`, `vat_zero`, `vat_exempt`), `tax_rate` (percent on the invoice date; null when exempt), `net` (= quantity × price), `vat`, `gross`, `released_at` (set when the draft is cancelled or the invoice reversed). Unique `sales_invoice_lines_delivery_once` on `delivery_id` where not released: a delivery is on one live line at most. A trigger checks each new line copies one delivery of the invoice's order onto a draft (`sales_invoice_lines_delivery`), so what is invoiced never passes what was delivered; lines never change except being released once, and are never deleted.
+
+Reversing an issued invoice's entry (J2 or `reverse_in`) reverses the invoice and releases its lines in the same transaction (trigger `finance_entries_reverse_sales_invoice`).
+
+Audit actions (object `sales_invoice`): `finance.sales_invoice_drafted` (order, lines, net, VAT, gross), `finance.sales_invoice_issued` (code, entry), `finance.sales_invoice_cancelled` (reason). Idempotency scopes `finance.sales_invoice.generate`, `finance.sales_invoice.issue` (a bulk issue uses `<key>:<invoice id>` per invoice), `finance.sales_invoice.cancel`.
+
+## Credit notes (plan `finance` phase 7.5, design F4, ADR 0017, 2026-12-10)
+
+Migration `20261221000003_credit_notes.sql`. Enums `credit_note_reason` (`price_correction`, `damage`, `short_delivery`) and `credit_note_status` (`draft`, `awaiting_approval`, `sent_back`, `posted`, `cancelled`). New permission `finance.credit_note.raise` (branch) for `sales_supervisor`.
+
+### credit_notes
+One note on one issued invoice: `invoice_id`, `customer_id`, `site_id` (the invoice's), `reason`, `note` (what happened, 1–1000), `net`, `vat`, `gross` (sums of the lines, gross = net + vat), `status`, `created_by`/`at`, `submitted_at`, `decided_by`/`at` and `decision_comment` (the approver, or who sent it back and why), when posted `credit_date`, `year` and `number` (`CN-<year>-<number>` from `next_finance_number(org, 'CN', year)`), `entry_id` (its Sales entry, source `credit_note`) and `applied` (matched to the invoice; the rest of the gross is on account), `cancelled_by`/`at`, `cancel_reason`, `version`. Checks: posted exactly when numbered, dated, posted and applied; decided for posted and sent back; sent back needs a comment; `credit_notes_four_eyes` (the approver is never the maker); cancelled with who, when and why. Trigger `credit_notes_fixed`: a posted or cancelled note never changes, and no note is deleted.
+
+### credit_note_lines
+`credit_note_id`, `line_no`, `invoice_id`, `invoice_line_no` (once per note), `quantity` (units for damage or short delivery; 0 for a price correction), `net`, `vat`, `gross`, and the invoice line's frozen `tax_code`, `tax_kind`, `tax_rate`. Constraint trigger `credit_note_lines_within`: per invoice line, the quantity and net of every note not cancelled never pass what was invoiced. Lines are replaced as a set only while the note is a draft or sent back (`credit_note_lines_fixed`), never updated.
+
+### Review fixes (migrations `20261221000005_credit_note_reversed_status.sql`, `20261221000006_invoicing_review_fixes.sql`, 2026-12-10)
+- `credit_note_status` gains `reversed`: a posted note whose own entry is reversed (trigger `finance_entries_reverse_credit_note` sets it and `credit_notes.reversed_at`). `credit_notes_fixed` lets a posted note change only to reversed (status, `reversed_at`, version); `credit_notes_posted`, `credit_notes_decided` and `credit_notes_four_eyes` hold for reversed notes too; `credit_notes_reversed` ties `reversed_at` to the status.
+- `credit_note_lines_within` counts notes neither cancelled nor reversed, and caps quantity, net, **VAT and gross** per invoice line at what was invoiced.
+- `reverse_sales_invoice()` locks the invoice and refuses (constraint name `sales_invoices_credit_notes`, API `INVOICE_HAS_CREDIT_NOTES`) while the invoice has a note neither cancelled nor reversed.
+- `sales_delivery_billed_before(organization, customer, delivered_on)`: a recorded balance (`customer_balances`, upload or manual entry) dated on or after the delivery: the old system billed it (G11). Such a delivery is never drafted, listed as ready, counted in open orders (`customer_open_orders_except` now uses it for every customer), in month end's `deliveries_invoiced`, or in the `deliveries_to_invoice` task.
+- `finance_invoice_timing(organization)`: the approved `finance_invoicing` value's `invoice_timing`, `per_delivery` when none. `sales_order_complete(order)`: nothing left to deliver. With `per_order_complete`, deliveries of an incomplete order are not counted as waiting to be invoiced (month end lists them as `deliveries_waiting_for_order`, never blocking).
+
+Audit actions (object `credit_note`): `finance.credit_note_raised`, `finance.credit_note_edited`, `finance.credit_note_submitted`, `finance.credit_note_sent_back` (comment), `finance.credit_note_cancelled` (reason), `finance.credit_note_posted` (code, entry, applied, on account). Idempotency scopes `finance.credit_note.create`, `finance.credit_note.step`.

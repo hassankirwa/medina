@@ -394,8 +394,9 @@ impl From<&LineAssessment> for LinePreviewDto {
 pub struct CreditPreviewDto {
     pub limit: String,
     pub balance: Option<String>,
-    /// The customer's other open orders.
+    /// The customer's other open orders not yet invoiced, with VAT.
     pub open_orders: String,
+    /// This order's value with VAT (VAT from the approved tax settings; none until approved).
     pub this_order: String,
     pub used_after: String,
     /// Negative when over.

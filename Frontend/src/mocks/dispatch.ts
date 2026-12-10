@@ -32,7 +32,7 @@ type Stop = Run["stops"][number];
 const RUNS = "*/api/v1/delivery-runs";
 const MAX_SCAN = 5 * 1024 * 1024;
 
-function summary(r: Run): Schemas["RunSummaryDto"] {
+function summary(r: Run): Schemas["DeliveryRunSummaryDto"] {
   return {
     id: r.id,
     number: r.number,

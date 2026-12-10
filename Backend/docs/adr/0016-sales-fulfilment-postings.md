@@ -104,3 +104,7 @@ Two task types read from the tables, with nothing to decide: `short_pick` (order
 - Stock on hand is the shelf plus staging plus transit. Stock available to sell is the shelf only.
 - Phase 2 added packing, dispatch, delivery and returns on the posting kinds above; the only rule changes are the new `pick_return` kind and `expired` as a return bucket.
 - Staged stock still counts in branch cost averaging. This is correct, because it is still the branch's stock.
+
+## Integration with the sales stack (2026-12-10)
+
+Credit with the ledger (integration of the sales stack and finance, 2026-12-10, migration `20261220000011_open_orders_ledger.sql`): used = balance (from the ledger for a customer with receivable entries, else the latest recorded balance) + `customer_open_orders`. For a ledger customer no recorded balance covers a delivery, so delivered value stays in open orders until it is invoiced; finance phase 7 (invoices from deliveries) replaces this with the invoice. Recorded customers keep G11.

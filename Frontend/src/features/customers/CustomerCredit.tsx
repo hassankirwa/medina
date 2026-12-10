@@ -153,7 +153,7 @@ export function CreditTab({
                 Request new limit
               </button>
             )}
-            {access.manage && (
+            {access.manage && !credit.balance_from_ledger && (
               <button type="button" className="btn btn-outline" onClick={() => setRecording(true)}>
                 <Plus aria-hidden className="size-4" /> Record balance
               </button>
@@ -181,8 +181,10 @@ export function CreditTab({
           <Fig label="Overdue" value={kes(credit.overdue)} />
         </dl>
         <p className="mt-3 text-sm text-ink-subtle">
-          Used = latest recorded balance {kes(credit.balance ?? "0.00")} + confirmed orders not yet
-          invoiced {kes(credit.open_orders)}. Orders arrive with the sales orders slice.
+          {credit.balance_from_ledger
+            ? `Used = ledger balance ${kes(credit.balance ?? "0.00")} from posted entries + confirmed orders not yet invoiced ${kes(credit.open_orders)}. Recorded balances no longer apply to this customer.`
+            : `Used = latest recorded balance ${kes(credit.balance ?? "0.00")} + confirmed orders not yet invoiced ${kes(credit.open_orders)}.`}{" "}
+          Orders arrive with the sales orders slice.
         </p>
         {pending && (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-control bg-warning-50 px-4 py-3 text-sm">
@@ -250,8 +252,9 @@ function Ageing({ credit }: { credit: CreditSummary }) {
       ) : (
         <>
           <p className="mt-1 text-sm text-ink-subtle">
-            As recorded on {formatDate(credit.balance_as_of ?? "")}: balance {kes(credit.balance)}.
-            Days past due.
+            {credit.balance_from_ledger
+              ? `From posted entries on ${formatDate(credit.balance_as_of ?? "")}: balance ${kes(credit.balance)}. Open invoices by days past due; payments on account lower the balance only.`
+              : `As recorded on ${formatDate(credit.balance_as_of ?? "")}: balance ${kes(credit.balance)}. Days past due.`}
           </p>
           <AgeingTable ageing={credit.ageing} />
         </>

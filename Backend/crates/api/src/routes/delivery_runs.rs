@@ -20,8 +20,8 @@ use uuid::Uuid;
 
 use crate::bootstrap::AppState;
 use crate::dto::delivery::{
-    CancelRunRequest, DeliveryRunDto, DispatchRunRequest, OutcomeRequest, ReplaceRunRequest,
-    RunPage, RunQuery, RunRequest, RunSummaryDto,
+    CancelRunRequest, DeliveryRunDto, DeliveryRunPage, DeliveryRunSummaryDto, DispatchRunRequest,
+    OutcomeRequest, ReplaceRunRequest, RunQuery, RunRequest,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
@@ -71,13 +71,13 @@ fn run_input(req: &RunRequest) -> Result<RunInput, AppError> {
 /// Delivery runs at the sites the caller may read, latest date first.
 #[utoipa::path(get, path = "/api/v1/delivery-runs", operation_id = "list_delivery_runs", tag = "warehouse", security(("bearer" = [])),
     params(RunQuery),
-    responses((status = 200, body = RunPage), (status = 422, body = ErrorBody)))]
+    responses((status = 200, body = DeliveryRunPage), (status = 422, body = ErrorBody)))]
 pub async fn list(
     State(state): State<AppState>,
     ctx: RequestContext,
     Auth(p): Auth,
     ApiQuery(q): ApiQuery<RunQuery>,
-) -> Result<Json<RunPage>, ApiError> {
+) -> Result<Json<DeliveryRunPage>, ApiError> {
     let run_date = q
         .run_date
         .as_deref()
@@ -97,8 +97,8 @@ pub async fn list(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    Ok(Json(RunPage {
-        items: items.iter().map(RunSummaryDto::from).collect(),
+    Ok(Json(DeliveryRunPage {
+        items: items.iter().map(DeliveryRunSummaryDto::from).collect(),
     }))
 }
 

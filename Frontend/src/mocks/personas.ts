@@ -69,6 +69,7 @@ const warehouse = [
 ];
 const branchHead = [
   "customers.hold",
+  "finance.counter",
   "customers.manage",
   "customers.read",
   "inventory.adjust.post",
@@ -147,6 +148,10 @@ const superOrg = [
   "procurement.po.draft",
   "procurement.po.read",
   "procurement.supplier.manage",
+  "finance.approve",
+  "finance.collections",
+  "finance.manage",
+  "finance.read",
 ];
 
 export interface Persona {
@@ -192,7 +197,7 @@ export const personas: Persona[] = [
       "Amina Yusuf",
       "agent.a@medina.test",
       ["telesales_agent"],
-      ["catalogue.read"],
+      ["catalogue.read", "finance.collections"],
       [
         [branches.main, telesales],
         [branches.mombasa, telesales],
@@ -216,6 +221,8 @@ export const personas: Persona[] = [
         "catalogue.read",
         "customers.block",
         "customers.credit.approve",
+        "finance.approve",
+        "finance.read",
         "identity.user.read",
         "imports.commit",
         "planning.suggestion.approve",
@@ -350,8 +357,12 @@ export const personas: Persona[] = [
         "accounts.read",
         "catalogue.read",
         "customers.credit.manage",
+        "finance.collections",
+        "finance.manage",
+        "finance.read",
         "pricing.approve",
         "pricing.manage",
+        "procurement.po.read",
       ],
       [
         [branches.main, financeBranch],
@@ -359,6 +370,28 @@ export const personas: Persona[] = [
         [branches.kisumu, financeBranch],
       ],
       branches.main,
+    ),
+  },
+  {
+    id: "auditor",
+    name: "Peter Kamau",
+    email: "auditor@medina.test",
+    roleLabel: "Auditor · reads the books",
+    me: me(
+      "ad",
+      "Peter Kamau",
+      "auditor@medina.test",
+      ["auditor"],
+      [
+        "accounts.read",
+        "audit.read",
+        "catalogue.read",
+        "finance.read",
+        "identity.user.read",
+        "procurement.po.read",
+      ],
+      [],
+      null,
     ),
   },
   {
@@ -379,6 +412,21 @@ export const personas: Persona[] = [
       ],
       branches.main,
       true,
+    ),
+  },
+  {
+    id: "supervisor",
+    name: "Samuel Mutua",
+    email: "supervisor@medina.test",
+    roleLabel: "Sales supervisor · Mombasa, raises credit notes",
+    me: me(
+      "ae",
+      "Samuel Mutua",
+      "supervisor@medina.test",
+      ["sales_supervisor"],
+      ["catalogue.read"],
+      [[branches.mombasa, ["customers.read", "finance.credit_note.raise"]]],
+      branches.mombasa,
     ),
   },
   {

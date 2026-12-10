@@ -3,7 +3,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, Request, StatusCode};
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use medina_infrastructure::oidc::JwtVerifier;
 use medina_infrastructure::postgres::PgDirectory;
 use medina_infrastructure::postgres::readiness::PgReadiness;
@@ -30,10 +30,12 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, credit, customer_hub, customer_imports, customers,
-        delivery_runs, goods_receipts, imports, me, pick_lists, price_agreements, prices, pricing,
-        products, purchase_orders, sales_orders, search, stock, suppliers, tasks, telesales,
-        transfers, users, warehouse,
+        audit, branches, catalogue, credit, credit_notes, customer_hub, customer_imports,
+        customer_payments, customers, delivery_runs, finance, finance_settings, goods_receipts,
+        imports, invoices, me, month_end, opening_invoices, payables, payment_runs, pick_lists,
+        price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
+        search, statements, stock, supplier_bills, suppliers, tasks, telesales, transfers, users,
+        warehouse,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -127,6 +129,267 @@ fn api_v1() -> Router<AppState> {
             "/settings/pricing/proposals/{proposal_id}/{step}",
             post(pricing::step),
         )
+        .route(
+            "/settings/finance-accounts",
+            get(finance_settings::get_accounts),
+        )
+        .route(
+            "/settings/finance-accounts/history",
+            get(finance_settings::accounts_history),
+        )
+        .route(
+            "/settings/finance-accounts/proposals",
+            post(finance_settings::propose_accounts),
+        )
+        .route(
+            "/settings/finance-accounts/proposals/{proposal_id}",
+            get(finance_settings::get_accounts_proposal)
+                .patch(finance_settings::update_accounts_proposal),
+        )
+        .route(
+            "/settings/finance-accounts/proposals/{proposal_id}/{step}",
+            post(finance_settings::step_accounts),
+        )
+        .route("/settings/finance-tax", get(finance_settings::get_tax))
+        .route(
+            "/settings/finance-tax/history",
+            get(finance_settings::tax_history),
+        )
+        .route(
+            "/settings/finance-tax/proposals",
+            post(finance_settings::propose_tax),
+        )
+        .route(
+            "/settings/finance-tax/proposals/{proposal_id}",
+            get(finance_settings::get_tax_proposal).patch(finance_settings::update_tax_proposal),
+        )
+        .route(
+            "/settings/finance-tax/proposals/{proposal_id}/{step}",
+            post(finance_settings::step_tax),
+        )
+        .route(
+            "/settings/finance-invoicing",
+            get(finance_settings::get_invoicing),
+        )
+        .route(
+            "/settings/finance-invoicing/history",
+            get(finance_settings::invoicing_history),
+        )
+        .route(
+            "/settings/finance-invoicing/proposals",
+            post(finance_settings::propose_invoicing),
+        )
+        .route(
+            "/settings/finance-invoicing/proposals/{proposal_id}",
+            get(finance_settings::get_invoicing_proposal)
+                .patch(finance_settings::update_invoicing_proposal),
+        )
+        .route(
+            "/settings/finance-invoicing/proposals/{proposal_id}/{step}",
+            post(finance_settings::step_invoicing),
+        )
+        .route(
+            "/settings/organization-documents",
+            get(finance_settings::get_documents),
+        )
+        .route(
+            "/settings/organization-documents/history",
+            get(finance_settings::documents_history),
+        )
+        .route(
+            "/settings/organization-documents/proposals",
+            post(finance_settings::propose_documents).layer(DefaultBodyLimit::max(
+                medina_domain::organization::documents::MAX_PROPOSAL_BODY_BYTES,
+            )),
+        )
+        .route(
+            "/settings/organization-documents/proposals/{proposal_id}",
+            get(finance_settings::get_documents_proposal).merge(
+                patch(finance_settings::update_documents_proposal).layer(DefaultBodyLimit::max(
+                    medina_domain::organization::documents::MAX_PROPOSAL_BODY_BYTES,
+                )),
+            ),
+        )
+        .route(
+            "/settings/organization-documents/proposals/{proposal_id}/{step}",
+            post(finance_settings::step_documents),
+        )
+        .route(
+            "/organization/document-details",
+            get(finance_settings::document_details),
+        )
+        .route(
+            "/finance/credit-notes",
+            get(credit_notes::list_notes).post(credit_notes::create_note),
+        )
+        .route(
+            "/finance/credit-notes/{credit_note_id}",
+            get(credit_notes::get_note).patch(credit_notes::update_note),
+        )
+        .route(
+            "/finance/credit-notes/{credit_note_id}/{step}",
+            post(credit_notes::step_note),
+        )
+        .route("/finance/invoices", get(invoices::list_invoices))
+        .route(
+            "/finance/invoices/ready-to-invoice",
+            get(invoices::ready_to_invoice),
+        )
+        .route("/finance/invoices/generate", post(invoices::generate))
+        .route("/finance/invoices/issue", post(invoices::issue_many))
+        .route("/finance/invoices/{invoice_id}", get(invoices::get_invoice))
+        .route(
+            "/finance/invoices/{invoice_id}/issue",
+            post(invoices::issue),
+        )
+        .route(
+            "/finance/invoices/{invoice_id}/cancel",
+            post(invoices::cancel),
+        )
+        .route("/finance/invoices/{invoice_id}/pdf", get(invoices::pdf))
+        .route(
+            "/finance/bills",
+            get(supplier_bills::list_bills).post(supplier_bills::create_bill),
+        )
+        .route(
+            "/finance/bills/unbilled-receipts",
+            get(supplier_bills::unbilled_receipts),
+        )
+        .route(
+            "/finance/bills/{bill_id}",
+            get(supplier_bills::get_bill).patch(supplier_bills::update_bill),
+        )
+        .route(
+            "/finance/bills/{bill_id}/{step}",
+            post(supplier_bills::step_bill),
+        )
+        .route("/finance/payables/ageing", get(payables::ageing))
+        .route("/finance/receivables/ageing", get(receivables::ageing))
+        .route(
+            "/finance/receivables/customers/{customer_id}/statement",
+            get(receivables::statement),
+        )
+        .route(
+            "/finance/payables/suppliers/{supplier_id}/statement-check",
+            get(payables::statement_check),
+        )
+        .route(
+            "/finance/payment-runs",
+            get(payment_runs::list_runs).post(payment_runs::create_run),
+        )
+        .route(
+            "/finance/payment-runs/payable-bills",
+            get(payment_runs::payable_bills),
+        )
+        .route("/finance/payment-runs/{run_id}", get(payment_runs::get_run))
+        .route(
+            "/finance/payment-runs/{run_id}/suppliers/{supplier_id}/remittance",
+            get(payment_runs::remittance),
+        )
+        .route(
+            "/finance/payment-runs/{run_id}/{step}",
+            post(payment_runs::step_run),
+        )
+        .route(
+            "/finance/payments",
+            get(customer_payments::list_payments).post(customer_payments::record_payment),
+        )
+        .route(
+            "/finance/payments/by-reference",
+            get(customer_payments::by_reference),
+        )
+        .route(
+            "/finance/payments/{payment_id}",
+            get(customer_payments::get_payment),
+        )
+        .route(
+            "/finance/payments/{payment_id}/reallocate",
+            post(customer_payments::reallocate),
+        )
+        .route(
+            "/finance/payments/{payment_id}/reverse",
+            post(customer_payments::reverse),
+        )
+        .route(
+            "/finance/customers/{customer_id}/open-invoices",
+            get(customer_payments::open_invoices),
+        )
+        .route(
+            "/finance/opening-imports",
+            get(opening_invoices::list_imports).post(opening_invoices::check_import),
+        )
+        .route(
+            "/finance/opening-imports/template",
+            get(opening_invoices::template),
+        )
+        .route(
+            "/finance/opening-imports/{import_id}",
+            get(opening_invoices::get_import),
+        )
+        .route(
+            "/finance/opening-imports/{import_id}/{step}",
+            post(opening_invoices::step_import),
+        )
+        .route(
+            "/finance/statement-imports",
+            get(statements::list_imports)
+                .post(statements::import_statement)
+                .layer(DefaultBodyLimit::max(
+                    medina_application::price_import::MAX_IMPORT_BYTES,
+                )),
+        )
+        .route(
+            "/finance/statement-imports/{import_id}",
+            get(statements::get_import),
+        )
+        .route("/finance/statement-lines", get(statements::list_lines))
+        .route(
+            "/finance/statement-lines/{line_id}",
+            get(statements::get_line),
+        )
+        .route(
+            "/finance/statement-lines/{line_id}/match",
+            post(statements::match_line),
+        )
+        .route(
+            "/finance/statement-lines/{line_id}/bounce",
+            post(statements::bounce_line),
+        )
+        .route(
+            "/finance/statement-lines/{line_id}/set-aside",
+            post(statements::set_aside),
+        )
+        .route("/finance/cheques", get(statements::list_cheques))
+        .route(
+            "/finance/cheques/{payment_id}/{step}",
+            post(statements::step_cheque),
+        )
+        .route("/finance/periods", get(month_end::list_periods))
+        .route("/finance/periods/{month}", get(month_end::get_period))
+        .route(
+            "/finance/periods/{month}/summary",
+            get(month_end::journal_summary),
+        )
+        .route(
+            "/finance/periods/{month}/exports",
+            get(month_end::list_exports).post(month_end::export_journals),
+        )
+        .route(
+            "/finance/periods/{month}/{step}",
+            post(month_end::step_period),
+        )
+        .route(
+            "/finance/adjustments",
+            get(month_end::list_adjustments).post(month_end::create_adjustment),
+        )
+        .route(
+            "/finance/adjustments/{adjustment_id}",
+            get(month_end::get_adjustment),
+        )
+        .route(
+            "/finance/adjustments/{adjustment_id}/{step}",
+            post(month_end::step_adjustment),
+        )
         .route("/skus/{sku_id}/movements", get(products::movements))
         .route(
             "/skus/{sku_id}/reorder-rules/{branch_id}",
@@ -136,6 +399,14 @@ fn api_v1() -> Router<AppState> {
         .route("/customers", get(customers::list).post(customers::create))
         .route("/customers/duplicates", post(customers::duplicates))
         .route("/customers/credit", get(credit::credit_control))
+        .route("/finance/entries", get(finance::list_entries))
+        .route("/finance/entries/{entry_id}", get(finance::get_entry))
+        .route(
+            "/finance/entries/{entry_id}/reverse",
+            post(finance::reverse_entry),
+        )
+        .route("/finance/accounts", get(finance::list_accounts))
+        .route("/finance/journals", get(finance::list_journals))
         .route(
             "/customers/{customer_id}/credit-limit-requests",
             post(credit::request_limit),

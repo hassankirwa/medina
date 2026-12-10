@@ -1,5 +1,7 @@
 //! Organization structure: branches and stock locations.
 
+pub mod documents;
+
 use std::fmt;
 use std::str::FromStr;
 

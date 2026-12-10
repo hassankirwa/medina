@@ -20,6 +20,8 @@ publish = false
 [workspace.dependencies]
 calamine = "0.39"
 rust_xlsxwriter = "0.105"
+# Remittance advice PDFs (plan `finance` 4.3): a small writer, built-in Helvetica, no fonts or system libraries.
+pdf-writer = "0.15"
 medina-domain = { path = "crates/domain" }
 medina-application = { path = "crates/application" }
 medina-infrastructure = { path = "crates/infrastructure" }

@@ -19,7 +19,7 @@ pub struct SettingsError {
     pub message: String,
 }
 
-fn invalid(field: impl Into<String>, message: impl Into<String>) -> SettingsError {
+pub(crate) fn invalid(field: impl Into<String>, message: impl Into<String>) -> SettingsError {
     SettingsError {
         field: field.into(),
         message: message.into(),
@@ -30,6 +30,16 @@ catalogue_enum!(
     /// A setting that is governed. Each key has its own value shape and permissions.
     SettingKey, "key" {
         Pricing => "pricing",
+        // Medina's accounts mapped to the accounting package's codes (plan `finance` A3).
+        FinanceAccounts => "finance_accounts",
+        // Tax codes with dated rates and the accounts they post to (A4; rates per BD-05).
+        FinanceTax => "finance_tax",
+        // Invoicing from deliveries: default tax code, product overrides, rounding, timing,
+        // eTIMS (plan `finance` phase 7; BD-05 provisional defaults).
+        FinanceInvoicing => "finance_invoicing",
+        // The organization's details on branded documents: address, phone, email, website,
+        // logo (plan `finance` phase 7.8; never on plain documents, BD-58).
+        OrganizationDocuments => "organization_documents",
     }
 );
 
@@ -158,11 +168,16 @@ pub struct PricingInput {
 
 /// Most a percentage may be: 1,000% markup.
 const MAX_PERCENT: Decimal = Decimal::from_parts(1000, 0, 0, false, 0);
-const HUNDRED: Decimal = Decimal::from_parts(100, 0, 0, false, 0);
+pub(crate) const HUNDRED: Decimal = Decimal::from_parts(100, 0, 0, false, 0);
 
 /// A plain decimal such as `2`, `10` or `12.5`: no sign, no exponent, at most 2 places,
 /// `0..=max` (below `max` when `below`).
-fn percent(field: &str, raw: &str, max: Decimal, below: bool) -> Result<Decimal, SettingsError> {
+pub(crate) fn percent(
+    field: &str,
+    raw: &str,
+    max: Decimal,
+    below: bool,
+) -> Result<Decimal, SettingsError> {
     let text = raw.trim();
     let (int, frac) = text.split_once('.').unwrap_or((text, ""));
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());

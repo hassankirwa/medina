@@ -7,6 +7,7 @@ import type { Me } from "../../api/client";
 import type { CustomerHubSummary } from "./hubApi";
 import type { CustomerTab } from "./labels";
 import { TAB_LABEL } from "./labels";
+import { financeAccess } from "../finance/finance";
 import { salesAccess } from "../sales/orders";
 
 export interface CustomerTabDef {
@@ -49,6 +50,13 @@ export const CUSTOMER_TAB_REGISTRY: readonly CustomerTabDef[] = [
     count: (s) => s.counts.active_agreements ?? null,
   },
   { id: "credit", label: TAB_LABEL.credit, available: true, permitted: readsCustomers },
+  {
+    // Finance's ledger behind the balance (F9a), for those who read the books.
+    id: "account",
+    label: TAB_LABEL.account,
+    available: true,
+    permitted: (me) => readsCustomers(me) && financeAccess(me).read,
+  },
   {
     id: "documents",
     label: TAB_LABEL.documents,

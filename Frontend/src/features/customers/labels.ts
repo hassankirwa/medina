@@ -192,6 +192,7 @@ export const CUSTOMER_TABS = [
   "pricing",
   "credit",
   "documents",
+  "account",
   "history",
 ] as const;
 export type CustomerTab = (typeof CUSTOMER_TABS)[number];
@@ -203,6 +204,7 @@ export const TAB_LABEL: Record<CustomerTab, string> = {
   pricing: "Pricing",
   credit: "Credit",
   documents: "Documents",
+  account: "Account",
   history: "History",
 };
 

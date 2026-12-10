@@ -20,6 +20,7 @@
 
 use std::collections::BTreeMap;
 
+use medina_domain::finance::bill::cents;
 use medina_domain::identity::Permission;
 use medina_domain::inventory::reservations::AWAITING_APPROVAL_HOLD;
 use medina_domain::organization::BranchKind;
@@ -306,8 +307,23 @@ async fn assess<S: OrderStores>(
             let open = store
                 .open_orders_value(org, customer.id, Some(order.id))
                 .await?;
+            // What the order adds to credit used: with VAT (finance Q3).
+            let rates = store.vat_rates(org, &skus).await?;
+            let mut this_order: Decimal = lines
+                .iter()
+                .zip(&order.lines)
+                .filter_map(|(a, l)| {
+                    a.line_total.map(|t| {
+                        t + cents(
+                            t * rates.get(&l.sku_id).copied().unwrap_or_default()
+                                / Decimal::ONE_HUNDRED,
+                        )
+                    })
+                })
+                .sum();
+            this_order.rescale(2);
             let balance = figures.balance.as_ref().map(|b| b.balance);
-            let position = credit::position(Some(limit), balance, open + total);
+            let position = credit::position(Some(limit), balance, open + this_order);
             if position.over_limit {
                 exceptions.push(ExceptionKind::Credit);
             }
@@ -315,7 +331,7 @@ async fn assess<S: OrderStores>(
                 limit,
                 balance,
                 open_orders: open,
-                this_order: total,
+                this_order,
                 used_after: position.used,
                 available_after: position.available.unwrap_or_default(),
                 over_limit: position.over_limit,

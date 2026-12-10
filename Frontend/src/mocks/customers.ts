@@ -22,6 +22,7 @@ const CASH_ONLY: Schemas["CreditSummaryDto"] = {
   credit_limit: null,
   balance: null,
   balance_as_of: null,
+  balance_from_ledger: false,
   open_orders: "0.00",
   used: "0.00",
   available: null,
@@ -233,6 +234,19 @@ export function customerForPricing(id: string): {
         home_branch_id: c.home_branch_id ?? null,
       }
     : null;
+}
+
+/** Every customer, for the statement matching mock (codes, phones, names). */
+export function mockCustomers(): Customer[] {
+  return state().customers;
+}
+
+/** A customer for the finance mocks (payments, opening invoices), by id or code. */
+export function mockCustomer(idOrCode: string): Customer | undefined {
+  const key = idOrCode.trim().toUpperCase();
+  return state().customers.find(
+    (x) => x.id === idOrCode || x.code === key || x.legacy_code?.toUpperCase() === key,
+  );
 }
 
 // ------------------------------------------------------------------- helpers
@@ -1511,7 +1525,7 @@ function credit(): Credit {
   seed(118, "100000.00", { not_due: "82400.00", days_31_60: "12400.00" });
   seed(131, "50000.00", { not_due: "41200.00", days_1_30: "20000.00" });
   seed(87, "40000.00", { not_due: "7630.00" });
-  seed(142, "20000.00", { days_90_plus: "18900.00" });
+  seed(142, "15000.00", { days_90_plus: "18900.00" });
   const coast = s.customers.find((x) => x.id === customerId(118))!;
   newRequest(
     c,
@@ -1662,11 +1676,33 @@ export function openOrdersFrom(source: (customerId: string) => string): void {
   openOrdersOf = source;
 }
 
+/** A customer's balance from posted entries, as the finance mocks work it out. */
+export interface LedgerBalance {
+  as_of: string;
+  balance: string;
+  overdue: string;
+  ageing: Schemas["AgeingDto"];
+}
+
+let ledgerBalance: (customerId: string) => LedgerBalance | null = () => null;
+
+/** The finance mocks register how a customer with ledger history gets its balance (BD-33). */
+export function setLedgerBalance(fn: (customerId: string) => LedgerBalance | null): void {
+  ledgerBalance = fn;
+}
+
+/** A customer's credit limit, for the receivables ageing; null: cash only. */
+export function mockCreditLimit(customerId: string): string | null {
+  return credit().limits.get(customerId) ?? null;
+}
+
 /** The credit summary of a customer as `me` may see it. */
 export function creditOf(cust: Customer, me: Me | null): Schemas["CreditSummaryDto"] {
   const c = credit();
   const limit = c.limits.get(cust.id) ?? null;
-  const bal = latestBalance(c, cust.id);
+  // On the ledger, posted entries give the balance; recorded ones no longer count.
+  const ledger = ledgerBalance(cust.id);
+  const bal = ledger ?? latestBalance(c, cust.id);
   const open = cents(openOrdersOf(cust.id));
   const used = cents(bal?.balance) + open;
   const pending = c.requests.find((r) => r.customer_id === cust.id && r.status === "submitted");
@@ -1675,6 +1711,7 @@ export function creditOf(cust: Customer, me: Me | null): Schemas["CreditSummaryD
     credit_limit: limit,
     balance: bal?.balance ?? null,
     balance_as_of: bal?.as_of ?? null,
+    balance_from_ledger: ledger != null,
     open_orders: money(open),
     used: money(used),
     available: lim == null ? null : money(lim - used),
@@ -1723,6 +1760,11 @@ function checkUploadRows(
     const cust = code ? s.customers.find((x) => x.code === code) : undefined;
     if (!code) errors.push({ field: "customer_code", message: "is required" });
     else if (!cust) errors.push({ field: "customer_code", message: `no customer ${code}` });
+    else if (ledgerBalance(cust.id))
+      errors.push({
+        field: "customer_code",
+        message: `${code} is on the ledger: the balance comes from posted entries; record a payment or an invoice`,
+      });
     else if (seen.has(code))
       errors.push({ field: "customer_code", message: "appears earlier in the file" });
     if (code) seen.add(code);
@@ -1910,6 +1952,12 @@ export const customerCreditHandlers = [
       if (!canManageCredit(me)) return forbidden();
       const cust = state().customers.find((x) => x.id === params.id);
       if (!cust) return notFound();
+      if (ledgerBalance(cust.id))
+        return fail(
+          409,
+          "BALANCE_ON_LEDGER",
+          "This customer is on the ledger: the balance comes from posted entries; record a payment or an invoice.",
+        );
       const body = (await request.json()) as Schemas["CustomerBalanceRequest"];
       const ageing = { ...ZERO_AGEING };
       const errors: Array<{ field: string; message: string }> = [];

@@ -6,9 +6,11 @@ use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
 use crate::routes::{
-    audit, branches, catalogue, credit, customer_hub, customer_imports, customers, delivery_runs,
-    goods_receipts, health, imports, me, pick_lists, price_agreements, prices, pricing, products,
-    purchase_orders, sales_orders, search, stock, suppliers, tasks, telesales, transfers, users,
+    audit, branches, catalogue, credit, credit_notes, customer_hub, customer_imports,
+    customer_payments, customers, delivery_runs, finance, finance_settings, goods_receipts, health,
+    imports, invoices, me, month_end, opening_invoices, payables, payment_runs, pick_lists,
+    price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
+    search, statements, stock, supplier_bills, suppliers, tasks, telesales, transfers, users,
     warehouse,
 };
 
@@ -94,9 +96,49 @@ impl Modify for BearerAuth {
         credit::check_upload, credit::list_uploads, credit::get_upload, credit::apply_upload,
         credit::upload_template, credit::raise_import_limits,
         tasks::list,
+        finance::list_entries, finance::get_entry, finance::reverse_entry,
+        finance::list_accounts, finance::list_journals,
+        finance_settings::get_accounts, finance_settings::accounts_history,
+        finance_settings::propose_accounts, finance_settings::get_accounts_proposal,
+        finance_settings::update_accounts_proposal, finance_settings::step_accounts,
+        finance_settings::get_tax, finance_settings::tax_history, finance_settings::propose_tax,
+        finance_settings::get_tax_proposal, finance_settings::update_tax_proposal,
+        finance_settings::step_tax,
+        finance_settings::get_invoicing, finance_settings::invoicing_history,
+        finance_settings::propose_invoicing, finance_settings::get_invoicing_proposal,
+        finance_settings::update_invoicing_proposal, finance_settings::step_invoicing,
+        finance_settings::get_documents, finance_settings::documents_history,
+        finance_settings::propose_documents, finance_settings::get_documents_proposal,
+        finance_settings::update_documents_proposal, finance_settings::step_documents,
+        finance_settings::document_details,
+        invoices::list_invoices, invoices::ready_to_invoice, invoices::generate,
+        invoices::issue_many, invoices::get_invoice, invoices::issue, invoices::cancel,
+        invoices::pdf,
+        credit_notes::list_notes, credit_notes::create_note, credit_notes::get_note,
+        credit_notes::update_note, credit_notes::step_note,
+        supplier_bills::list_bills, supplier_bills::unbilled_receipts,
+        supplier_bills::create_bill, supplier_bills::get_bill, supplier_bills::update_bill,
+        supplier_bills::step_bill,
+        payment_runs::payable_bills, payment_runs::list_runs, payment_runs::create_run,
+        payment_runs::get_run, payment_runs::step_run, payment_runs::remittance,
+        payables::ageing, payables::statement_check, receivables::ageing, receivables::statement,
+        customer_payments::list_payments, customer_payments::record_payment,
+        customer_payments::by_reference, customer_payments::get_payment,
+        customer_payments::reallocate, customer_payments::reverse,
+        customer_payments::open_invoices,
+        opening_invoices::check_import, opening_invoices::list_imports,
+        opening_invoices::get_import, opening_invoices::step_import, opening_invoices::template,
+        statements::import_statement, statements::list_imports, statements::get_import,
+        statements::list_lines, statements::get_line, statements::match_line,
+        statements::bounce_line, statements::set_aside, statements::list_cheques,
+        statements::step_cheque,
+        month_end::list_periods, month_end::get_period, month_end::step_period,
+        month_end::journal_summary, month_end::export_journals, month_end::list_exports,
+        month_end::create_adjustment, month_end::list_adjustments, month_end::get_adjustment,
+        month_end::step_adjustment,
     ),
     components(schemas(
-        ErrorBody, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
+        ErrorBody, crate::dto::credit_notes::CreditNoteStepDto, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, crate::dto::opening_invoices::OpeningImportStepDto, crate::dto::statements::ChequeStepDto, crate::dto::month_end::PeriodStepDto, crate::dto::month_end::ExportFormatDto, crate::dto::month_end::ManualAdjustmentStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
         imports::MappingStep, crate::dto::purchase_orders::OrderStepPath,
         crate::dto::products::ExpiryWindowDto, crate::dto::products::ProductStockStatusDto,
         crate::dto::products::ScheduleDto, crate::dto::pricing::ProposalStepPath,
@@ -126,6 +168,7 @@ impl Modify for BearerAuth {
         (name = "warehouse", description = "Packing and delivery (sales module, slice 3 phase 2; ADR 0016): the packing check by someone other than the picker (G4), the dispatch board and Ready list, delivery runs of packed orders and dispatched transfers, dispatch (staging → transit, all or nothing), proof of delivery per stop (issue from transit; returns to staging, quarantine or damaged), the delivery note, and counter hand-over of collect orders"),
         (name = "fulfilment", description = "Picking (sales module, slice 3): pick lists of confirmed orders at one site, in walking order. A pick takes the batches the order line holds (or swaps to another free batch, with a reason when it expires later), consumes the line's reservation and moves the stock into the site's dispatch staging location; stock leaves the ledger only at delivery. Less than asked needs a reason; the rest is backordered or cancelled as the line says"),
         (name = "sales-orders", description = "Sales orders (sales module, slice 2): one workflow for every channel (phone, WhatsApp, email, walk-in; recorded by hand). Drafts are replaced whole at their version and show what confirming would do (prices at the customer's level or agreement, no fallback; stock; credit; licence). Confirming freezes prices, reserves stock earliest expiry first and confirms, or sends the order for approval with a 4-hour hold: a price set by hand or under the site's minimum (pricing.override), over the credit limit (head of the selling branch or the director), an expired licence (head of branch); never decided by a maker. What is left is cancelled with a reason, releasing its stock; backorders are allocated by staff"),
+        (name = "finance", description = "Finance sub-ledger (plan finance; BD-33, ADR 0017): posted journal entries only, numbered JE-<year>-<number> without gaps, never edited, corrected by a reversal with a reason, at most once and only while nothing else is matched to it; receivable and payable lines keep a balance due that matches lower. Amounts are strings with 2 decimals. Reading needs finance.read or finance.manage; reversing needs finance.manage"),
         (name = "tasks", description = "My Tasks (sales module, phase 4): every document waiting for the caller's decision across modules, scoped as each module's approve step checks it, the caller's own marked self_created; and what they decided in the last 90 days"),
         (name = "pricing", description = "Pricing (phase 2): the governed pricing setting, proposed by finance and approved by a second person (ADR 0007, BD-04, BD-42), each SKU's moving weighted-average landed cost with its history (BD-07), and selling prices per SKU, level and sale unit, effective-dated, changed only by a price change request approved by a second person (BD-42)"),
     )
@@ -193,6 +236,63 @@ mod tests {
             }
         }
         assert!(repeated.is_empty(), "repeated operation IDs: {repeated:#?}");
+    }
+
+    /// Schema names must be unique across the crate. utoipa keys schemas by type name, so a
+    /// second `ToSchema` type with a name already taken (`AgeingDto` in two modules) silently
+    /// replaces the first in the document, and the first one's clients get the wrong shape.
+    #[test]
+    fn schema_names_are_unique() {
+        fn walk(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
+            for e in std::fs::read_dir(dir).expect("reads src").flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    walk(&p, files);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    files.push(p);
+                }
+            }
+        }
+        let mut files = Vec::new();
+        walk(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/src")),
+            &mut files,
+        );
+        let mut seen = std::collections::BTreeMap::<String, String>::new();
+        let mut repeated = Vec::new();
+        for f in files {
+            let text = std::fs::read_to_string(&f).expect("reads file");
+            let mut derives_schema = false;
+            for line in text.lines().map(str::trim) {
+                if line.starts_with("#[derive(") {
+                    derives_schema = line.contains("ToSchema");
+                    continue;
+                }
+                if line.starts_with("#[") || line.starts_with("///") {
+                    continue;
+                }
+                let item = line
+                    .strip_prefix("pub struct ")
+                    .or_else(|| line.strip_prefix("pub enum "));
+                if let (true, Some(rest)) = (derives_schema, item) {
+                    let name: String = rest
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect();
+                    let at = f.display().to_string();
+                    // `pub enum $dto` inside a macro_rules! body names no type here.
+                    if name.is_empty() {
+                        derives_schema = false;
+                        continue;
+                    }
+                    if let Some(first) = seen.insert(name.clone(), at.clone()) {
+                        repeated.push(format!("{name}: {first} and {at}"));
+                    }
+                }
+                derives_schema = false;
+            }
+        }
+        assert!(repeated.is_empty(), "repeated schema names: {repeated:#?}");
     }
 
     /// A path parameter must appear in the URL template. An `IntoParams` struct without

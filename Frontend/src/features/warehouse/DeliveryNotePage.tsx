@@ -10,6 +10,7 @@ import { Loading } from "../products/ProductsShell";
 import { formatDate } from "../products/stockLabels";
 import { useDeliveryNote, type WarehouseOrder } from "./api";
 import { orderReference, shipmentLines, siteToday, WAREHOUSE_ERROR } from "./warehouse";
+import { SellerBlock } from "../sales/SellerBlock";
 
 export function DeliveryNotePage({ id }: { id: string }) {
   const note = useDeliveryNote(id);
@@ -47,14 +48,7 @@ function Note({ o }: { o: WarehouseOrder }) {
         data-style={plain ? "plain" : "branded"}
       >
         <header className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:justify-between">
-          {plain ? (
-            <div />
-          ) : (
-            <div data-testid="print-seller">
-              <p className="text-lg font-extrabold">{o.organization_name}</p>
-              <p className="text-sm text-ink-muted">{o.site_name}</p>
-            </div>
-          )}
+          {plain ? <div /> : <SellerBlock name={o.organization_name} site={o.site_name} />}
           <div className="sm:text-right">
             <h1 className="text-2xl font-extrabold tracking-tight">Delivery note</h1>
             <p className="font-semibold">{ref}</p>

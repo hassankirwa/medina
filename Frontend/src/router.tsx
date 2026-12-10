@@ -52,6 +52,24 @@ import { isTransferStatus } from "./features/transfers/labels";
 import type { NewTransferSearch } from "./features/transfers/NewTransferPage";
 import type { TransfersSearch } from "./features/transfers/TransfersPage";
 import * as CustomersLazy from "./features/customers/lazy";
+import * as FinanceLazy from "./features/finance/lazy";
+import type { JournalsSearch } from "./features/finance/JournalsPage";
+import { isEntryStatus } from "./features/finance/finance";
+import type { BillsSearch } from "./features/finance/payables/BillsPage";
+import { isBillStatus } from "./features/finance/payables/bills";
+import type { RunsSearch } from "./features/finance/payables/PaymentRunsPage";
+import { isRunStatus } from "./features/finance/payables/runs";
+import type { AgeingSearch } from "./features/finance/payables/SupplierAgeingPage";
+import type { ReceivablesSearch } from "./features/finance/statements/AgeingPage";
+import type { StatementSearch } from "./features/finance/statements/StatementPage";
+import type { OpeningSearch } from "./features/finance/receipts/OpeningInvoicesPage";
+import type { MatchingSearch } from "./features/finance/matching/MatchingPage";
+import type { PaymentsSearch } from "./features/finance/receipts/PaymentsPage";
+import { isAdjustmentStatus } from "./features/finance/close/close";
+import type { InvoicesSearch } from "./features/finance/invoices/InvoicesPage";
+import type { ReadySearch } from "./features/finance/invoices/ReadyToInvoicePage";
+import { isCreditStatus, isInvoiceStatus } from "./features/finance/invoices/invoices";
+import { isMethod, isPaymentStatus } from "./features/finance/receipts/payments";
 import type { CustomersSearch } from "./features/customers/CustomersPage";
 import type { CustomerImportSearch } from "./features/customers/CustomerImportPage";
 import type { CreditControlSearch } from "./features/customers/CreditControlPage";
@@ -177,6 +195,10 @@ const moduleRoute = createRoute({
   beforeLoad: ({ params }) => {
     if (params.moduleId === "products") throw redirect({ to: "/products" });
     if (params.moduleId === "customers") throw redirect({ to: "/customers" });
+    // Accounts & Finance and Payments were "later" tiles until 2026-12-08; both are Finance now.
+    if (["finance", "accounts", "payments"].includes(params.moduleId)) {
+      throw redirect({ to: "/finance" });
+    }
     if (params.moduleId === "sales-orders") throw redirect({ to: "/sales/orders" });
     if (params.moduleId === "telesales") throw redirect({ to: "/telesales" });
     // Data Import was a module of its own until 2026-11-27; it is now Products → Import.
@@ -1224,6 +1246,587 @@ const telesalesHistory = createRoute({
   },
 });
 
+// Finance (plan `finance` phase 2, designs F0, J1, J2).
+const financeOverview = createRoute({
+  getParentRoute: () => app,
+  path: "/finance",
+  component: function FinanceOverviewRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.FinanceOverviewPage />
+      </Loading>
+    );
+  },
+});
+
+const journals = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/journals",
+  validateSearch: (s: Record<string, unknown>): JournalsSearch => ({
+    q: str(s.q),
+    journal: str(s.journal),
+    status: isEntryStatus(s.status) ? s.status : undefined,
+    period: typeof s.period === "string" && /^\d{4}-\d{2}$/.test(s.period) ? s.period : undefined,
+    branch: str(s.branch),
+    account: str(s.account),
+    after: str(s.after),
+  }),
+  component: function JournalsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.JournalsPage {...journals.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const journalEntry = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/journals/$entryId",
+  component: function JournalEntryRoute() {
+    const { entryId } = journalEntry.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.EntryPage key={entryId} entryId={entryId} />
+      </Loading>
+    );
+  },
+});
+
+// Finance settings (plan `finance` phase 3, designs A3, A4).
+const financeSettings = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/settings",
+  beforeLoad: () => {
+    throw redirect({ to: "/finance/settings/accounts" });
+  },
+});
+
+const financeAccountMapping = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/settings/accounts",
+  component: function FinanceAccountMappingRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.AccountMappingPage />
+      </Loading>
+    );
+  },
+});
+
+const financeTax = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/settings/tax",
+  component: function FinanceTaxRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.TaxSettingsPage />
+      </Loading>
+    );
+  },
+});
+
+const financeInvoicing = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/settings/invoicing",
+  component: function FinanceInvoicingRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.InvoicingSettingsPage />
+      </Loading>
+    );
+  },
+});
+
+const financeDocuments = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/settings/documents",
+  component: function FinanceDocumentsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.DocumentDetailsPage />
+      </Loading>
+    );
+  },
+});
+
+// Sales invoices and credit notes (plan `finance` phase 7.7-7.8, designs F1-F4).
+const invoices = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/invoices",
+  validateSearch: (s: Record<string, unknown>): InvoicesSearch => ({
+    q: str(s.q),
+    status: isInvoiceStatus(s.status) ? s.status : undefined,
+    site: str(s.site),
+    customer: str(s.customer),
+    from: str(s.from),
+    to: str(s.to),
+    after: str(s.after),
+  }),
+  component: function InvoicesRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.InvoicesPage {...invoices.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const readyToInvoice = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/invoices/ready",
+  validateSearch: (s: Record<string, unknown>): ReadySearch => ({
+    site: str(s.site),
+    customer: str(s.customer),
+    from: str(s.from),
+    to: str(s.to),
+  }),
+  component: function ReadyToInvoiceRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.ReadyToInvoicePage {...readyToInvoice.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const invoice = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/invoices/$invoiceId",
+  component: function InvoiceRoute() {
+    const { invoiceId } = invoice.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.InvoicePage key={invoiceId} invoiceId={invoiceId} />
+      </Loading>
+    );
+  },
+});
+
+const invoicePrint = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/invoices/$invoiceId/print",
+  component: function InvoicePrintRoute() {
+    const { invoiceId } = invoicePrint.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.InvoicePrintPage invoiceId={invoiceId} />
+      </Loading>
+    );
+  },
+});
+
+const creditNotes = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/credit-notes",
+  validateSearch: (s: Record<string, unknown>) => ({
+    status: isCreditStatus(s.status) ? s.status : undefined,
+    after: str(s.after),
+  }),
+  component: function CreditNotesRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.CreditNotesPage {...creditNotes.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newCreditNote = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/credit-notes/new",
+  validateSearch: (s: Record<string, unknown>) => ({ invoice: str(s.invoice) }),
+  component: function NewCreditNoteRoute() {
+    const { invoice } = newCreditNote.useSearch();
+    return (
+      <Loading>
+        <FinanceLazy.NewCreditNotePage key={invoice ?? "pick"} invoice={invoice} />
+      </Loading>
+    );
+  },
+});
+
+const creditNote = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/credit-notes/$creditNoteId",
+  component: function CreditNoteRoute() {
+    const { creditNoteId } = creditNote.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.CreditNotePage key={creditNoteId} creditNoteId={creditNoteId} />
+      </Loading>
+    );
+  },
+});
+
+// Supplier bills (plan `finance` phase 4.2, designs P1, P2).
+const bills = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/bills",
+  validateSearch: (s: Record<string, unknown>): BillsSearch => ({
+    q: str(s.q),
+    supplier: str(s.supplier),
+    status: isBillStatus(s.status) ? s.status : undefined,
+    due: s.due === "week" ? "week" : undefined,
+    exceptions: s.exceptions === true || s.exceptions === "true" ? true : undefined,
+    after: str(s.after),
+  }),
+  component: function BillsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.BillsPage {...bills.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newBill = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/bills/new",
+  component: function NewBillRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.NewBillPage />
+      </Loading>
+    );
+  },
+});
+
+const bill = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/bills/$billId",
+  component: function BillRoute() {
+    const { billId } = bill.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.BillPage key={billId} billId={billId} />
+      </Loading>
+    );
+  },
+});
+
+// Payment runs and supplier ageing (plan `finance` phase 4.4, designs P3, P3p, P4).
+const paymentRuns = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payment-runs",
+  validateSearch: (s: Record<string, unknown>): RunsSearch => ({
+    status: isRunStatus(s.status) ? s.status : undefined,
+    after: str(s.after),
+  }),
+  component: function PaymentRunsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.PaymentRunsPage {...paymentRuns.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newPaymentRun = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payment-runs/new",
+  component: function NewPaymentRunRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.NewPaymentRunPage />
+      </Loading>
+    );
+  },
+});
+
+const paymentRun = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payment-runs/$runId",
+  component: function PaymentRunRoute() {
+    const { runId } = paymentRun.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.PaymentRunPage key={runId} runId={runId} />
+      </Loading>
+    );
+  },
+});
+
+const remittance = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payment-runs/$runId/remittance/$supplierId",
+  component: function RemittanceRoute() {
+    const { runId, supplierId } = remittance.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.RemittancePage runId={runId} supplierId={supplierId} />
+      </Loading>
+    );
+  },
+});
+
+const supplierAgeing = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payables/ageing",
+  validateSearch: (s: Record<string, unknown>): AgeingSearch => ({
+    as_of: str(s.as_of),
+    supplier: str(s.supplier),
+  }),
+  component: function SupplierAgeingRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.SupplierAgeingPage {...supplierAgeing.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+// Customer payments, the counter and opening invoices (plan `finance` phase 5.3, designs F5,
+// F5s, F5c, F6).
+const payments = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payments",
+  validateSearch: (s: Record<string, unknown>): PaymentsSearch => ({
+    search: str(s.search),
+    method: isMethod(s.method) ? s.method : undefined,
+    status: isPaymentStatus(s.status) ? s.status : undefined,
+    branch: str(s.branch),
+    from: str(s.from),
+    to: str(s.to),
+    after: str(s.after),
+    payment: str(s.payment),
+  }),
+  component: function PaymentsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.PaymentsPage {...payments.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newPayment = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payments/new",
+  validateSearch: (s: Record<string, unknown>): { customer?: string } => ({
+    customer: str(s.customer),
+  }),
+  component: function NewPaymentRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.RecordPaymentPage {...newPayment.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const paymentReceipt = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/payments/$paymentId/receipt",
+  component: function PaymentReceiptRoute() {
+    const { paymentId } = paymentReceipt.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.ReceiptPage key={paymentId} paymentId={paymentId} />
+      </Loading>
+    );
+  },
+});
+
+const counter = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/counter",
+  component: function CounterRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.CounterPage />
+      </Loading>
+    );
+  },
+});
+
+const openingInvoices = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/opening-invoices",
+  validateSearch: (s: Record<string, unknown>): OpeningSearch => ({ file: str(s.file) }),
+  component: function OpeningInvoicesRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.OpeningInvoicesPage {...openingInvoices.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+// M-Pesa and bank matching, the cheque register (plan `finance` phase 6, designs F7, F8).
+const QUEUE_NAMES = ["suggested", "unmatched", "matched", "set_aside", "bounced"] as const;
+const matchingSearch = (s: Record<string, unknown>): MatchingSearch => ({
+  journal: str(s.journal),
+  queue: QUEUE_NAMES.find((q) => q === s.queue),
+});
+
+const mpesaMatching = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/matching/mpesa",
+  validateSearch: matchingSearch,
+  component: function MpesaMatchingRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.MatchingPage {...mpesaMatching.useSearch()} source="mpesa" />
+      </Loading>
+    );
+  },
+});
+
+const bankMatching = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/matching/bank",
+  validateSearch: matchingSearch,
+  component: function BankMatchingRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.MatchingPage {...bankMatching.useSearch()} source="bank" />
+      </Loading>
+    );
+  },
+});
+
+const cheques = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/cheques",
+  component: function ChequesRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.ChequesPage />
+      </Loading>
+    );
+  },
+});
+
+// Month end: close, journal export, manual adjustments (plan `finance` phase 9, A1, A2, J3).
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+const monthSearch = (s: Record<string, unknown>) => ({
+  month: typeof s.month === "string" && MONTH.test(s.month) ? s.month : undefined,
+});
+
+const monthEnd = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/close",
+  validateSearch: monthSearch,
+  component: function MonthEndRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.MonthEndPage {...monthEnd.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const journalExport = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/export",
+  validateSearch: monthSearch,
+  component: function JournalExportRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.JournalExportPage {...journalExport.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const manualAdjustments = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/adjustments",
+  validateSearch: (s: Record<string, unknown>) => ({
+    status: isAdjustmentStatus(s.status) ? s.status : undefined,
+  }),
+  component: function AdjustmentsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.AdjustmentsPage {...manualAdjustments.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newManualAdjustment = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/adjustments/new",
+  validateSearch: (s: Record<string, unknown>) => ({ line: str(s.line) }),
+  component: function NewAdjustmentRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.NewAdjustmentPage {...newManualAdjustment.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const manualAdjustment = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/adjustments/$adjustmentId",
+  component: function AdjustmentRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.AdjustmentPage {...manualAdjustment.useParams()} />
+      </Loading>
+    );
+  },
+});
+
+// Statements and receivables ageing (plan `finance` phase 5.4, designs F9, F9p, F10).
+const flag = (v: unknown) => (v === true || v === "true" ? true : undefined);
+
+const statements = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/statements",
+  validateSearch: (s: Record<string, unknown>): StatementSearch => ({
+    customer: str(s.customer),
+    from: str(s.from),
+    to: str(s.to),
+  }),
+  component: function StatementsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.StatementPage {...statements.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const statementPrint = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/statements/$customerId/print",
+  validateSearch: (s: Record<string, unknown>): { from?: string; to?: string } => ({
+    from: str(s.from),
+    to: str(s.to),
+  }),
+  component: function StatementPrintRoute() {
+    const { customerId } = statementPrint.useParams();
+    const { from, to } = statementPrint.useSearch();
+    return (
+      <Loading>
+        <FinanceLazy.StatementPrintPage customerId={customerId} from={from} to={to} />
+      </Loading>
+    );
+  },
+});
+
+const receivablesAgeing = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/ageing",
+  validateSearch: (s: Record<string, unknown>): ReceivablesSearch => ({
+    branch: str(s.branch),
+    over_limit: flag(s.over_limit),
+    overdue: flag(s.overdue),
+    customer: str(s.customer),
+    band: str(s.band),
+  }),
+  component: function ReceivablesAgeingRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.AgeingPage {...receivablesAgeing.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
 const tasks = createRoute({
   getParentRoute: () => app,
   path: "/tasks",
@@ -1304,6 +1907,45 @@ const routeTree = root.addChildren([
     balanceUploads,
     customer,
     editCustomer,
+    financeOverview,
+    journals,
+    journalEntry,
+    financeSettings,
+    financeAccountMapping,
+    financeTax,
+    financeInvoicing,
+    financeDocuments,
+    invoices,
+    readyToInvoice,
+    invoice,
+    invoicePrint,
+    creditNotes,
+    newCreditNote,
+    creditNote,
+    bills,
+    newBill,
+    bill,
+    paymentRuns,
+    newPaymentRun,
+    paymentRun,
+    remittance,
+    supplierAgeing,
+    payments,
+    newPayment,
+    paymentReceipt,
+    counter,
+    openingInvoices,
+    mpesaMatching,
+    bankMatching,
+    cheques,
+    monthEnd,
+    journalExport,
+    manualAdjustments,
+    newManualAdjustment,
+    manualAdjustment,
+    statements,
+    statementPrint,
+    receivablesAgeing,
     salesOrders,
     newSalesOrder,
     salesOrder,

@@ -129,16 +129,44 @@ const FIGURES_COLUMNS: &str = "c.credit_limit::text AS credit_limit,
         lb.as_of AS balance_as_of, lb.balance::text AS balance, lb.not_due::text AS not_due,
         lb.days_1_30::text AS days_1_30, lb.days_31_60::text AS days_31_60,
         lb.days_61_90::text AS days_61_90, lb.days_90_plus::text AS days_90_plus,
-        p.id AS pending_id, p.number AS pending_number,
+        coalesce(lb.from_ledger, false) AS from_ledger, p.id AS pending_id, p.number AS pending_number,
         p.requested_limit::text AS pending_limit,
         customer_open_orders(c.organization_id, c.id)::text AS open_orders";
 
-/// The latest balance and the open request of `customers c`.
+/// The balance in force and the open request of `customers c`. A customer with entries on
+/// a receivable account takes its balance from the ledger on today's date in Nairobi: open
+/// debits less unmatched credits, the debits aged by due date. The others keep the latest
+/// balance finance recorded (BD-48).
 const FIGURES_JOINS: &str = "LEFT JOIN LATERAL (
-         SELECT x.as_of, x.balance, x.not_due, x.days_1_30, x.days_31_60, x.days_61_90,
-                x.days_90_plus
-         FROM customer_balances x WHERE x.customer_id = c.id
-         ORDER BY x.as_of DESC, x.recorded_at DESC, x.id DESC LIMIT 1) lb ON true
+         SELECT count(*) > 0 AS history,
+                (now() AT TIME ZONE 'Africa/Nairobi')::date AS as_of,
+                coalesce(sum(CASE WHEN oi.side = 'debit' THEN oi.balance_due
+                                  ELSE -oi.balance_due END), 0) AS balance,
+                coalesce(sum(oi.balance_due) FILTER (WHERE oi.side = 'debit' AND oi.age <= 0), 0)
+                    AS not_due,
+                coalesce(sum(oi.balance_due) FILTER (WHERE oi.side = 'debit'
+                    AND oi.age BETWEEN 1 AND 30), 0) AS days_1_30,
+                coalesce(sum(oi.balance_due) FILTER (WHERE oi.side = 'debit'
+                    AND oi.age BETWEEN 31 AND 60), 0) AS days_31_60,
+                coalesce(sum(oi.balance_due) FILTER (WHERE oi.side = 'debit'
+                    AND oi.age BETWEEN 61 AND 90), 0) AS days_61_90,
+                coalesce(sum(oi.balance_due) FILTER (WHERE oi.side = 'debit' AND oi.age > 90), 0)
+                    AS days_90_plus
+         FROM (SELECT o.side, o.balance_due,
+                      (now() AT TIME ZONE 'Africa/Nairobi')::date
+                          - coalesce(o.due_date, o.entry_date) AS age
+               FROM finance_open_items o
+               JOIN finance_accounts a ON a.id = o.account_id AND a.kind::text = 'receivable'
+               WHERE o.organization_id = c.organization_id AND o.customer_id = c.id) oi) lg ON true
+     LEFT JOIN LATERAL (
+         SELECT lg.as_of, true AS from_ledger, lg.balance, lg.not_due, lg.days_1_30,
+                lg.days_31_60, lg.days_61_90, lg.days_90_plus
+         WHERE lg.history
+         UNION ALL
+         (SELECT x.as_of, false, x.balance, x.not_due, x.days_1_30, x.days_31_60,
+                 x.days_61_90, x.days_90_plus
+          FROM customer_balances x WHERE x.customer_id = c.id AND NOT lg.history
+          ORDER BY x.as_of DESC, x.recorded_at DESC, x.id DESC LIMIT 1)) lb ON true
      LEFT JOIN credit_limit_requests p ON p.customer_id = c.id AND p.status = 'submitted'";
 
 fn figures_row(r: &PgRow) -> AppResult<CreditFigures> {
@@ -146,6 +174,7 @@ fn figures_row(r: &PgRow) -> AppResult<CreditFigures> {
         Some(balance) => Some(LatestBalance {
             as_of: r.try_get("balance_as_of").map_err(db)?,
             balance,
+            from_ledger: r.try_get("from_ledger").map_err(db)?,
             ageing: Ageing {
                 not_due: decimal(r, "not_due")?,
                 days_1_30: decimal(r, "days_1_30")?,
@@ -750,9 +779,15 @@ impl CreditStore for PgDirectory {
         }
         let lower: Vec<String> = codes.iter().map(|c| c.trim().to_lowercase()).collect();
         let rows = sqlx::query(
-            "SELECT id, code, legacy_code, name FROM customers
-             WHERE organization_id = $1
-               AND (lower(code) = ANY($2) OR lower(legacy_code) = ANY($2))",
+            "SELECT c.id, c.code, c.legacy_code, c.name,
+                    EXISTS (SELECT 1 FROM finance_open_items o
+                            JOIN finance_accounts a ON a.id = o.account_id
+                            WHERE o.organization_id = c.organization_id
+                              AND o.customer_id = c.id AND a.kind::text = 'receivable')
+                        AS on_ledger
+             FROM customers c
+             WHERE c.organization_id = $1
+               AND (lower(c.code) = ANY($2) OR lower(c.legacy_code) = ANY($2))",
         )
         .bind(organization.as_uuid())
         .bind(&lower)
@@ -766,6 +801,7 @@ impl CreditStore for PgDirectory {
                     code: r.try_get("code").map_err(db)?,
                     legacy_code: r.try_get("legacy_code").map_err(db)?,
                     name: r.try_get("name").map_err(db)?,
+                    on_ledger: r.try_get("on_ledger").map_err(db)?,
                 })
             })
             .collect()

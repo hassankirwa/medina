@@ -14,12 +14,11 @@ test("modules follow the user's permissions", async ({ page }) => {
     "Procurement",
     "Suppliers",
     "Planning",
+    "Finance",
     "Reports",
     "User Administration",
     "Audit Trail",
     "System Settings",
-    "Accounts & Finance",
-    "Payments",
   ]);
   await expectNoHorizontalScroll(page);
 });

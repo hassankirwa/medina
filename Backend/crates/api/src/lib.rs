@@ -4,7 +4,10 @@ pub mod bootstrap;
 pub mod dto;
 pub mod errors;
 pub mod extract;
+pub mod invoice_pdf;
 pub mod openapi;
+pub mod pdf_layout;
+pub mod remittance_pdf;
 pub mod routes;
 
 pub use bootstrap::{AppState, router};

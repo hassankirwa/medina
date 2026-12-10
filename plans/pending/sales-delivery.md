@@ -111,6 +111,7 @@ partly delivered and failed each leave ledger, line quantities and credit consis
 ## Decision log
 | Decision | Chosen option | Why |
 | --- | --- | --- |
+| Credit for ledger customers (integration) | Delivered value stays in open orders until invoiced when the balance comes from the finance ledger | Implementation choice 2026-12-10; a ledger customer has no recorded balance to cover a delivery; finance phase 7 replaces it |
 | Reservation end | Consumed at pick (BD-08 "until picked") | Staging is not sellable, so no claim is needed after the pick |
 | Batch swap | Release, reserve, consume in one transaction | A reservation is exact to location and batch |
 | Drivers and vehicles | Free text | BD-49: no driver sign-in |

@@ -69,6 +69,11 @@ pub struct CreditSummaryDto {
     pub balance: Option<String>,
     /// Its date (YYYY-MM-DD).
     pub balance_as_of: Option<String>,
+    /// The balance comes from posted entries (the customer has ledger history); recorded
+    /// balances and balance files no longer apply to it.
+    pub balance_from_ledger: bool,
+    /// Orders not yet invoiced, with VAT: what is not delivered, and what is delivered but not
+    /// on an issued invoice.
     #[schema(example = "0.00")]
     pub open_orders: String,
     #[schema(example = "94800.00")]
@@ -100,6 +105,7 @@ impl CreditSummaryDto {
             credit_limit: f.credit_limit.map(money),
             balance: f.balance.map(|b| money(b.balance)),
             balance_as_of: f.balance.map(|b| b.as_of.to_string()),
+            balance_from_ledger: f.balance.is_some_and(|b| b.from_ledger),
             open_orders: money(open_orders),
             used: money(p.used),
             available: p.available.map(money),

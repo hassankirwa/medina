@@ -15,14 +15,20 @@ use anyhow::Context;
 use medina_api::dto::catalogue::DraftRequest;
 use medina_application::catalogue::{self, CatalogueInput};
 use medina_application::context::{IdempotencyKey, Page};
+use medina_application::finance_settings;
 use medina_application::identity::{self, Principal};
 use medina_application::ports::catalogue::CatalogueRecord;
+use medina_application::ports::finance::FinanceStore;
 use medina_application::ports::store::{IdentityStore, Member, Organization, OrganizationStore};
 use medina_application::procurement::{self, ContactInput, ItemInput, SupplierInput};
 use medina_application::purchase_orders::{self, LineInput, OrderInput, StepInput};
 use medina_application::receiving::{self, QualityInput, ReceiptInput, ReceiptLineInput};
 use medina_application::settings;
 use medina_domain::catalogue::lifecycle::ReviewAction;
+use medina_domain::finance::invoice::InvoicingInput;
+use medina_domain::finance::settings::{
+    AccountMappingInput, MappedAccountInput, TaxCodeInput, TaxRateInput, TaxSettingsInput,
+};
 use medina_domain::procurement::order::OrderAction;
 use medina_domain::settings::{PricingInput, ProposalAction, SettingKey};
 use medina_domain::shared::ids::{
@@ -162,6 +168,151 @@ impl<'a> Seed<'a> {
             )
             .await
             .with_context(|| format!("pricing settings: {step}"))?;
+        }
+        Ok(())
+    }
+
+    /// Sample finance settings (BD-05 provisional, plan `finance` phase 7): every account
+    /// mapped to the same code in the package (4090 Sales credits included), tax codes S16,
+    /// Z0, EX and WHV2, and invoicing with S16 as the default, VAT per line, an invoice per
+    /// delivery and eTIMS off. Proposed by finance, approved by the director.
+    pub(crate) async fn finance_settings(&self) -> anyhow::Result<()> {
+        let org = self.finance.organization_id();
+        let accounts = self
+            .store
+            .list_accounts(org)
+            .await
+            .context("finance settings: chart")?
+            .into_iter()
+            .filter(|a| a.active)
+            .map(|a| MappedAccountInput {
+                package_code: a.code.clone(),
+                account_code: a.code,
+            })
+            .collect();
+        let mapping = finance_settings::propose_accounts(
+            self.store,
+            &self.finance,
+            self.request(),
+            self.key("settings.finance_accounts.propose"),
+            &AccountMappingInput { accounts },
+            Some("Sample mapping: package codes equal Medina's until the accountant's (dev seed)"),
+        )
+        .await
+        .context("account mapping: propose")?;
+        self.approve_setting("finance_accounts", SettingKey::FinanceAccounts, mapping.id)
+            .await?;
+        let code = |code: &str,
+                    name: &str,
+                    kind: &str,
+                    rate: Option<&str>,
+                    account: Option<&str>,
+                    input: Option<&str>| TaxCodeInput {
+            code: code.into(),
+            name: name.into(),
+            kind: kind.into(),
+            rates: rate
+                .map(|r| {
+                    vec![TaxRateInput {
+                        rate: r.into(),
+                        valid_from: "2020-01-01".into(),
+                    }]
+                })
+                .unwrap_or_default(),
+            account_code: account.map(Into::into),
+            input_account_code: input.map(Into::into),
+        };
+        let tax = finance_settings::propose_tax(
+            self.store,
+            &self.finance,
+            self.request(),
+            self.key("settings.finance_tax.propose"),
+            &TaxSettingsInput {
+                codes: vec![
+                    code(
+                        "S16",
+                        "VAT standard",
+                        "vat_standard",
+                        Some("16"),
+                        Some("2200"),
+                        Some("1300"),
+                    ),
+                    code(
+                        "Z0",
+                        "VAT zero-rated",
+                        "vat_zero",
+                        Some("0"),
+                        Some("2200"),
+                        None,
+                    ),
+                    code("EX", "VAT exempt", "vat_exempt", None, None, None),
+                    code(
+                        "WHV2",
+                        "VAT withheld 2%",
+                        "withholding_vat",
+                        Some("2"),
+                        Some("1150"),
+                        None,
+                    ),
+                ],
+                kra_pin: Some("P051234567X".into()),
+                registered_name: Some("Medina Pharmaceuticals (sample)".into()),
+            },
+            Some("Sample rates until the accountant confirms them (BD-05, dev seed)"),
+        )
+        .await
+        .context("tax settings: propose")?;
+        self.approve_setting("finance_tax", SettingKey::FinanceTax, tax.id)
+            .await?;
+        let invoicing = finance_settings::propose_invoicing(
+            self.store,
+            &self.finance,
+            self.request(),
+            self.key("settings.finance_invoicing.propose"),
+            &InvoicingInput {
+                default_tax_code: "S16".into(),
+                rounding: "per_line".into(),
+                invoice_timing: "per_delivery".into(),
+                etims_enabled: false,
+                products: Vec::new(),
+            },
+            Some(
+                "Provisional defaults: standard rate, VAT per line, per delivery (BD-05, dev seed)",
+            ),
+        )
+        .await
+        .context("invoicing settings: propose")?;
+        self.approve_setting(
+            "finance_invoicing",
+            SettingKey::FinanceInvoicing,
+            invoicing.id,
+        )
+        .await
+    }
+
+    /// Finance submits, the director approves.
+    async fn approve_setting(
+        &self,
+        name: &str,
+        key: SettingKey,
+        id: medina_domain::shared::ids::SettingProposalId,
+    ) -> anyhow::Result<()> {
+        for (who, action, step) in [
+            (&self.finance, ProposalAction::Submit, "submit"),
+            (&self.director, ProposalAction::Approve, "approve"),
+        ] {
+            settings::step_proposal(
+                self.store,
+                who,
+                self.request(),
+                self.key(&format!("settings.{name}.{step}")),
+                key,
+                id,
+                action,
+                None,
+            )
+            .await
+            .with_context(|| format!("{name} settings: {step}"))?;
         }
         Ok(())
     }
@@ -726,6 +877,11 @@ pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> 
     );
     seed.pricing_settings().await?;
     println!("pricing settings: BD-04 defaults proposed by finance@, approved by director@");
+    seed.finance_settings().await?;
+    println!(
+        "finance settings: sample account mapping, tax codes (S16 default) and invoicing, \
+         approved by director@"
+    );
     Ok(())
 }
 
@@ -914,19 +1070,40 @@ mod tests {
         .await;
         assert_eq!(synthetic, vec![("true".to_owned(), 2)]);
 
-        // The pricing settings are in force, proposed by finance and approved by the
-        // director, once although the seed ran twice.
+        // The pricing and finance settings are in force, proposed by finance and approved by
+        // the director, once each although the seed ran twice.
         let proposals = counts(
             &pool,
-            "SELECT status::text, count(*) FROM setting_proposals GROUP BY 1",
+            "SELECT key || ':' || status::text, count(*) FROM setting_proposals GROUP BY 1
+             ORDER BY 1",
         )
         .await;
-        assert_eq!(proposals, vec![("approved".to_owned(), 1)]);
+        assert_eq!(
+            proposals,
+            [
+                "finance_accounts",
+                "finance_invoicing",
+                "finance_tax",
+                "pricing"
+            ]
+            .map(|k| (format!("{k}:approved"), 1))
+            .to_vec()
+        );
         let (version, pricing) = settings::effective_pricing(&store, org.id)
             .await
             .expect("pricing in force");
         assert_eq!(pricing.min_markup_branch_selling.to_string(), "10");
         assert_ne!(Some(version.created_by), version.decided_by);
+        let (_, invoicing) =
+            medina_application::finance_settings::effective_invoicing(&store, org.id)
+                .await
+                .expect("invoicing in force");
+        assert_eq!(invoicing.default_tax_code, "S16");
+        let (_, mapping) = medina_application::finance_settings::effective_accounts(&store, org.id)
+            .await
+            .expect("mapping")
+            .expect("mapping in force");
+        assert_eq!(mapping.package_code("4090"), Some("4090"));
         // Every received line was costed from its order's price, and each SKU averaged.
         let uncosted: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM goods_receipt_lines r

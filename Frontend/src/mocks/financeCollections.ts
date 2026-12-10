@@ -238,6 +238,21 @@ export const financeCollectionsHandlers = [
     return HttpResponse.json(worklist(new URL(request.url).searchParams));
   }),
 
+  http.get("*/api/v1/finance/collectors", ({ request }) => {
+    const me = who(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    if (!collects(me) && !reads(me))
+      return reply(fail(403, "FORBIDDEN", "Your roles don't allow this."));
+    const items = new Map<string, string>();
+    for (const p of personas)
+      if (!("error" in p.me) && collects(p.me)) items.set(p.me.user_id, p.me.display_name);
+    return HttpResponse.json({
+      items: [...items]
+        .map(([user_id, name]) => ({ user_id, name }))
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    });
+  }),
+
   http.put(`${BASE}/customers/:id/assignee`, async ({ request, params }) => {
     const me = who(request);
     if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));

@@ -119,7 +119,7 @@ impl Modify for BearerAuth {
         invoices::pdf,
         credit_notes::list_notes, credit_notes::create_note, credit_notes::get_note,
         credit_notes::update_note, credit_notes::step_note,
-        collections::worklist, collections::assign, collections::list_promises,
+        collections::worklist, collections::list_collectors, collections::assign, collections::list_promises,
         collections::record_promise, collections::list_notes, collections::add_note,
         collections::credit_profile,
         write_offs::list, write_offs::create, write_offs::get_one, write_offs::step,

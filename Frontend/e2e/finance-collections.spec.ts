@@ -100,6 +100,13 @@ test("a telesales agent works their own collections", async ({ page }, testInfo)
   await dialog.getByRole("button", { name: "Schedule" }).click();
   await expect(dialog).toHaveCount(0);
 
+  // The assign menu lists every collector, not only those already on the list (G1).
+  await expect(
+    main(page).getByLabel("Assigned for Coast Care Pharmacy").locator("option", {
+      hasText: "Joyce Otieno",
+    }),
+  ).toHaveCount(1);
+
   // Hand Coast Care to nobody: it leaves Amina's list.
   await main(page).getByLabel("Assigned for Coast Care Pharmacy").selectOption({ label: "Nobody" });
   await expect(main(page).getByText(/1 customer\b/)).toBeVisible();

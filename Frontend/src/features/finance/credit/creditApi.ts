@@ -59,6 +59,16 @@ export interface WorklistFilter {
   band?: OverdueBand;
 }
 
+/** People a customer's collections may be assigned to (holders of finance.collections). */
+export function useCollectors(enabled = true) {
+  return useQuery<Schemas["CollectorList"], ApiError>({
+    queryKey: [...collectionsKey, "collectors"],
+    queryFn: () => call(api.GET("/api/v1/finance/collectors")),
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
 export function useWorklist(filter: WorklistFilter, enabled = true) {
   return useQuery<Schemas["WorklistPageDto"], ApiError>({
     queryKey: [...collectionsKey, "worklist", filter],

@@ -1523,6 +1523,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/collectors": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The people a customer's collections may be assigned to: active members holding
+     *     `finance.collections`, by name. Requires `finance.collections` or a finance reader.
+     */
+    get: operations["list_collectors"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/credit-notes": {
     parameters: {
       query?: never;
@@ -6371,6 +6391,15 @@ export interface components {
     };
     CollectionNoteList: {
       items: components["schemas"]["CollectionNoteDto"][];
+    };
+    /** @description A person a customer's collections may be assigned to. */
+    CollectorDto: {
+      name: string;
+      /** Format: uuid */
+      user_id: string;
+    };
+    CollectorList: {
+      items: components["schemas"]["CollectorDto"][];
     };
     CompleteCallbackRequest: {
       /**
@@ -18897,6 +18926,33 @@ export interface operations {
       };
       /** @description VALIDATION_FAILED: `amount`, `due_on`, `call_id`, `note` */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_collectors: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CollectorList"];
+        };
+      };
+      403: {
         headers: {
           [name: string]: unknown;
         };

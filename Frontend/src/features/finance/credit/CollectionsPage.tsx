@@ -32,6 +32,7 @@ import {
   useLogCollectionCall,
   usePromises,
   useRecordPromise,
+  useCollectors,
   useWorklist,
 } from "./creditApi";
 import {
@@ -81,10 +82,15 @@ export function CollectionsPage(search: CollectionsSearch) {
   const go = (next: Partial<CollectionsSearch>) =>
     void navigate({ to: "/finance/collections", search: { ...search, ...next }, replace: true });
   const rows = list.data?.items ?? [];
-  // Collectors seen on the list, for the filter and assignment (the API checks the holder).
+  // Everyone holding finance.collections, me first; anyone assigned on the list but no longer
+  // collecting stays visible on their row.
+  const people = useCollectors(access.worklist);
   const collectors = [
     ...new Map([
       [me.user_id, `${me.display_name} (me)`] as const,
+      ...(people.data?.items ?? [])
+        .filter((c) => c.user_id !== me.user_id)
+        .map((c) => [c.user_id, c.name] as const),
       ...rows
         .filter((r) => r.assignee_id && r.assignee_id !== me.user_id)
         .map((r) => [r.assignee_id!, r.assignee_name ?? "Someone"] as const),

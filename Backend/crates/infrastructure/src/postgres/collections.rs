@@ -4,7 +4,7 @@
 
 use medina_application::context::CommandMeta;
 use medina_application::ports::collections::{
-    CollectionNote, CollectionsStore, LastPayment, NewNote, NewPromise, OldestOverdue,
+    CollectionNote, CollectionsStore, Collector, LastPayment, NewNote, NewPromise, OldestOverdue,
     PaymentBehaviour, Promise, StatusChange, StoredRuleState, WorklistFilter, WorklistPage,
     WorklistRow,
 };
@@ -121,6 +121,31 @@ fn findings(r: &PgRow, column: &str) -> AppResult<Vec<Finding>> {
 }
 
 impl CollectionsStore for PgDirectory {
+    async fn collectors(&self, organization: OrganizationId) -> AppResult<Vec<Collector>> {
+        let rows = sqlx::query(
+            "SELECT DISTINCT u.id, u.display_name
+             FROM memberships m
+             JOIN users u ON u.id = m.user_id
+             JOIN membership_roles r ON r.membership_id = m.id
+             JOIN role_permissions rp ON rp.role_code = r.role_code
+             WHERE m.organization_id = $1 AND m.status = 'active' AND u.status = 'active'
+               AND rp.permission_code = 'finance.collections'
+             ORDER BY u.display_name, u.id",
+        )
+        .bind(organization.as_uuid())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?;
+        rows.iter()
+            .map(|r| {
+                Ok(Collector {
+                    user_id: UserId::from_uuid(r.try_get("id").map_err(db)?),
+                    name: r.try_get("display_name").map_err(db)?,
+                })
+            })
+            .collect()
+    }
+
     async fn worklist(
         &self,
         organization: OrganizationId,

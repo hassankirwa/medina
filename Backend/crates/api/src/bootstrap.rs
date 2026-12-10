@@ -317,6 +317,7 @@ fn api_v1() -> Router<AppState> {
             get(collections::credit_profile),
         )
         .route("/finance/collections", get(collections::worklist))
+        .route("/finance/collectors", get(collections::list_collectors))
         .route(
             "/finance/collections/customers/{customer_id}/assignee",
             put(collections::assign),

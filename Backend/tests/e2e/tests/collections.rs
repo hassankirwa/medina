@@ -411,6 +411,24 @@ async fn collection_calls_promises_notes_and_the_worklist(pool: PgPool) {
     assert_eq!(mine["total"], 0, "A, the one assigned, is not on the list");
     let (s, _) = get(&f, &f.seller, COLLECTIONS).await;
     assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // G1: the collectors list: active holders of finance.collections, read like the worklist.
+    let (s, collectors) = get(&f, &agent, "/api/v1/finance/collectors").await;
+    assert_eq!(s, StatusCode::OK, "{collectors}");
+    let ids: Vec<&str> = collectors["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|c| c["user_id"].as_str().expect("id"))
+        .collect();
+    assert!(ids.contains(&agent_id.to_string().as_str()), "{collectors}");
+    let seller_id = f.seller.user_id(&f.w.app).await.as_uuid().to_string();
+    assert!(
+        !ids.contains(&seller_id.as_str()),
+        "a seller does not collect"
+    );
+    let (s, _) = get(&f, &f.seller, "/api/v1/finance/collectors").await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

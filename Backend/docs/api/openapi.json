@@ -7345,6 +7345,40 @@
         ]
       }
     },
+    "/api/v1/finance/collectors": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The people a customer's collections may be assigned to: active members holding\n`finance.collections`, by name. Requires `finance.collections` or a finance reader.",
+        "operationId": "list_collectors",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CollectorList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/credit-notes": {
       "get": {
         "tags": [
@@ -26357,6 +26391,37 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CollectionNoteDto"
+            }
+          }
+        }
+      },
+      "CollectorDto": {
+        "type": "object",
+        "description": "A person a customer's collections may be assigned to.",
+        "required": [
+          "user_id",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CollectorList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectorDto"
             }
           }
         }

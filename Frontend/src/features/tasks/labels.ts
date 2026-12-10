@@ -27,6 +27,8 @@ export const TASK_TYPES: TaskType[] = [
   "supplier_bill",
   "payment_run",
   "manual_adjustment",
+  "credit_note",
+  "deliveries_to_invoice",
 ];
 
 export const TASK_TYPE_LABEL: Record<TaskType, string> = {
@@ -43,6 +45,8 @@ export const TASK_TYPE_LABEL: Record<TaskType, string> = {
   supplier_bill: "Supplier bill",
   payment_run: "Payment run",
   manual_adjustment: "Manual adjustment",
+  credit_note: "Credit note",
+  deliveries_to_invoice: "Deliveries to invoice",
 };
 
 export function isTaskType(v: unknown): v is TaskType {
@@ -75,7 +79,9 @@ export function documentLabel(t: Task): string {
     case "supplier_bill":
     case "payment_run":
     case "manual_adjustment":
+    case "credit_note":
       return t.title;
+    case "deliveries_to_invoice":
     case "sales_order":
       return n == null ? t.title : `SO-${pad(n, 5)}`;
     case "short_pick":
@@ -110,7 +116,9 @@ function stakePart(p: StakePart, type: TaskType): string {
     case "lines":
       return type === "delivery_run"
         ? plural(p.count, "stop") + " pending"
-        : plural(p.count, "line");
+        : type === "deliveries_to_invoice"
+          ? plural(p.count, "delivery", "deliveries")
+          : plural(p.count, "line");
     case "below_minimum":
       return `${p.count} below minimum`;
     case "limit_change":
@@ -170,7 +178,8 @@ export type TaskLink =
   | { to: "/dispatch/runs/$runId"; params: { runId: string } }
   | { to: "/finance/bills/$billId"; params: { billId: string } }
   | { to: "/finance/payment-runs/$runId"; params: { runId: string } }
-  | { to: "/finance/adjustments/$adjustmentId"; params: { adjustmentId: string } };
+  | { to: "/finance/adjustments/$adjustmentId"; params: { adjustmentId: string } }
+  | { to: "/finance" };
 
 export function taskLink(t: Task): TaskLink {
   switch (t.type) {
@@ -216,6 +225,10 @@ export function taskLink(t: Task): TaskLink {
       return { to: "/finance/payment-runs/$runId", params: { runId: t.document_id } };
     case "manual_adjustment":
       return { to: "/finance/adjustments/$adjustmentId", params: { adjustmentId: t.document_id } };
+    // The invoice and credit note screens come with finance steps 7.7 and 7.8.
+    case "credit_note":
+    case "deliveries_to_invoice":
+      return { to: "/finance" };
   }
 }
 

@@ -199,6 +199,19 @@ async fn credit_notes_take_four_eyes_never_pass_the_invoice_and_apply_to_what_is
     assert_eq!(s, StatusCode::FORBIDDEN, "only the maker submits: {body}");
     let (s, submitted) = f.step_note(&supervisor, &damage, "submit", None).await;
     assert_eq!(s, StatusCode::OK, "{submitted}");
+    // My Tasks (7.6): the director has it waiting; finance has none to decide.
+    let (s, tasks) = Call::get("/api/v1/my-tasks?type=credit_note")
+        .token(&f.director.token)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{tasks}");
+    assert_eq!(tasks["total"], 1, "{tasks}");
+    assert_eq!(tasks["items"][0]["document_id"], submitted["id"]);
+    let (_, none) = Call::get("/api/v1/my-tasks?type=credit_note")
+        .token(&f.finance.token)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(none["total"], 0, "{none}");
     let (s, body) = f.step_note(&f.finance, &submitted, "approve", None).await;
     assert_eq!(s, StatusCode::FORBIDDEN, "finance does not approve: {body}");
     let (s, posted) = f
@@ -380,4 +393,28 @@ async fn credit_notes_take_four_eyes_never_pass_the_invoice_and_apply_to_what_is
         .send(&f.w.app)
         .await;
     assert_eq!(s, StatusCode::OK, "{body}");
+
+    // Month end (7.6): the draft left unposted holds this month's close.
+    let month = &f.today().await[..7];
+    let (s, view) = Call::get(format!("/api/v1/finance/periods/{month}"))
+        .token(&f.finance.token)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{view}");
+    let checks = view["checks"].as_array().expect("checks");
+    let check = |key: &str| {
+        checks
+            .iter()
+            .find(|c| c["key"] == key)
+            .cloned()
+            .expect("check")
+    };
+    assert_eq!(check("deliveries_invoiced")["ok"], true);
+    assert_eq!(
+        (
+            &check("credit_notes_posted")["ok"],
+            &check("credit_notes_posted")["blocking"]
+        ),
+        (&json!(false), &json!(true))
+    );
 }

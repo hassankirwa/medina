@@ -50,6 +50,8 @@ function view(
       runs_not_paid: 0,
       adjustments_not_posted: 0,
       transfers_in_transit: 0,
+      deliveries_not_invoiced: 0,
+      credit_notes_not_posted: 0,
       earlier_open: null,
       later_closed: null,
     },

@@ -114,6 +114,10 @@ pub struct MonthFiguresDto {
     pub runs_not_paid: i64,
     pub adjustments_not_posted: i64,
     pub transfers_in_transit: i64,
+    /// Deliveries in the month not on an issued invoice.
+    pub deliveries_not_invoiced: i64,
+    /// Credit notes raised in the month neither posted nor cancelled.
+    pub credit_notes_not_posted: i64,
     /// `YYYY-MM`: the earliest earlier month with entries that is not closed.
     pub earlier_open: Option<String>,
     /// `YYYY-MM`: the latest later month that is closed.
@@ -131,6 +135,8 @@ impl From<MonthFigures> for MonthFiguresDto {
             runs_not_paid: f.runs_not_paid,
             adjustments_not_posted: f.adjustments_not_posted,
             transfers_in_transit: f.transfers_in_transit,
+            deliveries_not_invoiced: f.deliveries_not_invoiced,
+            credit_notes_not_posted: f.credit_notes_not_posted,
             earlier_open: f.earlier_open.map(month),
             later_closed: f.later_closed.map(month),
         }
@@ -139,8 +145,9 @@ impl From<MonthFigures> for MonthFiguresDto {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CheckItemDto {
-    /// `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines` (blocking);
-    /// `transfers_in_transit`, `deliveries_invoiced`, `stock_valuation` (for information).
+    /// `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,
+    /// `deliveries_invoiced`, `credit_notes_posted` (blocking); `transfers_in_transit`,
+    /// `stock_valuation` (for information).
     pub key: String,
     pub label: String,
     pub ok: bool,

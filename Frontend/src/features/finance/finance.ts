@@ -59,6 +59,7 @@ export const ENTRY_STATUS_TONE: Record<EntryStatus, string> = {
 const SOURCE_LABEL: Record<string, string> = {
   opening_invoice: "Opening invoice",
   customer_invoice: "Invoice",
+  sales_invoice: "Invoice",
   credit_note: "Credit note",
   customer_payment: "Payment",
   supplier_bill: "Supplier bill",

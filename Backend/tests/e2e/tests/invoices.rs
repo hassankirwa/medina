@@ -372,4 +372,27 @@ async fn finance_generates_issues_in_bulk_and_shares_invoices_in_the_customers_s
         )
         .await;
     assert_eq!(s, StatusCode::CONFLICT, "{body}");
+
+    // Month end (7.6): the delivery whose draft was cancelled holds this month's close.
+    let month = &f.today().await[..7];
+    let (s, view) = f
+        .api_get(&f.finance, &format!("/api/v1/finance/periods/{month}"))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{view}");
+    let check = view["checks"]
+        .as_array()
+        .expect("checks")
+        .iter()
+        .find(|c| c["key"] == "deliveries_invoiced")
+        .cloned()
+        .expect("check");
+    assert_eq!(
+        (&check["ok"], &check["blocking"], &check["detail"]),
+        (
+            &json!(false),
+            &json!(true),
+            &json!("1 delivery in the month not on an issued invoice")
+        )
+    );
+    assert_eq!(view["figures"]["deliveries_not_invoiced"], 1, "{view}");
 }

@@ -24159,7 +24159,7 @@
           },
           "key": {
             "type": "string",
-            "description": "`month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines` (blocking);\n`transfers_in_transit`, `deliveries_invoiced`, `stock_valuation` (for information)."
+            "description": "`month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,\n`deliveries_invoiced`, `credit_notes_posted` (blocking); `transfers_in_transit`,\n`stock_valuation` (for information)."
           },
           "label": {
             "type": "string"
@@ -31914,7 +31914,9 @@
           "bills_not_posted",
           "runs_not_paid",
           "adjustments_not_posted",
-          "transfers_in_transit"
+          "transfers_in_transit",
+          "deliveries_not_invoiced",
+          "credit_notes_not_posted"
         ],
         "properties": {
           "adjustments_not_posted": {
@@ -31925,11 +31927,21 @@
             "type": "integer",
             "format": "int64"
           },
+          "credit_notes_not_posted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Credit notes raised in the month neither posted nor cancelled."
+          },
           "credits": {
             "type": "string"
           },
           "debits": {
             "type": "string"
+          },
+          "deliveries_not_invoiced": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Deliveries in the month not on an issued invoice."
           },
           "earlier_open": {
             "type": [
@@ -42456,7 +42468,9 @@
           "delivery_run",
           "supplier_bill",
           "payment_run",
-          "manual_adjustment"
+          "manual_adjustment",
+          "credit_note",
+          "deliveries_to_invoice"
         ]
       },
       "TaskViewDto": {

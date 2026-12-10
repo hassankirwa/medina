@@ -43,6 +43,11 @@ pub enum TaskTypeDto {
     /// A supplier payment run (PR number) waiting for finance approval.
     PaymentRun,
     ManualAdjustment,
+    /// A credit note (CN number once posted) waiting for the director, never its maker.
+    CreditNote,
+    /// A notice for finance: a sales order (SO number) with deliveries over a day old not on an
+    /// issued invoice; nothing to decide.
+    DeliveriesToInvoice,
 }
 
 impl From<TaskType> for TaskTypeDto {
@@ -61,6 +66,8 @@ impl From<TaskType> for TaskTypeDto {
             TaskType::SupplierBill => Self::SupplierBill,
             TaskType::PaymentRun => Self::PaymentRun,
             TaskType::ManualAdjustment => Self::ManualAdjustment,
+            TaskType::CreditNote => Self::CreditNote,
+            TaskType::DeliveriesToInvoice => Self::DeliveriesToInvoice,
         }
     }
 }
@@ -81,6 +88,8 @@ impl From<TaskTypeDto> for TaskType {
             TaskTypeDto::SupplierBill => Self::SupplierBill,
             TaskTypeDto::PaymentRun => Self::PaymentRun,
             TaskTypeDto::ManualAdjustment => Self::ManualAdjustment,
+            TaskTypeDto::CreditNote => Self::CreditNote,
+            TaskTypeDto::DeliveriesToInvoice => Self::DeliveriesToInvoice,
         }
     }
 }

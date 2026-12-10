@@ -1120,6 +1120,136 @@ async fn adjustments(
         .collect()
 }
 
+const CREDIT_NOTES: &str = "
+    SELECT n.id, n.number, n.year, n.created_by, n.created_by AS requested_by,
+           u.display_name AS requested_by_name, n.submitted_at AS requested_at, n.decided_at,
+           n.site_id AS branch_id, b.name AS branch_name, n.gross::text AS total,
+           c.name AS customer_name, n.reason::text AS reason, n.status::text AS status,
+           (SELECT count(*) FROM credit_note_lines l WHERE l.credit_note_id = n.id) AS line_count
+    FROM credit_notes n
+    JOIN branches b ON b.id = n.site_id
+    JOIN customers c ON c.id = n.customer_id
+    JOIN users u ON u.id = n.created_by
+    WHERE n.organization_id = $1";
+
+fn credit_note_row(row: &PgRow, decided: bool) -> AppResult<TaskRow> {
+    let year: Option<i16> = row.try_get("year").map_err(db)?;
+    let number: Option<i64> = row.try_get("number").map_err(db)?;
+    let customer: String = row.try_get("customer_name").map_err(db)?;
+    let mut t = base(row, TaskType::CreditNote, customer.clone())?;
+    t.number = number;
+    if let Some((y, n)) = year.zip(number) {
+        t.title = medina_domain::finance::entry::document_code("CN", i32::from(y), n);
+    }
+    // The reason (`damage`, `short_delivery`, `price_correction`), for the label.
+    t.collection = Some(row.try_get("reason").map_err(db)?);
+    t.makers = makers(row, &["created_by"])?;
+    t.stake.push(StakePart::Total {
+        amount: row.try_get("total").map_err(db)?,
+    });
+    t.stake.push(StakePart::Party { name: customer });
+    t.stake.push(StakePart::Lines {
+        count: row.try_get("line_count").map_err(db)?,
+    });
+    if decided {
+        let status: String = row.try_get("status").map_err(db)?;
+        t.decision = Some(if status == "sent_back" {
+            TaskDecision::Rejected
+        } else {
+            TaskDecision::Approved
+        });
+        t.decided_at = decided_at(row)?;
+    }
+    Ok(t)
+}
+
+async fn credit_notes(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = match decided {
+        None => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{CREDIT_NOTES} AND n.status = 'awaiting_approval'
+                 ORDER BY n.submitted_at, n.id LIMIT $2"
+            )))
+            .bind(org.as_uuid())
+            .bind(WAITING_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+        Some((by, since)) => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{CREDIT_NOTES} AND n.decided_by = $2 AND n.decided_at >= $3
+                   AND n.status IN ('posted', 'sent_back')
+                 ORDER BY n.decided_at DESC, n.id LIMIT $4"
+            )))
+            .bind(org.as_uuid())
+            .bind(by.as_uuid())
+            .bind(since)
+            .bind(DONE_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+    }
+    .map_err(db)?;
+    rows.iter()
+        .map(|r| credit_note_row(r, decided.is_some()))
+        .collect()
+}
+
+/// Orders with deliveries over a day old (Nairobi) not on an issued invoice: the age filter is
+/// in the query, before the cap.
+async fn deliveries_to_invoice(
+    store: &PgDirectory,
+    org: OrganizationId,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = sqlx::query(
+        "SELECT o.id, o.number::bigint AS number, NULL::uuid AS requested_by,
+                NULL::text AS requested_by_name,
+                min(d.recorded_at) AS requested_at, o.site_id AS branch_id,
+                b.name AS branch_name, c.name AS customer_name, count(*) AS line_count,
+                sum(d.quantity * l.unit_price)::numeric(16,2)::text AS total
+         FROM sales_deliveries d
+         JOIN sales_orders o ON o.id = d.order_id
+         JOIN sales_order_lines l ON l.order_id = d.order_id AND l.line_no = d.line_no
+         JOIN customers c ON c.id = o.customer_id
+         JOIN branches b ON b.id = o.site_id
+         WHERE d.organization_id = $1
+           AND d.delivered_on < (now() AT TIME ZONE 'Africa/Nairobi')::date - 1
+           AND NOT EXISTS (SELECT 1 FROM sales_invoice_lines il
+                           JOIN sales_invoices i ON i.id = il.invoice_id
+                           WHERE il.delivery_id = d.id AND il.released_at IS NULL
+                             AND i.status = 'issued')
+         GROUP BY o.id, o.number, o.site_id, b.name, c.name
+         ORDER BY min(d.delivered_on), o.number
+         LIMIT $2",
+    )
+    .bind(org.as_uuid())
+    .bind(WAITING_CAP)
+    .fetch_all(&store.pool)
+    .await
+    .map_err(db)?;
+    rows.iter()
+        .map(|r| {
+            let number: i64 = r.try_get("number").map_err(db)?;
+            let mut t = base(r, TaskType::DeliveriesToInvoice, format!("SO-{number:05}"))?;
+            t.number = Some(number);
+            t.stake.push(StakePart::Total {
+                amount: r.try_get("total").map_err(db)?,
+            });
+            t.stake.push(StakePart::Party {
+                name: r.try_get("customer_name").map_err(db)?,
+            });
+            t.stake.push(StakePart::Lines {
+                count: r.try_get("line_count").map_err(db)?,
+            });
+            Ok(t)
+        })
+        .collect()
+}
+
 impl TaskStore for PgDirectory {
     async fn waiting_tasks(
         &self,
@@ -1170,6 +1300,12 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::ManualAdjustment) {
             out.extend(adjustments(self, organization, None).await?);
+        }
+        if wants(TaskType::CreditNote) {
+            out.extend(credit_notes(self, organization, None).await?);
+        }
+        if wants(TaskType::DeliveriesToInvoice) {
+            out.extend(deliveries_to_invoice(self, organization).await?);
         }
         Ok(out)
     }
@@ -1227,6 +1363,9 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::ManualAdjustment) {
             out.extend(adjustments(self, organization, by).await?);
+        }
+        if wants(TaskType::CreditNote) {
+            out.extend(credit_notes(self, organization, by).await?);
         }
         Ok(out)
     }

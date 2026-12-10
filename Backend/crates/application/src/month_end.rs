@@ -3,11 +3,12 @@
 //!
 //! - A1: a month closes in order, once it has ended and its checks pass: debits equal
 //!   credits, no bill, payment run or adjustment dated in it left unposted, every statement
-//!   line dated in it matched or set aside. Finance (`finance.manage`) asks; the director
+//!   line dated in it matched or set aside, every delivery in it on an issued invoice and no
+//!   credit note raised in it left unposted (phase 7.6). Finance (`finance.manage`) asks; the director
 //!   (`finance.approve`) closes it, never whoever asked, or sends it back with a comment. A
 //!   closed month takes no posting; the director re-opens the latest closed month with a
-//!   reason. Transfers in transit are listed, never blocking; deliveries and stock valuation
-//!   wait for invoicing (phase 7) and come from stock records (BD-53).
+//!   reason. Transfers in transit are listed, never blocking; stock valuation comes from
+//!   stock records (BD-53) and is listed only.
 //! - A2: a month's posted entries totalled per journal and account, each account with its
 //!   package code from the approved mapping (A3); CSV or Excel; every export is kept.
 //! - J3: finance sends balanced lines on Medina's accounts for approval; the director approves
@@ -96,7 +97,8 @@ pub fn month_label(month: Date) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckItem {
     /// `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,
-    /// `transfers_in_transit`, `deliveries_invoiced`, `stock_valuation`.
+    /// `deliveries_invoiced`, `credit_notes_posted` (blocking); `transfers_in_transit`,
+    /// `stock_valuation`.
     pub key: &'static str,
     pub label: String,
     pub ok: bool,
@@ -201,9 +203,36 @@ pub fn checklist(month: Date, today: Date, f: &MonthFigures) -> Vec<CheckItem> {
         item(
             "deliveries_invoiced",
             "All deliveries invoiced",
+            f.deliveries_not_invoiced == 0,
             true,
-            false,
-            Some("Invoicing from deliveries comes with sales dispatch".into()),
+            (f.deliveries_not_invoiced > 0).then(|| {
+                format!(
+                    "{} {} in the month not on an issued invoice",
+                    f.deliveries_not_invoiced,
+                    if f.deliveries_not_invoiced == 1 {
+                        "delivery"
+                    } else {
+                        "deliveries"
+                    }
+                )
+            }),
+        ),
+        item(
+            "credit_notes_posted",
+            "No credit note left unposted",
+            f.credit_notes_not_posted == 0,
+            true,
+            (f.credit_notes_not_posted > 0).then(|| {
+                format!(
+                    "{} credit {} raised in the month to approve, post or cancel",
+                    f.credit_notes_not_posted,
+                    if f.credit_notes_not_posted == 1 {
+                        "note"
+                    } else {
+                        "notes"
+                    }
+                )
+            }),
         ),
         item(
             "stock_valuation",
@@ -959,11 +988,25 @@ mod tests {
         f.statement_lines_open = 3;
         f.earlier_open = Some(date!(2026 - 10 - 01));
         f.transfers_in_transit = 5;
+        f.deliveries_not_invoiced = 2;
+        f.credit_notes_not_posted = 1;
         let bad = checklist(nov, date!(2026 - 12 - 09), &f);
         let keys: Vec<_> = failing(&bad).iter().map(|i| i.key).collect();
         assert_eq!(
             keys,
-            ["earlier_closed", "balanced", "no_drafts", "statement_lines"]
+            [
+                "earlier_closed",
+                "balanced",
+                "no_drafts",
+                "statement_lines",
+                "deliveries_invoiced",
+                "credit_notes_posted"
+            ]
+        );
+        let late = bad.iter().find(|i| i.key == "deliveries_invoiced").unwrap();
+        assert_eq!(
+            late.detail.as_deref(),
+            Some("2 deliveries in the month not on an issued invoice")
         );
         let drafts = bad.iter().find(|i| i.key == "no_drafts").unwrap();
         assert_eq!(

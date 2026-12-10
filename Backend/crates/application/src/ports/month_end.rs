@@ -97,6 +97,10 @@ pub struct MonthFigures {
     pub adjustments_not_posted: i64,
     /// Stock transfers dispatched and not yet received (listed, never blocking).
     pub transfers_in_transit: i64,
+    /// Deliveries in the month not on an issued invoice (finance phase 7.6, blocking).
+    pub deliveries_not_invoiced: i64,
+    /// Credit notes raised in the month neither posted nor cancelled (blocking).
+    pub credit_notes_not_posted: i64,
     /// The earliest earlier month with entries that is not closed.
     pub earlier_open: Option<Date>,
     /// The latest later month that is closed.

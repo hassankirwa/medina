@@ -138,6 +138,18 @@ async fn figures_in(
                AND a.entry_date >= m.start AND a.entry_date < m.stop) AS adjustments_not_posted,
            (SELECT count(*) FROM transfers t
              WHERE t.organization_id = $1 AND t.status = 'dispatched') AS transfers_in_transit,
+           (SELECT count(*) FROM sales_deliveries d, m
+             WHERE d.organization_id = $1 AND d.delivered_on >= m.start AND d.delivered_on < m.stop
+               AND NOT EXISTS (SELECT 1 FROM sales_invoice_lines il
+                               JOIN sales_invoices i ON i.id = il.invoice_id
+                               WHERE il.delivery_id = d.id AND il.released_at IS NULL
+                                 AND i.status = 'issued')) AS deliveries_not_invoiced,
+           (SELECT count(*) FROM credit_notes n, m
+             WHERE n.organization_id = $1
+               AND n.status IN ('draft', 'awaiting_approval', 'sent_back')
+               AND (n.created_at AT TIME ZONE 'Africa/Nairobi')::date >= m.start
+               AND (n.created_at AT TIME ZONE 'Africa/Nairobi')::date < m.stop)
+             AS credit_notes_not_posted,
            (SELECT min(date_trunc('month', e.entry_date))::date FROM finance_entries e
              WHERE e.organization_id = $1 AND e.entry_date < $2
                AND NOT EXISTS (SELECT 1 FROM finance_periods p
@@ -162,6 +174,8 @@ async fn figures_in(
         runs_not_paid: r.try_get("runs_not_paid").map_err(db)?,
         adjustments_not_posted: r.try_get("adjustments_not_posted").map_err(db)?,
         transfers_in_transit: r.try_get("transfers_in_transit").map_err(db)?,
+        deliveries_not_invoiced: r.try_get("deliveries_not_invoiced").map_err(db)?,
+        credit_notes_not_posted: r.try_get("credit_notes_not_posted").map_err(db)?,
         earlier_open: r.try_get("earlier_open").map_err(db)?,
         later_closed: r.try_get("later_closed").map_err(db)?,
     })

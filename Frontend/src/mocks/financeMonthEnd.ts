@@ -129,6 +129,8 @@ function figures(month: string): Schemas["MonthFiguresDto"] {
         a.date.startsWith(month) && (a.status === "awaiting_approval" || a.status === "approved"),
     ).length,
     transfers_in_transit: 0,
+    deliveries_not_invoiced: 0,
+    credit_notes_not_posted: 0,
     earlier_open: earlier[0] ?? null,
     later_closed: later.at(-1) ?? null,
   };
@@ -177,13 +179,8 @@ function checks(month: string, f: Schemas["MonthFiguresDto"]): Schemas["CheckIte
         : null,
     ),
     item("transfers_in_transit", "Transfers in transit listed", true, false, "None in transit"),
-    item(
-      "deliveries_invoiced",
-      "All deliveries invoiced",
-      true,
-      false,
-      "Invoicing from deliveries comes with sales dispatch",
-    ),
+    item("deliveries_invoiced", "All deliveries invoiced", true, true, null),
+    item("credit_notes_posted", "No credit note left unposted", true, true, null),
     item(
       "stock_valuation",
       "Stock valuation reviewed",

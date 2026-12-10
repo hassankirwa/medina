@@ -98,7 +98,13 @@ pub struct MonthFigures {
     /// Stock transfers dispatched and not yet received (listed, never blocking).
     pub transfers_in_transit: i64,
     /// Deliveries in the month not on an issued invoice (finance phase 7.6, blocking).
+    /// Deliveries billed by the old system (dated on or before a recorded customer balance)
+    /// are not counted; nor, with invoice timing `per_order_complete`, deliveries of orders
+    /// not yet complete: those are `deliveries_waiting_for_order`.
     pub deliveries_not_invoiced: i64,
+    /// Deliveries in the month waiting for their order to complete before they are invoiced
+    /// (invoice timing `per_order_complete`; listed, never blocking).
+    pub deliveries_waiting_for_order: i64,
     /// Credit notes raised in the month neither posted nor cancelled (blocking).
     pub credit_notes_not_posted: i64,
     /// The earliest earlier month with entries that is not closed.

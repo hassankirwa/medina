@@ -12,6 +12,9 @@ use crate::settings::{SettingsError, invalid};
 
 /// The largest logo, decoded.
 pub const MAX_LOGO_BYTES: usize = 500 * 1024;
+/// The body limit of a documents proposal: the logo base64-encoded (4/3 of its bytes) with room
+/// for the rest of the JSON.
+pub const MAX_PROPOSAL_BODY_BYTES: usize = MAX_LOGO_BYTES / 3 * 4 + 64 * 1024;
 const MAX_ADDRESS_CHARS: usize = 300;
 const MAX_LINE_CHARS: usize = 200;
 

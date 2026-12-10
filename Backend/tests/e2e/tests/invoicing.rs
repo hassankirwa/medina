@@ -425,3 +425,163 @@ async fn invoiced_never_passes_delivered_whatever_the_order_of_steps(pool: PgPoo
         f.credit_is(&customer, &delivered, "0.00").await;
     }
 }
+
+/// Review fixes (plan `finance` phase 7 decision log): a delivery dated on or before the
+/// customer's recorded balance was billed by the old system (G11): never drafted, never in the
+/// ready list, open orders, month end or My Tasks. With timing `per_order_complete`, a delivery
+/// of an order not yet complete is not due: month end lists it for information only.
+#[sqlx::test(migrations = "../../migrations")]
+async fn deliveries_billed_before_or_waiting_for_their_order_are_not_due(pool: PgPool) {
+    let f = Floor::new(pool).await;
+    f.tax().await;
+    f.invoicing("inv", Floor::defaults())
+        .await
+        .expect("settings");
+    f.receive("LOT-1", 10).await;
+    let known = f.customer("Balance Pharmacy").await;
+    let fresh = f.customer("Fresh Pharmacy").await;
+    let director = f.director.user_id(&f.w.app).await;
+    let old = f.delivered("order-old", &known, 1).await;
+    let due = f.delivered("order-due", &fresh, 1).await;
+    // Both handed over three days ago; the old system's balance is dated the day after.
+    for o in [&old, &due] {
+        f.unguarded(
+            "UPDATE sales_deliveries SET delivered_on = delivered_on - 3 WHERE order_id = $1",
+            id(o).parse().expect("uuid"),
+        )
+        .await;
+    }
+    sqlx::query(
+        "INSERT INTO customer_balances (id, organization_id, customer_id, as_of, balance,
+             not_due, days_1_30, days_31_60, days_61_90, days_90_plus, source, recorded_by)
+         VALUES ($1, $2, $3, $4::date - 2, 5000, 5000, 0, 0, 0, 0, 'manual', $5)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(f.w.org.id.as_uuid())
+    .bind(known.parse::<Uuid>().expect("uuid"))
+    .bind(f.today().await)
+    .bind(director.as_uuid())
+    .execute(&f.w.pool)
+    .await
+    .expect("balance");
+    let month: String = sqlx::query_scalar("SELECT to_char($1::date - 3, 'YYYY-MM')")
+        .bind(f.today().await)
+        .fetch_one(&f.w.pool)
+        .await
+        .expect("month");
+    let check = |want: &'static str| {
+        let f = &f;
+        let month = month.clone();
+        async move {
+            let (s, view) = Call::get(format!("/api/v1/finance/periods/{month}"))
+                .token(&f.finance.token)
+                .send(&f.w.app)
+                .await;
+            assert_eq!(s, StatusCode::OK, "{view}");
+            view["checks"]
+                .as_array()
+                .expect("checks")
+                .iter()
+                .find(|c| c["key"] == want)
+                .cloned()
+                .expect("check")
+        }
+    };
+    let tasks = || async {
+        let (s, t) = Call::get("/api/v1/my-tasks?type=deliveries_to_invoice")
+            .token(&f.finance.token)
+            .send(&f.w.app)
+            .await;
+        assert_eq!(s, StatusCode::OK, "{t}");
+        t["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|i| i["document_id"].as_str().unwrap_or_default().to_owned())
+            .collect::<Vec<_>>()
+    };
+
+    // Only the fresh customer's delivery is due, wherever it is counted.
+    let (s, ready) = Call::get("/api/v1/finance/invoices/ready-to-invoice")
+        .token(&f.finance.token)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{ready}");
+    let customers: Vec<&Value> = ready
+        .as_array()
+        .expect("list")
+        .iter()
+        .map(|r| &r["customer_id"])
+        .collect();
+    assert_eq!(customers, [&json!(fresh)]);
+    assert_eq!(tasks().await, [id(&due)]);
+    f.credit_is(&known, "5000.00", "0.00").await;
+    let late = check("deliveries_invoiced").await;
+    assert_eq!(
+        (&late["ok"], &late["detail"]),
+        (
+            &json!(false),
+            &json!("1 delivery in the month not on an issued invoice")
+        )
+    );
+    let made = f.generate("g1").await.expect("generate");
+    assert_eq!(made.len(), 1, "never the old system's delivery");
+    assert_eq!(
+        f.invoice(made[0]).await.customer_id.as_uuid().to_string(),
+        fresh
+    );
+    f.issue("issue-1", made[0]).await.expect("issue");
+    assert_eq!(check("deliveries_invoiced").await["ok"], true);
+
+    // Whole orders: a delivery of an order with a box still to deliver waits for it.
+    let mut whole = Floor::defaults();
+    whole.invoice_timing = "per_order_complete".into();
+    f.invoicing("inv2", whole).await.expect("settings");
+    let open = f.delivered("order-open", &fresh, 1).await;
+    let open_id: Uuid = id(&open).parse().expect("uuid");
+    f.unguarded(
+        "UPDATE sales_deliveries SET delivered_on = delivered_on - 3 WHERE order_id = $1",
+        open_id,
+    )
+    .await;
+    f.unguarded(
+        "UPDATE sales_order_lines SET quantity = quantity + 1 WHERE order_id = $1",
+        open_id,
+    )
+    .await;
+    let waiting = check("deliveries_invoiced").await;
+    assert_eq!(
+        (&waiting["ok"], &waiting["detail"]),
+        (
+            &json!(true),
+            &json!("1 delivery waiting for the order to complete (invoiced then)")
+        )
+    );
+    assert!(tasks().await.is_empty());
+    assert!(f.generate("g2").await.expect("generate").is_empty());
+}
+
+/// Review fixes: every issued invoice names the seller, so issuing needs the registered name
+/// and KRA PIN in the approved tax settings (`SELLER_DETAILS_MISSING`).
+#[sqlx::test(migrations = "../../migrations")]
+async fn issuing_needs_the_sellers_registered_name_and_kra_pin(pool: PgPool) {
+    let f = Floor::new(pool).await;
+    f.tax().await;
+    f.invoicing("inv", Floor::defaults())
+        .await
+        .expect("settings");
+    f.receive("LOT-1", 10).await;
+    let customer = f.customer("Example Pharmacy").await;
+    f.delivered("order-1", &customer, 1).await;
+    let made = f.generate("g1").await.expect("generate");
+    // The approved tax settings without the seller's KRA PIN (as before 7.4 asked for it).
+    f.unguarded(
+        "UPDATE setting_proposals SET value = value - 'kra_pin'
+         WHERE organization_id = $1 AND key = 'finance_tax'",
+        f.w.org.id.as_uuid(),
+    )
+    .await;
+    let err = f.issue("issue-1", made[0]).await.unwrap_err();
+    assert_eq!(code_of(&err), "SELLER_DETAILS_MISSING");
+    assert_eq!(f.invoice(made[0]).await.status, InvoiceStatus::Draft);
+}

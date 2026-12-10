@@ -116,6 +116,9 @@ pub struct MonthFiguresDto {
     pub transfers_in_transit: i64,
     /// Deliveries in the month not on an issued invoice.
     pub deliveries_not_invoiced: i64,
+    /// Deliveries in the month waiting for their order to complete (invoice timing
+    /// `per_order_complete`; never blocking).
+    pub deliveries_waiting_for_order: i64,
     /// Credit notes raised in the month neither posted nor cancelled.
     pub credit_notes_not_posted: i64,
     /// `YYYY-MM`: the earliest earlier month with entries that is not closed.
@@ -136,6 +139,7 @@ impl From<MonthFigures> for MonthFiguresDto {
             adjustments_not_posted: f.adjustments_not_posted,
             transfers_in_transit: f.transfers_in_transit,
             deliveries_not_invoiced: f.deliveries_not_invoiced,
+            deliveries_waiting_for_order: f.deliveries_waiting_for_order,
             credit_notes_not_posted: f.credit_notes_not_posted,
             earlier_open: f.earlier_open.map(month),
             later_closed: f.later_closed.map(month),

@@ -106,6 +106,16 @@ pub async fn issue_invoice<S: InvoiceStore + SettingsStore + FinanceStore>(
         return store.issue_invoice(&meta, id, expected_version, None).await;
     }
     let (_, tax) = effective_tax(store, org).await?;
+    // Every invoice carries the seller's registered name and KRA PIN (A4, BD-58 part 3).
+    let given = |v: &Option<String>| v.as_deref().is_some_and(|v| !v.trim().is_empty());
+    if !given(&tax.registered_name) || !given(&tax.kra_pin) {
+        return Err(AppError::Precondition {
+            code: "SELLER_DETAILS_MISSING",
+            message: "the approved tax settings need the seller's registered name and KRA PIN \
+                      before an invoice is issued"
+                .into(),
+        });
+    }
     let missing = |what: &str| AppError::Precondition {
         code: "INVOICE_ACCOUNTS",
         message: format!("{what} is missing from the chart"),

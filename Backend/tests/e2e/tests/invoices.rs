@@ -445,4 +445,61 @@ async fn finance_generates_issues_in_bulk_and_shares_invoices_in_the_customers_s
         )
     );
     assert_eq!(view["figures"]["deliveries_not_invoiced"], 1, "{view}");
+
+    // A 450 KB logo fits the body limit of a documents proposal (its base64 is ~600 KB), on
+    // create and edit; the history leaves the logo off, the proposal keeps it.
+    let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    png.resize(450 * 1024, 7);
+    let logo = format!("data:image/png;base64,{}", base64(&png));
+    let value = |website: &str| {
+        json!({"registered_address": "P.O. Box 1, Nairobi", "phone": "+254 700 000 000",
+               "email": "info@synthinv.test", "website": website, "logo": logo})
+    };
+    let (s, big) = f
+        .post(
+            &f.finance,
+            &format!("{DOCS}/proposals"),
+            "docs-logo",
+            json!({"comment": "With the logo", "value": value("")}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{big}");
+    let (s, edited) = Call::patch(format!("{DOCS}/proposals/{}", id(&big)))
+        .token(&f.finance.token)
+        .json(
+            json!({"expected_version": version(&big), "comment": "With the logo",
+                     "value": value("https://synthinv.test")}),
+        )
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{edited}");
+    let (_, history) = f.api_get(&f.finance, &format!("{DOCS}/history")).await;
+    assert_eq!(history["items"][0]["id"], big["id"]);
+    assert_eq!(history["items"][0]["value"]["logo"], Value::Null);
+    let (_, one) = f
+        .api_get(&f.finance, &format!("{DOCS}/proposals/{}", id(&big)))
+        .await;
+    assert_eq!(one["value"]["logo"].as_str(), Some(logo.as_str()));
+}
+
+/// Standard base64 with padding.
+fn base64(bytes: &[u8]) -> String {
+    const ABC: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(ABC[(n >> (18 - 6 * i)) as usize & 63]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }

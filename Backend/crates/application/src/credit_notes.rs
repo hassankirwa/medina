@@ -16,8 +16,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use medina_domain::finance::credit_note::{
-    CreditAccounts, CreditAsk, CreditNoteStatus, CreditReason, CreditedLine, InvoicedLine,
-    MAX_LINES, entry_lines, figures,
+    CreditAccounts, CreditAsk, CreditNoteStatus, CreditReason, Credited, CreditedLine,
+    InvoicedLine, MAX_LINES, entry_lines, figures,
 };
 use medina_domain::finance::entry::{EntryDraft, Source};
 use medina_domain::finance::invoice::InvoiceStatus;
@@ -128,7 +128,11 @@ async fn issued<S: InvoiceStore>(
 }
 
 /// Checks the input against the invoice: all errors at once, each field named.
-fn draft_of(input: &CreditNoteInput, invoice: &SalesInvoice) -> AppResult<CreditNoteDraft> {
+fn draft_of(
+    input: &CreditNoteInput,
+    invoice: &SalesInvoice,
+    credited: &BTreeMap<i16, Credited>,
+) -> AppResult<CreditNoteDraft> {
     let mut errors = Vec::new();
     let note = input.note.trim();
     if note.is_empty() || note.chars().count() > 1000 {
@@ -176,7 +180,12 @@ fn draft_of(input: &CreditNoteInput, invoice: &SalesInvoice) -> AppResult<Credit
             quantity: line.quantity,
             unit_price: line.unit_price,
             net: line.net,
+            vat: line.vat,
             rate: line.tax_rate,
+            credited: credited
+                .get(&l.invoice_line_no)
+                .copied()
+                .unwrap_or_default(),
         };
         match figures(input.reason, ask, invoiced) {
             Ok(f) if f.quantity > line.quantity || f.net > line.net => {
@@ -218,12 +227,18 @@ pub async fn raise<S: CreditNoteStore + InvoiceStore>(
     invoice: SalesInvoiceId,
     input: &CreditNoteInput,
 ) -> AppResult<CreditNote> {
+    let meta = p.command(request_id, Some(idempotency));
+    // A retry answers from the first call, even if the invoice has changed since.
+    if let Some(note) = store.replayed_credit_note(&meta).await? {
+        return Ok(note);
+    }
     let inv = issued(store, p, invoice).await?;
     may_raise(p, input.reason, inv.site_id)?;
-    let draft = draft_of(input, &inv)?;
-    store
-        .create_credit_note(&p.command(request_id, Some(idempotency)), invoice, &draft)
-        .await
+    let credited = store
+        .credited_on_invoice(p.organization_id(), invoice, None)
+        .await?;
+    let draft = draft_of(input, &inv, &credited)?;
+    store.create_credit_note(&meta, invoice, &draft).await
 }
 
 async fn load<S: CreditNoteStore>(store: &S, p: &Principal, id: Uuid) -> AppResult<CreditNote> {
@@ -266,7 +281,10 @@ pub async fn update<S: CreditNoteStore + InvoiceStore>(
     }
     let inv = issued(store, p, note.invoice_id).await?;
     may_raise(p, input.reason, inv.site_id)?;
-    let draft = draft_of(input, &inv)?;
+    let credited = store
+        .credited_on_invoice(p.organization_id(), note.invoice_id, Some(id))
+        .await?;
+    let draft = draft_of(input, &inv, &credited)?;
     store
         .update_credit_note(&p.command(request_id, None), id, expected_version, &draft)
         .await

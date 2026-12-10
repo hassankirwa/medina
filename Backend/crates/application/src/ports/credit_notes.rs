@@ -2,7 +2,11 @@
 //! submitted, approved and posted (CN-YYYY-NNNNN, applied to the invoice or left on account),
 //! sent back or cancelled.
 
-use medina_domain::finance::credit_note::{CreditFigures, CreditNoteStatus, CreditReason};
+use std::collections::BTreeMap;
+
+use medina_domain::finance::credit_note::{
+    CreditFigures, CreditNoteStatus, CreditReason, Credited,
+};
 use medina_domain::finance::entry::EntryDraft;
 use medina_domain::finance::money::Money;
 use medina_domain::finance::settings::TaxKind;
@@ -113,6 +117,22 @@ pub enum CreditStep<'a> {
 }
 
 pub trait CreditNoteStore: Send + Sync {
+    /// The note a finished `create_credit_note` returned for this request's idempotency key, if
+    /// any (same actor and request, else a conflict); `None` for an unused key.
+    fn replayed_credit_note(
+        &self,
+        meta: &CommandMeta,
+    ) -> impl Future<Output = AppResult<Option<CreditNote>>> + Send;
+
+    /// Per invoice line, what notes that are not cancelled or reversed already credit,
+    /// leaving out `except` (the note being edited).
+    fn credited_on_invoice(
+        &self,
+        organization: OrganizationId,
+        invoice: SalesInvoiceId,
+        except: Option<Uuid>,
+    ) -> impl Future<Output = AppResult<BTreeMap<i16, Credited>>> + Send;
+
     /// Saves a draft against an issued invoice. Credit past what is left on an invoice line
     /// (over every live note) is refused (`CREDIT_EXCEEDS_INVOICE`).
     fn create_credit_note(

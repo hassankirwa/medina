@@ -1200,7 +1200,8 @@ async fn credit_notes(
 }
 
 /// Orders with deliveries over a day old (Nairobi) not on an issued invoice: the age filter is
-/// in the query, before the cap.
+/// in the query, before the cap. Deliveries billed by the old system (on or before a recorded
+/// balance) never count; with timing `per_order_complete`, nor do those of incomplete orders.
 async fn deliveries_to_invoice(
     store: &PgDirectory,
     org: OrganizationId,
@@ -1222,6 +1223,8 @@ async fn deliveries_to_invoice(
                            JOIN sales_invoices i ON i.id = il.invoice_id
                            WHERE il.delivery_id = d.id AND il.released_at IS NULL
                              AND i.status = 'issued')
+           AND NOT sales_delivery_billed_before($1, o.customer_id, d.delivered_on)
+           AND (finance_invoice_timing($1) = 'per_delivery' OR sales_order_complete(o.id))
          GROUP BY o.id, o.number, o.site_id, b.name, c.name
          ORDER BY min(d.delivered_on), o.number
          LIMIT $2",

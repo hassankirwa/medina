@@ -682,7 +682,8 @@ pub async fn get_documents(
     }))
 }
 
-/// Every document-details proposal, newest first. Same permissions as reading the setting.
+/// Every document-details proposal, newest first, each without its logo (`value.logo` is
+/// `null`; read the proposal for it). Same permissions as reading the setting.
 #[utoipa::path(get, path = "/api/v1/settings/organization-documents/history", operation_id = "list_document_details_history", tag = "finance", security(("bearer" = [])),
     params(HistoryQuery),
     responses((status = 200, body = DocumentDetailsProposalPage), (status = 403, body = ErrorBody), (status = 422, body = ErrorBody)))]
@@ -694,10 +695,11 @@ pub async fn documents_history(
 ) -> Result<Json<DocumentDetailsProposalPage>, ApiError> {
     let (items, next_before) =
         history_of(&state, &ctx, &p, SettingKey::OrganizationDocuments, q).await?;
-    Ok(Json(DocumentDetailsProposalPage {
-        items: shaped(&state, &ctx, &p, items, documents_dto).await?,
-        next_before,
-    }))
+    let mut items = shaped(&state, &ctx, &p, items, documents_dto).await?;
+    for item in &mut items {
+        item.value.logo = None;
+    }
+    Ok(Json(DocumentDetailsProposalPage { items, next_before }))
 }
 
 /// Drafts a change to the address, phone, email, website and logo printed on branded documents

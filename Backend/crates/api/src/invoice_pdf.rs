@@ -203,18 +203,11 @@ pub fn render(doc: &InvoiceDocument) -> Vec<u8> {
         .unwrap_or_else(|| doc.organization_name.clone());
     p.colored(REGULAR, 7, LEFT, y, &format!("Seller: {seller}"), GREY);
     y -= 10;
-    p.colored(
-        REGULAR,
-        7,
-        LEFT,
-        y,
-        &format!(
-            "Seller KRA PIN: {}",
-            doc.seller_kra_pin.as_deref().unwrap_or("not set")
-        ),
-        GREY,
-    );
-    y -= 10;
+    // Issuing requires it (SELLER_DETAILS_MISSING); only a draft may lack it.
+    if let Some(pin) = doc.seller_kra_pin.as_deref() {
+        p.colored(REGULAR, 7, LEFT, y, &format!("Seller KRA PIN: {pin}"), GREY);
+        y -= 10;
+    }
     if doc.etims_enabled {
         let e = &i.etims;
         let signed = e

@@ -311,10 +311,8 @@ async fn candidates(
          WHERE d.organization_id = $1 AND l.unit_price IS NOT NULL
            AND NOT EXISTS (SELECT 1 FROM sales_invoice_lines il
                            WHERE il.delivery_id = d.id AND il.released_at IS NULL)
-           AND ($2 = 'per_delivery' OR NOT EXISTS (
-                SELECT 1 FROM sales_order_lines x
-                WHERE x.order_id = o.id
-                  AND x.quantity - x.cancelled_quantity - x.delivered_quantity > 0))
+           AND NOT sales_delivery_billed_before($1, o.customer_id, d.delivered_on)
+           AND ($2 = 'per_delivery' OR sales_order_complete(o.id))
          ORDER BY o.id, d.delivered_on, d.stop_id NULLS FIRST, d.line_no, d.id",
     )
     .bind(org.as_uuid())
@@ -801,10 +799,7 @@ impl InvoiceStore for PgDirectory {
                     d.stop_id, o.customer_id, c.name AS customer_name, o.site_id,
                     b.name AS site_name, l.sku_id, p.display_label AS product_name, l.unit_code,
                     d.quantity, l.unit_price::text AS price_text,
-                    NOT EXISTS (SELECT 1 FROM sales_order_lines x
-                                WHERE x.order_id = o.id
-                                  AND x.quantity - x.cancelled_quantity - x.delivered_quantity > 0)
-                      AS order_complete
+                    sales_order_complete(o.id) AS order_complete
              FROM sales_deliveries d
              JOIN sales_orders o ON o.id = d.order_id
              JOIN sales_order_lines l ON l.order_id = d.order_id AND l.line_no = d.line_no
@@ -815,6 +810,7 @@ impl InvoiceStore for PgDirectory {
              WHERE d.organization_id = $1 AND l.unit_price IS NOT NULL
                AND NOT EXISTS (SELECT 1 FROM sales_invoice_lines il
                                WHERE il.delivery_id = d.id AND il.released_at IS NULL)
+               AND NOT sales_delivery_billed_before($1, o.customer_id, d.delivered_on)
                AND ($2::uuid IS NULL OR o.site_id = $2)
                AND ($3::uuid IS NULL OR o.customer_id = $3)
                AND ($4::date IS NULL OR d.delivered_on >= $4)

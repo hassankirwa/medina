@@ -111,7 +111,20 @@ async fn figures_in(
     month: Date,
 ) -> AppResult<MonthFigures> {
     let r = sqlx::query(
-        "WITH m AS (SELECT $2::date AS start, ($2::date + interval '1 month')::date AS stop)
+        "WITH m AS (SELECT $2::date AS start, ($2::date + interval '1 month')::date AS stop),
+         -- The month's deliveries still to invoice: not on an issued invoice and not billed by
+         -- the old system (dated on or before a recorded balance); `due` unless timing is
+         -- per_order_complete and the order still has something to deliver.
+         x AS (SELECT finance_invoice_timing($1) = 'per_delivery' OR sales_order_complete(d.order_id)
+                        AS due
+               FROM sales_deliveries d JOIN sales_orders o ON o.id = d.order_id, m
+               WHERE d.organization_id = $1 AND d.delivered_on >= m.start
+                 AND d.delivered_on < m.stop
+                 AND NOT EXISTS (SELECT 1 FROM sales_invoice_lines il
+                                 JOIN sales_invoices i ON i.id = il.invoice_id
+                                 WHERE il.delivery_id = d.id AND il.released_at IS NULL
+                                   AND i.status = 'issued')
+                 AND NOT sales_delivery_billed_before($1, o.customer_id, d.delivered_on))
          SELECT
            (SELECT count(*) FROM finance_entries e, m
              WHERE e.organization_id = $1 AND e.entry_date >= m.start AND e.entry_date < m.stop)
@@ -138,12 +151,8 @@ async fn figures_in(
                AND a.entry_date >= m.start AND a.entry_date < m.stop) AS adjustments_not_posted,
            (SELECT count(*) FROM transfers t
              WHERE t.organization_id = $1 AND t.status = 'dispatched') AS transfers_in_transit,
-           (SELECT count(*) FROM sales_deliveries d, m
-             WHERE d.organization_id = $1 AND d.delivered_on >= m.start AND d.delivered_on < m.stop
-               AND NOT EXISTS (SELECT 1 FROM sales_invoice_lines il
-                               JOIN sales_invoices i ON i.id = il.invoice_id
-                               WHERE il.delivery_id = d.id AND il.released_at IS NULL
-                                 AND i.status = 'issued')) AS deliveries_not_invoiced,
+           (SELECT count(*) FILTER (WHERE x.due) FROM x) AS deliveries_not_invoiced,
+           (SELECT count(*) FILTER (WHERE NOT x.due) FROM x) AS deliveries_waiting_for_order,
            (SELECT count(*) FROM credit_notes n, m
              WHERE n.organization_id = $1
                AND n.status IN ('draft', 'awaiting_approval', 'sent_back')
@@ -176,6 +185,7 @@ async fn figures_in(
         transfers_in_transit: r.try_get("transfers_in_transit").map_err(db)?,
         deliveries_not_invoiced: r.try_get("deliveries_not_invoiced").map_err(db)?,
         credit_notes_not_posted: r.try_get("credit_notes_not_posted").map_err(db)?,
+        deliveries_waiting_for_order: r.try_get("deliveries_waiting_for_order").map_err(db)?,
         earlier_open: r.try_get("earlier_open").map_err(db)?,
         later_closed: r.try_get("later_closed").map_err(db)?,
     })

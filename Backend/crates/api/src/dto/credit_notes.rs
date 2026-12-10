@@ -37,8 +37,9 @@ mirror!(
 );
 mirror!(
     /// `draft` → `awaiting_approval` → `posted`; `sent_back` (edit and submit again) or
-    /// `cancelled` before posting.
-    CreditNoteStatusDto <=> CreditNoteStatus { Draft, AwaitingApproval, SentBack, Posted, Cancelled }
+    /// `cancelled` before posting; `reversed` once a posted note's entry is reversed (it no longer
+    /// credits the invoice).
+    CreditNoteStatusDto <=> CreditNoteStatus { Draft, AwaitingApproval, SentBack, Posted, Cancelled, Reversed }
 );
 mirror!(
     /// `submit` (the maker), `approve` and `send_back` (the director, never the maker; approval

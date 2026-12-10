@@ -14,7 +14,9 @@ use medina_application::ports::credit_notes::{
 };
 use medina_application::ports::finance::NewMatch;
 use medina_application::{AppError, AppResult};
-use medina_domain::finance::credit_note::CreditNoteStatus;
+use std::collections::BTreeMap;
+
+use medina_domain::finance::credit_note::{CreditNoteStatus, Credited};
 use medina_domain::finance::entry::document_code;
 use medina_domain::finance::money::Money;
 use medina_domain::finance::settings::TaxKind;
@@ -30,7 +32,7 @@ use uuid::Uuid;
 use super::PgDirectory;
 use super::finance::{match_in, parse_money, post_in, refused, user};
 use super::support::{
-    AuditEntry, Claim, audit_meta, check_version, claim, complete, constraint, db,
+    AuditEntry, Claim, audit_meta, check_version, claim, complete, constraint, db, peek,
 };
 
 fn credit_db(e: sqlx::Error) -> AppError {
@@ -419,6 +421,49 @@ async fn post_note(
 }
 
 impl CreditNoteStore for PgDirectory {
+    async fn replayed_credit_note(&self, meta: &CommandMeta) -> AppResult<Option<CreditNote>> {
+        let mut conn = self.pool.acquire().await.map_err(db)?;
+        match peek::<Uuid>(&mut conn, meta, "finance.credit_note.create").await? {
+            None => Ok(None),
+            Some(id) => load(&mut conn, meta.organization_id, id).await,
+        }
+    }
+
+    async fn credited_on_invoice(
+        &self,
+        organization: OrganizationId,
+        invoice: SalesInvoiceId,
+        except: Option<Uuid>,
+    ) -> AppResult<BTreeMap<i16, Credited>> {
+        let rows = sqlx::query(
+            "SELECT l.invoice_line_no, sum(l.quantity)::bigint AS quantity,
+                    sum(l.net)::text AS net_text, sum(l.vat)::text AS vat_text
+             FROM credit_note_lines l JOIN credit_notes n ON n.id = l.credit_note_id
+             WHERE n.organization_id = $1 AND l.invoice_id = $2
+               AND n.status NOT IN ('cancelled', 'reversed')
+               AND ($3::uuid IS NULL OR n.id <> $3)
+             GROUP BY l.invoice_line_no",
+        )
+        .bind(organization.as_uuid())
+        .bind(invoice.as_uuid())
+        .bind(except)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?;
+        rows.iter()
+            .map(|r| {
+                Ok((
+                    r.try_get::<i16, _>("invoice_line_no").map_err(db)?,
+                    Credited {
+                        quantity: r.try_get("quantity").map_err(db)?,
+                        net: parse_money(&r.try_get::<String, _>("net_text").map_err(db)?)?,
+                        vat: parse_money(&r.try_get::<String, _>("vat_text").map_err(db)?)?,
+                    },
+                ))
+            })
+            .collect()
+    }
+
     async fn create_credit_note(
         &self,
         meta: &CommandMeta,
@@ -547,6 +592,21 @@ impl CreditNoteStore for PgDirectory {
         let mut tx = self.pool.begin().await.map_err(db)?;
         if let Claim::Fresh = claim::<Uuid>(&mut tx, meta, SCOPE).await? {
             let actor = user(meta)?;
+            // Submitting and approving re-check, under the invoice's lock (taken before the
+            // note's, as raise and edit do), that the invoice is still issued: a reversed
+            // invoice is never credited.
+            if matches!(step, CreditStep::Submit | CreditStep::Approve { .. }) {
+                let invoice: Uuid = sqlx::query_scalar(
+                    "SELECT invoice_id FROM credit_notes WHERE organization_id = $1 AND id = $2",
+                )
+                .bind(org.as_uuid())
+                .bind(id)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(db)?
+                .ok_or(AppError::NotFound("credit note"))?;
+                lock_invoice(&mut tx, org, invoice).await?;
+            }
             let (status, invoice, customer, gross) =
                 lock_note(&mut tx, org, id, expected_version).await?;
             match step {

@@ -7566,7 +7566,7 @@
             }
           },
           "409": {
-            "description": "ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed) or IDEMPOTENCY_CONFLICT",
+            "description": "ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed) or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -8145,7 +8145,7 @@
             }
           },
           "409": {
-            "description": "VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, OPENING_INVOICES_REQUIRED, INVOICE_ACCOUNTS or IDEMPOTENCY_CONFLICT",
+            "description": "VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, OPENING_INVOICES_REQUIRED, SELLER_DETAILS_MISSING, INVOICE_ACCOUNTS or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -17207,7 +17207,7 @@
         "tags": [
           "finance"
         ],
-        "summary": "Every document-details proposal, newest first. Same permissions as reading the setting.",
+        "summary": "Every document-details proposal, newest first, each without its logo (`value.logo` is\n`null`; read the proposal for it). Same permissions as reading the setting.",
         "operationId": "list_document_details_history",
         "parameters": [
           {
@@ -25833,13 +25833,14 @@
       },
       "CreditNoteStatusDto": {
         "type": "string",
-        "description": "`draft` → `awaiting_approval` → `posted`; `sent_back` (edit and submit again) or\n`cancelled` before posting.",
+        "description": "`draft` → `awaiting_approval` → `posted`; `sent_back` (edit and submit again) or\n`cancelled` before posting; `reversed` once a posted note's entry is reversed (it no longer\ncredits the invoice).",
         "enum": [
           "draft",
           "awaiting_approval",
           "sent_back",
           "posted",
-          "cancelled"
+          "cancelled",
+          "reversed"
         ]
       },
       "CreditNoteStepDto": {
@@ -32508,6 +32509,7 @@
           "adjustments_not_posted",
           "transfers_in_transit",
           "deliveries_not_invoiced",
+          "deliveries_waiting_for_order",
           "credit_notes_not_posted"
         ],
         "properties": {
@@ -32534,6 +32536,11 @@
             "type": "integer",
             "format": "int64",
             "description": "Deliveries in the month not on an issued invoice."
+          },
+          "deliveries_waiting_for_order": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Deliveries in the month waiting for their order to complete (invoice timing\n`per_order_complete`; never blocking)."
           },
           "earlier_open": {
             "type": [

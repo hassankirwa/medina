@@ -3,7 +3,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, Request, StatusCode};
-use axum::routing::{delete, get, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use medina_infrastructure::oidc::JwtVerifier;
 use medina_infrastructure::postgres::PgDirectory;
 use medina_infrastructure::postgres::readiness::PgReadiness;
@@ -198,12 +198,17 @@ fn api_v1() -> Router<AppState> {
         )
         .route(
             "/settings/organization-documents/proposals",
-            post(finance_settings::propose_documents),
+            post(finance_settings::propose_documents).layer(DefaultBodyLimit::max(
+                medina_domain::organization::documents::MAX_PROPOSAL_BODY_BYTES,
+            )),
         )
         .route(
             "/settings/organization-documents/proposals/{proposal_id}",
-            get(finance_settings::get_documents_proposal)
-                .patch(finance_settings::update_documents_proposal),
+            get(finance_settings::get_documents_proposal).merge(
+                patch(finance_settings::update_documents_proposal).layer(DefaultBodyLimit::max(
+                    medina_domain::organization::documents::MAX_PROPOSAL_BODY_BYTES,
+                )),
+            ),
         )
         .route(
             "/settings/organization-documents/proposals/{proposal_id}/{step}",

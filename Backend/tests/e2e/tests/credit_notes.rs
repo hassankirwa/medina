@@ -439,3 +439,206 @@ async fn credit_notes_take_four_eyes_never_pass_the_invoice_and_apply_to_what_is
         (&json!(false), &json!(true))
     );
 }
+
+/// Review fixes (plan `finance` phase 7 decision log): a credit note never credits more VAT
+/// than was invoiced per line (a full credit takes the line's VAT as invoiced; partial credits
+/// are capped by what is left); an invoice with a live credit note is not reversed; reversing
+/// the note's own entry marks it reversed, frees what it held, and lets the invoice be reversed;
+/// submit and approve re-check the invoice under its lock.
+#[sqlx::test(migrations = "../../migrations")]
+async fn credit_notes_never_pass_the_invoiced_vat_and_hold_the_invoice_until_reversed(
+    pool: PgPool,
+) {
+    let f = Floor::new(pool).await;
+    f.tax().await;
+    let mut input = Floor::defaults();
+    input.rounding = "per_invoice".into();
+    f.invoicing("inv", input).await.expect("settings");
+    f.receive("LOT-1", 10).await;
+    let customer = f.customer("Example Pharmacy").await;
+    let note_id = |n: &Value| id(n).parse::<Uuid>().expect("uuid");
+    let raise = |k: &'static str, invoice: Uuid, lines: Value| {
+        let f = &f;
+        async move {
+            f.post(
+                &f.finance,
+                NOTES,
+                k,
+                json!({"invoice_id": invoice, "reason": "damage", "note": "Crushed box",
+                       "lines": lines}),
+            )
+            .await
+        }
+    };
+    let approve = |n: Value| {
+        let f = &f;
+        async move {
+            let (s, submitted) = f.step_note(&f.finance, &n, "submit", None).await;
+            assert_eq!(s, StatusCode::OK, "{submitted}");
+            let (s, posted) = f.step_note(&f.director, &submitted, "approve", None).await;
+            assert_eq!(s, StatusCode::OK, "{posted}");
+            posted
+        }
+    };
+
+    // Two lines of one (a box, a strip) at 10.03, VAT rounded once per invoice: 20.06 net, VAT 3.21 with the
+    // extra cent on line 1 (1.61 + 1.60). Crediting both in full leaves nothing due.
+    f.delivered_at("order-two", &customer, &[("box", 1), ("strip", 1)], "10.03")
+        .await;
+    let made = f.generate("g1").await.expect("generate");
+    let two = f.issue("issue-two", made[0]).await.expect("issue");
+    let vats: Vec<String> = two.lines.iter().map(|l| l.vat.to_string()).collect();
+    assert_eq!(vats, ["1.61", "1.60"]);
+    let two_id = two.id.as_uuid();
+    let (s, full) = raise(
+        "full",
+        two_id,
+        json!([{"invoice_line_no": 1, "quantity": 1}, {"invoice_line_no": 2, "quantity": 1}]),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{full}");
+    assert_eq!(
+        (&full["vat"], &full["gross"]),
+        (&json!("3.21"), &json!("23.27"))
+    );
+    let full = approve(full).await;
+    assert_eq!(full["applied"], "23.27");
+    let (_, inv) = Call::get(format!("/api/v1/finance/invoices/{two_id}"))
+        .token(&f.finance.token)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(inv["balance_due"], "0.00", "{inv}");
+
+    // Three boxes at 10.05: 30.15 net, VAT 4.82. Three one-box notes take 1.61, 1.61 and the
+    // 1.60 left, never 4.83.
+    f.delivered_at("order-three", &customer, &[("box", 3)], "10.05")
+        .await;
+    let made = f.generate("g2").await.expect("generate");
+    let three = f.issue("issue-three", made[0]).await.expect("issue");
+    assert_eq!(
+        (three.net.to_string(), three.vat.to_string()),
+        ("30.15".into(), "4.82".into())
+    );
+    let three_id = three.id.as_uuid();
+    let mut notes = Vec::new();
+    for k in ["one-a", "one-b", "one-c"] {
+        let (s, n) = raise(k, three_id, json!([{"invoice_line_no": 1, "quantity": 1}])).await;
+        assert_eq!(s, StatusCode::CREATED, "{n}");
+        notes.push(n);
+    }
+    let vats: Vec<&Value> = notes.iter().map(|n| &n["vat"]).collect();
+    assert_eq!(vats, [&json!("1.61"), &json!("1.61"), &json!("1.60")]);
+    // A live note holds the invoice: reversing it is refused until the note is gone.
+    let entry = three.entry_id.expect("entry").as_uuid();
+    let reverse = |k: &'static str, entry: Uuid| {
+        let f = &f;
+        async move {
+            f.post(
+                &f.finance,
+                &format!("/api/v1/finance/entries/{entry}/reverse"),
+                k,
+                json!({"entry_date": f.today().await, "reason": "Invoiced in error"}),
+            )
+            .await
+        }
+    };
+    let (s, body) = reverse("rev-held", entry).await;
+    assert_eq!(
+        (s, &body["code"]),
+        (StatusCode::CONFLICT, &json!("INVOICE_HAS_CREDIT_NOTES"))
+    );
+    for n in &notes[1..] {
+        let (s, body) = f
+            .step_note(&f.finance, n, "cancel", Some("Raised twice"))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{body}");
+    }
+    let posted = approve(notes[0].clone()).await;
+    let (s, body) = reverse("rev-posted", entry).await;
+    assert_eq!(
+        (s, &body["code"]),
+        (StatusCode::CONFLICT, &json!("INVOICE_HAS_CREDIT_NOTES")),
+        "a posted note holds it too"
+    );
+    // Undo the note: unmatch it from the invoice, reverse its entry. It is reversed and frees
+    // its box: all three may be credited again.
+    let matched: Uuid = sqlx::query_scalar(
+        "SELECT m.id FROM finance_matches m JOIN finance_lines l ON l.id = m.credit_line_id
+         JOIN credit_notes n ON n.entry_id = l.entry_id
+         WHERE n.id = $1 AND m.undone_at IS NULL",
+    )
+    .bind(note_id(&posted))
+    .fetch_one(&f.w.pool)
+    .await
+    .expect("match");
+    medina_application::finance::unmatch(
+        &f.w.directory,
+        &f.fin,
+        None,
+        key("unmatch"),
+        medina_domain::shared::ids::FinanceMatchId::from_uuid(matched),
+        "Credit raised in error",
+    )
+    .await
+    .expect("unmatch");
+    let note_entry: Uuid = sqlx::query_scalar("SELECT entry_id FROM credit_notes WHERE id = $1")
+        .bind(note_id(&posted))
+        .fetch_one(&f.w.pool)
+        .await
+        .expect("entry");
+    let (s, body) = reverse("rev-note", note_entry).await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+    let (_, now) = Call::get(format!("{NOTES}/{}", id(&posted)))
+        .token(&f.finance.token)
+        .send(&f.w.app)
+        .await;
+    assert_eq!(now["status"], "reversed", "{now}");
+    let (s, again) = raise(
+        "all-three",
+        three_id,
+        json!([{"invoice_line_no": 1, "quantity": 3}]),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{again}");
+    assert_eq!(again["vat"], "4.82");
+
+    // A race lost before the fix: the invoice reversed while a note waited. Submit re-checks
+    // the invoice under its lock and refuses.
+    f.unguarded(
+        "UPDATE sales_invoices SET status = 'reversed', reversed_at = now() WHERE id = $1",
+        three_id,
+    )
+    .await;
+    let (s, body) = f.step_note(&f.finance, &again, "submit", None).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    f.unguarded(
+        "UPDATE sales_invoices SET status = 'issued', reversed_at = NULL WHERE id = $1",
+        three_id,
+    )
+    .await;
+    let (s, body) = f
+        .step_note(&f.finance, &again, "cancel", Some("Not needed"))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    // Nothing live is left: the invoice reverses.
+    let (s, body) = reverse("rev-free", entry).await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+    assert_eq!(f.invoice(three.id).await.status, InvoiceStatus::Reversed);
+    // A retry of an earlier raise answers its note, even now the invoice is reversed.
+    let (s, replay) = raise(
+        "all-three",
+        three_id,
+        json!([{"invoice_line_no": 1, "quantity": 3}]),
+    )
+    .await;
+    assert!(s.is_success(), "{replay}");
+    assert_eq!(replay["id"], again["id"]);
+    // A new raise is refused.
+    let (s, body) = raise(
+        "late",
+        three_id,
+        json!([{"invoice_line_no": 1, "quantity": 1}]),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+}

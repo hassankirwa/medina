@@ -32,13 +32,14 @@ catalogue_enum!(
 );
 
 catalogue_enum!(
-    /// Where a credit note is in its life.
+    /// Where a credit note is in its life; `reversed`: posted, then its entry reversed.
     CreditNoteStatus, "status" {
         Draft => "draft",
         AwaitingApproval => "awaiting_approval",
         SentBack => "sent_back",
         Posted => "posted",
         Cancelled => "cancelled",
+        Reversed => "reversed",
     }
 );
 
@@ -65,13 +66,25 @@ pub struct CreditAsk {
     pub net: Option<Money>,
 }
 
-/// The invoice line credited, as invoiced.
+/// The invoice line credited, as invoiced, and what other live notes already credit on it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvoicedLine {
     pub quantity: i64,
     pub unit_price: Decimal,
     pub net: Money,
+    /// The VAT as invoiced (per-invoice rounding may have moved a cent onto this line).
+    pub vat: Money,
     pub rate: Option<Decimal>,
+    /// Already credited on this line by other notes that are not cancelled or reversed.
+    pub credited: Credited,
+}
+
+/// What other live credit notes already credit on one invoice line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Credited {
+    pub quantity: i64,
+    pub net: Money,
+    pub vat: Money,
 }
 
 /// A credit line's figures.
@@ -126,11 +139,29 @@ pub fn figures(
             _ => return Err(CreditError::AmountExpected),
         }
     };
-    let vat = cents(
-        invoiced
-            .rate
-            .map_or(Decimal::ZERO, |r| net * r / Decimal::ONE_HUNDRED),
-    );
+    // Never more VAT than the invoice line carried: crediting everything left on the line
+    // (its last units, or its whole remaining amount) takes exactly the VAT left, so full
+    // credits leave 0.00 due whatever the rounding; a part credit takes its own VAT, capped by
+    // what is left.
+    let left_qty = invoiced.quantity - invoiced.credited.quantity;
+    let left_net = invoiced.net.as_decimal() - invoiced.credited.net.as_decimal();
+    let left_vat =
+        (invoiced.vat.as_decimal() - invoiced.credited.vat.as_decimal()).max(Decimal::ZERO);
+    let takes_rest = if reason.credits_units() {
+        quantity == left_qty && left_net > Decimal::ZERO
+    } else {
+        net == left_net
+    };
+    let (net, vat) = if takes_rest {
+        (left_net, left_vat)
+    } else {
+        let own = cents(
+            invoiced
+                .rate
+                .map_or(Decimal::ZERO, |r| net * r / Decimal::ONE_HUNDRED),
+        );
+        (net, own.min(left_vat))
+    };
     Ok(CreditFigures {
         quantity,
         net: money(net)?,
@@ -236,8 +267,75 @@ mod tests {
             quantity: 5,
             unit_price: Decimal::new(33333, 2),
             net: Money::parse("n", "1666.65").unwrap(),
+            vat: Money::parse("v", if rate.is_some() { "266.66" } else { "0" }).unwrap(),
             rate: rate.map(Decimal::from),
+            credited: Credited::default(),
         }
+    }
+
+    fn units(q: i64) -> CreditAsk {
+        CreditAsk {
+            quantity: Some(q),
+            net: None,
+        }
+    }
+
+    #[test]
+    fn unit_credits_never_total_more_vat_than_invoiced() {
+        // 3 x 10.05 at 16%: net 30.15, VAT 4.82 (4.824). One unit is 1.61 (1.608) on its own.
+        let mut inv = InvoicedLine {
+            quantity: 3,
+            unit_price: Decimal::new(1005, 2),
+            net: Money::parse("n", "30.15").unwrap(),
+            vat: Money::parse("v", "4.82").unwrap(),
+            rate: Some(Decimal::from(16)),
+            credited: Credited::default(),
+        };
+        let mut total = Decimal::ZERO;
+        for _ in 0..3 {
+            let f = figures(CreditReason::Damage, units(1), inv).unwrap();
+            total += f.vat.as_decimal();
+            inv.credited = Credited {
+                quantity: inv.credited.quantity + f.quantity,
+                net: inv.credited.net.checked_add(f.net).unwrap(),
+                vat: inv.credited.vat.checked_add(f.vat).unwrap(),
+            };
+        }
+        assert_eq!(total.to_string(), "4.82");
+        assert_eq!(inv.credited.net.to_string(), "30.15");
+    }
+
+    #[test]
+    fn a_full_credit_takes_the_line_vat_as_invoiced() {
+        // Per-invoice rounding put 1.60 on this 10.03 line (its own VAT would be 1.6048 -> 1.60;
+        // the other line carries 1.61): a full credit takes exactly 1.60, and a line given 1.61
+        // gets 1.61 back.
+        let inv = InvoicedLine {
+            quantity: 1,
+            unit_price: Decimal::new(1003, 2),
+            net: Money::parse("n", "10.03").unwrap(),
+            vat: Money::parse("v", "1.61").unwrap(),
+            rate: Some(Decimal::from(16)),
+            credited: Credited::default(),
+        };
+        assert_eq!(
+            figures(CreditReason::ShortDelivery, units(1), inv)
+                .unwrap()
+                .vat
+                .to_string(),
+            "1.61"
+        );
+        let price = CreditAsk {
+            quantity: None,
+            net: Some(Money::parse("n", "10.03").unwrap()),
+        };
+        assert_eq!(
+            figures(CreditReason::PriceCorrection, price, inv)
+                .unwrap()
+                .vat
+                .to_string(),
+            "1.61"
+        );
     }
 
     #[test]

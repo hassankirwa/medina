@@ -191,7 +191,7 @@ pub async fn get_invoice(
         (status = 200, body = InvoiceDto),
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, OPENING_INVOICES_REQUIRED, INVOICE_ACCOUNTS or IDEMPOTENCY_CONFLICT"),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, OPENING_INVOICES_REQUIRED, SELLER_DETAILS_MISSING, INVOICE_ACCOUNTS or IDEMPOTENCY_CONFLICT"),
     ))]
 pub async fn issue(
     State(state): State<AppState>,

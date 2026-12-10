@@ -97,6 +97,13 @@ impl Floor {
                    "can_sell": true, "can_purchase": true}),
         )
         .await;
+        // A strip of 10 is sold too: a second line of the same SKU on one order.
+        cat.approved(
+            "uoms",
+            json!({"sku_id": sku["id"], "unit_code": "strip", "numerator": 10,
+                   "can_sell": true, "can_purchase": false}),
+        )
+        .await;
         let main = [w.main.id];
         let store_id = Uuid::now_v7();
         sqlx::query(
@@ -225,7 +232,8 @@ impl Floor {
                 CHANGES,
                 "org-list",
                 json!({"sku_id": self.sku, "effective_from": today, "reason": "List price",
-                       "lines": [{"level": "wholesale", "unit_code": "box", "price": "320"}]}),
+                       "lines": [{"level": "wholesale", "unit_code": "box", "price": "320"},
+                                 {"level": "wholesale", "unit_code": "strip", "price": "33"}]}),
             )
             .await;
         assert_eq!(s, StatusCode::CREATED, "{change}");
@@ -482,6 +490,77 @@ impl Floor {
             sum(&used, "0.00"),
             "used = balance + open"
         );
+    }
+
+    /// A test fixture past the guards: runs `sql` with `$1` = `id` and the triggers off, for a
+    /// state the API never reaches in one step (an odd price, a race lost, an order reopened).
+    pub async fn unguarded(&self, sql: &str, id: Uuid) {
+        let mut tx = self.w.pool.begin().await.expect("begin");
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await
+            .expect("replica");
+        sqlx::query(sqlx::AssertSqlSafe(sql.to_owned()))
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .expect("fixture");
+        tx.commit().await.expect("commit");
+    }
+
+    /// A confirmed collect order, a line per `(unit, quantity)` of `lines`, handed over, each
+    /// line then priced at `price` (a fixture: the list rounds to whole shillings).
+    pub async fn delivered_at(
+        &self,
+        key: &str,
+        customer: &str,
+        lines: &[(&str, i64)],
+        price: &str,
+    ) -> Uuid {
+        let body: Vec<Value> = lines
+            .iter()
+            .map(|(u, q)| json!({"sku_id": self.sku, "unit_code": u, "quantity": q}))
+            .collect();
+        let (s, o) = self
+            .post(
+                &self.seller,
+                ORDERS,
+                key,
+                json!({"customer_id": customer, "site_id": self.w.main.id,
+                       "channel": "phone", "source_reference": "0700 000 000",
+                       "fulfilment": "collect", "lines": body}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{o}");
+        let (s, c) = self
+            .post(
+                &self.seller,
+                &format!("{ORDERS}/{}/confirm", id(&o)),
+                &format!("{key}-confirm"),
+                json!({"expected_version": version(&o)}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{c}");
+        let (_, now) = Call::get(format!("{WH}/orders/{}", id(&o)))
+            .token(&self.seller.token)
+            .send(&self.w.app)
+            .await;
+        let (s, handed) = self
+            .post(
+                &self.seller,
+                &format!("{WH}/orders/{}/hand-over", id(&o)),
+                &format!("{key}-hand"),
+                json!({"expected_version": version(&now)}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{handed}");
+        let order: Uuid = id(&o).parse().expect("uuid");
+        self.unguarded(
+            &format!("UPDATE sales_order_lines SET unit_price = {price} WHERE order_id = $1"),
+            order,
+        )
+        .await;
+        order
     }
 
     pub async fn drafts(&self) -> i64 {

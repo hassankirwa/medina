@@ -205,17 +205,7 @@ pub fn checklist(month: Date, today: Date, f: &MonthFigures) -> Vec<CheckItem> {
             "All deliveries invoiced",
             f.deliveries_not_invoiced == 0,
             true,
-            (f.deliveries_not_invoiced > 0).then(|| {
-                format!(
-                    "{} {} in the month not on an issued invoice",
-                    f.deliveries_not_invoiced,
-                    if f.deliveries_not_invoiced == 1 {
-                        "delivery"
-                    } else {
-                        "deliveries"
-                    }
-                )
-            }),
+            deliveries_detail(f),
         ),
         item(
             "credit_notes_posted",
@@ -242,6 +232,32 @@ pub fn checklist(month: Date, today: Date, f: &MonthFigures) -> Vec<CheckItem> {
             Some("Totalled from stock records, outside the ledger".into()),
         ),
     ]
+}
+
+fn deliveries(n: i64) -> &'static str {
+    if n == 1 { "delivery" } else { "deliveries" }
+}
+
+/// What is left to invoice, and (never blocking) what waits for its order to complete.
+fn deliveries_detail(f: &MonthFigures) -> Option<String> {
+    let late = (f.deliveries_not_invoiced > 0).then(|| {
+        format!(
+            "{} {} in the month not on an issued invoice",
+            f.deliveries_not_invoiced,
+            deliveries(f.deliveries_not_invoiced)
+        )
+    });
+    let waiting = (f.deliveries_waiting_for_order > 0).then(|| {
+        format!(
+            "{} {} waiting for the order to complete (invoiced then)",
+            f.deliveries_waiting_for_order,
+            deliveries(f.deliveries_waiting_for_order)
+        )
+    });
+    match (late, waiting) {
+        (Some(l), Some(w)) => Some(format!("{l}; {w}")),
+        (l, w) => l.or(w),
+    }
 }
 
 /// The blocking items that fail: the reasons a month can't close.
@@ -1007,6 +1023,19 @@ mod tests {
         assert_eq!(
             late.detail.as_deref(),
             Some("2 deliveries in the month not on an issued invoice")
+        );
+        // Deliveries waiting for their order (per_order_complete) are listed, never blocking.
+        let mut f = figures();
+        f.deliveries_waiting_for_order = 1;
+        let waiting = checklist(nov, date!(2026 - 12 - 09), &f);
+        assert!(failing(&waiting).is_empty(), "{waiting:?}");
+        let item = waiting
+            .iter()
+            .find(|i| i.key == "deliveries_invoiced")
+            .unwrap();
+        assert_eq!(
+            item.detail.as_deref(),
+            Some("1 delivery waiting for the order to complete (invoiced then)")
         );
         let drafts = bad.iter().find(|i| i.key == "no_drafts").unwrap();
         assert_eq!(

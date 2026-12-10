@@ -70,6 +70,12 @@ pub(crate) fn refused(e: sqlx::Error, what: &'static str) -> AppError {
                 message: "this entry has payments matched to it: unmatch them before reversing"
                     .into(),
             },
+            "sales_invoices_credit_notes" => AppError::Precondition {
+                code: "INVOICE_HAS_CREDIT_NOTES",
+                message: "this invoice has credit notes: cancel them, or reverse the posted ones, \
+                          before reversing the invoice"
+                    .into(),
+            },
             "finance_entries_reversed_once" => AppError::Duplicate {
                 code: "ALREADY_REVERSED",
                 message: "this entry is already reversed".into(),

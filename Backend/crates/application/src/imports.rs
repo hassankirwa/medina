@@ -850,7 +850,8 @@ pub fn step_error(error: &AppError) -> Option<StepError> {
         AppError::Validation(_) => "VALIDATION_FAILED",
         AppError::InvalidValue { code, .. }
         | AppError::Duplicate { code, .. }
-        | AppError::Precondition { code, .. } => code,
+        | AppError::Precondition { code, .. }
+        | AppError::NeedsConfirmation { code, .. } => code,
         AppError::VersionConflict => "VERSION_CONFLICT",
         AppError::IdempotencyConflict => "IDEMPOTENCY_CONFLICT",
         AppError::InvalidState(_) => "INVALID_STATE",

@@ -21,6 +21,90 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/balance-uploads": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Balance uploads, newest first, without rows. Requires `customers.credit.manage` or
+     *     `customers.credit.approve`.
+     */
+    get: operations["list_balance_uploads"];
+    put?: never;
+    /**
+     * Reads a balance file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000 rows)
+     *     and checks every row: the customer by code or legacy code, the amounts, the bands adding
+     *     up, the date (blank: today). Nothing is recorded until the upload is applied. Requires
+     *     `customers.credit.manage`.
+     */
+    post: operations["check_balance_upload"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/balance-uploads/template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A CSV with the columns a balance upload reads and one synthetic example row. Requires
+     *     `customers.credit.manage`.
+     */
+    get: operations["balance_upload_template"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/balance-uploads/{upload_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One balance upload with every row. */
+    get: operations["get_balance_upload"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/balance-uploads/{upload_id}/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Records the ok rows of a checked upload as balances, in one transaction. A file is
+     *     applied once: another upload of the same file is refused. Applying an applied upload
+     *     returns it unchanged. Requires `customers.credit.manage` and an `Idempotency-Key`.
+     */
+    post: operations["apply_balance_upload"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/branches": {
     parameters: {
       query?: never;
@@ -313,6 +397,421 @@ export interface paths {
      *     version retires the version it replaces; a barcode needs an approved version of its unit.
      */
     post: operations["review"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/credit-limit-requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Credit limit requests, newest first. Requires `customers.credit.manage` or
+     *     `customers.credit.approve`.
+     */
+    get: operations["list_credit_limit_requests"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/credit-limit-requests/{request_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One credit limit request. Requires `customers.credit.manage` or
+     *     `customers.credit.approve`.
+     */
+    get: operations["get_credit_limit_request"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/credit-limit-requests/{request_id}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approves an open request: the customer's credit limit becomes the requested one at once.
+     *     Requires `customers.credit.approve`; the requester cannot approve their own request.
+     */
+    post: operations["approve_credit_limit_request"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/credit-limit-requests/{request_id}/reject": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Rejects an open request, with a comment. Requires `customers.credit.approve`; never the
+     *     requester.
+     */
+    post: operations["reject_credit_limit_request"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/credit-limit-requests/{request_id}/withdraw": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Withdraws an open request. Only its requester, with `customers.credit.manage`. */
+    post: operations["withdraw_credit_limit_request"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customer-imports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Customer imports, newest first. Requires `imports.approve`, or `imports.stage` with
+     *     `customers.manage`.
+     */
+    get: operations["list_customer_imports"];
+    put?: never;
+    /**
+     * Reads a customer list file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000
+     *     rows), checks every row and keeps the check as a run: ok, possible duplicate (of a customer
+     *     in Medina or an earlier row), already imported (legacy code), or error. Nothing is created
+     *     until the run is applied. Requires `imports.stage` and `customers.manage` at one branch.
+     */
+    post: operations["check_customer_import"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customer-imports/template": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A CSV with the columns an import reads and one synthetic example row. Requires
+     *     `imports.stage` and `customers.manage` at one branch.
+     */
+    get: operations["customer_import_template"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customer-imports/{import_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One customer import with every row and, once applied, what became of each. */
+    get: operations["get_customer_import"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customer-imports/{import_id}/apply": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Applies a checked import in one transaction: every row is checked again, then the ok rows
+     *     and the possible duplicates named in `confirm_rows` become customers. Errors and rows
+     *     already imported (legacy code) are never applied; a credit limit in the file is not set.
+     *     Applying an applied import returns it unchanged. Requires `imports.approve` and an
+     *     `Idempotency-Key`.
+     */
+    post: operations["apply_customer_import"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customer-imports/{import_id}/limit-requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Raises a credit limit request for each customer an applied import created whose row had a
+     *     credit limit, unless the customer already has a limit or an open request (so running it
+     *     again raises nothing new). A director approves each. Requires `customers.credit.manage`.
+     */
+    post: operations["raise_import_limit_requests"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Customers by name. Requires `customers.read` at one branch at least: it reads every
+     *     customer of the organization.
+     */
+    get: operations["list_customers"];
+    put?: never;
+    /**
+     * Adds a customer, numbered CUS-00001 on. Requires `customers.manage` at the home branch
+     *     (any branch for a walk-in account) and an `Idempotency-Key`. A customer sharing a phone,
+     *     the KRA PIN or the name with another is refused with `POSSIBLE_DUPLICATE` (409, the
+     *     candidates in `details.candidates`) until sent again with `confirm_not_duplicate: true`.
+     */
+    post: operations["create_customer"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/credit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Credit control: every customer by name with limit, balance, age bands and any open limit
+     *     request. Requires `customers.credit.manage` or `customers.credit.approve`.
+     */
+    get: operations["credit_control"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/duplicates": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Customers that may be the same business as the one being typed: same name (legal words
+     *     such as "Ltd" ignored), same contact phone or same KRA PIN. Up to 10. Requires
+     *     `customers.read`.
+     */
+    post: operations["find_customer_duplicates"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One customer with its contacts and delivery addresses. Requires `customers.read`. */
+    get: operations["get_customer"];
+    /**
+     * Edits a customer: every field, contact and address is replaced by the request's. Requires
+     *     `customers.manage` at the home branch (and at the new one when it changes) and
+     *     `expected_version`. Possible duplicates are refused as on create.
+     */
+    put: operations["update_customer"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/balances": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A customer's balances, the one in force first. Requires `customers.credit.manage` or
+     *     `customers.credit.approve`.
+     */
+    get: operations["list_customer_balances"];
+    put?: never;
+    /**
+     * Records a customer's balance as finance knows it, split by age. Balances are never edited:
+     *     a new one replaces the one in force (latest `as_of`, then latest recorded). Requires
+     *     `customers.credit.manage` and an `Idempotency-Key`.
+     */
+    post: operations["record_customer_balance"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/credit-limit-requests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Asks for a customer's credit limit to change; a director approves it (never the
+     *     requester). One open request per customer. Requires `customers.credit.manage` and an
+     *     `Idempotency-Key`.
+     */
+    post: operations["request_credit_limit"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** What happened to a customer, newest first (its audit events). Requires `customers.read`. */
+    get: operations["list_customer_history"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/prices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What a customer pays for a SKU at a site on a day, per sale unit, and where each price
+     *     comes from: their agreement there, else the site's own list at their price level, else
+     *     the organization list at that level. Requires `customers.read` and `pricing.quote` at the
+     *     site (or `pricing.manage` / `pricing.approve`).
+     */
+    get: operations["get_customer_prices"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Puts a customer on hold or releases them (`customers.hold` at the home branch), or blocks
+     *     or unblocks them (`customers.block`), with a reason.
+     */
+    post: operations["set_customer_status"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/delivery-routes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Delivery routes, by code; with `branch_id`, only that branch's. Requires `customers.read`. */
+    get: operations["list_delivery_routes"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -688,6 +1187,99 @@ export interface paths {
     /** Select the working branch. Validated server-side against the caller's branch scope. */
     put: operations["select_working_branch"];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/my-tasks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What waits for the caller's decision across modules (price changes and agreements, credit
+     *     limits, transfers, purchase orders, catalogue reviews, quality release), or what they
+     *     decided in the last 90 days. Lists only documents the caller may decide where they are
+     *     decided; their own are listed with `self_created: true`. Empty for a caller who decides
+     *     nothing.
+     */
+    get: operations["list_my_tasks"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/price-agreements": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Customer price agreements, newest number first, each with its status today at its site.
+     *     Requires `pricing.manage`, `pricing.approve` or `pricing.quote` (a quoter sees the sites
+     *     they quote at).
+     */
+    get: operations["list_price_agreements"];
+    put?: never;
+    /**
+     * Drafts a customer price agreement (AG-0001) at a selling site for a period, with its first
+     *     price change request effective from `valid_from`. Submit and approve that request (a
+     *     second person) to put the prices in force; a price under the site's minimum needs the
+     *     approver's override with a reason. Requires `pricing.manage` and an `Idempotency-Key`.
+     */
+    post: operations["create_price_agreement"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/price-agreements/{agreement_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One agreement: its prices in force (each against the site's list price at the customer's
+     *     level), the open request's lines and every request made on it. Minimum, margin and
+     *     `below_minimum` need `pricing.manage` or `pricing.approve` and are null otherwise
+     *     (BD-43).
+     */
+    get: operations["get_price_agreement"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/price-agreements/{agreement_id}/changes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Drafts an amendment: new or changed prices on the agreement from `effective_from`
+     *     (within its period). One request open at a time; an expired agreement is not amended.
+     *     Requires `pricing.manage` and an `Idempotency-Key`.
+     */
+    post: operations["amend_price_agreement"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1798,6 +2390,105 @@ export interface components {
        */
       reason: string;
     };
+    /** @description A balance split by age, as finance recorded it. */
+    AgeingDto: {
+      days_1_30: string;
+      days_31_60: string;
+      days_61_90: string;
+      days_90_plus: string;
+      /**
+       * @description Not yet due; negative when the customer is in credit.
+       * @example 82400.00
+       */
+      not_due: string;
+    };
+    /** @description A request made on the agreement. */
+    AgreementChangeDto: {
+      below_minimum_overridden: boolean;
+      /** Format: date-time */
+      created_at: string;
+      created_by_name: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      decided_by_name?: string | null;
+      effective_from: string;
+      /** Format: uuid */
+      id: string;
+      line_count: number;
+      /**
+       * Format: int32
+       * @description PCR number.
+       */
+      number: number;
+      reason: string;
+      status: components["schemas"]["ProposalStatusDto"];
+    };
+    /** @description An agreed price in force, against the site's list price. */
+    AgreementLineDto: {
+      /**
+       * @description What the customer pays under the agreement.
+       * @example 300.00
+       */
+      agreed_price: string;
+      /** Format: int64 */
+      base_quantity: number;
+      effective_from: string;
+      figures?: components["schemas"]["PriceFiguresDto"] | null;
+      /**
+       * @description What they would pay without it: the site's price at the customer's level (its own
+       *     list, else the organization's); null when none.
+       */
+      list_price?: string | null;
+      list_source?: components["schemas"]["PriceSourceDto"] | null;
+      /** Format: uuid */
+      price_change_id: string;
+      /** Format: int32 */
+      price_change_number: number;
+      sku: components["schemas"]["AgreementSkuDto"];
+      /** @example box */
+      unit_code: string;
+    };
+    /** @description One agreed price. */
+    AgreementLineRequest: {
+      /**
+       * @description KES excluding VAT, at most 2 places; rounded by the approved setting.
+       * @example 300.00
+       */
+      price: string;
+      /** Format: uuid */
+      sku_id: string;
+      /**
+       * @description A unit the SKU is sold in.
+       * @example box
+       */
+      unit_code: string;
+    };
+    /** @description A price the open request proposes. */
+    AgreementPendingLineDto: {
+      /** Format: int64 */
+      base_quantity: number;
+      figures?: components["schemas"]["PriceFiguresDto"] | null;
+      list_price?: string | null;
+      proposed_price: string;
+      sku: components["schemas"]["AgreementSkuDto"];
+      unit_code: string;
+    };
+    /** @description A SKU a line prices. */
+    AgreementSkuDto: {
+      /** Format: uuid */
+      product_id: string;
+      product_label: string;
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      stock_code: string;
+    };
+    /**
+     * @description Where an agreement stands today at its site.
+     * @enum {string}
+     */
+    AgreementStatusDto:
+      "draft" | "awaiting_approval" | "scheduled" | "active" | "expired" | "not_approved";
     AliasDto: components["schemas"]["ReviewStateDto"] & {
       alias: string;
       /** Format: uuid */
@@ -1837,6 +2528,10 @@ export interface components {
        * @enum {string}
        */
       source: "staff" | "legacy_import" | "supplier";
+    };
+    ApplyCustomerImportRequest: {
+      /** @description Row numbers of possible duplicates the person confirmed as different customers. */
+      confirm_rows?: number[];
     };
     AuditEventDto: {
       /** @example identity.member.access_changed */
@@ -1893,6 +2588,84 @@ export interface components {
       /** @description Pass as `after` for the next page; null on the last page. */
       next_cursor?: string | null;
     };
+    /** @enum {string} */
+    BalanceSourceDto: "manual" | "upload";
+    BalanceUploadColumnDto: {
+      /** @description The field it was read as; null when ignored. */
+      field?: string | null;
+      file_column: string;
+      sample: string;
+    };
+    /** @description A checked balance file, with every row. */
+    BalanceUploadDto: {
+      /** Format: date-time */
+      applied_at?: string | null;
+      applied_by_name?: string | null;
+      /**
+       * Format: int32
+       * @description Balances recorded, once applied.
+       */
+      applied_rows?: number | null;
+      /** Format: date-time */
+      checked_at: string;
+      checked_by_name: string;
+      /** @description Empty in the list. */
+      columns: components["schemas"]["BalanceUploadColumnDto"][];
+      /** Format: int32 */
+      error_rows: number;
+      file_name: string;
+      file_sha256: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: int32 */
+      ok_rows: number;
+      /** @description Empty in the list. */
+      rows: components["schemas"]["BalanceUploadRowDto"][];
+      /** @description The sheet read, for a workbook. */
+      sheet?: string | null;
+      status: components["schemas"]["BalanceUploadStatusDto"];
+      /** Format: int32 */
+      total_rows: number;
+    };
+    BalanceUploadPage: {
+      /** @description Newest first, without columns and rows. */
+      items: components["schemas"]["BalanceUploadDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    BalanceUploadRowDto: {
+      /**
+       * @description Ok rows: the checked figures (`as_of`, `balance`, `not_due`, `days_1_30` …
+       *     `days_90_plus`), as recorded when applied.
+       */
+      checked?: {
+        [key: string]: string;
+      } | null;
+      customer_code?: string | null;
+      /** Format: uuid */
+      customer_id?: string | null;
+      customer_name?: string | null;
+      errors: components["schemas"]["BalanceUploadRowErrorDto"][];
+      /**
+       * Format: int32
+       * @description The file's row number (the header is row 1).
+       */
+      row: number;
+      status: components["schemas"]["BalanceUploadRowStatusDto"];
+      /** @description The values read, by field, as typed. */
+      values: {
+        [key: string]: string;
+      };
+    };
+    BalanceUploadRowErrorDto: {
+      /** @description The column (`customer_code`, `balance`, `days_31_60`, …). */
+      field: string;
+      message: string;
+    };
+    /** @enum {string} */
+    BalanceUploadRowStatusDto: "ok" | "error";
+    /** @enum {string} */
+    BalanceUploadStatusDto: "checked" | "applied";
     BarcodeDto: components["schemas"]["ReviewStateDto"] & {
       /**
        * @description As printed.
@@ -2197,6 +2970,11 @@ export interface components {
       /** @example orders */
       role?: string | null;
     };
+    /**
+     * @description What a contact is called about; each purpose has at most one primary contact.
+     * @enum {string}
+     */
+    ContactPurposeDto: "orders" | "accounts" | "deliveries" | "owner";
     /** @description An amount of mass or volume, e.g. 60 ml in a bottle. Information only. */
     ContentsDto: {
       /** @example 60 */
@@ -2318,6 +3096,535 @@ export interface components {
        */
       parent_location_id?: string | null;
     };
+    CreditControlPage: {
+      /** @description By name. */
+      items: components["schemas"]["CreditControlRowDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @description One customer in credit control. */
+    CreditControlRowDto: {
+      code: string;
+      /** @description With the age bands. */
+      credit: components["schemas"]["CreditSummaryDto"];
+      /** Format: uuid */
+      customer_id: string;
+      /** Format: uuid */
+      home_branch_id?: string | null;
+      home_branch_name?: string | null;
+      name: string;
+      status: components["schemas"]["CustomerStatusDto"];
+      status_reason?: string | null;
+    };
+    /** @description Approve, reject or withdraw an open request. */
+    CreditLimitDecisionRequest: {
+      /** @description Required to reject; 1-1000 characters. */
+      comment?: string | null;
+      /**
+       * Format: int32
+       * @description The request's `version` as read.
+       */
+      expected_version: number;
+    };
+    /** @description Ask for a customer's credit limit to change. */
+    CreditLimitRequestCreate: {
+      /**
+       * @description Why: 1-1000 characters.
+       * @example Opening a second outlet; pays within terms
+       */
+      reason: string;
+      /**
+       * @description KES, zero or more ("0.00": no credit), at most 2 decimal places.
+       * @example 130000.00
+       */
+      requested_limit: string;
+    };
+    CreditLimitRequestDto: {
+      /**
+       * @description Requested − current (current null counts as zero).
+       * @example 30000.00
+       */
+      change: string;
+      /** @example CLR-00001 */
+      code: string;
+      /**
+       * @description In force when requested; null: cash only.
+       * @example 100000.00
+       */
+      current_limit?: string | null;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** Format: date-time */
+      decided_at?: string | null;
+      decided_by_name?: string | null;
+      decision_comment?: string | null;
+      home_branch_name?: string | null;
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: uuid
+       * @description The customer import whose file gave this opening limit.
+       */
+      import_run_id?: string | null;
+      reason: string;
+      /** Format: date-time */
+      requested_at: string;
+      /**
+       * Format: uuid
+       * @description Never the approver.
+       */
+      requested_by_id: string;
+      requested_by_name: string;
+      /** @example 130000.00 */
+      requested_limit: string;
+      status: components["schemas"]["LimitRequestStatusDto"];
+      /**
+       * Format: int32
+       * @description Send back as `expected_version` to decide.
+       */
+      version: number;
+    };
+    CreditLimitRequestPage: {
+      /** @description Newest first. */
+      items: components["schemas"]["CreditLimitRequestDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /**
+     * @description A customer's credit position. Used = latest balance + open orders (always "0.00" until
+     *     sales orders exist); available = limit − used. Without a limit the customer buys for cash
+     *     only: `credit_limit`, `available` and `used_percent` are null.
+     */
+    CreditSummaryDto: {
+      ageing?: components["schemas"]["AgeingDto"] | null;
+      /**
+       * @description Negative when over the limit.
+       * @example 5200.00
+       */
+      available?: string | null;
+      /**
+       * @description The latest balance recorded; null when none was.
+       * @example 94800.00
+       */
+      balance?: string | null;
+      /** @description Its date (YYYY-MM-DD). */
+      balance_as_of?: string | null;
+      /** @example 100000.00 */
+      credit_limit?: string | null;
+      /** @example 0.00 */
+      open_orders: string;
+      over_limit: boolean;
+      /**
+       * @description Everything past due in the latest balance.
+       * @example 12400.00
+       */
+      overdue: string;
+      pending_limit_request?: components["schemas"]["PendingLimitDto"] | null;
+      /** @example 94800.00 */
+      used: string;
+      /**
+       * @description Used ÷ limit in percent, 1 decimal place; null without a limit or with a zero one.
+       * @example 94.8
+       */
+      used_percent?: string | null;
+    };
+    CustomerAddressDto: {
+      address: string;
+      delivery_days: components["schemas"]["WeekdayDto"][];
+      is_default: boolean;
+      label: string;
+      /** @example M2 */
+      route_code?: string | null;
+      /** Format: uuid */
+      route_id?: string | null;
+      route_name?: string | null;
+      town?: string | null;
+    };
+    CustomerAddressRequest: {
+      /** @example Links Road, Nyali */
+      address: string;
+      delivery_days?: components["schemas"]["WeekdayDto"][];
+      /** @description At most one; the first address is the default when none is. */
+      is_default?: boolean;
+      /** @example Main shop */
+      label: string;
+      /**
+       * Format: uuid
+       * @description One of `GET /delivery-routes`.
+       */
+      route_id?: string | null;
+      /** @example Mombasa */
+      town?: string | null;
+    };
+    CustomerBalanceDto: {
+      ageing: components["schemas"]["AgeingDto"];
+      /** @description YYYY-MM-DD. */
+      as_of: string;
+      balance: string;
+      /** Format: uuid */
+      customer_id: string;
+      /** Format: uuid */
+      id: string;
+      note?: string | null;
+      overdue: string;
+      /** Format: date-time */
+      recorded_at: string;
+      recorded_by_name: string;
+      source: components["schemas"]["BalanceSourceDto"];
+      /** Format: uuid */
+      upload_run_id?: string | null;
+    };
+    CustomerBalancePage: {
+      /** @description The one in force first: latest `as_of`, then latest recorded. */
+      items: components["schemas"]["CustomerBalanceDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /**
+     * @description A customer's balance as finance knows it. Blank bands count as zero; a blank `not_due` is
+     *     what the other bands leave; with every band blank the whole balance is not yet due. The
+     *     bands must add up to the balance.
+     */
+    CustomerBalanceRequest: {
+      /**
+       * @description The balance's date, today or earlier: 2026-12-01 or 01/12/2026.
+       * @example 2026-12-01
+       */
+      as_of: string;
+      /**
+       * @description KES; negative when the customer is in credit.
+       * @example 94800.00
+       */
+      balance: string;
+      days_1_30?: string | null;
+      days_31_60?: string | null;
+      days_61_90?: string | null;
+      days_90_plus?: string | null;
+      not_due?: string | null;
+      /** @description At most 500 characters. */
+      note?: string | null;
+    };
+    CustomerContactDto: {
+      email?: string | null;
+      is_primary: boolean;
+      name: string;
+      /** @description As typed. */
+      phone?: string | null;
+      /**
+       * @description E.164.
+       * @example +254712345678
+       */
+      phone_normalized?: string | null;
+      purpose: components["schemas"]["ContactPurposeDto"];
+    };
+    CustomerContactRequest: {
+      email?: string | null;
+      /** @description The one to call first for this purpose. */
+      is_primary?: boolean;
+      /** @example Amina Hassan */
+      name: string;
+      /**
+       * @description A Kenyan number in any common form (`0712 345 678`, `+254712345678`).
+       * @example 0712 345 678
+       */
+      phone?: string | null;
+      purpose: components["schemas"]["ContactPurposeDto"];
+    };
+    CustomerDto: {
+      addresses: components["schemas"]["CustomerAddressDto"][];
+      /** @example CUS-00118 */
+      code: string;
+      contacts: components["schemas"]["CustomerContactDto"][];
+      /** Format: date-time */
+      created_at: string;
+      /**
+       * @description Credit limit, latest balance and what is left (BD-51: the age bands only for credit
+       *     managers and approvers).
+       */
+      credit: components["schemas"]["CreditSummaryDto"];
+      customer_type: components["schemas"]["CustomerTypeDto"];
+      /**
+       * Format: uuid
+       * @description Absent for a walk-in account, which serves every branch.
+       */
+      home_branch_id?: string | null;
+      home_branch_name?: string | null;
+      /** Format: uuid */
+      id: string;
+      kra_pin?: string | null;
+      legacy_code?: string | null;
+      name: string;
+      notes?: string | null;
+      payment_terms: components["schemas"]["PaymentTermsDto"];
+      ppb_licence?: string | null;
+      price_level: components["schemas"]["PriceLevelDto"];
+      status: components["schemas"]["CustomerStatusDto"];
+      /** @description Why it is on hold or blocked. */
+      status_reason?: string | null;
+      /** @description Made up: screens should say so. */
+      synthetic: boolean;
+      /** Format: date-time */
+      updated_at: string;
+      /**
+       * Format: int32
+       * @description Send back as `expected_version` when editing or changing the status.
+       */
+      version: number;
+    };
+    CustomerImportColumnDto: {
+      /** @description The field it was read as; null when ignored. */
+      field?: string | null;
+      file_column: string;
+      sample: string;
+    };
+    CustomerImportCountsDto: {
+      /**
+       * Format: int32
+       * @description Once applied.
+       */
+      created?: number | null;
+      /** Format: int32 */
+      duplicate: number;
+      /** Format: int32 */
+      error: number;
+      /** Format: int32 */
+      existing: number;
+      /** Format: int32 */
+      ok: number;
+      /** Format: int32 */
+      skipped?: number | null;
+      /** Format: int32 */
+      total: number;
+    };
+    /** @description A customer list file as checked, with every row; applied or not. */
+    CustomerImportDto: {
+      /** Format: date-time */
+      applied_at?: string | null;
+      applied_by_name?: string | null;
+      /** Format: date-time */
+      checked_at: string;
+      checked_by_name: string;
+      columns: components["schemas"]["CustomerImportColumnDto"][];
+      counts: components["schemas"]["CustomerImportCountsDto"];
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      rows: components["schemas"]["CustomerImportRowDto"][];
+      sheet?: string | null;
+      status: components["schemas"]["CustomerImportStatusDto"];
+    };
+    /** @description What applying did with the row. */
+    CustomerImportOutcomeDto: {
+      customer_code?: string | null;
+      /** Format: uuid */
+      customer_id?: string | null;
+      kind: components["schemas"]["CustomerImportOutcomeKindDto"];
+      /** @description Why it was skipped. */
+      reason?: string | null;
+    };
+    /** @enum {string} */
+    CustomerImportOutcomeKindDto: "created" | "skipped";
+    CustomerImportPage: {
+      items: components["schemas"]["CustomerImportSummaryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    CustomerImportRowDto: {
+      candidates: components["schemas"]["DuplicateCandidateDto"][];
+      errors: components["schemas"]["CustomerImportRowErrorDto"][];
+      existing?: components["schemas"]["ExistingCustomerDto"] | null;
+      notes: string[];
+      outcome?: components["schemas"]["CustomerImportOutcomeDto"] | null;
+      /**
+       * Format: int32
+       * @description The row's number in the file (the header is row 1).
+       */
+      row: number;
+      /**
+       * Format: int32
+       * @description The earlier row of the file it may be.
+       */
+      same_as_row?: number | null;
+      status: components["schemas"]["CustomerImportRowStatusDto"];
+      /** @description The values read, by field, as typed. */
+      values: {
+        [key: string]: string;
+      };
+    };
+    CustomerImportRowErrorDto: {
+      /** @description The column (`kra_pin`, `home_branch_code`, …). */
+      field: string;
+      message: string;
+    };
+    /** @enum {string} */
+    CustomerImportRowStatusDto: "ok" | "duplicate" | "existing" | "error";
+    /** @enum {string} */
+    CustomerImportStatusDto: "checked" | "applied";
+    CustomerImportSummaryDto: {
+      /** Format: date-time */
+      applied_at?: string | null;
+      applied_by_name?: string | null;
+      /** Format: date-time */
+      checked_at: string;
+      checked_by_name: string;
+      counts: components["schemas"]["CustomerImportCountsDto"];
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      status: components["schemas"]["CustomerImportStatusDto"];
+    };
+    CustomerPage: {
+      /** @description By name. */
+      items: components["schemas"]["CustomerSummaryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /**
+     * @description What a customer pays for a SKU at a site on a day: their agreement price there, else the
+     *     site's own list at their level, else the organization's.
+     */
+    CustomerPricesDto: {
+      branch: components["schemas"]["PriceSiteDto"];
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      date: string;
+      /** @description Walk-in customers are retail. */
+      price_level: components["schemas"]["PriceLevelDto"];
+      sku: components["schemas"]["AgreementSkuDto"];
+      /** @description Every unit the SKU is sold in. */
+      units: components["schemas"]["CustomerUnitPriceDto"][];
+    };
+    /** @description A customer as typed: for creating one, and for editing one (every field is replaced). */
+    CustomerRequest: {
+      /** @description Up to 20, in order. */
+      addresses?: components["schemas"]["CustomerAddressRequest"][];
+      /** @description You saw the `POSSIBLE_DUPLICATE` candidates and this is a different customer. */
+      confirm_not_duplicate?: boolean;
+      /** @description Up to 20, in order. */
+      contacts?: components["schemas"]["CustomerContactRequest"][];
+      customer_type: components["schemas"]["CustomerTypeDto"];
+      /**
+       * Format: int32
+       * @description Only on an edit: the `version` you last read.
+       */
+      expected_version?: number | null;
+      /**
+       * Format: uuid
+       * @description Required except for `walk_in`. Creating or moving a customer needs
+       *     `customers.manage` at this branch.
+       */
+      home_branch_id?: string | null;
+      /**
+       * @description A letter, 9 digits, a letter.
+       * @example P051234567X
+       */
+      kra_pin?: string | null;
+      /** @description The customer's code in the previous system. */
+      legacy_code?: string | null;
+      /** @example Coast Care Pharmacy */
+      name: string;
+      notes?: string | null;
+      payment_terms: components["schemas"]["PaymentTermsDto"];
+      ppb_licence?: string | null;
+      price_level: components["schemas"]["PriceLevelDto"];
+    };
+    /**
+     * @description `on_hold`: new orders are saved as drafts but not confirmed. `blocked`: no new orders.
+     * @enum {string}
+     */
+    CustomerStatusDto: "active" | "on_hold" | "blocked";
+    /** @description Holds, releases, blocks or unblocks a customer. */
+    CustomerStatusRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /**
+       * @description Why (1-500 characters).
+       * @example Overdue KES 12,400.00 not cleared by Friday
+       */
+      reason: string;
+      status: components["schemas"]["CustomerStatusDto"];
+    };
+    /** @description One row of the customer list. Last order arrives with sales orders. */
+    CustomerSummaryDto: {
+      code: string;
+      /** Format: int64 */
+      contacts_count: number;
+      /**
+       * @description Credit limit, latest balance and what is left (BD-51: the age bands only for credit
+       *     managers and approvers).
+       */
+      credit: components["schemas"]["CreditSummaryDto"];
+      customer_type: components["schemas"]["CustomerTypeDto"];
+      /** Format: uuid */
+      home_branch_id?: string | null;
+      home_branch_name?: string | null;
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: date-time
+       * @description Always null until sales orders exist.
+       */
+      last_order_at?: string | null;
+      name: string;
+      payment_terms: components["schemas"]["PaymentTermsDto"];
+      price_level: components["schemas"]["PriceLevelDto"];
+      /** @description The primary orders contact's number, else the first contact's. */
+      primary_phone?: string | null;
+      route_code?: string | null;
+      route_name?: string | null;
+      status: components["schemas"]["CustomerStatusDto"];
+      status_reason?: string | null;
+      synthetic: boolean;
+      /** @description From the default delivery address. */
+      town?: string | null;
+    };
+    /**
+     * @description `walk_in` is the counter's cash account: it has no home branch.
+     * @enum {string}
+     */
+    CustomerTypeDto: "pharmacy" | "clinic" | "hospital" | "walk_in";
+    /** @description What the customer pays for one sale unit. */
+    CustomerUnitPriceDto: {
+      /**
+       * Format: uuid
+       * @description The agreement's id, for an agreement price.
+       */
+      agreement_id?: string | null;
+      /** Format: int64 */
+      base_quantity: number;
+      effective_from?: string | null;
+      /** @description KES excluding VAT; null when no list prices the unit at the customer's level. */
+      price?: string | null;
+      /**
+       * Format: int32
+       * @description The approved request that set the price (PCR number).
+       */
+      price_change_number?: number | null;
+      source?: components["schemas"]["PriceSourceDto"] | null;
+      /** @description `AG-0003`, `Mombasa branch list` or `Organization list`. */
+      source_label?: string | null;
+      unit_code: string;
+      unit_name: string;
+    };
+    DeliveryRouteDto: {
+      active: boolean;
+      /** Format: uuid */
+      branch_id: string;
+      /** @example M2 */
+      code: string;
+      /** Format: uuid */
+      id: string;
+      /** @example Nyali */
+      name: string;
+    };
+    DeliveryRouteList: {
+      /** @description By code. */
+      items: components["schemas"]["DeliveryRouteDto"][];
+    };
     DependencyCheckDto: {
       detail: string;
       name: string;
@@ -2377,6 +3684,34 @@ export interface components {
        */
       linked: number;
     };
+    /**
+     * @description Another customer that may be the same business. Also the shape of each entry in a
+     *     `POSSIBLE_DUPLICATE` error's `details.candidates`.
+     */
+    DuplicateCandidateDto: {
+      code: string;
+      home_branch_name?: string | null;
+      /** Format: uuid */
+      id: string;
+      name: string;
+      reasons: components["schemas"]["DuplicateReasonDto"][];
+      status: components["schemas"]["CustomerStatusDto"];
+    };
+    DuplicateCandidates: {
+      items: components["schemas"]["DuplicateCandidateDto"][];
+    };
+    /** @description What a customer being typed is compared on. */
+    DuplicateCheckRequest: {
+      /**
+       * Format: uuid
+       * @description The customer being edited, never its own duplicate.
+       */
+      customer_id?: string | null;
+      kra_pin?: string | null;
+      name?: string | null;
+      /** @description Contact numbers in any common form; ones that are not yet valid are skipped. */
+      phones?: string[];
+    };
     DuplicateFlagDto: {
       /**
        * Format: uuid
@@ -2421,6 +3756,11 @@ export interface components {
       /** Format: int32 */
       version: number;
     };
+    /**
+     * @description Why another customer may be the same business.
+     * @enum {string}
+     */
+    DuplicateReasonDto: "same_name" | "same_phone" | "same_kra_pin";
     ErrorBody: {
       /** @description Stable machine-readable code, e.g. `NOT_FOUND`, `VERSION_CONFLICT`. */
       code: string;
@@ -2428,6 +3768,14 @@ export interface components {
       details: Record<string, never>;
       message: string;
       request_id?: string | null;
+    };
+    ExistingCustomerDto: {
+      /** @example CUS-00118 */
+      code: string;
+      /** Format: uuid */
+      id: string;
+      legacy_code: string;
+      name: string;
     };
     /** @description The version you last read, for a step that changes a run or a mapping. */
     ExpectedVersion: {
@@ -2736,6 +4084,17 @@ export interface components {
      * @enum {string}
      */
     ImportKindDto: "catalogue_list" | "manufacturer_list";
+    ImportLimitSkippedDto: {
+      customer_code: string;
+      reason: string;
+    };
+    /** @description What raising an import's credit limits did. */
+    ImportLimitsDto: {
+      /** @description The requests raised, waiting for a director. */
+      raised: components["schemas"]["CreditLimitRequestDto"][];
+      /** @description Customers with a limit in the file that got no request, and why. */
+      skipped: components["schemas"]["ImportLimitSkippedDto"][];
+    };
     ImportRowDto: {
       /**
        * @description What the row was read as (`kind`: `medicine`, `device`, `other` or
@@ -2966,6 +4325,8 @@ export interface components {
       /** Format: uuid */
       record_id: string;
     };
+    /** @enum {string} */
+    LimitRequestStatusDto: "submitted" | "approved" | "rejected" | "withdrawn";
     LiveResponse: {
       /** @description Always `ok` when the process can answer. */
       status: string;
@@ -3189,6 +4550,20 @@ export interface components {
       /** @description Dosage-form wordings with no approved mapping, most rows first: what to map next. */
       unmapped_forms: components["schemas"]["UnmappedFormDto"][];
     };
+    /**
+     * @description How long the customer has to pay: cash, or 7, 14, 30 or 60 days.
+     * @enum {string}
+     */
+    PaymentTermsDto: "cash" | "days7" | "days14" | "days30" | "days60";
+    /** @description The open limit request of a customer. */
+    PendingLimitDto: {
+      /** @example CLR-00001 */
+      code: string;
+      /** Format: uuid */
+      id: string;
+      /** @example 130000.00 */
+      requested_limit: string;
+    };
     PickRequest: {
       /** Format: uuid */
       batch_id: string;
@@ -3320,7 +4695,119 @@ export interface components {
       source_id: string;
       source_type: string;
     };
+    PriceAgreementAmendment: {
+      /** @description `YYYY-MM-DD`, today or later and within the agreement's period. */
+      effective_from: string;
+      /** @description New or changed prices; the agreement's other prices stay. */
+      lines: components["schemas"]["AgreementLineRequest"][];
+      reason: string;
+    };
+    /** @description One agreement: the prices in force and what is proposed. */
+    PriceAgreementDto: components["schemas"]["PriceAgreementSummaryDto"] & {
+      /** @description Every request on it, newest first (up to 50); empty for a quoter. */
+      changes: components["schemas"]["AgreementChangeDto"][];
+      lines: components["schemas"]["AgreementLineDto"][];
+      /**
+       * @description The open request's lines; empty without one, or without `pricing.manage` or
+       *     `pricing.approve`.
+       */
+      pending_lines: components["schemas"]["AgreementPendingLineDto"][];
+      /** @description The day `lines` are read on: today, kept within the period. */
+      prices_as_of: string;
+    };
+    PriceAgreementList: {
+      /** @description Newest number first (at most 500). */
+      items: components["schemas"]["PriceAgreementSummaryDto"][];
+    };
+    /** @description The customer price agreement a request prices (BD-52). */
+    PriceAgreementRefDto: {
+      /**
+       * Format: uuid
+       * @description The selling site (any site, the main warehouse included).
+       */
+      branch_id: string;
+      /** @example CUS-00118 */
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** Format: uuid */
+      id: string;
+      /** @example AG-0003 */
+      number: string;
+      valid_from: string;
+      valid_to: string;
+    };
+    PriceAgreementRequest: {
+      /**
+       * Format: uuid
+       * @description The selling site: any active site, the main warehouse included.
+       */
+      branch_id: string;
+      /** Format: uuid */
+      customer_id: string;
+      /** @description 1-5000 prices, one per SKU and unit. */
+      lines: components["schemas"]["AgreementLineRequest"][];
+      /** @description Why, 1-1000 characters. */
+      reason: string;
+      /**
+       * @description `YYYY-MM-DD`, today or later (at most 366 days ahead); the first request takes effect
+       *     on it.
+       * @example 2026-12-01
+       */
+      valid_from: string;
+      /**
+       * @description `YYYY-MM-DD`, on or after `valid_from`; the agreement's prices stop applying after it.
+       * @example 2027-03-31
+       */
+      valid_to: string;
+    };
+    /** @description An agreement in a list. */
+    PriceAgreementSummaryDto: {
+      /** @description Today at its site: what `status` is read on. */
+      as_of: string;
+      /** @description The selling site; the main warehouse may sell under an agreement too. */
+      branch: components["schemas"]["PriceSiteDto"];
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      /** @example CUS-00118 */
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      /** @description The customer's price level now (agreement prices apply whatever it is). */
+      customer_level: components["schemas"]["PriceLevelDto"];
+      customer_name: string;
+      /** Format: uuid */
+      id: string;
+      /**
+       * Format: int64
+       * @description SKU and unit pairs it prices; before its first approval, those its request proposes.
+       */
+      line_count: number;
+      /** @example AG-0003 */
+      number: string;
+      /** @description An approved agreement with a request open (an amendment awaiting a decision). */
+      open_amendment: boolean;
+      /**
+       * Format: uuid
+       * @description The open request (the first one, or an amendment), if any.
+       */
+      open_change_id?: string | null;
+      /** Format: int32 */
+      open_change_number?: number | null;
+      status: components["schemas"]["AgreementStatusDto"];
+      /**
+       * Format: date-time
+       * @description Its latest change: a request made, edited or decided.
+       */
+      updated_at: string;
+      valid_from: string;
+      valid_to: string;
+    };
     PriceChangeDto: {
+      agreement?: components["schemas"]["PriceAgreementRefDto"] | null;
       /** @description Today at the branch, or at the main warehouse: what `current_price` means. */
       as_of: string;
       /** @description Average cost per base unit the approval checked against. */
@@ -3490,6 +4977,7 @@ export interface components {
     };
     /** @description A change request in a list. */
     PriceChangeSummaryDto: {
+      agreement?: components["schemas"]["PriceAgreementRefDto"] | null;
       below_minimum_overridden: boolean;
       branch?: components["schemas"]["PriceSiteDto"] | null;
       /** Format: date-time */
@@ -3705,7 +5193,7 @@ export interface components {
      * @description Which list a price comes from.
      * @enum {string}
      */
-    PriceSourceDto: "organization" | "branch";
+    PriceSourceDto: "organization" | "branch" | "agreement";
     PricingProposalDto: {
       /** @description Why the change was proposed. */
       comment: string;
@@ -5066,8 +6554,10 @@ export interface components {
        */
       stock_code: string;
     };
-    /** @description A price of the organization's list or of a branch's own list. */
+    /** @description An approved price: of the organization's list, a branch's own list or an agreement. */
     SkuPriceDto: {
+      /** @description The agreement whose price it is (`AG-0003`); null on a list. */
+      agreement_number?: string | null;
       /** Format: date-time */
       approved_at: string;
       /** Format: uuid */
@@ -5080,7 +6570,7 @@ export interface components {
       base_quantity: number;
       /**
        * Format: uuid
-       * @description The branch whose own price it is; null on the organization list.
+       * @description The branch whose own price it is; null on the organization list and an agreement.
        */
       branch_id?: string | null;
       /** @description In force from this date at each branch's local date. */
@@ -5242,6 +6732,62 @@ export interface components {
        */
       unit_code: string;
     };
+    /** @description One part of what is at stake; the screen words it. Amounts are exact decimal strings. */
+    StakePartDto:
+      | {
+          /** Format: int64 */
+          count: number;
+          /** @enum {string} */
+          kind: "lines";
+        }
+      | {
+          /** Format: int64 */
+          count: number;
+          /** @enum {string} */
+          kind: "below_minimum";
+        }
+      | {
+          /** @example 100000.00 */
+          from?: string | null;
+          /** @enum {string} */
+          kind: "limit_change";
+          /** @example 130000.00 */
+          to: string;
+        }
+      | {
+          /** @example 412600.00 */
+          amount: string;
+          /** @enum {string} */
+          kind: "total";
+        }
+      | {
+          /** @enum {string} */
+          kind: "party";
+          name: string;
+        }
+      | {
+          from: string;
+          /** @enum {string} */
+          kind: "route";
+          to: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "quantity";
+          /** Format: int64 */
+          quantity: number;
+          unit: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "batch";
+          lot: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "record";
+          record_type: string;
+        };
     StatusChangeRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -5459,6 +7005,83 @@ export interface components {
       /** @description A made-up supplier (all prototype suppliers). Never changes after creation. */
       synthetic: boolean;
     };
+    TaskBranchDto: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+    };
+    /** @enum {string} */
+    TaskDecisionDto: "approved" | "rejected" | "released" | "held";
+    /** @description One document waiting for the caller's decision, or one they decided. */
+    TaskDto: {
+      /**
+       * Format: uuid
+       * @description Price agreements: the agreement's id (the page to open).
+       */
+      agreement_id?: string | null;
+      /**
+       * @description Price agreements: `true` when the request creates the agreement, `false` for an
+       *     amendment.
+       */
+      agreement_new: boolean;
+      branch?: components["schemas"]["TaskBranchDto"] | null;
+      /** @description Catalogue records: the collection (`products`, `skus`, `uoms` …). */
+      collection?: string | null;
+      /** Format: date-time */
+      decided_at?: string | null;
+      decision?: components["schemas"]["TaskDecisionDto"] | null;
+      /**
+       * Format: uuid
+       * @description What the link opens: the price change, credit limit request, transfer, purchase
+       *     order, catalogue record or goods receipt.
+       */
+      document_id: string;
+      /**
+       * @description Unique in the list; also the paging cursor.
+       * @example credit_limit:0193c9a0-0000-7000-8000-000000000000
+       */
+      key: string;
+      /**
+       * Format: int32
+       * @description Quality release: the goods receipt line.
+       */
+      line_no?: number | null;
+      /**
+       * Format: int64
+       * @description The document number (PCR, AG, CLR, TR, PO, GRN, formatted by the client); null for
+       *     catalogue records.
+       */
+      number?: number | null;
+      /** Format: date-time */
+      requested_at: string;
+      requested_by?: string | null;
+      /** @description The caller drafted, edited or submitted it: someone else must decide it. */
+      self_created: boolean;
+      stake: components["schemas"]["StakePartDto"][];
+      /**
+       * @description What it is about: the list, the customer, the route, the supplier, the record's name,
+       *     the product in quarantine.
+       */
+      title: string;
+      type: components["schemas"]["TaskTypeDto"];
+    };
+    TaskPageDto: {
+      items: components["schemas"]["TaskDto"][];
+      next_cursor?: string | null;
+      /** @description All tasks matching the filter, every page. */
+      total: number;
+    };
+    /** @enum {string} */
+    TaskTypeDto:
+      | "price_change"
+      | "price_agreement"
+      | "credit_limit"
+      | "transfer"
+      | "purchase_order"
+      | "catalogue"
+      | "quality_release";
+    /** @enum {string} */
+    TaskViewDto: "waiting" | "done";
     TransferDto: {
       /** @description For a dispatcher of an approved transfer: stock to pick from. */
       available_stock: components["schemas"]["TransferStockDto"][];
@@ -5796,6 +7419,8 @@ export interface components {
     };
     /** @enum {string} */
     UserStatusDto: "invited" | "active" | "disabled";
+    /** @enum {string} */
+    WeekdayDto: "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
     /**
      * @description The wholesale price of a SKU's default unit (its smallest priced sale unit), with its
      *     margin on weighted-average cost for cost readers (BD-43).
@@ -5866,6 +7491,205 @@ export interface operations {
         };
       };
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_balance_uploads: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BalanceUploadPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  check_balance_upload: {
+    parameters: {
+      query: {
+        /**
+         * @description The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.
+         * @example balances-2026-12-01.xlsx
+         */
+        file_name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BalanceUploadDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 10 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `file_name`, `file`, or `columns.customer_code` / `columns.balance` when the column is missing */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  balance_upload_template: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template (.csv) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_balance_upload: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        upload_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BalanceUploadDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  apply_balance_upload: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        upload_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BalanceUploadDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description FILE_ALREADY_IMPORTED (another upload of the same file was applied) or IDEMPOTENCY_CONFLICT */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -6814,6 +8638,1100 @@ export interface operations {
       };
       /** @description A comment is required */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_credit_limit_requests: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["LimitRequestStatusDto"];
+        customer_id?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditLimitRequestPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_credit_limit_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditLimitRequestDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  approve_credit_limit_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreditLimitDecisionRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditLimitRequestDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE (already decided) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  reject_credit_limit_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreditLimitDecisionRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditLimitRequestDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE (already decided) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment` missing */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  withdraw_credit_limit_request: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        request_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreditLimitDecisionRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditLimitRequestDto"];
+        };
+      };
+      /** @description FORBIDDEN, also for anyone but the requester */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or INVALID_STATE (already decided) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_customer_imports: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerImportPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  check_customer_import: {
+    parameters: {
+      query: {
+        /**
+         * @description The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.
+         * @example customers.xlsx
+         */
+        file_name: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 10 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `file_name`, `file` (unreadable, empty, too many rows) or `columns.name` when no column is the name */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  customer_import_template: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The template (.csv) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "text/csv": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_customer_import: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  apply_customer_import: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ApplyCustomerImportRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerImportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description FILE_ALREADY_IMPORTED (another import of the same file was applied) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `confirm_rows` naming a row that is not a possible duplicate */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  raise_import_limit_requests: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        import_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ImportLimitsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE: the import is not applied */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_customers: {
+    parameters: {
+      query?: {
+        /**
+         * @description Typed text: a word of the code or name starts with it (`coast`, `00118`), or, with 4
+         *     digits or more, a contact's phone number holds them (`0712 345`).
+         */
+        q?: string;
+        /** @description Home branch. */
+        branch_id?: string;
+        customer_type?: components["schemas"]["CustomerTypeDto"];
+        /** @description Customers with an address on this route. */
+        route_id?: string;
+        status?: components["schemas"]["CustomerStatusDto"];
+        /** @description Only customers whose latest balance is above their credit limit. */
+        over_limit?: boolean;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_cursor` from the previous page. */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_customer: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CustomerRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description POSSIBLE_DUPLICATE, DUPLICATE_CODE (legacy code) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED, naming each field */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  credit_control: {
+    parameters: {
+      query?: {
+        /** @description Home branch. */
+        branch_id?: string;
+        status?: components["schemas"]["CustomerStatusDto"];
+        /** @description Latest balance above the credit limit. */
+        over_limit?: boolean;
+        /** @description Something more than 30 days past due. */
+        overdue_30_plus?: boolean;
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditControlPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  find_customer_duplicates: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DuplicateCheckRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DuplicateCandidates"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_customer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_customer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CustomerRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, POSSIBLE_DUPLICATE or DUPLICATE_CODE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_customer_balances: {
+    parameters: {
+      query?: {
+        /** @description 1-200, default 50. */
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerBalancePage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  record_customer_balance: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CustomerBalanceRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerBalanceDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: an amount, `as_of` (in the future) or `balance` (not the sum of the bands) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  request_credit_limit: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreditLimitRequestCreate"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreditLimitRequestDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description LIMIT_REQUEST_OPEN (decide or withdraw the open one first) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `requested_limit` (not an amount, or the current limit) or `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_customer_history: {
+    parameters: {
+      query?: {
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuditEventPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_customer_prices: {
+    parameters: {
+      query: {
+        sku_id: string;
+        /** @description The selling site. */
+        branch_id: string;
+        /** @description `YYYY-MM-DD`; default today at the site. */
+        date?: string;
+      };
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerPricesDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Customer, SKU or site not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `date` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  set_customer_status: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CustomerStatusRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `status` unchanged or `reason` missing */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_delivery_routes: {
+    parameters: {
+      query?: {
+        branch_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeliveryRouteList"];
+        };
+      };
+      403: {
         headers: {
           [name: string]: unknown;
         };
@@ -7911,6 +10829,246 @@ export interface operations {
       };
     };
   };
+  list_my_tasks: {
+    parameters: {
+      query?: {
+        /**
+         * @description `waiting` (default): what waits for the caller's decision, oldest first. `done`: what
+         *     they decided in the last 90 days, newest first.
+         */
+        view?: components["schemas"]["TaskViewDto"];
+        type?: components["schemas"]["TaskTypeDto"];
+        branch_id?: string;
+        /** @description `next_cursor` from the previous page. */
+        after?: string;
+        /** @description 1-200, default 50. */
+        limit?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TaskPageDto"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_price_agreements: {
+    parameters: {
+      query?: {
+        status?: components["schemas"]["AgreementStatusDto"];
+        /** @description The selling site. */
+        branch_id?: string;
+        customer_id?: string;
+        /** @description Active or scheduled agreements whose period ends within this many days (0-366). */
+        ending_within_days?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PriceAgreementList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_price_agreement: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PriceAgreementRequest"];
+      };
+    };
+    responses: {
+      /** @description The agreement's first request; `agreement` names it */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PriceChangeDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Customer or site not found */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description AGREEMENT_OVERLAPS (the customer has an agreement at the site for part of the period), PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `branch_id`, `valid_from`, `valid_to`, `reason`, `lines[i].sku_id`, `lines[i].unit_code`, `lines[i].price` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_price_agreement: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        agreement_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PriceAgreementDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  amend_price_agreement: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        agreement_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PriceAgreementAmendment"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PriceChangeDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (a request is open, or the agreement ended), AGREEMENT_CHANGE_OPEN (another request was opened at the same time), AGREEMENT_OVERLAPS (a newer agreement now covers part of the period), PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `effective_from` (outside the period), `reason`, `lines[i]...` (a price already in force) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_price_changes: {
     parameters: {
       query?: {
@@ -7918,6 +11076,8 @@ export interface operations {
         sku_id?: string;
         /** @description Only changes to this branch's own prices. */
         branch_id?: string;
+        /** @description Only the requests of this customer price agreement (its id). */
+        agreement_id?: string;
         /** @description 1-200, default 50. */
         limit?: number;
         /** @description `next_before` from the previous page. */
@@ -8203,7 +11363,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description INVALID_STATE, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, PRICING_SETTINGS_NOT_APPROVED, BELOW_MINIMUM_MARKUP (approve without the override), EFFECTIVE_DATE_PASSED or UNIT_CHANGED */
+      /** @description INVALID_STATE, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, PRICING_SETTINGS_NOT_APPROVED, BELOW_MINIMUM_MARKUP (approve without the override), EFFECTIVE_DATE_PASSED, UNIT_CHANGED, AGREEMENT_ENDED, AGREEMENT_OVERLAPS or AGREEMENT_CHANGE_OPEN */
       409: {
         headers: {
           [name: string]: unknown;

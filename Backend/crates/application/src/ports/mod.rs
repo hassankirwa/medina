@@ -2,6 +2,9 @@
 
 pub mod catalogue;
 pub mod costing;
+pub mod credit;
+pub mod customer_import;
+pub mod customers;
 pub mod decimal_text;
 pub mod identity;
 pub mod imports;
@@ -16,4 +19,5 @@ pub mod receiving;
 pub mod search;
 pub mod settings;
 pub mod store;
+pub mod tasks;
 pub mod transfers;

@@ -692,9 +692,10 @@ Migration `20261206000004_prices.sql`: `price_lists`, enums `price_level` (`whol
 | Column | Type | Meaning |
 | --- | --- | --- |
 | id, organization_id | uuid | |
-| kind | text | `organization` (one per organization, `price_lists_one_organization_list`) or `branch` (one per branch, `price_lists_one_branch_list`; BD-44, migration `20261207000001_branch_price_lists.sql`). Made on the first price change for it. Customer lists are a new kind later |
+| kind | text | `organization` (one per organization, `price_lists_one_organization_list`) or `branch` (one per branch, `price_lists_one_branch_list`; BD-44, migration `20261207000001_branch_price_lists.sql`). Made on the first price change for it. Or `customer`: a customer price agreement (BD-52, below) |
 | branch_id | uuid | Set exactly for `branch` (`price_lists_branch`); a site of kind `branch`, never the main warehouse, and never changed (`guard_price_list`) |
-| name | text | |
+| name | text | For an agreement `AG-0001 <customer name>` |
+| customer_id, selling_branch_id, agreement_number, valid_from, valid_to, created_by | | Set exactly for `customer` (`price_lists_customer`, `price_lists_customer_fields`); see below |
 
 A branch sells at its own list's price for a level and unit where it has one, else at the organization price; the main warehouse sells from the organization list. A branch price is checked on the branch cost (organization average × (1 + transfer markup), until transfers keep a branch's own cost, ADR 0014); an organization price earns on the company's cost but must meet the same branch minimum (BD-44). `sku_prices_in_force_idx` now leads with `price_list_id`.
 
@@ -739,3 +740,140 @@ Written only while the change is a draft; while it is submitted, only the approv
 | approved_by, approved_at | | |
 
 Reads: prices need `pricing.manage`, `pricing.approve` or `pricing.quote` (at the branch asked for). Cost, markup, margin, minimum, flags and value at cost need `pricing.manage` or `pricing.approve` (BD-43); elsewhere those fields are null. The products list shows the wholesale price of each SKU's default unit (its smallest priced sale unit); the overview gives stock value at weighted-average cost (every bucket) over the stock-read branches, and the value of expired, 1-30 and 31-90 day batches over batch-read branches; batch rows give `value_at_cost`.
+
+### Customer price agreements (BD-47, BD-52, plan `sales-customers` phase 3, 2026-12-07)
+Migration `20261211000004_price_agreements.sql`. An agreement is a `price_lists` row of kind `customer`; its prices are `sku_prices` rows on it, set only by price change requests on it (`price_changes.price_list_id`), so drafting, four eyes, the minimum check with its override and the audit are those of price changes. Audit event `pricing.price_agreement.created` (object `price_agreement`, with the customer, site, period and first request); the request's own events carry `agreement_number` and, on approval, `selling_branch_id`. Idempotency scopes `pricing.price_agreement.create` and `pricing.price_agreement.amend`.
+
+| Column (on `price_lists`) | Type | Meaning |
+| --- | --- | --- |
+| customer_id | uuid | The customer (`price_lists_customer_fk`) |
+| selling_branch_id | uuid | The site that sells under it: **any site, the main warehouse included** (`price_lists_selling_branch_fk`). Kept apart from `branch_id` so an agreement is never read as a branch's own list. Its prices are checked against that site's minimum: a branch's on its branch cost, the main warehouse's on the organization rule (BD-44) |
+| agreement_number | integer | Per organization from `price_agreement_numbers`, unique (`price_lists_agreement_number`); shown as `AG-0001` |
+| valid_from, valid_to | date | Both required, `valid_from <= valid_to` (`price_lists_period`); `valid_from` today or later when made. Never changed |
+| created_by | uuid | Who drafted it |
+
+- **Status** is derived, not stored: `draft` or `awaiting_approval` (never approved; its first request is a draft or submitted), `scheduled`, `active` or `expired` (approved; today at its site before, within or after the period), `not_approved` (every request rejected or withdrawn).
+- **No overlap:** two agreements of one customer at one site never share a day. Checked by the application (`AGREEMENT_OVERLAPS`, 409) and by `guard_price_list` on insert (advisory lock per customer and site, then `exclusion_violation`). Only a live agreement counts: one with prices, or with a request draft or submitted.
+- **Price level:** each line's `level` is the customer's level when proposed, for the record; resolution ignores it (BD-52).
+- **Changes:** one request open per agreement; an amendment's date is today or later and within the period; an agreement request's lines are not edited (withdraw and propose again).
+- **What a customer pays** (`GET /customers/{id}/prices`): per sale unit, the latest approved row on or before the day of, in order, the customer's agreement at the site whose period covers the day, the site's own list at the customer's level, the organization list at that level (one query, `DISTINCT ON unit_code`; index `sku_prices_sku_day_idx`).
+
+#### price_agreement_numbers
+| Column | Type | Meaning |
+| --- | --- | --- |
+| organization_id | uuid | Primary key |
+| last_number | integer | The last `AG-` number given |
+
+## Customers (sales module slice 1, plan `sales-customers`, 2026-12-07)
+Migration `20261211000001_customers.sql`: `delivery_routes`, enums `customer_type` (`pharmacy`, `clinic`, `hospital`, `walk_in`), `customer_payment_terms` (`cash`, `days7`, `days14`, `days30`, `days60`), `customer_status` (`active`, `on_hold`, `blocked`), `contact_purpose` (`orders`, `accounts`, `deliveries`, `owner`), `customer_numbers`, `customers`, `customer_contacts`, `customer_addresses`; permissions `customers.hold` (branch) and `customers.block` (organization); `customers.manage` also to telesales agents and sales clerks. Written by `postgres/customers.rs`; audit events `customer.created`, `customer.updated` (before and after, contacts and addresses included), `customer.held`, `customer.released`, `customer.blocked`, `customer.unblocked` (the reason as the reason; object `customer`); idempotency scope `customers.create`.
+
+### delivery_routes
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, branch_id | uuid | The branch whose vehicles run it |
+| code | text | `A-Z0-9-`, up to 10 (`M2`); unique in the organization |
+| name | text | `Nyali` |
+| active | boolean | |
+
+Kept by the dev seed (`customers_seed.rs`) until system settings manage routes. Never deleted.
+
+### customers
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id | uuid | |
+| number | integer | Per organization, from `customer_numbers`; never changes |
+| code | text | Generated: `CUS-00001` |
+| name | text | 1-200 |
+| search_name | text | Generated: `catalogue_search_text(name)` |
+| name_key | text | The name with legal words (Ltd, Limited, Co…) and punctuation dropped, lower case: what possible duplicates are compared on (exactly, nothing fuzzy) |
+| customer_type | `customer_type` | |
+| kra_pin | text | A letter, 9 digits, a letter |
+| ppb_licence | text | As on the licence |
+| home_branch_id | uuid | Required except for `walk_in` (`customers_home_branch`); editing needs `customers.manage` here |
+| price_level | `price_level` | Wholesale or retail list prices |
+| payment_terms | `customer_payment_terms` | |
+| status, status_reason | | The reason is set exactly while not `active` (`customers_status_reason`) |
+| notes | text | |
+| legacy_code | text | The previous system's code, unique when set; for re-import |
+| synthetic | boolean | Made up for development; never changes |
+| version, created_*, updated_* | | |
+
+Never deleted; number, creator and `synthetic` never change (`guard_customer`). Credit columns: see Customer credit below.
+
+### customer_contacts
+| Column | Type | Meaning |
+| --- | --- | --- |
+| customer_id, position | | In order, 1-20; replaced as a set on edit |
+| name, purpose, email | | |
+| phone | text | As typed |
+| phone_normalized | text | E.164 (`+2547XXXXXXXX`), set with `phone`; duplicate checks and phone search use it |
+| is_primary | boolean | At most one per purpose (`customer_contacts_one_primary`) |
+
+### customer_addresses
+| Column | Type | Meaning |
+| --- | --- | --- |
+| customer_id, position | | In order, 1-20; replaced as a set on edit |
+| label, address, town | text | |
+| route_id | uuid | A delivery route of the organization |
+| delivery_days | text[] | `mon`…`sun`, in week order |
+| is_default | boolean | Exactly one when there are addresses (`customer_addresses_one_default`; the first when none is chosen) |
+
+Possible duplicates (`POST /customers/duplicates`, and `POSSIBLE_DUPLICATE` on create and edit until `confirm_not_duplicate`): another customer with the same `name_key`, a contact with the same `phone_normalized`, or the same `kra_pin`.
+
+### customer_import_runs
+Migration `20261211000002_customer_import.sql` (plan `sales-customers`, phase 1b). One customer list file as checked (`POST /customer-imports`, needs `imports.stage` and `customers.manage` at one branch) and, once, as applied (`POST /customer-imports/{id}/apply`, needs `imports.approve`). Written by `postgres/customer_import.rs`; audit events `customers.import_checked` and `customers.import_applied` (object `customer_import_run`), and `customer.created` with `import_run_id` per customer; idempotency scope `customers.import.apply`.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| file_name, file_sha256 | text | The file as uploaded; the SHA-256 of its bytes |
+| sheet | text | The workbook sheet read; null for CSV |
+| status | `customer_import_status` | `checked`, then `applied` once (`guard_customer_import_run`: an applied run never changes) |
+| columns | jsonb | The file's columns and the field each was read as |
+| rows | jsonb | Every data row: number, values read by field, status (`ok`, `duplicate`, `existing`, `error`), errors by column, notes, duplicate candidates, the earlier row it may be, the customer already holding its legacy code, and once applied its outcome (`created` with the customer, or `skipped` with the reason). A `credit_limit` in the file is kept here only (a note on the row); `POST /customer-imports/{id}/limit-requests` raises a limit request from it for each created customer without a limit or an open request |
+| total_rows, ok_rows, duplicate_rows, existing_rows, error_rows | integer | As checked |
+| created_rows, skipped_rows | integer | Set exactly when applied (`customer_import_runs_applied`) |
+| checked_by/at, applied_by/at | | Who checked and who applied; the same person may do both |
+
+A file is applied once per organization (`customer_import_runs_file_once` on the SHA-256 among applied runs; `FILE_ALREADY_IMPORTED`). Applying checks every row again: ok rows and the duplicate rows named in `confirm_rows` are created, each with `customers.import_run_id`; error rows and rows whose `legacy_code` is already a customer's are skipped (updates are not imported). Never deleted.
+
+### Customer credit
+Migration `20261211000003_customer_credit.sql` (plan `sales-customers`, phase 2; BD-48, BD-51). Permissions `customers.credit.manage` (finance officer; request a limit, record and upload balances) and `customers.credit.approve` (director; approve or reject limit requests), both organization scope; super admin holds both. Written by `postgres/credit.rs`. Audit events on the customer (object `customer`, so its history shows them): `customer.credit_limit_requested`, `customer.credit_limit_approved`, `customer.credit_limit_rejected`, `customer.credit_limit_withdrawn` (the comment as the reason), `customer.balance_recorded` (amounts, source, upload run); on the upload run (object `balance_upload_run`): `customers.balance_upload_checked`, `customers.balance_upload_applied`. Idempotency scopes `customers.credit.request`, `customers.balance.record`, `customers.balance_upload.apply`.
+
+Every customer reader sees the credit summary on customers (limit, latest balance and its date, open orders, used = balance + open orders, available = limit − used, overdue, over limit, used %, the open request); the age bands, balance history, limit requests, upload runs and credit control (`GET /customers/credit`) need `customers.credit.manage` or `customers.credit.approve` (BD-51). Open orders are `0.00` until sales orders exist.
+
+#### customers (credit columns)
+| Column | Type | Notes |
+| --- | --- | --- |
+| credit_limit | numeric(14,2) | KES; null: cash only. Set only by approving a request |
+| credit_limit_request_id | uuid | The approved request that set it; null exactly when the limit is (`customers_credit_limit_approved`). `guard_customer_credit_limit`: the limit must equal that approved request's `requested_limit` for this customer. Changing it does not bump the customer's `version` |
+
+#### credit_limit_requests
+| Column | Type | Notes |
+| --- | --- | --- |
+| number | integer | Per organization, from `credit_limit_request_numbers`; shown as `CLR-00001` |
+| customer_id | uuid | |
+| current_limit | numeric(14,2) | The limit in force when requested; null: none |
+| requested_limit | numeric(14,2) | Zero or more; must differ from the current limit |
+| reason | text | 1-1000 characters |
+| status | `credit_limit_request_status` | `submitted`, then `approved`, `rejected` or `withdrawn` once (`guard_credit_limit_request`) |
+| import_run_id | uuid | The customer import whose file gave this opening limit (`POST /customer-imports/{id}/limit-requests`) |
+| requested_by, requested_at | | |
+| decided_by, decided_at, decision_comment | | Set exactly when decided (`credit_limit_requests_decided`); a rejection has a comment (`credit_limit_requests_rejection_comment`); approved or rejected by someone other than the requester (`credit_limit_requests_four_eyes`, `SELF_APPROVAL`); withdrawn by the requester only (`credit_limit_requests_withdrawn_by_requester`) |
+| version | integer | `expected_version` when deciding |
+
+At most one open (`submitted`) request per customer (`credit_limit_requests_one_open`; `LIMIT_REQUEST_OPEN`). Never deleted.
+
+#### customer_balances
+| Column | Type | Notes |
+| --- | --- | --- |
+| customer_id, as_of | | The balance's date; not in the future |
+| balance | numeric(14,2) | KES; negative when the customer is in credit |
+| not_due, days_1_30, days_31_60, days_61_90, days_90_plus | numeric(14,2) | Age bands; overdue bands zero or more; they add up to the balance (`customer_balances_bands_sum`) |
+| source | `customer_balance_source` | `manual` (`POST /customers/{id}/balances`) or `upload`, with `upload_run_id` exactly for uploads (`customer_balances_source`) |
+| note | text | At most 500 characters |
+| recorded_by, recorded_at | | |
+
+Append-only (never updated or deleted). The one in force is the latest by `as_of`, then `recorded_at` (`customer_balances_latest_idx`); until Medina keeps invoices and payments this is the balance credit checks use (BD-48, `docs/finance_later.md`).
+
+#### balance_upload_runs
+One balance file as checked (`POST /balance-uploads`) and, once, as applied (`POST /balance-uploads/{id}/apply`), both with `customers.credit.manage`. Columns as `customer_import_runs`: file name and SHA-256, sheet, columns read (`customer_code`, `balance`, `not_due`, `days_1_30`, `days_31_60`, `days_61_90`, `days_90_plus`, `as_of`, `note`, matched by name and common spellings such as "Account Code", "Current", "1-30", "Over 90", "As at"), rows (values, status `ok` or `error`, errors by column, the customer found by code or legacy code, the checked amounts), counts, checked and applied by and at. A blank `as_of` is the day of the check; a customer twice in a file is an error on the later row. A file is applied once per organization (`balance_upload_runs_file_once`; `FILE_ALREADY_IMPORTED`); an applied run never changes (`guard_balance_upload_run`).

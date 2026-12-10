@@ -58,6 +58,14 @@ pub enum AppError {
     /// A business precondition is not met; `code` is stable (e.g. `INCOMPLETE_RECORD`).
     #[error("{message}")]
     Precondition { code: &'static str, message: String },
+    /// A warning the caller must confirm before going on, with what it is about in
+    /// `details` (`POSSIBLE_DUPLICATE` with the candidates).
+    #[error("{message}")]
+    NeedsConfirmation {
+        code: &'static str,
+        message: String,
+        details: serde_json::Value,
+    },
     /// Unexpected failure. The detail is logged, never returned to callers.
     #[error("internal error")]
     Internal(String),

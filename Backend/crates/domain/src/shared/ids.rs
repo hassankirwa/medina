@@ -199,3 +199,35 @@ typed_id!(
     /// One change of a branch's own average cost of a SKU.
     BranchCostChangeId
 );
+typed_id!(
+    /// A customer: a pharmacy, clinic, hospital or the counter's walk-in account.
+    CustomerId
+);
+typed_id!(
+    /// A person to call at a customer.
+    CustomerContactId
+);
+typed_id!(
+    /// A place a customer's orders are delivered to.
+    CustomerAddressId
+);
+typed_id!(
+    /// A delivery route of a branch (M2 Nyali), served on set days.
+    DeliveryRouteId
+);
+typed_id!(
+    /// One customer list file as checked, and as applied.
+    CustomerImportRunId
+);
+typed_id!(
+    /// A request to change a customer's credit limit (CLR-00001), approved by a second person.
+    CreditLimitRequestId
+);
+typed_id!(
+    /// A customer's balance and age bands as recorded on a date.
+    CustomerBalanceId
+);
+typed_id!(
+    /// One customer balance file as checked, and as applied.
+    BalanceUploadRunId
+);

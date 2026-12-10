@@ -199,6 +199,7 @@ pub async fn run(store: &PgDirectory, actor: &Actor) -> anyhow::Result<()> {
         );
     }
     crate::prototype::run(store, &org).await?;
+    crate::customers_seed::run(store, &org).await?;
     println!(
         "dev seed complete for organization {} ({})",
         org.code, org.id

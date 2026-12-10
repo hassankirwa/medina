@@ -381,7 +381,7 @@ fn aliases(field: &str) -> &'static [&'static str] {
     }
 }
 
-fn squash(header: &str) -> String {
+pub(crate) fn squash(header: &str) -> String {
     header
         .chars()
         .filter(|c| c.is_alphanumeric())
@@ -492,11 +492,14 @@ pub fn format_of(file_name: &str) -> AppResult<FileFormat> {
 }
 
 /// A row of the file: its number (the first row is 1) and its cells as text.
-type FileRow = (usize, Vec<String>);
+pub(crate) type FileRow = (usize, Vec<String>);
 
 /// The cells of the file as text, first sheet (or the one named "Prices"), blank rows left
 /// out. Numbers typed in Excel come back in their shortest decimal form, never rounded.
-fn read_cells(format: FileFormat, bytes: &[u8]) -> AppResult<(Option<String>, Vec<FileRow>)> {
+pub(crate) fn read_cells(
+    format: FileFormat,
+    bytes: &[u8],
+) -> AppResult<(Option<String>, Vec<FileRow>)> {
     let unreadable =
         |e: &dyn std::fmt::Display| AppError::field("file", format!("could not be read: {e}"));
     let mut rows = Vec::new();

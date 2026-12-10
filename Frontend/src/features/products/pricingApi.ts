@@ -142,6 +142,8 @@ function useSaveChange() {
     void qc.invalidateQueries({ queryKey: [...pricingKey, "changes"] });
     void qc.invalidateQueries({ queryKey: [...pricingKey, "sku", change.sku_id] });
     void qc.invalidateQueries({ queryKey: [...pricingKey, "price-list"] });
+    // A customer price agreement's request: its agreement and the customer's prices move too.
+    if (change.agreement) void qc.invalidateQueries({ queryKey: [...pricingKey, "agreements"] });
   };
 }
 
@@ -209,7 +211,7 @@ export function useStepPriceChange() {
 // ------------------------------------------------------------ import and export
 
 /** The file name from `Content-Disposition`, else the fallback. */
-function fileNameOf(response: Response, fallback: string): string {
+export function fileNameOf(response: Response, fallback: string): string {
   const header = response.headers.get("Content-Disposition") ?? "";
   const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header);
   return m?.[1] ? decodeURIComponent(m[1]) : fallback;

@@ -29,6 +29,8 @@ import {
   type Seller,
 } from "../features/products/pricingMath";
 import { catalogueRecords } from "./catalogue";
+import { customerForPricing } from "./customers";
+import type { TaskSource } from "./taskSource";
 import { branches, personas } from "./personas";
 
 const SITES = [branches.main, branches.mombasa, branches.kisumu];
@@ -87,6 +89,8 @@ interface Line {
 interface Change {
   id: string;
   number: number;
+  /** A customer price agreement's request (BD-52); its branch_id is the selling site. */
+  agreement_id?: string | null;
   /** The product's request; null for an imported one, whose lines name their SKUs. */
   sku_id: string | null;
   /** A branch's own list; null for the organization list. */
@@ -123,6 +127,20 @@ interface Price {
   price_change_number: number;
   approved_by: string;
   approved_at: string;
+  agreement_id?: string | null;
+}
+
+/** A customer price agreement (BD-52): one customer, one selling site, a period. */
+interface Agreement {
+  id: string;
+  number: number;
+  customer_id: string;
+  branch_id: string;
+  valid_from: string;
+  valid_to: string;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
 }
 
 interface Cost {
@@ -138,6 +156,11 @@ interface State {
   proposals: Proposal[];
   changes: Change[];
   prices: Price[];
+  /** Customer agreements and their approved prices, apart from the lists'. */
+  agreements: Agreement[];
+  agreementPrices: Price[];
+  /** The next PCR number (agreement seeds take their own, from 61). */
+  nextNumber: number;
   costs: Map<string, Cost>;
   keys: Map<string, { status: number; body: unknown }>;
 }
@@ -211,7 +234,16 @@ function skuByCode(code: string): Sku | undefined {
 
 function seed(): State {
   seq = 0;
-  const s: State = { proposals: [], changes: [], prices: [], costs: new Map(), keys: new Map() };
+  const s: State = {
+    proposals: [],
+    changes: [],
+    prices: [],
+    agreements: [],
+    agreementPrices: [],
+    nextNumber: 1,
+    costs: new Map(),
+    keys: new Map(),
+  };
   s.proposals.push({
     id: nextId(),
     number: 1,
@@ -346,6 +378,7 @@ function seed(): State {
     branches.mombasa.id,
     true,
   );
+  seedAgreements(s, { para, metro, salbu }, t);
   return s;
 }
 
@@ -361,7 +394,7 @@ function change(
 ): Change {
   const c: Change = {
     id: nextId(),
-    number: s.changes.length + 1,
+    number: s.nextNumber++,
     sku_id: skuId,
     branch_id: branch,
     effective_from: effective,
@@ -393,8 +426,10 @@ function change(
 }
 
 function publish(s: State, c: Change, by: string, at: string) {
+  const into = c.agreement_id ? s.agreementPrices : s.prices;
   for (const l of c.lines)
-    s.prices.push({
+    into.push({
+      agreement_id: c.agreement_id ?? null,
       id: nextId(),
       sku_id: l.sku_id,
       branch_id: c.branch_id,
@@ -635,7 +670,10 @@ function changeDto(s: State, c: Change): Schemas["PriceChangeDto"] {
     const info = skuInfo(l.sku_id);
     const avg = s.costs.get(l.sku_id)?.average_cost ?? null;
     const base = saleUnits(l.sku_id).find((u) => u.unit_code === l.unit_code)?.base_quantity ?? 1;
-    const current = inForce(s, l.sku_id, l.level, l.unit_code, t, c.branch_id);
+    const ag = c.agreement_id ? s.agreements.find((a) => a.id === c.agreement_id) : undefined;
+    const current = ag
+      ? agreementPrice(s, ag, l.sku_id, l.unit_code, t < ag.valid_from ? ag.valid_from : t)
+      : inForce(s, l.sku_id, l.level, l.unit_code, t, c.branch_id);
     return {
       line_no: i + 1,
       sku_id: l.sku_id,
@@ -650,7 +688,13 @@ function changeDto(s: State, c: Change): Schemas["PriceChangeDto"] {
       price: l.price,
       current_price: current?.price ?? null,
       current_effective_from: current?.effective_from ?? null,
-      current_source: current ? (current.branch_id ? "branch" : "organization") : null,
+      current_source: current
+        ? current.agreement_id
+          ? "agreement"
+          : current.branch_id
+            ? "branch"
+            : "organization"
+        : null,
       current_price_change_number: current?.price_change_number ?? null,
       change_percent: current ? changePercent(l.price, current.price) : null,
       now: current ? figures(checkPrice(current.price, avg, base, settings?.value, seller)) : null,
@@ -660,9 +704,11 @@ function changeDto(s: State, c: Change): Schemas["PriceChangeDto"] {
       approved_average_cost: l.approved_average_cost ?? null,
     };
   });
+  const agreement = c.agreement_id ? s.agreements.find((a) => a.id === c.agreement_id) : undefined;
   return {
     id: c.id,
     number: c.number,
+    agreement: agreement ? agreementRef(agreement) : null,
     status: c.status,
     version: c.version,
     branch: site ? siteDto(site) : null,
@@ -704,6 +750,7 @@ function summaryDto(s: State, c: Change): Schemas["PriceChangeSummaryDto"] {
   return {
     id: d.id,
     number: d.number,
+    agreement: d.agreement,
     status: d.status,
     version: d.version,
     branch: d.branch,
@@ -733,6 +780,56 @@ function page<T extends { id: string }>(items: T[], url: URL) {
     items: out,
     next_before: start + limit < items.length ? (out[out.length - 1]?.id ?? null) : null,
   };
+}
+
+// ----------------------------------------------------------------- My Tasks
+
+/** Price change and agreement requests as My Tasks lists them (mocks/tasks.ts). */
+export function priceTaskSources(): TaskSource[] {
+  const s = state();
+  return s.changes
+    .filter((c) => c.status !== "draft" && c.submitted_at)
+    .map((c): TaskSource => {
+      const dto = changeDto(s, c);
+      const ag = c.agreement_id ? s.agreements.find((a) => a.id === c.agreement_id) : undefined;
+      const site = siteOf(c.branch_id);
+      const below = dto.lines.filter((l) => needsOverride(l.new)).length;
+      const decided = c.status === "approved" || c.status === "rejected";
+      return {
+        task: {
+          type: ag ? "price_agreement" : "price_change",
+          document_id: c.id,
+          number: ag ? ag.number : c.number,
+          title: ag
+            ? agreementCustomer(ag).name
+            : site
+              ? `${site.code} price list`
+              : "Organization price list",
+          collection: null,
+          agreement_id: ag?.id ?? null,
+          agreement_new: ag
+            ? !s.changes.some((x) => x.agreement_id === ag.id && x.number < c.number)
+            : false,
+          line_no: null,
+          requested_by: nameOf(c.submitted_by),
+          requested_at: c.submitted_at!,
+          branch: site ? { id: site.id, name: site.name } : null,
+          stake: [
+            { kind: "lines", count: c.lines.length },
+            ...(below > 0 && c.lines.length <= 50
+              ? [{ kind: "below_minimum" as const, count: below }]
+              : []),
+          ],
+        },
+        waiting: c.status === "submitted",
+        makers: [c.created_by, c.updated_by, c.submitted_by].filter((x): x is string => !!x),
+        permission: "pricing.approve",
+        checkedAt: null,
+        decidedBy: decided ? c.decided_by : null,
+        decision: decided ? (c.status as "approved" | "rejected") : null,
+        decidedAt: decided ? c.decided_at : null,
+      };
+    });
 }
 
 // ----------------------------------------------------------------- writes
@@ -1182,7 +1279,641 @@ function checkImport(
 
 // ----------------------------------------------------------------- handlers
 
+// ----------------------------------------------------------------- agreements (BD-52)
+
+const agreementCode = (n: number) => `AG-${String(n).padStart(4, "0")}`;
+const customerId = (n: number) => `c2000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+/**
+ * AG-0001 to AG-0004 as the S5a design lists them, on the mock's own SKUs. AG-0003 (Coast
+ * Care at Mombasa) prices metronidazole by the box and has an amendment awaiting approval
+ * with a paracetamol strip under Mombasa's minimum. Their requests are PCR-00061 onwards, so
+ * the next request anyone makes is still PCR-00011.
+ */
+function seedAgreements(
+  s: State,
+  sku: { para: Sku | undefined; metro: Sku | undefined; salbu: Sku | undefined },
+  t: string,
+) {
+  const { para, metro, salbu } = sku;
+  if (!para || !metro || !salbu) return;
+  let number = 60;
+  const add = (
+    n: number,
+    customer: number,
+    branch: string,
+    from: string,
+    to: string,
+    at: string,
+  ): Agreement => {
+    const a: Agreement = {
+      id: nextId(),
+      number: n,
+      customer_id: customerId(customer),
+      branch_id: branch,
+      valid_from: from,
+      valid_to: to,
+      created_by: FINANCE,
+      created_at: at,
+      updated_at: at,
+    };
+    s.agreements.push(a);
+    return a;
+  };
+  const request = (
+    a: Agreement,
+    level: Level,
+    effective: string,
+    reason: string,
+    lines: Array<[Sku, string, string]>,
+    status: Status,
+    at: string,
+    override = false,
+  ): Change => {
+    const c = agreementChange(s, a, level, effective, reason, lines, FINANCE, at, ++number);
+    if (status !== "draft") {
+      c.submitted_by = FINANCE;
+      c.submitted_at = at;
+      c.version = 2;
+    }
+    if (status === "approved") {
+      c.decided_by = DIRECTOR;
+      c.decided_at = at;
+      c.version = 3;
+      c.settings_version_id = s.proposals[0]!.id;
+      c.below_minimum_overridden = override;
+      if (override) c.decision_comment = "Tender price for the clinic (synthetic)";
+      publish(s, c, DIRECTOR, at);
+    }
+    c.status = status;
+    return c;
+  };
+  const ago = (n: number) => `${addDays(t, -n)}T08:00:00Z`;
+
+  const ag1 = add(1, 87, branches.main.id, addDays(t, -340), addDays(t, -160), ago(345));
+  request(
+    ag1,
+    "retail",
+    ag1.valid_from,
+    "Clinic tender (synthetic)",
+    [[para, "strip", "38.00"]],
+    "approved",
+    ago(345),
+  );
+  const ag2 = add(2, 131, branches.kisumu.id, addDays(t, -159), addDays(t, 24), ago(160));
+  request(
+    ag2,
+    "wholesale",
+    ag2.valid_from,
+    "Volume commitment, six months (synthetic)",
+    [[para, "box", "310.00"]],
+    "approved",
+    ago(160),
+  );
+  const ag3 = add(3, 118, branches.mombasa.id, addDays(t, -6), addDays(t, 114), ago(8));
+  request(
+    ag3,
+    "wholesale",
+    ag3.valid_from,
+    "Coast Care buys its metronidazole from us only (synthetic)",
+    [[metro, "box", "372.00"]],
+    "approved",
+    ago(8),
+  );
+  request(
+    ag3,
+    "wholesale",
+    t,
+    "Add paracetamol: matching a Nyali competitor on strips (synthetic)",
+    [
+      [para, "box", "280.00"],
+      [para, "strip", "26.00"],
+    ],
+    "submitted",
+    `${t}T05:30:00Z`,
+  );
+  const ag4 = add(4, 87, branches.main.id, addDays(t, 25), addDays(t, 205), ago(2));
+  request(
+    ag4,
+    "retail",
+    ag4.valid_from,
+    "Inhalers for the asthma clinic (synthetic)",
+    [[salbu, "inhaler", "600.00"]],
+    "draft",
+    ago(2),
+  );
+}
+
+/** A request on an agreement: no product of its own; its lines carry the customer's level. */
+function agreementChange(
+  s: State,
+  a: Agreement,
+  level: Level,
+  effective: string,
+  reason: string,
+  lines: Array<[Sku, string, string]>,
+  by: string,
+  at: string,
+  number = s.nextNumber++,
+): Change {
+  const c: Change = {
+    id: nextId(),
+    number,
+    agreement_id: a.id,
+    sku_id: null,
+    branch_id: a.branch_id,
+    effective_from: effective,
+    reason,
+    lines: lines.map(([sku, unit_code, price]) => ({
+      sku_id: sku.id,
+      level,
+      unit_code,
+      requested_price: price,
+      price,
+    })),
+    status: "draft",
+    version: 1,
+    created_by: by,
+    created_at: at,
+    updated_by: by,
+    updated_at: at,
+    submitted_by: null,
+    submitted_at: null,
+    decided_by: null,
+    decided_at: null,
+    decision_comment: null,
+    below_minimum_overridden: false,
+    average_cost_at_decision: null,
+    settings_version_id: null,
+  };
+  s.changes.push(c);
+  return c;
+}
+
+/** The customer, as the customers mock holds them now. */
+function agreementCustomer(a: Agreement) {
+  return (
+    customerForPricing(a.customer_id) ?? {
+      id: a.customer_id,
+      code: "CUS-?????",
+      name: "Unknown customer",
+      price_level: "wholesale" as Level,
+      home_branch_id: null,
+    }
+  );
+}
+
+function openChange(s: State, a: Agreement): Change | null {
+  return (
+    s.changes.find(
+      (c) => c.agreement_id === a.id && (c.status === "draft" || c.status === "submitted"),
+    ) ?? null
+  );
+}
+
+/** The agreement's price for a SKU and unit on a day: the latest approved row on or before it. */
+function agreementPrice(s: State, a: Agreement, skuId: string, unit: string, day: string) {
+  if (day < a.valid_from || day > a.valid_to) return undefined;
+  return s.agreementPrices
+    .filter(
+      (p) =>
+        p.agreement_id === a.id &&
+        p.sku_id === skuId &&
+        p.unit_code === unit &&
+        p.effective_from <= day,
+    )
+    .sort(
+      (x, y) =>
+        y.effective_from.localeCompare(x.effective_from) ||
+        y.approved_at.localeCompare(x.approved_at),
+    )[0];
+}
+
+function agreementStatus(s: State, a: Agreement, t: string): Schemas["AgreementStatusDto"] {
+  if (!s.agreementPrices.some((p) => p.agreement_id === a.id)) {
+    const open = openChange(s, a);
+    return open ? (open.status === "draft" ? "draft" : "awaiting_approval") : "not_approved";
+  }
+  if (t > a.valid_to) return "expired";
+  if (t < a.valid_from) return "scheduled";
+  return "active";
+}
+
+/** Whether an agreement holds its period: it has prices or a request open. */
+function holdsPeriod(s: State, a: Agreement): boolean {
+  return s.agreementPrices.some((p) => p.agreement_id === a.id) || !!openChange(s, a);
+}
+
+function agreementRef(a: Agreement): Schemas["PriceAgreementRefDto"] {
+  const c = agreementCustomer(a);
+  return {
+    id: a.id,
+    number: agreementCode(a.number),
+    customer_id: c.id,
+    customer_code: c.code,
+    customer_name: c.name,
+    branch_id: a.branch_id,
+    valid_from: a.valid_from,
+    valid_to: a.valid_to,
+  };
+}
+
+/** Pairs it prices: in force or ended; before its first approval, those its request proposes. */
+function pricedPairs(s: State, a: Agreement): Set<string> {
+  return new Set(
+    s.agreementPrices
+      .filter((p) => p.agreement_id === a.id)
+      .map((p) => `${p.sku_id}:${p.unit_code}`),
+  );
+}
+
+function agreementSummary(s: State, a: Agreement): Schemas["PriceAgreementSummaryDto"] {
+  const t = today();
+  const c = agreementCustomer(a);
+  const open = openChange(s, a);
+  const priced = pricedPairs(s, a);
+  const site = siteOf(a.branch_id)!;
+  return {
+    id: a.id,
+    number: agreementCode(a.number),
+    as_of: t,
+    branch: siteDto(site),
+    customer_id: c.id,
+    customer_code: c.code,
+    customer_name: c.name,
+    customer_level: c.price_level,
+    valid_from: a.valid_from,
+    valid_to: a.valid_to,
+    status: agreementStatus(s, a, t),
+    line_count: priced.size > 0 ? priced.size : (open?.lines.length ?? 0),
+    open_amendment: priced.size > 0 && !!open,
+    open_change_id: open?.id ?? null,
+    open_change_number: open?.number ?? null,
+    created_at: a.created_at,
+    created_by: a.created_by,
+    updated_at: [
+      a.updated_at,
+      ...s.changes.filter((x) => x.agreement_id === a.id).map((x) => x.decided_at ?? x.updated_at),
+    ]
+      .sort()
+      .at(-1)!,
+  };
+}
+
+function agreementSku(skuId: string): Schemas["AgreementSkuDto"] {
+  const info = skuInfo(skuId);
+  return {
+    sku_id: skuId,
+    sku_label: info?.sku.display_label ?? "",
+    stock_code: info?.sku.stock_code ?? "",
+    product_id: info?.sku.product_id ?? "",
+    product_label: info?.product_label ?? "",
+  };
+}
+
+function agreementDto(s: State, a: Agreement, me: Me): Schemas["PriceAgreementDto"] {
+  const finance = costReader(me);
+  const t = today();
+  const asOf = t < a.valid_from ? a.valid_from : t > a.valid_to ? a.valid_to : t;
+  const c = agreementCustomer(a);
+  const seller = sellerAt(a.branch_id);
+  const settings = effective(s)?.value;
+  const check = (skuId: string, unit: string, price: string) => {
+    const base = saleUnits(skuId).find((u) => u.unit_code === unit)?.base_quantity ?? 1;
+    const avg = s.costs.get(skuId)?.average_cost ?? null;
+    return {
+      base,
+      figures: finance ? figures(checkPrice(price, avg, base, settings, seller)) : null,
+    };
+  };
+  const pairs = [...pricedPairs(s, a)].map((k) => k.split(":") as [string, string]);
+  const lines = pairs
+    .map(([skuId, unit]) => [skuId, unit, agreementPrice(s, a, skuId, unit, asOf)] as const)
+    .filter((x): x is readonly [string, string, Price] => !!x[2])
+    .map(([skuId, unit, p]): Schemas["AgreementLineDto"] => {
+      const list = inForce(s, skuId, c.price_level, unit, asOf, a.branch_id);
+      const { base, figures: f } = check(skuId, unit, p.price);
+      return {
+        sku: agreementSku(skuId),
+        unit_code: unit,
+        base_quantity: base,
+        agreed_price: p.price,
+        effective_from: p.effective_from,
+        price_change_id: p.price_change_id,
+        price_change_number: p.price_change_number,
+        list_price: list?.price ?? null,
+        list_source: list ? (list.branch_id ? "branch" : "organization") : null,
+        figures: f,
+      };
+    });
+  const open = openChange(s, a);
+  const pending =
+    finance && open
+      ? open.lines.map((l): Schemas["AgreementPendingLineDto"] => {
+          const { base, figures: f } = check(l.sku_id, l.unit_code, l.price);
+          return {
+            sku: agreementSku(l.sku_id),
+            unit_code: l.unit_code,
+            base_quantity: base,
+            proposed_price: l.price,
+            list_price:
+              inForce(s, l.sku_id, c.price_level, l.unit_code, asOf, a.branch_id)?.price ?? null,
+            figures: f,
+          };
+        })
+      : [];
+  const changes = finance
+    ? s.changes
+        .filter((x) => x.agreement_id === a.id)
+        .sort((x, y) => y.number - x.number)
+        .map((x): Schemas["AgreementChangeDto"] => ({
+          id: x.id,
+          number: x.number,
+          status: x.status,
+          effective_from: x.effective_from,
+          reason: x.reason,
+          line_count: x.lines.length,
+          below_minimum_overridden: x.below_minimum_overridden,
+          created_at: x.created_at,
+          created_by_name: nameOf(x.created_by) ?? "",
+          decided_at: x.decided_at,
+          decided_by_name: nameOf(x.decided_by),
+        }))
+    : [];
+  return { ...agreementSummary(s, a), prices_as_of: asOf, lines, pending_lines: pending, changes };
+}
+
+/** Quoters read agreements at the sites where they quote; finance and approvers everywhere. */
+const readsAgreement = (me: Me, a: Agreement) =>
+  costReader(me) || can(me, "pricing.quote", a.branch_id);
+
+type AgreementLineInput = { sku_id?: string; unit_code?: string; price?: string };
+
+function agreementLines(
+  input: AgreementLineInput[] | undefined,
+  level: Level,
+  rounding: Values["rounding"],
+  errors: FieldErr[],
+): Line[] {
+  if (!input || input.length < 1 || input.length > 5000) {
+    errors.push({ field: "lines", message: "1-5000 prices" });
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: Line[] = [];
+  input.forEach((l, i) => {
+    const info = skuInfo(l.sku_id ?? "");
+    if (!info || info.sku.status !== "approved") {
+      errors.push({ field: `lines[${i}].sku_id`, message: "is not an approved SKU" });
+      return;
+    }
+    const unit = saleUnits(info.sku.id).find(
+      (u) => u.unit_code === (l.unit_code ?? "").toLowerCase(),
+    );
+    if (!unit)
+      errors.push({ field: `lines[${i}].unit_code`, message: "is not a unit this SKU is sold in" });
+    const key = `${info.sku.id}:${unit?.unit_code}`;
+    if (unit && seen.has(key))
+      errors.push({ field: `lines[${i}]`, message: "repeats a SKU and unit" });
+    seen.add(key);
+    const pe = priceError(l.price ?? "");
+    if (pe) errors.push({ field: `lines[${i}].price`, message: pe });
+    const rounded = pe ? null : roundPrice(l.price!, rounding);
+    if (unit && rounded && rounded !== "0.00")
+      out.push({
+        sku_id: info.sku.id,
+        level,
+        unit_code: unit.unit_code,
+        requested_price: roundPrice(l.price!, "half_up_cent")!,
+        price: rounded,
+      });
+  });
+  return out;
+}
+
+const agreementHandlers = [
+  http.get("*/api/v1/price-agreements", ({ request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    if (!costReader(me) && !can(me, "pricing.quote"))
+      return err(403, "FORBIDDEN", "pricing.manage, pricing.approve or pricing.quote is required");
+    const url = new URL(request.url);
+    const status = url.searchParams.get("status");
+    const branch = url.searchParams.get("branch_id");
+    const customer = url.searchParams.get("customer_id");
+    const ending = url.searchParams.get("ending_within_days");
+    const s = state();
+    const t = today();
+    const items = s.agreements
+      .filter((a) => readsAgreement(me, a))
+      .map((a) => agreementSummary(s, a))
+      .filter(
+        (a) =>
+          (!status || a.status === status) &&
+          (!branch || a.branch.branch_id === branch) &&
+          (!customer || a.customer_id === customer) &&
+          (ending == null ||
+            ((a.status === "active" || a.status === "scheduled") &&
+              a.valid_to <= addDays(t, Number(ending)))),
+      )
+      .sort((a, b) => b.number.localeCompare(a.number));
+    return HttpResponse.json({ items } satisfies Schemas["PriceAgreementList"]);
+  }),
+
+  http.get("*/api/v1/price-agreements/:id", ({ params, request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    const s = state();
+    const a = s.agreements.find((x) => x.id === params.id);
+    if (!a) return err(404, "NOT_FOUND", "no such agreement");
+    if (!readsAgreement(me, a))
+      return err(403, "FORBIDDEN", "pricing.manage, pricing.approve or pricing.quote is required");
+    return HttpResponse.json(agreementDto(s, a, me));
+  }),
+
+  http.post("*/api/v1/price-agreements", async ({ request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    if (!can(me, "pricing.manage")) return err(403, "FORBIDDEN", "pricing.manage is required");
+    const input = (await request.json()) as {
+      customer_id?: string;
+      branch_id?: string;
+      valid_from?: string;
+      valid_to?: string;
+      reason?: string;
+      lines?: AgreementLineInput[];
+    };
+    return idempotent(request.headers.get("Idempotency-Key"), () => {
+      const s = state();
+      const e = effective(s);
+      if (!e)
+        return body(409, "PRICING_SETTINGS_NOT_APPROVED", "no pricing setting is approved yet");
+      const errors: FieldErr[] = [];
+      const customer = customerForPricing(input.customer_id ?? "");
+      if (!customer) errors.push({ field: "customer_id", message: "no such customer" });
+      const site = siteOf(input.branch_id);
+      if (!site) errors.push({ field: "branch_id", message: "no such site" });
+      const from = dateError(input.valid_from, errors);
+      if (from && errors.at(-1)?.field === "effective_from") errors.at(-1)!.field = "valid_from";
+      const to = input.valid_to ?? "";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(to))
+        errors.push({ field: "valid_to", message: "a date, YYYY-MM-DD" });
+      else if (from && to < from)
+        errors.push({ field: "valid_to", message: "is before valid_from" });
+      const reason = reasonError("reason", input.reason, errors);
+      const lines = agreementLines(
+        input.lines,
+        customer?.price_level ?? "wholesale",
+        e.value.rounding,
+        errors,
+      );
+      if (errors.length || !customer || !site || !from || !reason)
+        return body(422, "VALIDATION_FAILED", "request validation failed", errors);
+      const clash = s.agreements.find(
+        (a) =>
+          a.customer_id === customer.id &&
+          a.branch_id === site.id &&
+          holdsPeriod(s, a) &&
+          a.valid_from <= to &&
+          from <= a.valid_to,
+      );
+      if (clash)
+        return body(
+          409,
+          "AGREEMENT_OVERLAPS",
+          `${agreementCode(clash.number)} already covers ${clash.valid_from} to ${clash.valid_to} for this customer at ${site.name}`,
+        );
+      const at = new Date().toISOString();
+      const a: Agreement = {
+        id: nextId(),
+        number: Math.max(0, ...s.agreements.map((x) => x.number)) + 1,
+        customer_id: customer.id,
+        branch_id: site.id,
+        valid_from: from,
+        valid_to: to,
+        created_by: me.user_id,
+        created_at: at,
+        updated_at: at,
+      };
+      s.agreements.push(a);
+      const c = agreementChange(s, a, customer.price_level, from, reason, [], me.user_id, at);
+      c.lines = lines;
+      return { status: 201, body: changeDto(s, c) };
+    });
+  }),
+
+  http.post("*/api/v1/price-agreements/:id/changes", async ({ params, request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    if (!can(me, "pricing.manage")) return err(403, "FORBIDDEN", "pricing.manage is required");
+    const input = (await request.json()) as {
+      effective_from?: string;
+      reason?: string;
+      lines?: AgreementLineInput[];
+    };
+    return idempotent(request.headers.get("Idempotency-Key"), () => {
+      const s = state();
+      const a = s.agreements.find((x) => x.id === params.id);
+      if (!a) return body(404, "NOT_FOUND", "no such agreement");
+      const e = effective(s);
+      if (!e)
+        return body(409, "PRICING_SETTINGS_NOT_APPROVED", "no pricing setting is approved yet");
+      const open = openChange(s, a);
+      if (open)
+        return body(
+          409,
+          "INVALID_STATE",
+          `PCR-${String(open.number).padStart(5, "0")} is open on this agreement: decide or withdraw it first`,
+        );
+      const errors: FieldErr[] = [];
+      const date = dateError(input.effective_from, errors);
+      if (date && date > a.valid_to)
+        errors.push({
+          field: "effective_from",
+          message: `is after the agreement ends (${a.valid_to})`,
+        });
+      if (date && date < a.valid_from)
+        errors.push({
+          field: "effective_from",
+          message: `is before the agreement starts (${a.valid_from})`,
+        });
+      const reason = reasonError("reason", input.reason, errors);
+      const customer = agreementCustomer(a);
+      const lines = agreementLines(input.lines, customer.price_level, e.value.rounding, errors);
+      if (errors.length || !date || !reason)
+        return body(422, "VALIDATION_FAILED", "request validation failed", errors);
+      const at = new Date().toISOString();
+      const c = agreementChange(s, a, customer.price_level, date, reason, [], me.user_id, at);
+      c.lines = lines;
+      a.updated_at = at;
+      return { status: 201, body: changeDto(s, c) };
+    });
+  }),
+
+  http.get("*/api/v1/customers/:id/prices", ({ params, request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    const url = new URL(request.url);
+    const branch = url.searchParams.get("branch_id");
+    const skuId = url.searchParams.get("sku_id");
+    if (!branch || !skuId)
+      return err(422, "VALIDATION_FAILED", "sku_id and branch_id are required");
+    if (!costReader(me) && !can(me, "pricing.quote", branch))
+      return err(403, "FORBIDDEN", "pricing.quote at the branch is required");
+    const customer = customerForPricing(String(params.id));
+    if (!customer) return err(404, "NOT_FOUND", "customer not found");
+    const site = siteOf(branch);
+    if (!site) return err(404, "NOT_FOUND", "no such site");
+    const info = skuInfo(skuId);
+    if (!info) return err(404, "NOT_FOUND", "no such SKU");
+    const s = state();
+    const day = url.searchParams.get("date") ?? today();
+    const mine = s.agreements.filter(
+      (a) => a.customer_id === customer.id && a.branch_id === site.id,
+    );
+    return HttpResponse.json({
+      customer_id: customer.id,
+      customer_code: customer.code,
+      customer_name: customer.name,
+      price_level: customer.price_level,
+      branch: siteDto(site),
+      date: day,
+      sku: agreementSku(info.sku.id),
+      units: saleUnits(info.sku.id).map((u): Schemas["CustomerUnitPriceDto"] => {
+        for (const a of mine) {
+          const p = agreementPrice(s, a, info.sku.id, u.unit_code, day);
+          if (p)
+            return {
+              unit_code: u.unit_code,
+              unit_name: u.unit_code,
+              base_quantity: u.base_quantity,
+              price: p.price,
+              source: "agreement",
+              source_label: agreementCode(a.number),
+              agreement_id: a.id,
+              effective_from: p.effective_from,
+              price_change_number: p.price_change_number,
+            };
+        }
+        const p = inForce(s, info.sku.id, customer.price_level, u.unit_code, day, site.id);
+        return {
+          unit_code: u.unit_code,
+          unit_name: u.unit_code,
+          base_quantity: u.base_quantity,
+          price: p?.price ?? null,
+          source: p ? (p.branch_id ? "branch" : "organization") : null,
+          source_label: p ? (p.branch_id ? `${site.name} list` : "Organization list") : null,
+          agreement_id: null,
+          effective_from: p?.effective_from ?? null,
+          price_change_number: p?.price_change_number ?? null,
+        };
+      }),
+    } satisfies Schemas["CustomerPricesDto"]);
+  }),
+];
+
 export const pricingHandlers = [
+  ...agreementHandlers,
   http.get("*/api/v1/settings/pricing", ({ request }) => {
     const me = who(request);
     if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
@@ -1537,10 +2268,13 @@ export const pricingHandlers = [
     const status = url.searchParams.get("status");
     const sku = url.searchParams.get("sku_id");
     const branch = url.searchParams.get("branch_id");
+    const agreement = url.searchParams.get("agreement_id");
     const s = state();
+    // The mock lists an agreement's requests only when asked for that agreement.
     const items = s.changes
       .filter(
         (c) =>
+          (agreement ? c.agreement_id === agreement : !c.agreement_id) &&
           (!status || c.status === status) &&
           (!sku || c.sku_id === sku || c.lines.some((l) => l.sku_id === sku)) &&
           (!branch || c.branch_id === branch),
@@ -1702,6 +2436,9 @@ export const pricingHandlers = [
           return body(409, "PRICING_SETTINGS_NOT_APPROVED", "no pricing setting is approved yet");
         if (c.effective_from < today())
           return body(409, "EFFECTIVE_DATE_PASSED", "the effective date has passed");
+        const ag = c.agreement_id ? s.agreements.find((a) => a.id === c.agreement_id) : undefined;
+        if (ag && c.effective_from > ag.valid_to)
+          return body(409, "AGREEMENT_ENDED", `${agreementCode(ag.number)} ends ${ag.valid_to}`);
         const dto = changeDto(s, c);
         if (dto.needs_override && !override)
           return body(409, "BELOW_MINIMUM_MARKUP", "a price is under the minimum markup on cost");

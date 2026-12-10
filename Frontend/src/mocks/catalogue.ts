@@ -7,6 +7,7 @@ import { delay, http, HttpResponse } from "msw";
 import type { Schemas } from "../api/client";
 import type { CatalogueRecord, Collection } from "../features/products/api";
 import { personas } from "./personas";
+import type { TaskSource } from "./taskSource";
 
 type Rec = CatalogueRecord;
 type Status = Rec["status"];
@@ -266,6 +267,76 @@ function log(action: string, r: Rec, actor: string, reason: string | null = null
     occurred_at: new Date().toISOString(),
     reason,
   });
+}
+
+const ENTITY_COLLECTION: Record<Rec["entity"], Collection> = {
+  ingredient: "ingredients",
+  manufacturer: "manufacturers",
+  brand: "brands",
+  formulation: "formulations",
+  product: "products",
+  sku: "skus",
+  sku_uom: "uoms",
+  barcode: "barcodes",
+  alias: "aliases",
+};
+
+/** Catalogue records in review, and reviews decided, as My Tasks lists them (mocks/tasks.ts). */
+export function catalogueTaskSources(): TaskSource[] {
+  const name = (id: string | null) =>
+    personas.find((p) => !("error" in p.me) && p.me.user_id === id)?.name ?? null;
+  const row = (r: Rec, at: string, by: string | null) => ({
+    type: "catalogue" as const,
+    document_id: r.id,
+    number: null,
+    title: title(r),
+    collection: ENTITY_COLLECTION[r.entity],
+    agreement_id: null,
+    agreement_new: false,
+    line_no: null,
+    requested_by: name(by),
+    requested_at: at,
+    branch: null,
+    stake: [{ kind: "record" as const, record_type: r.entity.replace("_", " ") }],
+  });
+  const base = { permission: "catalogue.approve", checkedAt: null };
+  const out: TaskSource[] = [];
+  for (const r of db.records.values()) {
+    if (r.status === "in_review" && r.submitted_at)
+      out.push({
+        ...base,
+        task: row(r, r.submitted_at, r.submitted_by ?? null),
+        waiting: true,
+        makers: [r.created_by, r.updated_by, r.submitted_by].filter((x): x is string => !!x),
+        decidedBy: null,
+        decision: null,
+        decidedAt: null,
+      });
+    else if (r.approved_by && r.approved_at)
+      out.push({
+        ...base,
+        task: row(r, r.submitted_at ?? r.created_at, r.submitted_by ?? r.created_by),
+        waiting: false,
+        makers: [],
+        decidedBy: r.approved_by,
+        decision: "approved",
+        decidedAt: r.approved_at,
+      });
+  }
+  for (const e of db.audit.filter((e) => e.action.endsWith(".rejected"))) {
+    const r = db.records.get(e.object_id ?? "");
+    if (r)
+      out.push({
+        ...base,
+        task: row(r, r.created_at, r.created_by),
+        waiting: false,
+        makers: [],
+        decidedBy: e.actor_user_id ?? null,
+        decision: "rejected",
+        decidedAt: e.occurred_at,
+      });
+  }
+  return out;
 }
 
 function title(r: Rec): string {

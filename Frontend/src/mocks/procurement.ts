@@ -8,6 +8,7 @@ import { delay, http, HttpResponse } from "msw";
 import type { Me, Schemas } from "../api/client";
 import { approvedSkuUnits } from "./catalogue";
 import { branches, personas } from "./personas";
+import type { TaskSource } from "./taskSource";
 
 type Supplier = Schemas["SupplierDto"];
 type Item = Schemas["SupplierItemDto"];
@@ -336,6 +337,105 @@ export function resetProcurement(): void {
 /** The mock's stock locations, shared with the stock ledger mock. */
 export function mockLocations(): Schemas["LocationDto"][] {
   return db.locations;
+}
+
+// ---------------------------------------------------------------- My Tasks
+
+const siteName = (id: string) =>
+  Object.values(branches).find((b) => b.id === id) ?? { id, name: "Unknown site" };
+
+/** Purchase orders and quarantined receipt lines as My Tasks lists them (mocks/tasks.ts). */
+export function procurementTaskSources(): TaskSource[] {
+  const out: TaskSource[] = [];
+  for (const o of db.orders.values()) {
+    if (!o.submitted_at) continue;
+    const site = siteName(o.branch_id);
+    out.push({
+      task: {
+        type: "purchase_order",
+        document_id: o.id,
+        number: o.number,
+        title: o.supplier_name,
+        collection: null,
+        agreement_id: null,
+        agreement_new: false,
+        line_no: null,
+        requested_by: o.submitted_by_name ?? null,
+        requested_at: o.submitted_at,
+        branch: { id: site.id, name: site.name },
+        stake: [
+          ...(o.total ? [{ kind: "total" as const, amount: o.total }] : []),
+          { kind: "party", name: o.supplier_name },
+          { kind: "lines", count: o.lines.length },
+        ],
+      },
+      waiting: o.status === "submitted",
+      makers: [o.created_by, o.submitted_by].filter((x): x is string => !!x),
+      permission: "procurement.po.approve",
+      checkedAt: null,
+      decidedBy: o.approved_by ?? null,
+      decision: o.approved_by ? "approved" : null,
+      decidedAt: o.approved_at ?? null,
+    });
+  }
+  const skus = new Map(approvedSkuUnits().map((x) => [x.sku.id, x.sku]));
+  for (const r of db.receipts.values()) {
+    if (r.status !== "posted") continue;
+    const site = siteName(r.branch_id);
+    for (const l of r.lines) {
+      const base = {
+        type: "quality_release" as const,
+        document_id: r.id,
+        number: r.number,
+        title: l.sku_label,
+        collection: null,
+        agreement_id: null,
+        agreement_new: false,
+        line_no: l.line_no,
+        requested_by: r.posted_by_name ?? null,
+        requested_at: r.posted_at ?? r.updated_at,
+        branch: { id: site.id, name: site.name },
+      };
+      const unit = skus.get(l.sku_id)?.base_unit ?? l.unit_code;
+      if (l.undecided_base_quantity > 0)
+        out.push({
+          task: {
+            ...base,
+            stake: [
+              { kind: "quantity", quantity: l.undecided_base_quantity, unit },
+              { kind: "batch", lot: l.lot_number },
+            ],
+          },
+          waiting: true,
+          makers: r.posted_by ? [r.posted_by] : [],
+          permission: "inventory.quality.release",
+          checkedAt: r.branch_id,
+          decidedBy: null,
+          decision: null,
+          decidedAt: null,
+        });
+      for (const d of db.decisions.filter(
+        (d) => d.goods_receipt_id === r.id && d.receipt_line_no === l.line_no,
+      ))
+        out.push({
+          task: {
+            ...base,
+            stake: [
+              { kind: "quantity", quantity: d.base_quantity, unit },
+              { kind: "batch", lot: l.lot_number },
+            ],
+          },
+          waiting: false,
+          makers: [],
+          permission: "inventory.quality.release",
+          checkedAt: r.branch_id,
+          decidedBy: d.decided_by,
+          decision: d.outcome === "release" ? "released" : "held",
+          decidedAt: d.decided_at,
+        });
+    }
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- helpers

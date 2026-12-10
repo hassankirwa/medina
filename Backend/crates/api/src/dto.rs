@@ -1,8 +1,12 @@
 //! HTTP request/response shapes. Kept separate from application and database types.
 
 pub mod catalogue;
+pub mod credit;
+pub mod customer_import;
+pub mod customers;
 pub mod imports;
 pub mod inventory;
+pub mod price_agreements;
 pub mod prices;
 pub mod pricing;
 pub mod procurement;
@@ -10,6 +14,7 @@ pub mod products;
 pub mod purchase_orders;
 pub mod receiving;
 pub mod search;
+pub mod tasks;
 pub mod transfers;
 
 use medina_application::identity::{BranchAccess, Workspace};

@@ -14,6 +14,10 @@ defaults:
 env:
   CARGO_TERM_COLOR: always
   DATABASE_URL: postgres://medina:medina_ci@localhost:5432/medina_ci
+  # Full debug info for every test binary filled the runner's disk (2026-12-08);
+  # line tables keep backtraces readable at a fraction of the size.
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
 jobs:
   check:

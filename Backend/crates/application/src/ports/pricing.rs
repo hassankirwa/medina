@@ -7,8 +7,8 @@ use medina_domain::pricing::PriceLevel;
 use medina_domain::settings::{ProposalAction, ProposalStatus};
 use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{
-    BranchId, OrganizationId, PriceChangeId, PriceListId, ProductId, SettingProposalId, SkuId,
-    SkuPriceId, SkuUomId, UserId,
+    BranchId, CustomerId, OrganizationId, PriceChangeId, PriceListId, ProductId, SettingProposalId,
+    SkuId, SkuPriceId, SkuUomId, UserId,
 };
 use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime};
@@ -54,6 +54,9 @@ pub struct SkuPrice {
     pub price_change_number: i32,
     pub approved_by: UserId,
     pub approved_at: OffsetDateTime,
+    /// The agreement (AG-0003 → 3) whose price it is; `None` on the organization's or a
+    /// branch's list.
+    pub agreement_number: Option<i32>,
 }
 
 /// A price in force on one list, with its SKU, for the price lists screen.
@@ -103,6 +106,22 @@ pub struct PriceChangeLine {
     pub average_cost: Option<Decimal>,
 }
 
+/// The customer price agreement a change request is on (BD-52).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgreementRef {
+    /// The agreement's price list.
+    pub id: PriceListId,
+    /// AG-0003 → 3.
+    pub number: i32,
+    pub customer_id: CustomerId,
+    pub customer_code: String,
+    pub customer_name: String,
+    /// The site that sells under it (any site, the main warehouse included).
+    pub branch_id: BranchId,
+    pub valid_from: Date,
+    pub valid_to: Date,
+}
+
 /// A request to change prices on one list from an effective date: one SKU's, made from
 /// its page, or many SKUs' from an imported file (`sku_id` is then `None`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,6 +157,9 @@ pub struct PriceChange {
     pub below_minimum_overridden: bool,
     pub version: i32,
     pub lines: Vec<PriceChangeLine>,
+    /// The customer agreement it prices; `None` for the organization's or a branch's list.
+    #[serde(default)]
+    pub agreement: Option<AgreementRef>,
 }
 
 /// A line to write: the unit already matched to the SKU's approved sale unit.
@@ -158,9 +180,66 @@ pub struct NewPriceChange {
     pub sku: Option<SkuId>,
     /// A branch's own list, made on first use; `None` for the organization list.
     pub branch: Option<BranchId>,
+    /// An existing customer agreement's list (an amendment); `branch` is then `None`.
+    pub agreement: Option<PriceListId>,
     pub effective_from: Date,
     pub reason: String,
     pub lines: Vec<NewPriceLine>,
+}
+
+/// A new customer agreement and its first request, written together.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewAgreement {
+    pub customer: CustomerId,
+    pub branch: BranchId,
+    pub valid_from: Date,
+    pub valid_to: Date,
+    /// Effective from `valid_from`; `branch` and `agreement` are `None`.
+    pub change: NewPriceChange,
+}
+
+/// A customer price agreement as stored, with what its status is derived from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Agreement {
+    pub reference: AgreementRef,
+    pub customer_level: PriceLevel,
+    pub created_by: UserId,
+    pub created_at: OffsetDateTime,
+    /// The latest change to it (a request made, edited or decided).
+    pub updated_at: OffsetDateTime,
+    /// SKU and unit pairs it has ever priced (approved).
+    pub priced_lines: i64,
+    /// The open request (draft or submitted), if any: id, number, status, line count.
+    pub open_change: Option<(PriceChangeId, i32, ProposalStatus, i64)>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AgreementFilter {
+    pub customer: Option<CustomerId>,
+    pub branch: Option<BranchId>,
+    /// Only agreements selling at these sites (`None`: every site).
+    pub sites: Option<Vec<BranchId>>,
+    /// Only agreements ending on or before this day.
+    pub ends_by: Option<Date>,
+    /// Only agreements that ended before this day.
+    pub ended_before: Option<Date>,
+}
+
+/// Where a customer's price comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PriceSource {
+    Agreement,
+    Branch,
+    Organization,
+}
+
+/// The price a customer pays for one sale unit at a site on a day.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CustomerPrice {
+    pub source: PriceSource,
+    pub price: SkuPrice,
+    /// For an agreement price, the agreement's list.
+    pub agreement_list: Option<PriceListId>,
 }
 
 /// Changes to a draft; `None` keeps a field. New lines replace them all.
@@ -185,6 +264,8 @@ pub struct PriceChangeFilter {
     pub sku: Option<SkuId>,
     /// Only changes to this branch's own list.
     pub branch: Option<BranchId>,
+    /// Only changes to this customer agreement.
+    pub agreement: Option<PriceListId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -295,6 +376,52 @@ pub trait PriceStore: Send + Sync {
         organization: OrganizationId,
         id: PriceChangeId,
     ) -> impl Future<Output = AppResult<Option<PriceChange>>> + Send;
+
+    /// Numbers the agreement (AG-0001 per organization), makes its list and drafts its first
+    /// request in one transaction. An agreement of the same customer at the same site whose
+    /// period overlaps (and that is live: priced, or with a request open) is
+    /// `AGREEMENT_OVERLAPS`.
+    fn create_agreement(
+        &self,
+        meta: &CommandMeta,
+        new: &NewAgreement,
+    ) -> impl Future<Output = AppResult<PriceChange>> + Send;
+
+    fn get_agreement(
+        &self,
+        organization: OrganizationId,
+        id: PriceListId,
+    ) -> impl Future<Output = AppResult<Option<Agreement>>> + Send;
+
+    /// Newest number first.
+    fn list_agreements(
+        &self,
+        organization: OrganizationId,
+        filter: &AgreementFilter,
+    ) -> impl Future<Output = AppResult<Vec<Agreement>>> + Send;
+
+    /// The agreement's prices in force on `day` (latest approved row effective on or before
+    /// it), one per SKU and unit, whatever the level; with the SKU each prices.
+    fn agreement_prices(
+        &self,
+        organization: OrganizationId,
+        agreement: PriceListId,
+        day: Date,
+    ) -> impl Future<Output = AppResult<Vec<(SkuId, SkuPrice)>>> + Send;
+
+    /// What `customer` pays for `sku` at `branch` on `day`, one row per unit that has a
+    /// price: their agreement at that site (in its period), else the site's own list at
+    /// `level`, else the organization list at `level`. One query.
+    #[allow(clippy::too_many_arguments)]
+    fn customer_prices(
+        &self,
+        organization: OrganizationId,
+        customer: CustomerId,
+        level: PriceLevel,
+        branch: BranchId,
+        sku: SkuId,
+        day: Date,
+    ) -> impl Future<Output = AppResult<Vec<CustomerPrice>>> + Send;
 
     /// Newest first.
     fn list_changes(

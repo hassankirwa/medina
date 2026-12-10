@@ -51,6 +51,24 @@ import { isChangeTab, type PriceListsSearch } from "./features/products/pricingL
 import { isTransferStatus } from "./features/transfers/labels";
 import type { NewTransferSearch } from "./features/transfers/NewTransferPage";
 import type { TransfersSearch } from "./features/transfers/TransfersPage";
+import * as CustomersLazy from "./features/customers/lazy";
+import type { CustomersSearch } from "./features/customers/CustomersPage";
+import type { CustomerImportSearch } from "./features/customers/CustomerImportPage";
+import type { CreditControlSearch } from "./features/customers/CreditControlPage";
+import type { LimitRequestsSearch } from "./features/customers/LimitRequestPages";
+import type { BalanceUploadsSearch } from "./features/customers/BalanceUploadsPage";
+import { isRequestStatus } from "./features/customers/credit";
+import type { AgreementsSearch } from "./features/customers/AgreementsPage";
+import { isAgreementStatus } from "./features/customers/agreements";
+import * as TasksLazy from "./features/tasks/lazy";
+import type { TasksSearch } from "./features/tasks/TasksPage";
+import { isTaskType, isTaskView } from "./features/tasks/labels";
+import {
+  isCustomerStatus,
+  isCustomerTab,
+  isCustomerType,
+  type CustomerTab,
+} from "./features/customers/labels";
 
 type RedirectSearch = { redirect?: string };
 const redirectSearch = (s: Record<string, unknown>): RedirectSearch => ({
@@ -136,6 +154,7 @@ const moduleRoute = createRoute({
   path: "/m/$moduleId",
   beforeLoad: ({ params }) => {
     if (params.moduleId === "products") throw redirect({ to: "/products" });
+    if (params.moduleId === "customers") throw redirect({ to: "/customers" });
     // Data Import was a module of its own until 2026-11-27; it is now Products → Import.
     if (params.moduleId === "data-import") throw redirect({ to: "/products/import" });
     if (params.moduleId === "procurement") throw redirect({ to: "/procurement" });
@@ -732,6 +751,220 @@ const transfer = createRoute({
   },
 });
 
+// Customers module (sales slice 1, designs S1–S3): filters in the URL; the detail's tab too.
+const customers = createRoute({
+  getParentRoute: () => app,
+  path: "/customers",
+  validateSearch: (s: Record<string, unknown>): CustomersSearch => ({
+    q: str(s.q),
+    branch: str(s.branch),
+    type: isCustomerType(s.type) ? s.type : undefined,
+    route: str(s.route),
+    status: isCustomerStatus(s.status) ? s.status : undefined,
+    over: s.over === true || s.over === "true" ? true : undefined,
+  }),
+  component: function CustomersRoute() {
+    return (
+      <Loading>
+        <CustomersLazy.CustomersPage {...customers.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newCustomer = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/new",
+  component: function NewCustomerRoute() {
+    return (
+      <Loading>
+        <CustomersLazy.NewCustomerPage />
+      </Loading>
+    );
+  },
+});
+
+const customerImport = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/import",
+  validateSearch: (s: Record<string, unknown>): CustomerImportSearch => ({ run: str(s.run) }),
+  component: function CustomerImportRoute() {
+    return (
+      <Loading>
+        <CustomersLazy.CustomerImportPage {...customerImport.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+// Credit control (sales slice 1 phase 2, designs CR1, S4b): finance and the director.
+const creditControl = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/credit",
+  validateSearch: (s: Record<string, unknown>): CreditControlSearch => ({
+    branch: str(s.branch),
+    status: isCustomerStatus(s.status) ? s.status : undefined,
+    over: s.over === true || s.over === "true" ? true : undefined,
+    overdue: s.overdue === true || s.overdue === "true" ? true : undefined,
+  }),
+  component: function CreditControlRoute() {
+    return (
+      <Loading>
+        <CustomersLazy.CreditControlPage {...creditControl.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const limitRequests = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/credit/requests",
+  validateSearch: (s: Record<string, unknown>): LimitRequestsSearch => ({
+    status: isRequestStatus(s.status) && s.status !== "submitted" ? s.status : undefined,
+  }),
+  component: function LimitRequestsRoute() {
+    return (
+      <Loading>
+        <CustomersLazy.LimitRequestsPage {...limitRequests.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const limitRequest = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/credit/requests/$requestId",
+  component: function LimitRequestRoute() {
+    const { requestId } = limitRequest.useParams();
+    return (
+      <Loading>
+        <CustomersLazy.LimitRequestPage key={requestId} id={requestId} />
+      </Loading>
+    );
+  },
+});
+
+const balanceUploads = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/credit/uploads",
+  validateSearch: (s: Record<string, unknown>): BalanceUploadsSearch => ({ run: str(s.run) }),
+  component: function BalanceUploadsRoute() {
+    return (
+      <Loading>
+        <CustomersLazy.BalanceUploadsPage {...balanceUploads.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+// Price agreements (sales slice 1 phase 3, designs S5a, S5b, BD-52).
+const agreements = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/agreements",
+  validateSearch: (s: Record<string, unknown>): AgreementsSearch => ({
+    q: str(s.q),
+    status: isAgreementStatus(s.status) ? s.status : undefined,
+    branch: str(s.branch),
+    ending: s.ending === true || s.ending === "true" ? true : undefined,
+  }),
+  component: function AgreementsRoute() {
+    return (
+      <Loading>
+        <CustomersLazy.AgreementsPage {...agreements.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newAgreement = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/agreements/new",
+  validateSearch: (s: Record<string, unknown>): { customer?: string } => ({
+    customer: str(s.customer),
+  }),
+  component: function NewAgreementRoute() {
+    const { customer } = newAgreement.useSearch();
+    return (
+      <Loading>
+        <CustomersLazy.NewAgreementPage key={customer ?? ""} customer={customer} />
+      </Loading>
+    );
+  },
+});
+
+const agreement = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/agreements/$agreementId",
+  component: function AgreementRoute() {
+    const { agreementId } = agreement.useParams();
+    return (
+      <Loading>
+        <CustomersLazy.AgreementPage key={agreementId} id={agreementId} />
+      </Loading>
+    );
+  },
+});
+
+const amendAgreement = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/agreements/$agreementId/amend",
+  component: function AmendAgreementRoute() {
+    const { agreementId } = amendAgreement.useParams();
+    return (
+      <Loading>
+        <CustomersLazy.AmendAgreementPage key={agreementId} id={agreementId} />
+      </Loading>
+    );
+  },
+});
+
+const customer = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/$customerId",
+  validateSearch: (s: Record<string, unknown>): { tab?: CustomerTab } => ({
+    tab: isCustomerTab(s.tab) && s.tab !== "overview" ? s.tab : undefined,
+  }),
+  component: function CustomerRoute() {
+    const { customerId } = customer.useParams();
+    const { tab } = customer.useSearch();
+    return (
+      <Loading>
+        <CustomersLazy.CustomerPage key={customerId} id={customerId} tab={tab} />
+      </Loading>
+    );
+  },
+});
+
+const editCustomer = createRoute({
+  getParentRoute: () => app,
+  path: "/customers/$customerId/edit",
+  component: function EditCustomerRoute() {
+    const { customerId } = editCustomer.useParams();
+    return (
+      <Loading>
+        <CustomersLazy.EditCustomerPage key={customerId} id={customerId} />
+      </Loading>
+    );
+  },
+});
+
+const tasks = createRoute({
+  getParentRoute: () => app,
+  path: "/tasks",
+  validateSearch: (s: Record<string, unknown>): TasksSearch => ({
+    view: isTaskView(s.view) && s.view !== "waiting" ? s.view : undefined,
+    type: isTaskType(s.type) ? s.type : undefined,
+    branch: str(s.branch),
+  }),
+  component: function TasksRoute() {
+    return (
+      <Loading>
+        <TasksLazy.TasksPage {...tasks.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
 const routeTree = root.addChildren([
   index,
   signIn,
@@ -782,6 +1015,20 @@ const routeTree = root.addChildren([
     editProduct,
     batchesRoute,
     lookupRoute,
+    customers,
+    newCustomer,
+    agreements,
+    newAgreement,
+    agreement,
+    amendAgreement,
+    customerImport,
+    creditControl,
+    limitRequests,
+    limitRequest,
+    balanceUploads,
+    customer,
+    editCustomer,
+    tasks,
   ]),
 ]);
 

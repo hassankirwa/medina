@@ -6,8 +6,9 @@ test("modules follow the user's permissions", async ({ page }) => {
   // of the branch work (telesales, sales orders, customers, inventory).
   await signInAs(page, "Hassan Kirwa");
   const grid = page.getByRole("list", { name: "Modules" });
+  // My Tasks carries a count of what waits for the admin (catalogue reviews, price changes).
   await expect(grid.getByRole("link")).toHaveText([
-    "My Tasks",
+    /My Tasks/,
     "Products",
     "Pricing & Margins",
     "Procurement",
@@ -47,7 +48,7 @@ test("switching branch changes the working branch", async ({ page }) => {
 
 test("a module page explains what is coming and links back", async ({ page }) => {
   await signInAs(page, "Daniel Ouma");
-  await page.getByRole("link", { name: "My Tasks" }).click();
+  await page.getByRole("link", { name: "Inventory" }).click();
   await expect(page.getByText(/Not built yet/)).toBeVisible();
   await expectNoHorizontalScroll(page);
   await page.getByRole("link", { name: "Back to workspace" }).click();

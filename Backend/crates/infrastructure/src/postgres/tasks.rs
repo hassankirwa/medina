@@ -1,0 +1,775 @@
+//! My Tasks reads (plan `sales-customers`, phase 4): one query per kind of document, each
+//! reading the module's own tables for what waits for a decision and what a person decided.
+//! Nothing here decides access; the application keeps what the caller may decide.
+
+use medina_application::AppResult;
+use medina_application::ports::tasks::{StakePart, TaskDecision, TaskRow, TaskStore, TaskType};
+use medina_domain::shared::ids::{BranchId, OrganizationId, UserId};
+use sqlx::Row;
+use sqlx::postgres::PgRow;
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::PgDirectory;
+use super::support::db;
+
+/// At most this many waiting documents of one kind are read: the inbox is a work queue.
+const WAITING_CAP: i64 = 500;
+
+fn site_ids(sites: Option<&[BranchId]>) -> Option<Vec<Uuid>> {
+    sites.map(|s| s.iter().map(|b| b.as_uuid()).collect())
+}
+/// At most this many decisions of one kind are read for the Done view.
+const DONE_CAP: i64 = 500;
+
+fn user(row: &PgRow, column: &str) -> AppResult<Option<UserId>> {
+    let id: Option<Uuid> = row.try_get(column).map_err(db)?;
+    Ok(id.map(UserId::from_uuid))
+}
+
+fn makers(row: &PgRow, columns: &[&str]) -> AppResult<Vec<UserId>> {
+    let mut out = Vec::with_capacity(columns.len());
+    for c in columns {
+        if let Some(u) = user(row, c)?
+            && !out.contains(&u)
+        {
+            out.push(u);
+        }
+    }
+    Ok(out)
+}
+
+fn branch(row: &PgRow) -> AppResult<(Option<BranchId>, Option<String>)> {
+    let id: Option<Uuid> = row.try_get("branch_id").map_err(db)?;
+    let name: Option<String> = row.try_get("branch_name").map_err(db)?;
+    Ok((id.map(BranchId::from_uuid), name))
+}
+
+/// The common columns every query selects: `id`, `requested_by`, `requested_by_name`,
+/// `requested_at`, `branch_id`, `branch_name`, and for the Done view `decided_at`.
+fn base(row: &PgRow, task_type: TaskType, title: String) -> AppResult<TaskRow> {
+    let (branch_id, branch_name) = branch(row)?;
+    Ok(TaskRow {
+        task_type,
+        document_id: row.try_get("id").map_err(db)?,
+        line_no: None,
+        number: None,
+        title,
+        collection: None,
+        agreement_id: None,
+        agreement_new: false,
+        requested_by: user(row, "requested_by")?,
+        requested_by_name: row.try_get("requested_by_name").map_err(db)?,
+        requested_at: row.try_get("requested_at").map_err(db)?,
+        branch_id,
+        branch_name,
+        makers: Vec::new(),
+        stake: Vec::new(),
+        decision: None,
+        decided_at: None,
+    })
+}
+
+fn decided_at(row: &PgRow) -> AppResult<Option<OffsetDateTime>> {
+    row.try_get("decided_at").map_err(db)
+}
+
+// ---------------------------------------------------------------------------------------
+// Price changes and agreement requests
+// ---------------------------------------------------------------------------------------
+
+/// `$1` organization; the caller adds the status or decider condition and the order.
+const PRICE_CHANGES: &str = "
+    SELECT c.id, c.number::bigint AS number, c.created_by, c.updated_by, c.submitted_by,
+           c.submitted_by AS requested_by, u.display_name AS requested_by_name,
+           c.submitted_at AS requested_at, c.status::text AS status, c.decided_at,
+           l.kind, l.name AS list_name, l.id AS list_id,
+           l.agreement_number::bigint AS agreement_number,
+           COALESCE(l.branch_id, l.selling_branch_id) AS branch_id, b.name AS branch_name,
+           cu.name AS customer_name,
+           NOT EXISTS (SELECT 1 FROM price_changes p
+                       WHERE p.organization_id = c.organization_id
+                         AND p.price_list_id = c.price_list_id AND p.number < c.number)
+               AS first_request,
+           (SELECT count(*) FROM price_change_lines x WHERE x.price_change_id = c.id)
+               AS line_count
+    FROM price_changes c
+    JOIN price_lists l ON l.organization_id = c.organization_id AND l.id = c.price_list_id
+    LEFT JOIN branches b
+           ON b.organization_id = l.organization_id
+          AND b.id = COALESCE(l.branch_id, l.selling_branch_id)
+    LEFT JOIN customers cu ON cu.organization_id = l.organization_id AND cu.id = l.customer_id
+    LEFT JOIN users u ON u.id = c.submitted_by
+    WHERE c.organization_id = $1";
+
+fn price_change_row(row: &PgRow) -> AppResult<TaskRow> {
+    let kind: String = row.try_get("kind").map_err(db)?;
+    let agreement = kind == "customer";
+    let customer: Option<String> = row.try_get("customer_name").map_err(db)?;
+    let list_name: String = row.try_get("list_name").map_err(db)?;
+    let title = if agreement {
+        customer.clone().unwrap_or_default()
+    } else {
+        list_name
+    };
+    let task_type = if agreement {
+        TaskType::PriceAgreement
+    } else {
+        TaskType::PriceChange
+    };
+    let mut t = base(row, task_type, title)?;
+    t.number = if agreement {
+        row.try_get("agreement_number").map_err(db)?
+    } else {
+        row.try_get("number").map_err(db)?
+    };
+    if agreement {
+        t.agreement_id = Some(row.try_get("list_id").map_err(db)?);
+        t.agreement_new = row.try_get("first_request").map_err(db)?;
+    }
+    t.makers = makers(row, &["created_by", "updated_by", "submitted_by"])?;
+    t.stake.push(StakePart::Lines {
+        count: row.try_get("line_count").map_err(db)?,
+    });
+    if let Some(name) = customer.filter(|_| agreement) {
+        t.stake.push(StakePart::Party { name });
+    }
+    let status: String = row.try_get("status").map_err(db)?;
+    t.decision = match status.as_str() {
+        "approved" => Some(TaskDecision::Approved),
+        "rejected" => Some(TaskDecision::Rejected),
+        _ => None,
+    };
+    if t.decision.is_some() {
+        t.decided_at = decided_at(row)?;
+    }
+    Ok(t)
+}
+
+/// The price change id a price agreement task opens (its own document id is the request).
+/// Kept on the row as `document_id`; the agreement as `agreement_id`.
+async fn price_changes(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows =
+        match decided {
+            None => sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{PRICE_CHANGES} AND c.status = 'submitted' ORDER BY c.submitted_at, c.id LIMIT $2"
+            )))
+            .bind(org.as_uuid())
+            .bind(WAITING_CAP)
+            .fetch_all(&store.pool)
+            .await,
+            Some((by, since)) => {
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "{PRICE_CHANGES} AND c.decided_by = $2 AND c.status IN ('approved', 'rejected')
+                   AND c.decided_at >= $3
+                 ORDER BY c.decided_at DESC, c.id LIMIT $4"
+                )))
+                .bind(org.as_uuid())
+                .bind(by.as_uuid())
+                .bind(since)
+                .bind(DONE_CAP)
+                .fetch_all(&store.pool)
+                .await
+            }
+        }
+        .map_err(db)?;
+    rows.iter().map(price_change_row).collect()
+}
+
+// ---------------------------------------------------------------------------------------
+// Credit limit requests
+// ---------------------------------------------------------------------------------------
+
+const CREDIT: &str = "
+    SELECT r.id, r.number::bigint AS number, r.requested_by, u.display_name AS requested_by_name,
+           r.requested_at, r.status::text AS status, r.decided_at,
+           r.current_limit::text AS current_limit, r.requested_limit::text AS requested_limit,
+           cu.code AS customer_code, cu.name AS customer_name,
+           cu.home_branch_id AS branch_id, b.name AS branch_name
+    FROM credit_limit_requests r
+    JOIN customers cu ON cu.organization_id = r.organization_id AND cu.id = r.customer_id
+    LEFT JOIN branches b ON b.organization_id = cu.organization_id AND b.id = cu.home_branch_id
+    LEFT JOIN users u ON u.id = r.requested_by
+    WHERE r.organization_id = $1";
+
+fn credit_row(row: &PgRow) -> AppResult<TaskRow> {
+    let code: String = row.try_get("customer_code").map_err(db)?;
+    let name: String = row.try_get("customer_name").map_err(db)?;
+    let mut t = base(row, TaskType::CreditLimit, format!("{code} {name}"))?;
+    t.number = row.try_get("number").map_err(db)?;
+    t.makers = makers(row, &["requested_by"])?;
+    t.stake.push(StakePart::LimitChange {
+        from: row.try_get("current_limit").map_err(db)?,
+        to: row.try_get("requested_limit").map_err(db)?,
+    });
+    let status: String = row.try_get("status").map_err(db)?;
+    t.decision = match status.as_str() {
+        "approved" => Some(TaskDecision::Approved),
+        "rejected" => Some(TaskDecision::Rejected),
+        _ => None,
+    };
+    if t.decision.is_some() {
+        t.decided_at = decided_at(row)?;
+    }
+    Ok(t)
+}
+
+async fn credit_requests(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = match decided {
+        None => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{CREDIT} AND r.status = 'submitted' ORDER BY r.requested_at, r.id LIMIT $2"
+            )))
+            .bind(org.as_uuid())
+            .bind(WAITING_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+        Some((by, since)) => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{CREDIT} AND r.decided_by = $2 AND r.status IN ('approved', 'rejected')
+                   AND r.decided_at >= $3
+                 ORDER BY r.decided_at DESC, r.id LIMIT $4"
+            )))
+            .bind(org.as_uuid())
+            .bind(by.as_uuid())
+            .bind(since)
+            .bind(DONE_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+    }
+    .map_err(db)?;
+    rows.iter().map(credit_row).collect()
+}
+
+// ---------------------------------------------------------------------------------------
+// Transfers
+// ---------------------------------------------------------------------------------------
+
+const TRANSFERS: &str = "
+    SELECT t.id, t.number::bigint AS number, t.created_by, t.updated_by, t.submitted_by,
+           t.submitted_by AS requested_by, u.display_name AS requested_by_name,
+           t.submitted_at AS requested_at, t.status::text AS status, t.decided_at,
+           t.from_branch_id AS branch_id, f.name AS branch_name, d.name AS to_name,
+           (SELECT count(*) FROM transfer_lines x WHERE x.transfer_id = t.id) AS line_count
+    FROM transfers t
+    JOIN branches f ON f.organization_id = t.organization_id AND f.id = t.from_branch_id
+    JOIN branches d ON d.organization_id = t.organization_id AND d.id = t.to_branch_id
+    LEFT JOIN users u ON u.id = t.submitted_by
+    WHERE t.organization_id = $1";
+
+fn transfer_row(row: &PgRow) -> AppResult<TaskRow> {
+    let from: String = row.try_get("branch_name").map_err(db)?;
+    let to: String = row.try_get("to_name").map_err(db)?;
+    let mut t = base(row, TaskType::Transfer, format!("{from} → {to}"))?;
+    t.number = row.try_get("number").map_err(db)?;
+    t.makers = makers(row, &["created_by", "updated_by", "submitted_by"])?;
+    t.stake.push(StakePart::Lines {
+        count: row.try_get("line_count").map_err(db)?,
+    });
+    t.stake.push(StakePart::Route { from, to });
+    let status: String = row.try_get("status").map_err(db)?;
+    t.decision = match status.as_str() {
+        "submitted" | "draft" => None,
+        "rejected" => Some(TaskDecision::Rejected),
+        // Approved, and whatever followed the approval (dispatch, receipt, cancellation).
+        _ => Some(TaskDecision::Approved),
+    };
+    if t.decision.is_some() {
+        t.decided_at = decided_at(row)?;
+    }
+    Ok(t)
+}
+
+/// `sites` limits waiting transfers to the supplying sites the caller decides at (`None`:
+/// every site), before the bound.
+async fn transfers(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+    sites: Option<&[BranchId]>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = match decided {
+        None => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{TRANSFERS} AND t.status = 'submitted'
+                   AND ($3::uuid[] IS NULL OR t.from_branch_id = ANY($3))
+                 ORDER BY t.submitted_at, t.id LIMIT $2"
+            )))
+            .bind(org.as_uuid())
+            .bind(WAITING_CAP)
+            .bind(site_ids(sites))
+            .fetch_all(&store.pool)
+            .await
+        }
+        Some((by, since)) => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{TRANSFERS} AND t.decided_by = $2 AND t.decided_at >= $3
+                   AND t.status NOT IN ('draft', 'submitted')
+                 ORDER BY t.decided_at DESC, t.id LIMIT $4"
+            )))
+            .bind(org.as_uuid())
+            .bind(by.as_uuid())
+            .bind(since)
+            .bind(DONE_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+    }
+    .map_err(db)?;
+    rows.iter().map(transfer_row).collect()
+}
+
+// ---------------------------------------------------------------------------------------
+// Purchase orders
+// ---------------------------------------------------------------------------------------
+
+const ORDERS: &str = "
+    SELECT o.id, o.number AS number, o.created_by, o.submitted_by,
+           o.submitted_by AS requested_by, u.display_name AS requested_by_name,
+           o.submitted_at AS requested_at, o.approved_at AS decided_at,
+           o.branch_id, b.name AS branch_name, s.name AS supplier_name,
+           (SELECT count(*) FROM purchase_order_lines x WHERE x.purchase_order_id = o.id)
+               AS line_count,
+           (SELECT sum(x.quantity * x.unit_price)::numeric(16,2)::text
+            FROM purchase_order_lines x
+            WHERE x.purchase_order_id = o.id AND x.unit_price IS NOT NULL) AS total
+    FROM purchase_orders o
+    JOIN suppliers s ON s.organization_id = o.organization_id AND s.id = o.supplier_id
+    JOIN branches b ON b.organization_id = o.organization_id AND b.id = o.branch_id
+    LEFT JOIN users u ON u.id = o.submitted_by
+    WHERE o.organization_id = $1";
+
+fn order_row(row: &PgRow, decided: bool) -> AppResult<TaskRow> {
+    let supplier: String = row.try_get("supplier_name").map_err(db)?;
+    let mut t = base(row, TaskType::PurchaseOrder, supplier.clone())?;
+    t.number = row.try_get("number").map_err(db)?;
+    t.makers = makers(row, &["created_by", "submitted_by"])?;
+    if let Some(amount) = row.try_get::<Option<String>, _>("total").map_err(db)? {
+        t.stake.push(StakePart::Total { amount });
+    }
+    t.stake.push(StakePart::Party { name: supplier });
+    t.stake.push(StakePart::Lines {
+        count: row.try_get("line_count").map_err(db)?,
+    });
+    if decided {
+        t.decision = Some(TaskDecision::Approved);
+        t.decided_at = decided_at(row)?;
+    }
+    Ok(t)
+}
+
+async fn orders(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = match decided {
+        None => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{ORDERS} AND o.status = 'submitted' ORDER BY o.submitted_at, o.id LIMIT $2"
+            )))
+            .bind(org.as_uuid())
+            .bind(WAITING_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+        // Only approvals are recorded with their approver; sending back is not.
+        Some((by, since)) => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{ORDERS} AND o.approved_by = $2 AND o.approved_at >= $3
+                 ORDER BY o.approved_at DESC, o.id LIMIT $4"
+            )))
+            .bind(org.as_uuid())
+            .bind(by.as_uuid())
+            .bind(since)
+            .bind(DONE_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+    }
+    .map_err(db)?;
+    rows.iter()
+        .map(|r| order_row(r, decided.is_some()))
+        .collect()
+}
+
+// ---------------------------------------------------------------------------------------
+// Catalogue records
+// ---------------------------------------------------------------------------------------
+
+/// Each reviewable table: (collection, record type, label expression over `r`).
+const CATALOGUE: [(&str, &str, &str, &str); 9] = [
+    ("products", "product", "products", "r.display_label"),
+    ("skus", "SKU", "skus", "r.display_label"),
+    (
+        "formulations",
+        "formulation",
+        "formulations",
+        "r.display_label",
+    ),
+    ("ingredients", "ingredient", "ingredients", "r.name"),
+    ("brands", "brand", "brands", "r.name"),
+    ("manufacturers", "manufacturer", "manufacturers", "r.name"),
+    (
+        "uoms",
+        "unit",
+        "sku_uoms",
+        "(SELECT s.display_label FROM skus s WHERE s.id = r.sku_id) || ' · ' || r.unit_code",
+    ),
+    ("barcodes", "barcode", "barcodes", "r.barcode"),
+    ("aliases", "alias", "aliases", "r.alias"),
+];
+
+fn catalogue_select(table: &str, label: &str) -> String {
+    format!(
+        "SELECT r.id, {label} AS label, r.created_by, r.updated_by, r.submitted_by,
+                r.submitted_by AS requested_by, u.display_name AS requested_by_name,
+                r.submitted_at AS requested_at, r.approved_at AS decided_at,
+                NULL::uuid AS branch_id, NULL::text AS branch_name
+         FROM {table} r
+         LEFT JOIN users u ON u.id = r.submitted_by
+         WHERE r.organization_id = $1"
+    )
+}
+
+fn catalogue_row(row: &PgRow, collection: &str, record_type: &str) -> AppResult<TaskRow> {
+    let label: Option<String> = row.try_get("label").map_err(db)?;
+    let mut t = base(row, TaskType::Catalogue, label.unwrap_or_default())?;
+    t.collection = Some(collection.to_owned());
+    t.makers = makers(row, &["created_by", "updated_by", "submitted_by"])?;
+    t.stake.push(StakePart::Record {
+        record_type: record_type.to_owned(),
+    });
+    Ok(t)
+}
+
+async fn catalogue(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+) -> AppResult<Vec<TaskRow>> {
+    let mut out = Vec::new();
+    for (collection, record_type, table, label) in CATALOGUE {
+        let select = catalogue_select(table, label);
+        let rows = match decided {
+            None => {
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "{select} AND r.status = 'in_review' ORDER BY r.submitted_at, r.id LIMIT $2"
+                )))
+                .bind(org.as_uuid())
+                .bind(WAITING_CAP)
+                .fetch_all(&store.pool)
+                .await
+            }
+            // Approvals carry their approver on the record.
+            Some((by, since)) => {
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "{select} AND r.approved_by = $2 AND r.approved_at >= $3
+                     ORDER BY r.approved_at DESC, r.id LIMIT $4"
+                )))
+                .bind(org.as_uuid())
+                .bind(by.as_uuid())
+                .bind(since)
+                .bind(DONE_CAP)
+                .fetch_all(&store.pool)
+                .await
+            }
+        }
+        .map_err(db)?;
+        for row in &rows {
+            let mut t = catalogue_row(row, collection, record_type)?;
+            if decided.is_some() {
+                t.decision = Some(TaskDecision::Approved);
+                t.decided_at = decided_at(row)?;
+            }
+            out.push(t);
+        }
+    }
+    if let Some((by, since)) = decided {
+        out.extend(catalogue_rejections(store, org, by, since).await?);
+    }
+    Ok(out)
+}
+
+/// Records sent back to draft by `by`: kept in the review trail, not on the record.
+async fn catalogue_rejections(
+    store: &PgDirectory,
+    org: OrganizationId,
+    by: UserId,
+    since: OffsetDateTime,
+) -> AppResult<Vec<TaskRow>> {
+    let entities = [
+        (
+            "product",
+            "products",
+            "product",
+            "products",
+            "display_label",
+        ),
+        ("sku", "skus", "SKU", "skus", "display_label"),
+        (
+            "formulation",
+            "formulations",
+            "formulation",
+            "formulations",
+            "display_label",
+        ),
+        (
+            "ingredient",
+            "ingredients",
+            "ingredient",
+            "ingredients",
+            "name",
+        ),
+        ("brand", "brands", "brand", "brands", "name"),
+        (
+            "manufacturer",
+            "manufacturers",
+            "manufacturer",
+            "manufacturers",
+            "name",
+        ),
+    ];
+    let mut out = Vec::new();
+    for (entity, collection, record_type, table, label) in entities {
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT r.id, r.{label} AS label, r.created_by, r.updated_by, r.submitted_by,
+                    v2.submitted_by AS requested_by, u.display_name AS requested_by_name,
+                    COALESCE(v2.submitted_at, v.occurred_at) AS requested_at,
+                    v.occurred_at AS decided_at,
+                    NULL::uuid AS branch_id, NULL::text AS branch_name
+             FROM catalogue_reviews v
+             JOIN {table} r ON r.organization_id = v.organization_id AND r.id = v.entity_id
+             LEFT JOIN LATERAL (
+                 SELECT s.actor_user_id AS submitted_by, s.occurred_at AS submitted_at
+                 FROM catalogue_reviews s
+                 WHERE s.organization_id = v.organization_id AND s.entity = v.entity
+                   AND s.entity_id = v.entity_id AND s.action = 'submit'
+                   AND s.occurred_at <= v.occurred_at
+                 ORDER BY s.occurred_at DESC LIMIT 1) v2 ON true
+             LEFT JOIN users u ON u.id = v2.submitted_by
+             WHERE v.organization_id = $1 AND v.entity = '{entity}' AND v.action = 'reject'
+               AND v.actor_user_id = $2 AND v.occurred_at >= $3
+             ORDER BY v.occurred_at DESC LIMIT $4"
+        )))
+        .bind(org.as_uuid())
+        .bind(by.as_uuid())
+        .bind(since)
+        .bind(DONE_CAP)
+        .fetch_all(&store.pool)
+        .await
+        .map_err(db)?;
+        for row in &rows {
+            let mut t = catalogue_row(row, collection, record_type)?;
+            t.decision = Some(TaskDecision::Rejected);
+            t.decided_at = decided_at(row)?;
+            out.push(t);
+        }
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------------------------
+// Quality release
+// ---------------------------------------------------------------------------------------
+
+/// `sites` limits the receipts to the sites the caller releases at (`None`: every site),
+/// before the bound.
+async fn quality_waiting(
+    store: &PgDirectory,
+    org: OrganizationId,
+    sites: Option<&[BranchId]>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = sqlx::query(
+        "SELECT * FROM (
+             SELECT g.id, r.line_no::int AS line_no, g.number::bigint AS number,
+                    g.posted_by AS requested_by, u.display_name AS requested_by_name,
+                    g.posted_at AS requested_at, g.branch_id, b.name AS branch_name,
+                    s.display_label, s.base_unit, r.lot_number,
+                    (COALESCE((SELECT e.quantity FROM inventory_entries e
+                              WHERE e.posting_id = g.posting_id AND e.batch_id = r.batch_id
+                                AND e.location_id = g.location_id AND e.bucket = 'quarantine'), 0)
+                    - COALESCE((SELECT sum(d.base_quantity) FROM quality_decisions d
+                                WHERE d.goods_receipt_id = r.goods_receipt_id
+                                  AND d.receipt_line_no = r.line_no), 0))::bigint AS remaining
+             FROM goods_receipt_lines r
+             JOIN goods_receipts g ON g.id = r.goods_receipt_id
+             JOIN purchase_order_lines pl
+                    ON pl.purchase_order_id = r.purchase_order_id AND pl.line_no = r.order_line_no
+             JOIN skus s ON s.organization_id = pl.organization_id AND s.id = pl.sku_id
+             JOIN branches b ON b.organization_id = g.organization_id AND b.id = g.branch_id
+             LEFT JOIN users u ON u.id = g.posted_by
+             WHERE g.organization_id = $1 AND g.status = 'posted'
+               AND ($3::uuid[] IS NULL OR g.branch_id = ANY($3))
+         ) q
+         WHERE remaining > 0
+         ORDER BY requested_at, id, line_no LIMIT $2",
+    )
+    .bind(org.as_uuid())
+    .bind(WAITING_CAP)
+    .bind(site_ids(sites))
+    .fetch_all(&store.pool)
+    .await
+    .map_err(db)?;
+    rows.iter()
+        .map(|row| {
+            let label: String = row.try_get("display_label").map_err(db)?;
+            let mut t = base(row, TaskType::QualityRelease, label)?;
+            t.line_no = row.try_get("line_no").map_err(db)?;
+            t.number = row.try_get("number").map_err(db)?;
+            t.makers = makers(row, &["requested_by"])?;
+            let remaining: i64 = row.try_get("remaining").map_err(db)?;
+            t.stake.push(StakePart::Quantity {
+                quantity: remaining,
+                unit: row.try_get("base_unit").map_err(db)?,
+            });
+            t.stake.push(StakePart::Batch {
+                lot: row.try_get("lot_number").map_err(db)?,
+            });
+            Ok(t)
+        })
+        .collect()
+}
+
+async fn quality_decided(
+    store: &PgDirectory,
+    org: OrganizationId,
+    by: UserId,
+    since: OffsetDateTime,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = sqlx::query(
+        "SELECT g.id, d.receipt_line_no::int AS line_no, g.number::bigint AS number,
+                g.posted_by AS requested_by, u.display_name AS requested_by_name,
+                g.posted_at AS requested_at, max(d.decided_at) AS decided_at,
+                d.outcome::text AS outcome, sum(d.base_quantity)::bigint AS quantity,
+                s.base_unit AS unit_code, g.branch_id, b.name AS branch_name,
+                s.display_label, r.lot_number
+         FROM quality_decisions d
+         JOIN goods_receipts g ON g.id = d.goods_receipt_id
+         JOIN goods_receipt_lines r
+                ON r.goods_receipt_id = d.goods_receipt_id AND r.line_no = d.receipt_line_no
+         JOIN purchase_order_lines pl
+                ON pl.purchase_order_id = r.purchase_order_id AND pl.line_no = r.order_line_no
+         JOIN skus s ON s.organization_id = pl.organization_id AND s.id = pl.sku_id
+         JOIN branches b ON b.organization_id = g.organization_id AND b.id = g.branch_id
+         LEFT JOIN users u ON u.id = g.posted_by
+         WHERE d.organization_id = $1 AND d.decided_by = $2 AND d.decided_at >= $3
+         -- One row per line and outcome: a line released in two steps is one decision.
+         GROUP BY g.id, d.receipt_line_no, g.number, g.posted_by, u.display_name, g.posted_at,
+                  d.outcome, s.base_unit, g.branch_id, b.name, s.display_label, r.lot_number
+         ORDER BY max(d.decided_at) DESC, g.id, d.receipt_line_no LIMIT $4",
+    )
+    .bind(org.as_uuid())
+    .bind(by.as_uuid())
+    .bind(since)
+    .bind(DONE_CAP)
+    .fetch_all(&store.pool)
+    .await
+    .map_err(db)?;
+    rows.iter()
+        .map(|row| {
+            let label: String = row.try_get("display_label").map_err(db)?;
+            let mut t = base(row, TaskType::QualityRelease, label)?;
+            t.line_no = row.try_get("line_no").map_err(db)?;
+            t.number = row.try_get("number").map_err(db)?;
+            t.makers = makers(row, &["requested_by"])?;
+            t.stake.push(StakePart::Quantity {
+                quantity: row.try_get("quantity").map_err(db)?,
+                unit: row.try_get("unit_code").map_err(db)?,
+            });
+            t.stake.push(StakePart::Batch {
+                lot: row.try_get("lot_number").map_err(db)?,
+            });
+            let outcome: String = row.try_get("outcome").map_err(db)?;
+            t.decision = Some(if outcome == "release" {
+                TaskDecision::Released
+            } else {
+                TaskDecision::Held
+            });
+            t.decided_at = decided_at(row)?;
+            Ok(t)
+        })
+        .collect()
+}
+
+impl TaskStore for PgDirectory {
+    async fn waiting_tasks(
+        &self,
+        organization: OrganizationId,
+        types: &[TaskType],
+        sites: Option<&[BranchId]>,
+    ) -> AppResult<Vec<TaskRow>> {
+        let wants = |t: TaskType| types.contains(&t);
+        let mut out = Vec::new();
+        if wants(TaskType::PriceChange) || wants(TaskType::PriceAgreement) {
+            out.extend(
+                price_changes(self, organization, None)
+                    .await?
+                    .into_iter()
+                    .filter(|t| wants(t.task_type)),
+            );
+        }
+        if wants(TaskType::CreditLimit) {
+            out.extend(credit_requests(self, organization, None).await?);
+        }
+        if wants(TaskType::Transfer) {
+            out.extend(transfers(self, organization, None, sites).await?);
+        }
+        if wants(TaskType::PurchaseOrder) {
+            out.extend(orders(self, organization, None).await?);
+        }
+        if wants(TaskType::Catalogue) {
+            out.extend(catalogue(self, organization, None).await?);
+        }
+        if wants(TaskType::QualityRelease) {
+            out.extend(quality_waiting(self, organization, sites).await?);
+        }
+        Ok(out)
+    }
+
+    async fn decided_tasks(
+        &self,
+        organization: OrganizationId,
+        user: UserId,
+        types: &[TaskType],
+        since: OffsetDateTime,
+    ) -> AppResult<Vec<TaskRow>> {
+        let wants = |t: TaskType| types.contains(&t);
+        let by = Some((user, since));
+        let mut out = Vec::new();
+        if wants(TaskType::PriceChange) || wants(TaskType::PriceAgreement) {
+            out.extend(
+                price_changes(self, organization, by)
+                    .await?
+                    .into_iter()
+                    .filter(|t| wants(t.task_type)),
+            );
+        }
+        if wants(TaskType::CreditLimit) {
+            out.extend(credit_requests(self, organization, by).await?);
+        }
+        if wants(TaskType::Transfer) {
+            out.extend(transfers(self, organization, by, None).await?);
+        }
+        if wants(TaskType::PurchaseOrder) {
+            out.extend(orders(self, organization, by).await?);
+        }
+        if wants(TaskType::Catalogue) {
+            out.extend(catalogue(self, organization, by).await?);
+        }
+        if wants(TaskType::QualityRelease) {
+            out.extend(quality_decided(self, organization, user, since).await?);
+        }
+        Ok(out)
+    }
+}

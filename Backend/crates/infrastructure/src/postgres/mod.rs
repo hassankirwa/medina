@@ -3,6 +3,9 @@
 mod audit;
 mod catalogue;
 mod costing;
+mod credit;
+mod customer_import;
+mod customers;
 mod identity;
 mod imports;
 mod inventory;
@@ -18,6 +21,7 @@ mod receiving;
 mod search;
 mod settings;
 mod support;
+mod tasks;
 mod transfers;
 
 use sqlx::migrate::Migrator;

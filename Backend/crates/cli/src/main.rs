@@ -2,10 +2,15 @@
 //! Every write is audited with actor type `operator_cli`.
 
 #[cfg(test)]
+mod agreement_tests;
+#[cfg(test)]
 mod branch_pricing_tests;
+mod customers_seed;
 mod demo;
 mod prototype;
 mod seed;
+#[cfg(test)]
+mod tasks_tests;
 
 use std::path::PathBuf;
 

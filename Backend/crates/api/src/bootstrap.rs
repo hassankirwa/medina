@@ -30,13 +30,15 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, goods_receipts, imports, me, prices, pricing, products,
-        purchase_orders, search, stock, suppliers, transfers, users,
+        audit, branches, catalogue, credit, customer_imports, customers, goods_receipts, imports,
+        me, price_agreements, prices, pricing, products, purchase_orders, search, stock, suppliers,
+        tasks, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
         .route("/me/branches", get(me::my_branches))
         .route("/me/working-branch", put(me::select_working_branch))
+        .route("/my-tasks", get(tasks::list))
         .route("/me/sign-out", post(me::sign_out))
         .route("/branches", get(branches::list).post(branches::create))
         .route(
@@ -97,6 +99,22 @@ fn api_v1() -> Router<AppState> {
             "/price-changes/{price_change_id}/{step}",
             post(prices::step),
         )
+        .route(
+            "/price-agreements",
+            get(price_agreements::list).post(price_agreements::create),
+        )
+        .route(
+            "/price-agreements/{agreement_id}",
+            get(price_agreements::get),
+        )
+        .route(
+            "/price-agreements/{agreement_id}/changes",
+            post(price_agreements::amend),
+        )
+        .route(
+            "/customers/{customer_id}/prices",
+            get(price_agreements::customer_prices),
+        )
         .route("/settings/pricing", get(pricing::get_settings))
         .route("/settings/pricing/history", get(pricing::history))
         .route("/settings/pricing/proposals", post(pricing::propose))
@@ -114,6 +132,79 @@ fn api_v1() -> Router<AppState> {
             put(products::set_rule).delete(products::remove_rule),
         )
         .route("/stock/postings/{posting_id}/reverse", post(stock::reverse))
+        .route("/customers", get(customers::list).post(customers::create))
+        .route("/customers/duplicates", post(customers::duplicates))
+        .route("/customers/credit", get(credit::credit_control))
+        .route(
+            "/customers/{customer_id}/credit-limit-requests",
+            post(credit::request_limit),
+        )
+        .route(
+            "/customers/{customer_id}/balances",
+            get(credit::list_balances).post(credit::record_balance),
+        )
+        .route("/credit-limit-requests", get(credit::list_limit_requests))
+        .route(
+            "/credit-limit-requests/{request_id}",
+            get(credit::get_limit_request),
+        )
+        .route(
+            "/credit-limit-requests/{request_id}/approve",
+            post(credit::approve_limit),
+        )
+        .route(
+            "/credit-limit-requests/{request_id}/reject",
+            post(credit::reject_limit),
+        )
+        .route(
+            "/credit-limit-requests/{request_id}/withdraw",
+            post(credit::withdraw_limit),
+        )
+        .route(
+            "/balance-uploads",
+            get(credit::list_uploads)
+                .post(credit::check_upload)
+                .layer(DefaultBodyLimit::max(
+                    medina_application::price_import::MAX_IMPORT_BYTES,
+                )),
+        )
+        .route("/balance-uploads/template", get(credit::upload_template))
+        .route("/balance-uploads/{upload_id}", get(credit::get_upload))
+        .route(
+            "/balance-uploads/{upload_id}/apply",
+            post(credit::apply_upload),
+        )
+        .route(
+            "/customer-imports/{import_id}/limit-requests",
+            post(credit::raise_import_limits),
+        )
+        .route(
+            "/customers/{customer_id}",
+            get(customers::get).put(customers::update),
+        )
+        .route(
+            "/customers/{customer_id}/status",
+            post(customers::set_status),
+        )
+        .route("/customers/{customer_id}/history", get(customers::history))
+        .route("/delivery-routes", get(customers::routes))
+        .route(
+            "/customer-imports",
+            get(customer_imports::list)
+                .post(customer_imports::check)
+                .layer(DefaultBodyLimit::max(
+                    medina_application::price_import::MAX_IMPORT_BYTES,
+                )),
+        )
+        .route(
+            "/customer-imports/template",
+            get(customer_imports::template),
+        )
+        .route("/customer-imports/{import_id}", get(customer_imports::get))
+        .route(
+            "/customer-imports/{import_id}/apply",
+            post(customer_imports::apply),
+        )
         .route("/suppliers", get(suppliers::list).post(suppliers::create))
         .route(
             "/suppliers/{supplier_id}",

@@ -4,11 +4,18 @@
 import { http, HttpResponse, delay } from "msw";
 import type { Me } from "../api/client";
 import { catalogueHandlers, resetCatalogue } from "./catalogue";
+import {
+  customerCreditHandlers,
+  customerHandlers,
+  customerImportHandlers,
+  resetCustomers,
+} from "./customers";
 import { importHandlers, resetImports } from "./imports";
 import { personas } from "./personas";
 import { procurementHandlers, resetProcurement } from "./procurement";
 import { productsModuleHandlers, resetProductsModule } from "./productsModule";
 import { resetStockLedger, stockLedgerHandlers } from "./stockLedger";
+import { taskHandlers } from "./tasks";
 import { resetTransfers, transferHandlers } from "./transfers";
 
 // Working-branch choices made during this browser session, per persona.
@@ -17,6 +24,7 @@ const working = new Map<string, string | null>();
 export function resetMockState(): void {
   working.clear();
   resetCatalogue();
+  resetCustomers();
   resetImports();
   resetProcurement();
   resetProductsModule();
@@ -80,4 +88,10 @@ export const handlers = [
   ...procurementHandlers,
   ...productsModuleHandlers,
   ...transferHandlers,
+  // Credit first: /customers/credit and /customer-imports/:id/limit-requests are more
+  // specific than /customers/:id and the import routes.
+  ...customerCreditHandlers,
+  ...customerImportHandlers,
+  ...customerHandlers,
+  ...taskHandlers,
 ];

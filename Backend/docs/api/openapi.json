@@ -93,6 +93,307 @@
         ]
       }
     },
+    "/api/v1/balance-uploads": {
+      "get": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Balance uploads, newest first, without rows. Requires `customers.credit.manage` or\n`customers.credit.approve`.",
+        "operationId": "list_balance_uploads",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceUploadPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Reads a balance file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000 rows)\nand checks every row: the customer by code or legacy code, the amounts, the bands adding\nup, the date (blank: today). Nothing is recorded until the upload is applied. Requires\n`customers.credit.manage`.",
+        "operationId": "check_balance_upload",
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "balances-2026-12-01.xlsx"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceUploadDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 10 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `file_name`, `file`, or `columns.customer_code` / `columns.balance` when the column is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/balance-uploads/template": {
+      "get": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "A CSV with the columns a balance upload reads and one synthetic example row. Requires\n`customers.credit.manage`.",
+        "operationId": "balance_upload_template",
+        "responses": {
+          "200": {
+            "description": "The template (.csv)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/balance-uploads/{upload_id}": {
+      "get": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "One balance upload with every row.",
+        "operationId": "get_balance_upload",
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceUploadDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/balance-uploads/{upload_id}/apply": {
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Records the ok rows of a checked upload as balances, in one transaction. A file is\napplied once: another upload of the same file is refused. Applying an applied upload\nreturns it unchanged. Requires `customers.credit.manage` and an `Idempotency-Key`.",
+        "operationId": "apply_balance_upload",
+        "parameters": [
+          {
+            "name": "upload_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceUploadDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "FILE_ALREADY_IMPORTED (another upload of the same file was applied) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/branches": {
       "get": {
         "tags": [
@@ -1579,6 +1880,1758 @@
           },
           "422": {
             "description": "A comment is required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/credit-limit-requests": {
+      "get": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Credit limit requests, newest first. Requires `customers.credit.manage` or\n`customers.credit.approve`.",
+        "operationId": "list_credit_limit_requests",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/LimitRequestStatusDto"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditLimitRequestPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/credit-limit-requests/{request_id}": {
+      "get": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "One credit limit request. Requires `customers.credit.manage` or\n`customers.credit.approve`.",
+        "operationId": "get_credit_limit_request",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditLimitRequestDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/credit-limit-requests/{request_id}/approve": {
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Approves an open request: the customer's credit limit becomes the requested one at once.\nRequires `customers.credit.approve`; the requester cannot approve their own request.",
+        "operationId": "approve_credit_limit_request",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditLimitDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditLimitRequestDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE (already decided)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/credit-limit-requests/{request_id}/reject": {
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Rejects an open request, with a comment. Requires `customers.credit.approve`; never the\nrequester.",
+        "operationId": "reject_credit_limit_request",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditLimitDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditLimitRequestDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE (already decided)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `comment` missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/credit-limit-requests/{request_id}/withdraw": {
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Withdraws an open request. Only its requester, with `customers.credit.manage`.",
+        "operationId": "withdraw_credit_limit_request",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditLimitDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditLimitRequestDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN, also for anyone but the requester",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE (already decided)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customer-imports": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Customer imports, newest first. Requires `imports.approve`, or `imports.stage` with\n`customers.manage`.",
+        "operationId": "list_customer_imports",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerImportPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Reads a customer list file (the body: .xlsx, .xls or UTF-8 .csv, up to 10 MiB and 5,000\nrows), checks every row and keeps the check as a run: ok, possible duplicate (of a customer\nin Medina or an earlier row), already imported (legacy code), or error. Nothing is created\nuntil the run is applied. Requires `imports.stage` and `customers.manage` at one branch.",
+        "operationId": "check_customer_import",
+        "parameters": [
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "The file's name: `.xlsx`, `.xls` or `.csv` decides how it is read.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "example": "customers.xlsx"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 10 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `file_name`, `file` (unreadable, empty, too many rows) or `columns.name` when no column is the name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customer-imports/template": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "A CSV with the columns an import reads and one synthetic example row. Requires\n`imports.stage` and `customers.manage` at one branch.",
+        "operationId": "customer_import_template",
+        "responses": {
+          "200": {
+            "description": "The template (.csv)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customer-imports/{import_id}": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "One customer import with every row and, once applied, what became of each.",
+        "operationId": "get_customer_import",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customer-imports/{import_id}/apply": {
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Applies a checked import in one transaction: every row is checked again, then the ok rows\nand the possible duplicates named in `confirm_rows` become customers. Errors and rows\nalready imported (legacy code) are never applied; a credit limit in the file is not set.\nApplying an applied import returns it unchanged. Requires `imports.approve` and an\n`Idempotency-Key`.",
+        "operationId": "apply_customer_import",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyCustomerImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerImportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "FILE_ALREADY_IMPORTED (another import of the same file was applied) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `confirm_rows` naming a row that is not a possible duplicate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customer-imports/{import_id}/limit-requests": {
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Raises a credit limit request for each customer an applied import created whose row had a\ncredit limit, unless the customer already has a limit or an open request (so running it\nagain raises nothing new). A director approves each. Requires `customers.credit.manage`.",
+        "operationId": "raise_import_limit_requests",
+        "parameters": [
+          {
+            "name": "import_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportLimitsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE: the import is not applied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Customers by name. Requires `customers.read` at one branch at least: it reads every\ncustomer of the organization.",
+        "operationId": "list_customers",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Typed text: a word of the code or name starts with it (`coast`, `00118`), or, with 4\ndigits or more, a contact's phone number holds them (`0712 345`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "Home branch.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CustomerTypeDto"
+            }
+          },
+          {
+            "name": "route_id",
+            "in": "query",
+            "description": "Customers with an address on this route.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CustomerStatusDto"
+            }
+          },
+          {
+            "name": "over_limit",
+            "in": "query",
+            "description": "Only customers whose latest balance is above their credit limit.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_cursor` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Adds a customer, numbered CUS-00001 on. Requires `customers.manage` at the home branch\n(any branch for a walk-in account) and an `Idempotency-Key`. A customer sharing a phone,\nthe KRA PIN or the name with another is refused with `POSSIBLE_DUPLICATE` (409, the\ncandidates in `details.candidates`) until sent again with `confirm_not_duplicate: true`.",
+        "operationId": "create_customer",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "POSSIBLE_DUPLICATE, DUPLICATE_CODE (legacy code) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED, naming each field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/credit": {
+      "get": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Credit control: every customer by name with limit, balance, age bands and any open limit\nrequest. Requires `customers.credit.manage` or `customers.credit.approve`.",
+        "operationId": "credit_control",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "Home branch.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CustomerStatusDto"
+            }
+          },
+          {
+            "name": "over_limit",
+            "in": "query",
+            "description": "Latest balance above the credit limit.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "overdue_30_plus",
+            "in": "query",
+            "description": "Something more than 30 days past due.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditControlPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/duplicates": {
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Customers that may be the same business as the one being typed: same name (legal words\nsuch as \"Ltd\" ignored), same contact phone or same KRA PIN. Up to 10. Requires\n`customers.read`.",
+        "operationId": "find_customer_duplicates",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DuplicateCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuplicateCandidates"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "One customer with its contacts and delivery addresses. Requires `customers.read`.",
+        "operationId": "get_customer",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Edits a customer: every field, contact and address is replaced by the request's. Requires\n`customers.manage` at the home branch (and at the new one when it changes) and\n`expected_version`. Possible duplicates are refused as on create.",
+        "operationId": "update_customer",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, POSSIBLE_DUPLICATE or DUPLICATE_CODE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/balances": {
+      "get": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "A customer's balances, the one in force first. Requires `customers.credit.manage` or\n`customers.credit.approve`.",
+        "operationId": "list_customer_balances",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerBalancePage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Records a customer's balance as finance knows it, split by age. Balances are never edited:\na new one replaces the one in force (latest `as_of`, then latest recorded). Requires\n`customers.credit.manage` and an `Idempotency-Key`.",
+        "operationId": "record_customer_balance",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerBalanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerBalanceDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: an amount, `as_of` (in the future) or `balance` (not the sum of the bands)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/credit-limit-requests": {
+      "post": {
+        "tags": [
+          "credit"
+        ],
+        "summary": "Asks for a customer's credit limit to change; a director approves it (never the\nrequester). One open request per customer. Requires `customers.credit.manage` and an\n`Idempotency-Key`.",
+        "operationId": "request_credit_limit",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditLimitRequestCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreditLimitRequestDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "LIMIT_REQUEST_OPEN (decide or withdraw the open one first) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `requested_limit` (not an amount, or the current limit) or `reason`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/history": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "What happened to a customer, newest first (its audit events). Requires `customers.read`.",
+        "operationId": "list_customer_history",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditEventPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/prices": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "What a customer pays for a SKU at a site on a day, per sale unit, and where each price\ncomes from: their agreement there, else the site's own list at their price level, else\nthe organization list at that level. Requires `customers.read` and `pricing.quote` at the\nsite (or `pricing.manage` / `pricing.approve`).",
+        "operationId": "get_customer_prices",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "sku_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "The selling site.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "description": "`YYYY-MM-DD`; default today at the site.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerPricesDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer, SKU or site not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `date`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/status": {
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Puts a customer on hold or releases them (`customers.hold` at the home branch), or blocks\nor unblocks them (`customers.block`), with a reason.",
+        "operationId": "set_customer_status",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `status` unchanged or `reason` missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/delivery-routes": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Delivery routes, by code; with `branch_id`, only that branch's. Requires `customers.read`.",
+        "operationId": "list_delivery_routes",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRouteList"
+                }
+              }
+            }
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3260,6 +5313,399 @@
         ]
       }
     },
+    "/api/v1/my-tasks": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "What waits for the caller's decision across modules (price changes and agreements, credit\nlimits, transfers, purchase orders, catalogue reviews, quality release), or what they\ndecided in the last 90 days. Lists only documents the caller may decide where they are\ndecided; their own are listed with `self_created: true`. Empty for a caller who decides\nnothing.",
+        "operationId": "list_my_tasks",
+        "parameters": [
+          {
+            "name": "view",
+            "in": "query",
+            "description": "`waiting` (default): what waits for the caller's decision, oldest first. `done`: what\nthey decided in the last 90 days, newest first.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TaskViewDto"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TaskTypeDto"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "`next_cursor` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskPageDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/price-agreements": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Customer price agreements, newest number first, each with its status today at its site.\nRequires `pricing.manage`, `pricing.approve` or `pricing.quote` (a quoter sees the sites\nthey quote at).",
+        "operationId": "list_price_agreements",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/AgreementStatusDto"
+            }
+          },
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "The selling site.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "ending_within_days",
+            "in": "query",
+            "description": "Active or scheduled agreements whose period ends within this many days (0-366).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceAgreementList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Drafts a customer price agreement (AG-0001) at a selling site for a period, with its first\nprice change request effective from `valid_from`. Submit and approve that request (a\nsecond person) to put the prices in force; a price under the site's minimum needs the\napprover's override with a reason. Requires `pricing.manage` and an `Idempotency-Key`.",
+        "operationId": "create_price_agreement",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceAgreementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The agreement's first request; `agreement` names it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceChangeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Customer or site not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "AGREEMENT_OVERLAPS (the customer has an agreement at the site for part of the period), PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `branch_id`, `valid_from`, `valid_to`, `reason`, `lines[i].sku_id`, `lines[i].unit_code`, `lines[i].price`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/price-agreements/{agreement_id}": {
+      "get": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "One agreement: its prices in force (each against the site's list price at the customer's\nlevel), the open request's lines and every request made on it. Minimum, margin and\n`below_minimum` need `pricing.manage` or `pricing.approve` and are null otherwise\n(BD-43).",
+        "operationId": "get_price_agreement",
+        "parameters": [
+          {
+            "name": "agreement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceAgreementDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/price-agreements/{agreement_id}/changes": {
+      "post": {
+        "tags": [
+          "pricing"
+        ],
+        "summary": "Drafts an amendment: new or changed prices on the agreement from `effective_from`\n(within its period). One request open at a time; an expired agreement is not amended.\nRequires `pricing.manage` and an `Idempotency-Key`.",
+        "operationId": "amend_price_agreement",
+        "parameters": [
+          {
+            "name": "agreement_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceAgreementAmendment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceChangeDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (a request is open, or the agreement ended), AGREEMENT_CHANGE_OPEN (another request was opened at the same time), AGREEMENT_OVERLAPS (a newer agreement now covers part of the period), PRICING_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `effective_from` (outside the period), `reason`, `lines[i]...` (a price already in force)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/price-changes": {
       "get": {
         "tags": [
@@ -3289,6 +5735,16 @@
             "name": "branch_id",
             "in": "query",
             "description": "Only changes to this branch's own prices.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "agreement_id",
+            "in": "query",
+            "description": "Only the requests of this customer price agreement (its id).",
             "required": false,
             "schema": {
               "type": "string",
@@ -3717,7 +6173,7 @@
             }
           },
           "409": {
-            "description": "INVALID_STATE, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, PRICING_SETTINGS_NOT_APPROVED, BELOW_MINIMUM_MARKUP (approve without the override), EFFECTIVE_DATE_PASSED or UNIT_CHANGED",
+            "description": "INVALID_STATE, VERSION_CONFLICT, IDEMPOTENCY_CONFLICT, PRICING_SETTINGS_NOT_APPROVED, BELOW_MINIMUM_MARKUP (approve without the override), EFFECTIVE_DATE_PASSED, UNIT_CHANGED, AGREEMENT_ENDED, AGREEMENT_OVERLAPS or AGREEMENT_CHANGE_OPEN",
             "content": {
               "application/json": {
                 "schema": {
@@ -8330,6 +10786,277 @@
         },
         "additionalProperties": false
       },
+      "AgeingDto": {
+        "type": "object",
+        "description": "A balance split by age, as finance recorded it.",
+        "required": [
+          "not_due",
+          "days_1_30",
+          "days_31_60",
+          "days_61_90",
+          "days_90_plus"
+        ],
+        "properties": {
+          "days_1_30": {
+            "type": "string"
+          },
+          "days_31_60": {
+            "type": "string"
+          },
+          "days_61_90": {
+            "type": "string"
+          },
+          "days_90_plus": {
+            "type": "string"
+          },
+          "not_due": {
+            "type": "string",
+            "description": "Not yet due; negative when the customer is in credit.",
+            "example": "82400.00"
+          }
+        }
+      },
+      "AgreementChangeDto": {
+        "type": "object",
+        "description": "A request made on the agreement.",
+        "required": [
+          "id",
+          "number",
+          "status",
+          "effective_from",
+          "reason",
+          "line_count",
+          "created_by_name",
+          "created_at",
+          "below_minimum_overridden"
+        ],
+        "properties": {
+          "below_minimum_overridden": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effective_from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "PCR number."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatusDto"
+          }
+        }
+      },
+      "AgreementLineDto": {
+        "type": "object",
+        "description": "An agreed price in force, against the site's list price.",
+        "required": [
+          "sku",
+          "unit_code",
+          "base_quantity",
+          "agreed_price",
+          "effective_from",
+          "price_change_id",
+          "price_change_number"
+        ],
+        "properties": {
+          "agreed_price": {
+            "type": "string",
+            "description": "What the customer pays under the agreement.",
+            "example": "300.00"
+          },
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "effective_from": {
+            "type": "string"
+          },
+          "figures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceFiguresDto",
+                "description": "Against the site's cost: minimum, margin and `below_minimum`. Null without\n`pricing.manage` or `pricing.approve` (BD-43)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "list_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What they would pay without it: the site's price at the customer's level (its own\nlist, else the organization's); null when none."
+          },
+          "list_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceSourceDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price_change_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "price_change_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "sku": {
+            "$ref": "#/components/schemas/AgreementSkuDto"
+          },
+          "unit_code": {
+            "type": "string",
+            "example": "box"
+          }
+        }
+      },
+      "AgreementLineRequest": {
+        "type": "object",
+        "description": "One agreed price.",
+        "required": [
+          "sku_id",
+          "unit_code",
+          "price"
+        ],
+        "properties": {
+          "price": {
+            "type": "string",
+            "description": "KES excluding VAT, at most 2 places; rounded by the approved setting.",
+            "example": "300.00"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit_code": {
+            "type": "string",
+            "description": "A unit the SKU is sold in.",
+            "example": "box"
+          }
+        },
+        "additionalProperties": false
+      },
+      "AgreementPendingLineDto": {
+        "type": "object",
+        "description": "A price the open request proposes.",
+        "required": [
+          "sku",
+          "unit_code",
+          "base_quantity",
+          "proposed_price"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "figures": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceFiguresDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "list_price": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "proposed_price": {
+            "type": "string"
+          },
+          "sku": {
+            "$ref": "#/components/schemas/AgreementSkuDto"
+          },
+          "unit_code": {
+            "type": "string"
+          }
+        }
+      },
+      "AgreementSkuDto": {
+        "type": "object",
+        "description": "A SKU a line prices.",
+        "required": [
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "product_id",
+          "product_label"
+        ],
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_label": {
+            "type": "string"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string"
+          }
+        }
+      },
+      "AgreementStatusDto": {
+        "type": "string",
+        "description": "Where an agreement stands today at its site.",
+        "enum": [
+          "draft",
+          "awaiting_approval",
+          "scheduled",
+          "active",
+          "expired",
+          "not_approved"
+        ]
+      },
       "AliasDto": {
         "allOf": [
           {
@@ -8419,6 +11146,20 @@
           }
         },
         "additionalProperties": false
+      },
+      "ApplyCustomerImportRequest": {
+        "type": "object",
+        "properties": {
+          "confirm_rows": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "description": "Row numbers of possible duplicates the person confirmed as different customers."
+          }
+        }
       },
       "AuditEventDto": {
         "type": "object",
@@ -8601,6 +11342,252 @@
             "description": "Pass as `after` for the next page; null on the last page."
           }
         }
+      },
+      "BalanceSourceDto": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "upload"
+        ]
+      },
+      "BalanceUploadColumnDto": {
+        "type": "object",
+        "required": [
+          "file_column",
+          "sample"
+        ],
+        "properties": {
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The field it was read as; null when ignored."
+          },
+          "file_column": {
+            "type": "string"
+          },
+          "sample": {
+            "type": "string"
+          }
+        }
+      },
+      "BalanceUploadDto": {
+        "type": "object",
+        "description": "A checked balance file, with every row.",
+        "required": [
+          "id",
+          "file_name",
+          "file_sha256",
+          "status",
+          "columns",
+          "rows",
+          "total_rows",
+          "ok_rows",
+          "error_rows",
+          "checked_by_name",
+          "checked_at"
+        ],
+        "properties": {
+          "applied_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "applied_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "applied_rows": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Balances recorded, once applied.",
+            "minimum": 0
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checked_by_name": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BalanceUploadColumnDto"
+            },
+            "description": "Empty in the list."
+          },
+          "error_rows": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "file_sha256": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ok_rows": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BalanceUploadRowDto"
+            },
+            "description": "Empty in the list."
+          },
+          "sheet": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sheet read, for a workbook."
+          },
+          "status": {
+            "$ref": "#/components/schemas/BalanceUploadStatusDto"
+          },
+          "total_rows": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "BalanceUploadPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BalanceUploadDto"
+            },
+            "description": "Newest first, without columns and rows."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "BalanceUploadRowDto": {
+        "type": "object",
+        "required": [
+          "row",
+          "values",
+          "status",
+          "errors"
+        ],
+        "properties": {
+          "checked": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Ok rows: the checked figures (`as_of`, `balance`, `not_due`, `days_1_30` …\n`days_90_plus`), as recorded when applied.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "customer_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BalanceUploadRowErrorDto"
+            }
+          },
+          "row": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The file's row number (the header is row 1).",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/BalanceUploadRowStatusDto"
+          },
+          "values": {
+            "type": "object",
+            "description": "The values read, by field, as typed.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "BalanceUploadRowErrorDto": {
+        "type": "object",
+        "required": [
+          "field",
+          "message"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "The column (`customer_code`, `balance`, `days_31_60`, …)."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "BalanceUploadRowStatusDto": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "error"
+        ]
+      },
+      "BalanceUploadStatusDto": {
+        "type": "string",
+        "enum": [
+          "checked",
+          "applied"
+        ]
       },
       "BarcodeDto": {
         "allOf": [
@@ -9462,6 +12449,16 @@
         },
         "additionalProperties": false
       },
+      "ContactPurposeDto": {
+        "type": "string",
+        "description": "What a contact is called about; each purpose has at most one primary contact.",
+        "enum": [
+          "orders",
+          "accounts",
+          "deliveries",
+          "owner"
+        ]
+      },
       "ContentsDto": {
         "type": "object",
         "description": "An amount of mass or volume, e.g. 60 ml in a bottle. Information only.",
@@ -9721,6 +12718,1548 @@
           }
         }
       },
+      "CreditControlPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditControlRowDto"
+            },
+            "description": "By name."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CreditControlRowDto": {
+        "type": "object",
+        "description": "One customer in credit control.",
+        "required": [
+          "customer_id",
+          "code",
+          "name",
+          "status",
+          "credit"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "credit": {
+            "$ref": "#/components/schemas/CreditSummaryDto",
+            "description": "With the age bands."
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "home_branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "home_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatusDto"
+          },
+          "status_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CreditLimitDecisionRequest": {
+        "type": "object",
+        "description": "Approve, reject or withdraw an open request.",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to reject; 1-1000 characters."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The request's `version` as read."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreditLimitRequestCreate": {
+        "type": "object",
+        "description": "Ask for a customer's credit limit to change.",
+        "required": [
+          "requested_limit",
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why: 1-1000 characters.",
+            "example": "Opening a second outlet; pays within terms"
+          },
+          "requested_limit": {
+            "type": "string",
+            "description": "KES, zero or more (\"0.00\": no credit), at most 2 decimal places.",
+            "example": "130000.00"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreditLimitRequestDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "requested_limit",
+          "change",
+          "reason",
+          "status",
+          "requested_by_id",
+          "requested_by_name",
+          "requested_at",
+          "version"
+        ],
+        "properties": {
+          "change": {
+            "type": "string",
+            "description": "Requested − current (current null counts as zero).",
+            "example": "30000.00"
+          },
+          "code": {
+            "type": "string",
+            "example": "CLR-00001"
+          },
+          "current_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "In force when requested; null: cash only.",
+            "example": "100000.00"
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision_comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "home_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "import_run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The customer import whose file gave this opening limit."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requested_by_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Never the approver."
+          },
+          "requested_by_name": {
+            "type": "string"
+          },
+          "requested_limit": {
+            "type": "string",
+            "example": "130000.00"
+          },
+          "status": {
+            "$ref": "#/components/schemas/LimitRequestStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send back as `expected_version` to decide."
+          }
+        }
+      },
+      "CreditLimitRequestPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditLimitRequestDto"
+            },
+            "description": "Newest first."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CreditSummaryDto": {
+        "type": "object",
+        "description": "A customer's credit position. Used = latest balance + open orders (always \"0.00\" until\nsales orders exist); available = limit − used. Without a limit the customer buys for cash\nonly: `credit_limit`, `available` and `used_percent` are null.",
+        "required": [
+          "open_orders",
+          "used",
+          "overdue",
+          "over_limit"
+        ],
+        "properties": {
+          "ageing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AgeingDto",
+                "description": "The latest balance's age bands: only for `customers.credit.manage` or\n`customers.credit.approve` holders, null otherwise."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "available": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Negative when over the limit.",
+            "example": "5200.00"
+          },
+          "balance": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The latest balance recorded; null when none was.",
+            "example": "94800.00"
+          },
+          "balance_as_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its date (YYYY-MM-DD)."
+          },
+          "credit_limit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "100000.00"
+          },
+          "open_orders": {
+            "type": "string",
+            "example": "0.00"
+          },
+          "over_limit": {
+            "type": "boolean"
+          },
+          "overdue": {
+            "type": "string",
+            "description": "Everything past due in the latest balance.",
+            "example": "12400.00"
+          },
+          "pending_limit_request": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PendingLimitDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "used": {
+            "type": "string",
+            "example": "94800.00"
+          },
+          "used_percent": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Used ÷ limit in percent, 1 decimal place; null without a limit or with a zero one.",
+            "example": "94.8"
+          }
+        }
+      },
+      "CustomerAddressDto": {
+        "type": "object",
+        "required": [
+          "label",
+          "address",
+          "delivery_days",
+          "is_default"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "delivery_days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WeekdayDto"
+            }
+          },
+          "is_default": {
+            "type": "boolean"
+          },
+          "label": {
+            "type": "string"
+          },
+          "route_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "M2"
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "route_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "town": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CustomerAddressRequest": {
+        "type": "object",
+        "required": [
+          "label",
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "example": "Links Road, Nyali"
+          },
+          "delivery_days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WeekdayDto"
+            }
+          },
+          "is_default": {
+            "type": "boolean",
+            "description": "At most one; the first address is the default when none is."
+          },
+          "label": {
+            "type": "string",
+            "example": "Main shop"
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "One of `GET /delivery-routes`."
+          },
+          "town": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Mombasa"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerBalanceDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "customer_id",
+          "as_of",
+          "balance",
+          "ageing",
+          "overdue",
+          "source",
+          "recorded_by_name",
+          "recorded_at"
+        ],
+        "properties": {
+          "ageing": {
+            "$ref": "#/components/schemas/AgeingDto"
+          },
+          "as_of": {
+            "type": "string",
+            "description": "YYYY-MM-DD."
+          },
+          "balance": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overdue": {
+            "type": "string"
+          },
+          "recorded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recorded_by_name": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/BalanceSourceDto"
+          },
+          "upload_run_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CustomerBalancePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerBalanceDto"
+            },
+            "description": "The one in force first: latest `as_of`, then latest recorded."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CustomerBalanceRequest": {
+        "type": "object",
+        "description": "A customer's balance as finance knows it. Blank bands count as zero; a blank `not_due` is\nwhat the other bands leave; with every band blank the whole balance is not yet due. The\nbands must add up to the balance.",
+        "required": [
+          "as_of",
+          "balance"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "description": "The balance's date, today or earlier: 2026-12-01 or 01/12/2026.",
+            "example": "2026-12-01"
+          },
+          "balance": {
+            "type": "string",
+            "description": "KES; negative when the customer is in credit.",
+            "example": "94800.00"
+          },
+          "days_1_30": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "days_31_60": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "days_61_90": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "days_90_plus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "not_due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "At most 500 characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerContactDto": {
+        "type": "object",
+        "required": [
+          "name",
+          "purpose",
+          "is_primary"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_primary": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As typed."
+          },
+          "phone_normalized": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "E.164.",
+            "example": "+254712345678"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/ContactPurposeDto"
+          }
+        }
+      },
+      "CustomerContactRequest": {
+        "type": "object",
+        "required": [
+          "name",
+          "purpose"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_primary": {
+            "type": "boolean",
+            "description": "The one to call first for this purpose."
+          },
+          "name": {
+            "type": "string",
+            "example": "Amina Hassan"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A Kenyan number in any common form (`0712 345 678`, `+254712345678`).",
+            "example": "0712 345 678"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/ContactPurposeDto"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "customer_type",
+          "price_level",
+          "payment_terms",
+          "status",
+          "synthetic",
+          "contacts",
+          "addresses",
+          "credit",
+          "version",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "addresses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerAddressDto"
+            }
+          },
+          "code": {
+            "type": "string",
+            "example": "CUS-00118"
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerContactDto"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "credit": {
+            "$ref": "#/components/schemas/CreditSummaryDto",
+            "description": "Credit limit, latest balance and what is left (BD-51: the age bands only for credit\nmanagers and approvers)."
+          },
+          "customer_type": {
+            "$ref": "#/components/schemas/CustomerTypeDto"
+          },
+          "home_branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Absent for a walk-in account, which serves every branch."
+          },
+          "home_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kra_pin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "legacy_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_terms": {
+            "$ref": "#/components/schemas/PaymentTermsDto"
+          },
+          "ppb_licence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price_level": {
+            "$ref": "#/components/schemas/PriceLevelDto"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatusDto"
+          },
+          "status_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it is on hold or blocked."
+          },
+          "synthetic": {
+            "type": "boolean",
+            "description": "Made up: screens should say so."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send back as `expected_version` when editing or changing the status."
+          }
+        }
+      },
+      "CustomerImportColumnDto": {
+        "type": "object",
+        "required": [
+          "file_column",
+          "sample"
+        ],
+        "properties": {
+          "field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The field it was read as; null when ignored."
+          },
+          "file_column": {
+            "type": "string"
+          },
+          "sample": {
+            "type": "string"
+          }
+        }
+      },
+      "CustomerImportCountsDto": {
+        "type": "object",
+        "required": [
+          "total",
+          "ok",
+          "duplicate",
+          "existing",
+          "error"
+        ],
+        "properties": {
+          "created": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Once applied.",
+            "minimum": 0
+          },
+          "duplicate": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "error": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "existing": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "ok": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "CustomerImportDto": {
+        "type": "object",
+        "description": "A customer list file as checked, with every row; applied or not.",
+        "required": [
+          "id",
+          "file_name",
+          "status",
+          "columns",
+          "rows",
+          "counts",
+          "checked_by_name",
+          "checked_at"
+        ],
+        "properties": {
+          "applied_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "applied_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checked_by_name": {
+            "type": "string"
+          },
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerImportColumnDto"
+            }
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CustomerImportCountsDto"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerImportRowDto"
+            }
+          },
+          "sheet": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerImportStatusDto"
+          }
+        }
+      },
+      "CustomerImportOutcomeDto": {
+        "type": "object",
+        "description": "What applying did with the row.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "customer_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/CustomerImportOutcomeKindDto"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was skipped."
+          }
+        }
+      },
+      "CustomerImportOutcomeKindDto": {
+        "type": "string",
+        "enum": [
+          "created",
+          "skipped"
+        ]
+      },
+      "CustomerImportPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerImportSummaryDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CustomerImportRowDto": {
+        "type": "object",
+        "required": [
+          "row",
+          "values",
+          "status",
+          "errors",
+          "notes",
+          "candidates"
+        ],
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateCandidateDto"
+            }
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerImportRowErrorDto"
+            }
+          },
+          "existing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExistingCustomerDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CustomerImportOutcomeDto",
+                "description": "Once applied."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "row": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The row's number in the file (the header is row 1).",
+            "minimum": 0
+          },
+          "same_as_row": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The earlier row of the file it may be.",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerImportRowStatusDto"
+          },
+          "values": {
+            "type": "object",
+            "description": "The values read, by field, as typed.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CustomerImportRowErrorDto": {
+        "type": "object",
+        "required": [
+          "field",
+          "message"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "The column (`kra_pin`, `home_branch_code`, …)."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "CustomerImportRowStatusDto": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "duplicate",
+          "existing",
+          "error"
+        ]
+      },
+      "CustomerImportStatusDto": {
+        "type": "string",
+        "enum": [
+          "checked",
+          "applied"
+        ]
+      },
+      "CustomerImportSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "file_name",
+          "status",
+          "counts",
+          "checked_by_name",
+          "checked_at"
+        ],
+        "properties": {
+          "applied_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "applied_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "checked_by_name": {
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/CustomerImportCountsDto"
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerImportStatusDto"
+          }
+        }
+      },
+      "CustomerPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerSummaryDto"
+            },
+            "description": "By name."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "CustomerPricesDto": {
+        "type": "object",
+        "description": "What a customer pays for a SKU at a site on a day: their agreement price there, else the\nsite's own list at their level, else the organization's.",
+        "required": [
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "price_level",
+          "branch",
+          "sku",
+          "date",
+          "units"
+        ],
+        "properties": {
+          "branch": {
+            "$ref": "#/components/schemas/PriceSiteDto"
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "price_level": {
+            "$ref": "#/components/schemas/PriceLevelDto",
+            "description": "Walk-in customers are retail."
+          },
+          "sku": {
+            "$ref": "#/components/schemas/AgreementSkuDto"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerUnitPriceDto"
+            },
+            "description": "Every unit the SKU is sold in."
+          }
+        }
+      },
+      "CustomerRequest": {
+        "type": "object",
+        "description": "A customer as typed: for creating one, and for editing one (every field is replaced).",
+        "required": [
+          "name",
+          "customer_type",
+          "price_level",
+          "payment_terms"
+        ],
+        "properties": {
+          "addresses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerAddressRequest"
+            },
+            "description": "Up to 20, in order."
+          },
+          "confirm_not_duplicate": {
+            "type": "boolean",
+            "description": "You saw the `POSSIBLE_DUPLICATE` candidates and this is a different customer."
+          },
+          "contacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerContactRequest"
+            },
+            "description": "Up to 20, in order."
+          },
+          "customer_type": {
+            "$ref": "#/components/schemas/CustomerTypeDto"
+          },
+          "expected_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Only on an edit: the `version` you last read."
+          },
+          "home_branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Required except for `walk_in`. Creating or moving a customer needs\n`customers.manage` at this branch."
+          },
+          "kra_pin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A letter, 9 digits, a letter.",
+            "example": "P051234567X"
+          },
+          "legacy_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The customer's code in the previous system."
+          },
+          "name": {
+            "type": "string",
+            "example": "Coast Care Pharmacy"
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_terms": {
+            "$ref": "#/components/schemas/PaymentTermsDto"
+          },
+          "ppb_licence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price_level": {
+            "$ref": "#/components/schemas/PriceLevelDto"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerStatusDto": {
+        "type": "string",
+        "description": "`on_hold`: new orders are saved as drafts but not confirmed. `blocked`: no new orders.",
+        "enum": [
+          "active",
+          "on_hold",
+          "blocked"
+        ]
+      },
+      "CustomerStatusRequest": {
+        "type": "object",
+        "description": "Holds, releases, blocks or unblocks a customer.",
+        "required": [
+          "expected_version",
+          "status",
+          "reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why (1-500 characters).",
+            "example": "Overdue KES 12,400.00 not cleared by Friday"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatusDto"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CustomerSummaryDto": {
+        "type": "object",
+        "description": "One row of the customer list. Last order arrives with sales orders.",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "customer_type",
+          "price_level",
+          "payment_terms",
+          "status",
+          "contacts_count",
+          "synthetic",
+          "credit"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "contacts_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "credit": {
+            "$ref": "#/components/schemas/CreditSummaryDto",
+            "description": "Credit limit, latest balance and what is left (BD-51: the age bands only for credit\nmanagers and approvers)."
+          },
+          "customer_type": {
+            "$ref": "#/components/schemas/CustomerTypeDto"
+          },
+          "home_branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "home_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_order_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Always null until sales orders exist."
+          },
+          "name": {
+            "type": "string"
+          },
+          "payment_terms": {
+            "$ref": "#/components/schemas/PaymentTermsDto"
+          },
+          "price_level": {
+            "$ref": "#/components/schemas/PriceLevelDto"
+          },
+          "primary_phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The primary orders contact's number, else the first contact's."
+          },
+          "route_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatusDto"
+          },
+          "status_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "synthetic": {
+            "type": "boolean"
+          },
+          "town": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the default delivery address."
+          }
+        }
+      },
+      "CustomerTypeDto": {
+        "type": "string",
+        "description": "`walk_in` is the counter's cash account: it has no home branch.",
+        "enum": [
+          "pharmacy",
+          "clinic",
+          "hospital",
+          "walk_in"
+        ]
+      },
+      "CustomerUnitPriceDto": {
+        "type": "object",
+        "description": "What the customer pays for one sale unit.",
+        "required": [
+          "unit_code",
+          "unit_name",
+          "base_quantity"
+        ],
+        "properties": {
+          "agreement_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The agreement's id, for an agreement price."
+          },
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "effective_from": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "KES excluding VAT; null when no list prices the unit at the customer's level."
+          },
+          "price_change_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The approved request that set the price (PCR number)."
+          },
+          "source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceSourceDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`AG-0003`, `Mombasa branch list` or `Organization list`."
+          },
+          "unit_code": {
+            "type": "string"
+          },
+          "unit_name": {
+            "type": "string"
+          }
+        }
+      },
+      "DeliveryRouteDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "branch_id",
+          "code",
+          "name",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "example": "M2"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "example": "Nyali"
+          }
+        }
+      },
+      "DeliveryRouteList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeliveryRouteDto"
+            },
+            "description": "By code."
+          }
+        }
+      },
       "DependencyCheckDto": {
         "type": "object",
         "required": [
@@ -9875,6 +14414,92 @@
           }
         }
       },
+      "DuplicateCandidateDto": {
+        "type": "object",
+        "description": "Another customer that may be the same business. Also the shape of each entry in a\n`POSSIBLE_DUPLICATE` error's `details.candidates`.",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "status",
+          "reasons"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "home_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateReasonDto"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatusDto"
+          }
+        }
+      },
+      "DuplicateCandidates": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DuplicateCandidateDto"
+            }
+          }
+        }
+      },
+      "DuplicateCheckRequest": {
+        "type": "object",
+        "description": "What a customer being typed is compared on.",
+        "properties": {
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The customer being edited, never its own duplicate."
+          },
+          "kra_pin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phones": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Contact numbers in any common form; ones that are not yet valid are skipped."
+          }
+        },
+        "additionalProperties": false
+      },
       "DuplicateFlagDto": {
         "type": "object",
         "required": [
@@ -9960,6 +14585,15 @@
           }
         }
       },
+      "DuplicateReasonDto": {
+        "type": "string",
+        "description": "Why another customer may be the same business.",
+        "enum": [
+          "same_name",
+          "same_phone",
+          "same_kra_pin"
+        ]
+      },
       "ErrorBody": {
         "type": "object",
         "required": [
@@ -9984,6 +14618,31 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "ExistingCustomerDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "legacy_code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "CUS-00118"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "legacy_code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
           }
         }
       },
@@ -10673,6 +15332,45 @@
           "manufacturer_list"
         ]
       },
+      "ImportLimitSkippedDto": {
+        "type": "object",
+        "required": [
+          "customer_code",
+          "reason"
+        ],
+        "properties": {
+          "customer_code": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "ImportLimitsDto": {
+        "type": "object",
+        "description": "What raising an import's credit limits did.",
+        "required": [
+          "raised",
+          "skipped"
+        ],
+        "properties": {
+          "raised": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreditLimitRequestDto"
+            },
+            "description": "The requests raised, waiting for a director."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportLimitSkippedDto"
+            },
+            "description": "Customers with a limit in the file that got no request, and why."
+          }
+        }
+      },
       "ImportRowDto": {
         "type": "object",
         "required": [
@@ -11246,6 +15944,15 @@
             "format": "uuid"
           }
         }
+      },
+      "LimitRequestStatusDto": {
+        "type": "string",
+        "enum": [
+          "submitted",
+          "approved",
+          "rejected",
+          "withdrawn"
+        ]
       },
       "LiveResponse": {
         "type": "object",
@@ -11848,6 +16555,40 @@
           }
         }
       },
+      "PaymentTermsDto": {
+        "type": "string",
+        "description": "How long the customer has to pay: cash, or 7, 14, 30 or 60 days.",
+        "enum": [
+          "cash",
+          "days7",
+          "days14",
+          "days30",
+          "days60"
+        ]
+      },
+      "PendingLimitDto": {
+        "type": "object",
+        "description": "The open limit request of a customer.",
+        "required": [
+          "id",
+          "code",
+          "requested_limit"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "CLR-00001"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_limit": {
+            "type": "string",
+            "example": "130000.00"
+          }
+        }
+      },
       "PickRequest": {
         "type": "object",
         "required": [
@@ -12143,6 +16884,280 @@
           }
         }
       },
+      "PriceAgreementAmendment": {
+        "type": "object",
+        "required": [
+          "effective_from",
+          "reason",
+          "lines"
+        ],
+        "properties": {
+          "effective_from": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`, today or later and within the agreement's period."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgreementLineRequest"
+            },
+            "description": "New or changed prices; the agreement's other prices stay."
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PriceAgreementDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PriceAgreementSummaryDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "prices_as_of",
+              "lines",
+              "pending_lines",
+              "changes"
+            ],
+            "properties": {
+              "changes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AgreementChangeDto"
+                },
+                "description": "Every request on it, newest first (up to 50); empty for a quoter."
+              },
+              "lines": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AgreementLineDto"
+                }
+              },
+              "pending_lines": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AgreementPendingLineDto"
+                },
+                "description": "The open request's lines; empty without one, or without `pricing.manage` or\n`pricing.approve`."
+              },
+              "prices_as_of": {
+                "type": "string",
+                "description": "The day `lines` are read on: today, kept within the period."
+              }
+            }
+          }
+        ],
+        "description": "One agreement: the prices in force and what is proposed."
+      },
+      "PriceAgreementList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceAgreementSummaryDto"
+            },
+            "description": "Newest number first (at most 500)."
+          }
+        }
+      },
+      "PriceAgreementRefDto": {
+        "type": "object",
+        "description": "The customer price agreement a request prices (BD-52).",
+        "required": [
+          "id",
+          "number",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "branch_id",
+          "valid_from",
+          "valid_to"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The selling site (any site, the main warehouse included)."
+          },
+          "customer_code": {
+            "type": "string",
+            "example": "CUS-00118"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "string",
+            "example": "AG-0003"
+          },
+          "valid_from": {
+            "type": "string"
+          },
+          "valid_to": {
+            "type": "string"
+          }
+        }
+      },
+      "PriceAgreementRequest": {
+        "type": "object",
+        "required": [
+          "customer_id",
+          "branch_id",
+          "valid_from",
+          "valid_to",
+          "reason",
+          "lines"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The selling site: any active site, the main warehouse included."
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgreementLineRequest"
+            },
+            "description": "1-5000 prices, one per SKU and unit."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, 1-1000 characters."
+          },
+          "valid_from": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`, today or later (at most 366 days ahead); the first request takes effect\non it.",
+            "example": "2026-12-01"
+          },
+          "valid_to": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`, on or after `valid_from`; the agreement's prices stop applying after it.",
+            "example": "2027-03-31"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PriceAgreementSummaryDto": {
+        "type": "object",
+        "description": "An agreement in a list.",
+        "required": [
+          "id",
+          "number",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "customer_level",
+          "branch",
+          "line_count",
+          "valid_from",
+          "valid_to",
+          "status",
+          "as_of",
+          "open_amendment",
+          "created_by",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "description": "Today at its site: what `status` is read on."
+          },
+          "branch": {
+            "$ref": "#/components/schemas/PriceSiteDto",
+            "description": "The selling site; the main warehouse may sell under an agreement too."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_code": {
+            "type": "string",
+            "example": "CUS-00118"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_level": {
+            "$ref": "#/components/schemas/PriceLevelDto",
+            "description": "The customer's price level now (agreement prices apply whatever it is)."
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "SKU and unit pairs it prices; before its first approval, those its request proposes."
+          },
+          "number": {
+            "type": "string",
+            "example": "AG-0003"
+          },
+          "open_amendment": {
+            "type": "boolean",
+            "description": "An approved agreement with a request open (an amendment awaiting a decision)."
+          },
+          "open_change_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The open request (the first one, or an amendment), if any."
+          },
+          "open_change_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AgreementStatusDto"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Its latest change: a request made, edited or decided."
+          },
+          "valid_from": {
+            "type": "string"
+          },
+          "valid_to": {
+            "type": "string"
+          }
+        }
+      },
       "PriceChangeDto": {
         "type": "object",
         "required": [
@@ -12165,6 +17180,17 @@
           "lines"
         ],
         "properties": {
+          "agreement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceAgreementRefDto",
+                "description": "The customer agreement it prices; null for the organization's or a branch's list."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "as_of": {
             "type": "string",
             "description": "Today at the branch, or at the main warehouse: what `current_price` means."
@@ -12184,7 +17210,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PriceSiteDto",
-                "description": "The branch whose own prices it sets; null for the organization list."
+                "description": "The branch whose own prices it sets, or the site of the agreement it prices; null for\nthe organization list."
               },
               {
                 "type": "null"
@@ -12648,6 +17674,17 @@
           "version"
         ],
         "properties": {
+          "agreement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PriceAgreementRefDto",
+                "description": "The customer agreement it prices; null for the organization's or a branch's list."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "below_minimum_overridden": {
             "type": "boolean"
           },
@@ -12655,7 +17692,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PriceSiteDto",
-                "description": "The branch whose own prices it sets; null for the organization list."
+                "description": "The branch whose own prices it sets, or the agreement's site; null for the\norganization list."
               },
               {
                 "type": "null"
@@ -13316,7 +18353,8 @@
         "description": "Which list a price comes from.",
         "enum": [
           "organization",
-          "branch"
+          "branch",
+          "agreement"
         ]
       },
       "PricingProposalDto": {
@@ -16398,7 +21436,7 @@
       },
       "SkuPriceDto": {
         "type": "object",
-        "description": "A price of the organization's list or of a branch's own list.",
+        "description": "An approved price: of the organization's list, a branch's own list or an agreement.",
         "required": [
           "id",
           "source",
@@ -16414,6 +21452,13 @@
           "approved_at"
         ],
         "properties": {
+          "agreement_number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agreement whose price it is (`AG-0003`); null on a list."
+          },
           "approved_at": {
             "type": "string",
             "format": "date-time"
@@ -16436,7 +21481,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The branch whose own price it is; null on the organization list."
+            "description": "The branch whose own price it is; null on the organization list and an agreement."
           },
           "effective_from": {
             "type": "string",
@@ -16821,6 +21866,202 @@
           }
         },
         "additionalProperties": false
+      },
+      "StakePartDto": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Lines (prices, products) in the document.",
+            "required": [
+              "count",
+              "kind"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "lines"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Lines priced under their minimum (price changes and agreements with at most 50 lines).",
+            "required": [
+              "count",
+              "kind"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "below_minimum"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A credit limit from → to; `from` is null when there is none yet.",
+            "required": [
+              "to",
+              "kind"
+            ],
+            "properties": {
+              "from": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "100000.00"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "limit_change"
+                ]
+              },
+              "to": {
+                "type": "string",
+                "example": "130000.00"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A total in KES.",
+            "required": [
+              "amount",
+              "kind"
+            ],
+            "properties": {
+              "amount": {
+                "type": "string",
+                "example": "412600.00"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "total"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The supplier or customer.",
+            "required": [
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "party"
+                ]
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "From → to sites.",
+            "required": [
+              "from",
+              "to",
+              "kind"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "route"
+                ]
+              },
+              "to": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A quantity in a unit.",
+            "required": [
+              "quantity",
+              "unit",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "quantity"
+                ]
+              },
+              "quantity": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "unit": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A batch (lot) number.",
+            "required": [
+              "lot",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "batch"
+                ]
+              },
+              "lot": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A catalogue record's kind: product, SKU, formulation …",
+            "required": [
+              "record_type",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "record"
+                ]
+              },
+              "record_type": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "One part of what is at stake; the screen words it. Amounts are exact decimal strings."
       },
       "StatusChangeRequest": {
         "type": "object",
@@ -17371,6 +22612,193 @@
           }
         },
         "additionalProperties": false
+      },
+      "TaskBranchDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "TaskDecisionDto": {
+        "type": "string",
+        "enum": [
+          "approved",
+          "rejected",
+          "released",
+          "held"
+        ]
+      },
+      "TaskDto": {
+        "type": "object",
+        "description": "One document waiting for the caller's decision, or one they decided.",
+        "required": [
+          "key",
+          "type",
+          "document_id",
+          "title",
+          "agreement_new",
+          "requested_at",
+          "stake",
+          "self_created"
+        ],
+        "properties": {
+          "agreement_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Price agreements: the agreement's id (the page to open)."
+          },
+          "agreement_new": {
+            "type": "boolean",
+            "description": "Price agreements: `true` when the request creates the agreement, `false` for an\namendment."
+          },
+          "branch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskBranchDto",
+                "description": "Where it is decided; null for organization-wide documents."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "collection": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Catalogue records: the collection (`products`, `skus`, `uoms` …)."
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decision": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TaskDecisionDto",
+                "description": "Done view only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "What the link opens: the price change, credit limit request, transfer, purchase\norder, catalogue record or goods receipt."
+          },
+          "key": {
+            "type": "string",
+            "description": "Unique in the list; also the paging cursor.",
+            "example": "credit_limit:0193c9a0-0000-7000-8000-000000000000"
+          },
+          "line_no": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Quality release: the goods receipt line."
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The document number (PCR, AG, CLR, TR, PO, GRN, formatted by the client); null for\ncatalogue records."
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requested_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "self_created": {
+            "type": "boolean",
+            "description": "The caller drafted, edited or submitted it: someone else must decide it."
+          },
+          "stake": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StakePartDto"
+            }
+          },
+          "title": {
+            "type": "string",
+            "description": "What it is about: the list, the customer, the route, the supplier, the record's name,\nthe product in quarantine."
+          },
+          "type": {
+            "$ref": "#/components/schemas/TaskTypeDto"
+          }
+        }
+      },
+      "TaskPageDto": {
+        "type": "object",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "total": {
+            "type": "integer",
+            "description": "All tasks matching the filter, every page.",
+            "minimum": 0
+          }
+        }
+      },
+      "TaskTypeDto": {
+        "type": "string",
+        "enum": [
+          "price_change",
+          "price_agreement",
+          "credit_limit",
+          "transfer",
+          "purchase_order",
+          "catalogue",
+          "quality_release"
+        ]
+      },
+      "TaskViewDto": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "done"
+        ]
       },
       "TransferDto": {
         "type": "object",
@@ -18263,6 +23691,18 @@
           "disabled"
         ]
       },
+      "WeekdayDto": {
+        "type": "string",
+        "enum": [
+          "mon",
+          "tue",
+          "wed",
+          "thu",
+          "fri",
+          "sat",
+          "sun"
+        ]
+      },
       "WholesalePriceDto": {
         "type": "object",
         "description": "The wholesale price of a SKU's default unit (its smallest priced sale unit), with its\nmargin on weighted-average cost for cost readers (BD-43).",
@@ -18373,6 +23813,18 @@
     {
       "name": "transfers",
       "description": "Stock transfers from the main warehouse to a branch (ADR 0014): requested by the branch, approved by a second person at the main warehouse, dispatched from picked batches into transit at a transfer price (organization average cost plus the transfer markup), received with short and damaged quantities, short quantities settled as found or lost; each branch keeps its own moving-average cost"
+    },
+    {
+      "name": "customers",
+      "description": "Customers (sales module, slice 1): pharmacies, clinics, hospitals and the walk-in account, with contacts by purpose and delivery addresses on a branch's routes. Every member who reads customers at any branch reads them all; editing needs customers.manage at the home branch. A possible duplicate (same name, phone or KRA PIN) is refused until confirmed. Status on hold or blocked, with a reason"
+    },
+    {
+      "name": "credit",
+      "description": "Customer credit (sales module, phase 2; BD-48, BD-51): credit limits changed only by a request (customers.credit.manage) approved by a director, never the requester (customers.credit.approve); balances recorded by finance by hand or from a file, split by age, append-only, the latest in force; credit control. Every customer reader sees limit, used, available and overdue; age bands, balance history, requests and uploads need customers.credit.manage or customers.credit.approve"
+    },
+    {
+      "name": "tasks",
+      "description": "My Tasks (sales module, phase 4): every document waiting for the caller's decision across modules, scoped as each module's approve step checks it, the caller's own marked self_created; and what they decided in the last 90 days"
     },
     {
       "name": "pricing",

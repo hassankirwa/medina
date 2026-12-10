@@ -24,6 +24,7 @@ import { catalogueRecords } from "./catalogue";
 import { branches, personas } from "./personas";
 import { averageCost, BD04 } from "./pricing";
 import { mockLocations } from "./procurement";
+import type { TaskSource } from "./taskSource";
 
 type Status = Schemas["TransferStatusDto"];
 type Rec = ReturnType<typeof catalogueRecords> extends Map<string, infer R> ? R : never;
@@ -492,6 +493,43 @@ function view(t: Transfer, me: Me): Schemas["TransferDto"] {
     receiving_locations: receiver ? mockLocations().filter((l) => l.branch_id === t.to) : [],
     version: t.version,
   };
+}
+
+/** Transfers as My Tasks lists them (mocks/tasks.ts): decided at the supplying site. */
+export function transferTaskSources(): TaskSource[] {
+  return state()
+    .transfers.filter((t) => t.submitted_at)
+    .map((t): TaskSource => {
+      const from = SITES.find((b) => b.id === t.from)!;
+      const to = SITES.find((b) => b.id === t.to)!;
+      const decided = !!t.decided_at && t.status !== "cancelled";
+      return {
+        task: {
+          type: "transfer",
+          document_id: t.id,
+          number: t.number,
+          title: `${from.name} → ${to.name}`,
+          collection: null,
+          agreement_id: null,
+          agreement_new: false,
+          line_no: null,
+          requested_by: nameOf(t.submitted_by),
+          requested_at: t.submitted_at!,
+          branch: { id: from.id, name: from.name },
+          stake: [
+            { kind: "lines", count: t.lines.length },
+            { kind: "route", from: from.name, to: to.name },
+          ],
+        },
+        waiting: t.status === "submitted",
+        makers: [t.created_by, t.updated_by, t.submitted_by].filter((x): x is string => !!x),
+        permission: "transfers.approve",
+        checkedAt: t.from,
+        decidedBy: decided ? t.decided_by : null,
+        decision: decided ? (t.status === "rejected" ? "rejected" : "approved") : null,
+        decidedAt: decided ? t.decided_at : null,
+      };
+    });
 }
 
 function summary(t: Transfer): Schemas["TransferSummaryDto"] {

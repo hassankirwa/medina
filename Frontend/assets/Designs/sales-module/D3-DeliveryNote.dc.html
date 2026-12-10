@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>D3 · Delivery note (A4, printable)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;font-family:Inter,system-ui,sans-serif;color:#0D1B4C;background:#F3F6FB}
+a{color:#0A4FD1;text-decoration:none}a:hover{color:#073A9E}
+.bar{display:flex;align-items:center;gap:18px;padding:0 24px;height:60px;background:#fff;border-bottom:1px solid #D6E2F5;flex-wrap:wrap}
+.tabs{display:flex;gap:4px;padding:0 24px;background:#fff;border-bottom:1px solid #D6E2F5;flex-wrap:wrap;align-items:flex-end}
+.tab{padding:12px 14px 10px;font-weight:600;font-size:14px;color:#4A5A7A;border-bottom:3px solid transparent}.tab.on{color:#0A4FD1;border-bottom-color:#0A4FD1}
+.panel{background:#fff;border:1px solid #D6E2F5;border-radius:8px}.ph{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid #EAF0FA;flex-wrap:wrap}.ph h2{margin:0;font-size:16px}.pb{padding:14px 16px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:0 16px;border-radius:8px;font:600 14px Inter,sans-serif;border:1px solid #C9D7EE;background:#fff;color:#0D1B4C;cursor:pointer;box-sizing:border-box;white-space:nowrap}
+.btn.p{background:#0A4FD1;border-color:#0A4FD1;color:#fff}.btn.o{border-color:#0A4FD1;color:#0A4FD1}.btn.d{border-color:#D7262B;color:#B4161B}.btn.x{background:#E3E8F0;border-color:#E3E8F0;color:#5A6782;cursor:not-allowed}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+table{border-collapse:collapse;width:100%}th{font-size:12px;font-weight:600;color:#4A5A7A;text-align:left;padding:9px 12px;background:#F6F8FC;border-bottom:1px solid #D6E2F5;white-space:nowrap}
+td{font-size:14px;padding:9px 12px;border-bottom:1px solid #EEF2F8;white-space:nowrap;vertical-align:top}.r{text-align:right}.m{color:#4A5A7A}.s{font-size:12px}.mono{font-family:ui-monospace,monospace;font-size:13px}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:14px}.kv>span:first-child{color:#4A5A7A}
+.lbl{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:600}.in{min-height:40px;border:1px solid #C9D7EE;border-radius:8px;padding:0 12px;font:500 14px Inter,sans-serif;color:#0D1B4C;background:#fff;box-sizing:border-box;display:flex;align-items:center}
+.in.err{border:1.5px solid #D7262B}.errt{color:#B4161B;font-size:12px;font-weight:600}
+.fbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding:10px 16px;border-bottom:1px solid #EAF0FA}.fchip{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 12px;border:1px solid #C9D7EE;border-radius:8px;font-size:13px;font-weight:600;background:#fff}
+.ban{border-radius:8px;padding:10px 14px;font-size:14px;font-weight:600}
+.fin{display:inline-block;padding:1px 7px;border-radius:4px;background:#EDE7FB;color:#4B2B9E;font-size:11px;font-weight:700;margin-left:6px}
+</style>
+</helmet>
+<div style="width:794px;height:1123px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;background:#F3F6FB"><div style="width:794px;height:1123px;box-sizing:border-box;padding:56px 60px;background:#fff;color:#0D1B4C;font-size:13px;display:flex;flex-direction:column;gap:18px"><div style="display:flex;justify-content:space-between;align-items:flex-start"><div style="display:flex;align-items:center;gap:8px"><svg width="34" height="24" viewBox="0 0 40 28" aria-hidden="true"><path d="M2 26 L12 4 L20 18 L28 4 L38 26" fill="none" stroke="#1A4FB8" stroke-width="5" stroke-linejoin="round"></path><path d="M26 4 Q38 4 34 14" fill="none" stroke="#D7262B" stroke-width="4"></path></svg><span style="font-weight:800;font-size:16px;color:#1A4FB8;letter-spacing:.4px">MEDINA</span></div><div style="text-align:right"><div style="font-size:22px;font-weight:800">DELIVERY NOTE</div><div class="mono" style="font-size:15px">DN-00043</div><div class="m">D3 · Sample data</div></div></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:18px"><div><div class="m s" style="font-weight:700">DELIVER TO</div><b>Coast Care Pharmacy</b> (CUS-00118)<br>Main shop · Links Road, Nyali, Mombasa<br>Contact: Juma Bakari · +254 7XX XXX 557</div><div><div class="m s" style="font-weight:700">DETAILS</div>Order <b>SO-00043</b> · from Nairobi HQ<br>Run DR-00007 · Wed 09 Dec 2026<br>Vehicle KCX 482M · Driver Daniel Kiprop<br>Cartons: <b>2</b></div></div><table style="border-collapse:collapse;width:100%"><thead><tr><th style="border:1px solid #9AA8C4;background:#EEF2F8;padding:8px">Product</th><th style="border:1px solid #9AA8C4;background:#EEF2F8;padding:8px">Batch</th><th style="border:1px solid #9AA8C4;background:#EEF2F8;padding:8px">Expiry</th><th style="border:1px solid #9AA8C4;background:#EEF2F8;padding:8px;text-align:right">Qty delivered</th><th style="border:1px solid #9AA8C4;background:#EEF2F8;padding:8px;text-align:right">Qty received</th></tr></thead><tbody><tr><td style="border:1px solid #9AA8C4;padding:8px">Amoxicillin 500 mg capsules · box of 100</td><td style="border:1px solid #9AA8C4;padding:8px" class="mono">AMX-2406</td><td style="border:1px solid #9AA8C4;padding:8px">30 Jun 2027</td><td style="border:1px solid #9AA8C4;padding:8px;text-align:right">10 box</td><td style="border:1px solid #9AA8C4;padding:8px;text-align:right"></td></tr><tr><td style="border:1px solid #9AA8C4;padding:8px">Metformin 500 mg tablets · box of 100</td><td style="border:1px solid #9AA8C4;padding:8px" class="mono">MET-2403</td><td style="border:1px solid #9AA8C4;padding:8px">31 Mar 2027</td><td style="border:1px solid #9AA8C4;padding:8px;text-align:right">1 box</td><td style="border:1px solid #9AA8C4;padding:8px;text-align:right"></td></tr></tbody></table><div class="m">1 box Metformin 500 mg is backordered and will follow on a later delivery.</div><div style="flex:1"></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:24px"><div style="border:1px solid #9AA8C4;border-radius:6px;padding:12px;height:120px"><div class="m s" style="font-weight:700">RECEIVED BY (NAME & SIGNATURE)</div></div><div style="border:1px solid #9AA8C4;border-radius:6px;padding:12px;height:120px"><div class="m s" style="font-weight:700">DATE, TIME & STAMP</div></div></div><div class="m s" style="border-top:1px solid #D6E2F5;padding-top:10px">Medina Remedies Limited · Nairobi HQ · Check quantities and batches on arrival. Report damage on this note before signing.</div></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":794,"height":1123}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

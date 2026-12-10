@@ -75,8 +75,12 @@ permissions! {
     ImportApprove => ("imports.approve", Organization),
     ImportCommit => ("imports.commit", Organization),
     AccountsRead => ("accounts.read", Organization),
+    CustomersBlock => ("customers.block", Organization),
     CustomersRead => ("customers.read", Branch),
     CustomersManage => ("customers.manage", Branch),
+    CustomersHold => ("customers.hold", Branch),
+    CustomersCreditManage => ("customers.credit.manage", Organization),
+    CustomersCreditApprove => ("customers.credit.approve", Organization),
     PriceQuote => ("pricing.quote", Branch),
     PriceOverride => ("pricing.override", Branch),
     OrderCreate => ("sales.order.create", Branch),
@@ -192,6 +196,20 @@ impl Access {
         Ok(())
     }
 
+    /// Holds a branch-scoped permission at one granted branch at least (or an
+    /// organization-scoped one): for records shared across branches, such as customers.
+    pub fn require_somewhere(&self, permission: Permission) -> Result<(), AccessDenied> {
+        if !self.has(permission) {
+            return Err(AccessDenied::MissingPermission(permission));
+        }
+        match (&self.branches, permission.scope()) {
+            (BranchScope::Only(set), PermissionScope::Branch) if set.is_empty() => {
+                Err(AccessDenied::BranchNotGranted)
+            }
+            _ => Ok(()),
+        }
+    }
+
     /// Whether the member can see this branch at all.
     pub fn can_access_branch(&self, branch: BranchId) -> bool {
         self.branches.includes(branch)
@@ -240,6 +258,32 @@ mod tests {
         assert_eq!(
             access.require_at(Permission::OrderConfirm, other),
             Err(AccessDenied::BranchNotGranted)
+        );
+    }
+
+    #[test]
+    fn somewhere_needs_one_granted_branch_for_branch_permissions() {
+        let one = Access::new(
+            [Permission::CustomersRead],
+            BranchScope::Only([branch()].into()),
+        );
+        assert_eq!(one.require_somewhere(Permission::CustomersRead), Ok(()));
+        let none = Access::new(
+            [Permission::CustomersRead],
+            BranchScope::Only(BTreeSet::new()),
+        );
+        assert_eq!(
+            none.require_somewhere(Permission::CustomersRead),
+            Err(AccessDenied::BranchNotGranted)
+        );
+        let org = Access::new(
+            [Permission::CustomersBlock],
+            BranchScope::Only(BTreeSet::new()),
+        );
+        assert_eq!(org.require_somewhere(Permission::CustomersBlock), Ok(()));
+        assert_eq!(
+            one.require_somewhere(Permission::CustomersManage),
+            Err(AccessDenied::MissingPermission(Permission::CustomersManage))
         );
     }
 

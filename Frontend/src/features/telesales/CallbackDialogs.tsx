@@ -86,12 +86,15 @@ export function ScheduleCallbackDialog({
   customer,
   siteId,
   callId,
+  purpose,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   customer: { id: string; name: string };
   siteId: string;
   callId?: string;
+  /** A collections callback (finance phase 8.8); sales when left out. */
+  purpose?: "sales" | "collections";
 }) {
   const [form, setForm] = useState<CallbackForm>({
     ...defaultCallback(),
@@ -114,6 +117,7 @@ export function ScheduleCallbackDialog({
           due_at: dueAt(form.date, form.time) ?? "",
           reason: form.reason.trim(),
           ...(callId ? { call_id: callId } : {}),
+          ...(purpose ? { purpose } : {}),
         },
       },
       {

@@ -61,6 +61,7 @@ import type { RunsSearch } from "./features/finance/payables/PaymentRunsPage";
 import { isRunStatus } from "./features/finance/payables/runs";
 import type { AgeingSearch } from "./features/finance/payables/SupplierAgeingPage";
 import type { ReceivablesSearch } from "./features/finance/statements/AgeingPage";
+import type { CollectionsSearch } from "./features/finance/credit/CollectionsPage";
 import type { StatementSearch } from "./features/finance/statements/StatementPage";
 import type { OpeningSearch } from "./features/finance/receipts/OpeningInvoicesPage";
 import type { MatchingSearch } from "./features/finance/matching/MatchingPage";
@@ -1375,6 +1376,25 @@ const creditProfile = createRoute({
   },
 });
 
+const collections = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/collections",
+  validateSearch: (s: Record<string, unknown>): CollectionsSearch => ({
+    assignee: str(s.assignee),
+    branch: str(s.branch),
+    broken: s.broken === true || s.broken === "true" ? true : undefined,
+    band: str(s.band),
+    customer: str(s.customer),
+  }),
+  component: function CollectionsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.CollectionsPage {...collections.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
 // Sales invoices and credit notes (plan `finance` phase 7.7-7.8, designs F1-F4).
 const invoices = createRoute({
   getParentRoute: () => app,
@@ -1942,6 +1962,7 @@ const routeTree = root.addChildren([
     financeDocuments,
     financeCreditControl,
     creditProfile,
+    collections,
     invoices,
     readyToInvoice,
     invoice,

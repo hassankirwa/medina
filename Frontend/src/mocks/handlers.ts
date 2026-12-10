@@ -12,6 +12,7 @@ import {
 } from "./customers";
 import { financeHandlers, resetFinance } from "./finance";
 import { financeBillsHandlers, resetFinanceBills } from "./financeBills";
+import { financeCollectionsHandlers, resetFinanceCollections } from "./financeCollections";
 import { financeCreditHandlers } from "./financeCredit";
 import { financeCreditNoteHandlers, resetFinanceCreditNotes } from "./financeCreditNotes";
 import { financeInvoiceHandlers, resetFinanceInvoices } from "./financeInvoices";
@@ -65,6 +66,8 @@ export function resetMockState(): void {
   // After the customers: the invoices name them; the credit note seed credits an invoice.
   resetFinanceInvoices();
   resetFinanceCreditNotes();
+  // After the customers: the worklist names them.
+  resetFinanceCollections();
 }
 
 function err(status: number, code: string, message: string) {
@@ -145,4 +148,5 @@ export const handlers = [
   ...financeOpeningHandlers,
   ...financeStatementHandlers,
   ...financeCreditHandlers,
+  ...financeCollectionsHandlers,
 ];

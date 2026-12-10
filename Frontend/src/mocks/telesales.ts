@@ -165,13 +165,31 @@ const numberOf = (c: CallDto) => Number(c.reference.slice(5));
 const newestFirst = (a: CallDto, b: CallDto) => numberOf(b) - numberOf(a);
 const openCb = (c: CallbackDto) => c.status === "open" || c.status === "in_progress";
 
+// Collection calls and callbacks (finance phase 8.5): any collector, at the customer's branch.
+const collects = (me: Me) => me.organization_permissions.includes("finance.collections");
+const mayWork = (me: Me, site: string, purpose: string | null | undefined) =>
+  purpose === "collections" ? collects(me) : worksAt(me, site);
+
 function findCall(me: Me, id: unknown): CallDto | null {
   const c = state().calls.find((x) => x.id === id);
-  return c && worksAt(me, c.site_id) ? c : null;
+  return c && mayWork(me, c.site_id, c.purpose) ? c : null;
 }
 function findCallback(me: Me, id: unknown): CallbackDto | null {
   const c = state().callbacks.find((x) => x.id === id);
-  return c && worksAt(me, c.site_id) ? c : null;
+  return c && mayWork(me, c.site_id, c.purpose) ? c : null;
+}
+
+/** When the customer's latest collection call started, for the collections worklist. */
+export function lastCollectionCall(customerId: string): string | null {
+  const calls = state().calls.filter(
+    (c) => c.customer_id === customerId && c.purpose === "collections",
+  );
+  return (
+    calls
+      .map((c) => c.started_at)
+      .sort()
+      .at(-1) ?? null
+  );
 }
 
 function dueCheck(due: unknown, field = "due_at"): Result | null {
@@ -284,7 +302,7 @@ export const telesalesHandlers = [
       const me = persona(request);
       if (!me) return fail(401, "UNAUTHENTICATED", "Sign in again.");
       const body = (await request.json()) as Schemas["StartCallRequest"];
-      if (!worksAt(me, body.site_id))
+      if (!mayWork(me, body.site_id, body.purpose))
         return fail(403, "FORBIDDEN", "calls need sales.callback.manage at the site");
       const cust = customerRecord(body.customer_id);
       if (!cust) return fail(404, "NOT_FOUND", "customer not found");
@@ -401,7 +419,7 @@ export const telesalesHandlers = [
       const me = persona(request);
       if (!me) return fail(401, "UNAUTHENTICATED", "Sign in again.");
       const body = (await request.json()) as Schemas["CallbackRequest"];
-      if (!worksAt(me, body.site_id))
+      if (!mayWork(me, body.site_id, body.purpose))
         return fail(403, "FORBIDDEN", "callbacks need sales.callback.manage at the site");
       if (!customerRecord(body.customer_id)) return fail(404, "NOT_FOUND", "customer not found");
       const bad = dueCheck(body.due_at);

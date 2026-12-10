@@ -125,3 +125,6 @@ export const CreditProfilePage = lazy(() =>
 export const CreditProfilePanel = lazy(() =>
   import("./credit/CreditProfile").then((m) => ({ default: m.CreditProfilePanel })),
 );
+export const CollectionsPage = lazy(() =>
+  import("./credit/CollectionsPage").then((m) => ({ default: m.CollectionsPage })),
+);

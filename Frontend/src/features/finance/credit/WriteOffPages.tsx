@@ -954,7 +954,7 @@ function ReverseDialog({ w, onClose }: { w: WriteOff; onClose: () => void }) {
           {(p) => (
             <textarea
               {...p}
-              maxLength={1000}
+              maxLength={500}
               className={clsx(inputClass, "min-h-24 py-2")}
               value={reason}
               onChange={(e) => {

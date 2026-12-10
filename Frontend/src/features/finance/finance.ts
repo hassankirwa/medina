@@ -127,6 +127,7 @@ export function monthLabel(month: string): string {
 export const FINANCE_ERROR: Record<string, string> = {
   ALREADY_REVERSED: "This entry is already reversed.",
   MATCHED_PAYMENTS: "Payments are matched to this entry. Unmatch them first, then reverse it.",
+  USE_WRITE_OFF_REVERSE: "This entry is a write-off. Reverse it from the write-off.",
   PERIOD_CLOSED: "That month is closed. Choose a date in an open month.",
   ENTRY_RULES: "A reversal can't be reversed. Post a new entry instead.",
   FORBIDDEN: "Your roles don't allow this.",

@@ -2177,9 +2177,10 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Reverses a payment with a reason (for example a bounced cheque): its matches are undone, so
-     *     the invoices owe again, and the mirror entry is posted on `date`. Requires `finance.manage`
-     *     and an `Idempotency-Key`.
+     * Reverses a payment with a reason and why (`kind`: `bounced` or `entered_in_error`; required
+     *     for a cheque, since only a bounce counts for the bounced-cheque credit rule): its matches are
+     *     undone, so the invoices owe again, and the mirror entry is posted on `date`. Requires
+     *     `finance.manage` and an `Idempotency-Key`.
      */
     post: operations["reverse_customer_payment"];
     delete?: never;
@@ -7396,6 +7397,7 @@ export interface components {
       reversal_entry_code?: string | null;
       /** Format: uuid */
       reversal_entry_id?: string | null;
+      reversal_kind?: components["schemas"]["PaymentReversalKindDto"] | null;
       reverse_reason?: string | null;
       /** Format: date-time */
       reversed_at?: string | null;
@@ -9781,24 +9783,27 @@ export interface components {
        */
       line_id: string;
     };
-    /** @description How the customer pays, over the last 12 months. */
+    /**
+     * @description How the customer pays, over the months the suggested limit looks at (its `months`
+     *     setting; 12 before credit control is approved).
+     */
     PaymentBehaviourDto: {
       /**
        * @description Days from invoice to the payment matched to it, weighted by amount, 1 decimal place.
        * @example 58.0
        */
       average_days_to_pay?: string | null;
-      /** @description Invoiced in the 12 months, with VAT. */
+      /** @description Invoiced in the months looked at, with VAT. */
       invoiced: string;
       /**
        * Format: int64
-       * @description Invoices due in the 12 months.
+       * @description Invoices due in the months looked at.
        */
       invoices_due: number;
       last_payment?: components["schemas"]["LastPaymentDto"] | null;
       /**
        * Format: int64
-       * @description Whole months since the first invoice, up to 12.
+       * @description Whole months since the first invoice, up to the months looked at.
        */
       months_of_history: number;
       oldest_overdue?: components["schemas"]["OldestOverdueDto"] | null;
@@ -9827,11 +9832,21 @@ export interface components {
       /** Format: uuid */
       supplier_id: string;
     };
+    /**
+     * @description Why a payment was reversed.
+     * @enum {string}
+     */
+    PaymentReversalKindDto: "bounced" | "entered_in_error";
     PaymentReverseRequest: {
       /** @description `YYYY-MM-DD`; blank: today. */
       date?: string | null;
       /** Format: int32 */
       expected_version: number;
+      /**
+       * @description `bounced` (a cheque returned unpaid) or `entered_in_error`. Required for a cheque;
+       *     anything else is entered in error.
+       */
+      kind?: string | null;
       /** @description Why, for example a bounced cheque. */
       reason?: string | null;
     };
@@ -19309,7 +19324,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed) or IDEMPOTENCY_CONFLICT */
+      /** @description ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed), USE_WRITE_OFF_REVERSE (a write-off is reversed from the write-off) or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;
@@ -20582,7 +20597,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description VALIDATION_FAILED: `reason` or `date` */
+      /** @description VALIDATION_FAILED: `reason`, `date` or `kind` */
       422: {
         headers: {
           [name: string]: unknown;

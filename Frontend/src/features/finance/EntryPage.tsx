@@ -1,7 +1,8 @@
 //! Finance → Journals → one entry (design J2; plan `finance` phase 2): its lines with what each
 //! receivable or payable line still has due, the matches on each line (undone ones kept as
 //! history), and the links between an entry and its reversal. Finance may reverse an entry
-//! that is not reversed and is not itself a reversal, with a date and a reason.
+//! that is not reversed and is not itself a reversal, with a date and a reason. A write-off's
+//! entry is reversed from the write-off, which re-opens the invoices; the page links there.
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeftRight, CheckCircle2, RotateCcw, Undo2 } from "lucide-react";
@@ -60,7 +61,9 @@ function EntryView({ entry, canReverse }: { entry: Entry; canReverse: boolean })
   const [reversing, setReversing] = useState(false);
   const debits = entry.lines.filter((l) => l.side === "debit");
   const credits = entry.lines.filter((l) => l.side === "credit");
-  const reversible = canReverse && !entry.reversed_by && !entry.reverses;
+  // A write-off is reversed from the write-off: it re-opens the invoices and records why.
+  const writeOff = entry.source.kind === "write_off";
+  const reversible = canReverse && !writeOff && !entry.reversed_by && !entry.reverses;
   const matched = entry.lines.filter((l) => l.matches.length > 0);
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-5">
@@ -82,6 +85,15 @@ function EntryView({ entry, canReverse }: { entry: Entry; canReverse: boolean })
           <button type="button" className="btn btn-outline" onClick={() => setReversing(true)}>
             <RotateCcw aria-hidden className="size-5" /> Reverse…
           </button>
+        )}
+        {canReverse && writeOff && !entry.reversed_by && (
+          <Link
+            to="/finance/write-offs/$writeOffId"
+            params={{ writeOffId: entry.source.id }}
+            className="btn btn-outline"
+          >
+            <RotateCcw aria-hidden className="size-5" /> Reverse from the write-off
+          </Link>
         )}
       </header>
 
@@ -308,7 +320,9 @@ function EntryView({ entry, canReverse }: { entry: Entry; canReverse: boolean })
             <p className="px-1 text-sm text-ink-subtle">
               {entry.reversed_by
                 ? "Already reversed: no further actions."
-                : "A reversal is not reversed. Post a new entry if it was wrong."}
+                : writeOff
+                  ? "A write-off is reversed from the write-off, which re-opens its invoices."
+                  : "A reversal is not reversed. Post a new entry if it was wrong."}
             </p>
           )}
         </aside>

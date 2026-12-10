@@ -136,6 +136,35 @@ test("finance settles an invoice with a payment and a withholding certificate, t
   await expect(drawer.getByRole("button", { name: "Re-allocate" })).toHaveCount(0);
 });
 
+test("finance says why a cheque is reversed: bounced or entered in error", async ({ page }) => {
+  await signInAs(page, "Joyce Otieno", "/finance");
+  await page
+    .getByRole("navigation", { name: "Finance sections" })
+    .getByRole("link", { name: "Payments" })
+    .click();
+  await sections(page).getByRole("link", { name: "Record payment" }).click();
+  await chooseCustomer(page, "Uhuru", /Uhuru Clinic/);
+  await main(page).getByText("Cheque", { exact: true }).click();
+  await main(page).getByLabel("Amount (KES)").fill("1000");
+  await main(page).getByLabel("Cheque no.").fill("004700");
+  await main(page).getByLabel("Bank", { exact: true }).fill("KCB");
+  await main(page).getByLabel("Cheque date").fill(new Date().toISOString().slice(0, 10));
+  await main(page).getByRole("button", { name: "Save payment" }).click();
+  const drawer = page.getByRole("dialog", { name: /RCP-2026-00005 · Uhuru Clinic/ });
+  await expect(drawer).toBeVisible();
+
+  // A cheque must say why: only a bounce counts against the customer.
+  await drawer.getByRole("button", { name: "Reverse…" }).click();
+  const reverse = page.getByRole("dialog", { name: "Reverse RCP-2026-00005" });
+  await reverse.getByLabel("Reason").fill("Returned unpaid by KCB");
+  await reverse.getByRole("button", { name: "Reverse payment" }).click();
+  await expect(reverse.getByText("Choose bounced or entered in error.")).toBeVisible();
+  await reverse.getByRole("radio", { name: /^Bounced/ }).check();
+  await reverse.getByRole("button", { name: "Reverse payment" }).click();
+  await expect(reverse).toHaveCount(0);
+  await expect(drawer).toContainText("Reversed by Joyce Otieno (bounced cheque)");
+});
+
 test("finance re-allocates a payment to the invoices the customer names", async ({ page }) => {
   await signInAs(page, "Joyce Otieno", "/finance");
   await page

@@ -9,6 +9,7 @@ import { customersKey } from "../../customers/api";
 import { saveFile } from "../../products/pricingApi";
 import { telesalesKey } from "../../telesales/api";
 import { financeKey, receivablesKey } from "../api";
+import { invoicesKey } from "../invoices/invoicesApi";
 import type {
   CollectionNote,
   CreditProfile,
@@ -249,6 +250,10 @@ function useWriteOffChanged() {
     void qc.invalidateQueries({ queryKey: [...writeOffsKey, "list"] });
     void qc.invalidateQueries({ queryKey: receivablesKey });
     void qc.invalidateQueries({ queryKey: collectionsKey });
+    // A posted or reversed write-off changes the customer's credit strip and the invoices'
+    // balance due and status.
+    void qc.invalidateQueries({ queryKey: customersKey });
+    void qc.invalidateQueries({ queryKey: invoicesKey });
   };
 }
 

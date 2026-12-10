@@ -6305,7 +6305,8 @@ export interface components {
       banked_on?: string | null;
       /**
        * Format: date-time
-       * @description When the cheque payment was reversed because the cheque bounced.
+       * @description When the cheque payment was reversed because the cheque bounced (reversal kind
+       *     `bounced` only).
        */
       bounced_at?: string | null;
       cleared_on?: string | null;
@@ -6318,6 +6319,12 @@ export interface components {
       /** Format: uuid */
       payment_id: string;
       received_on: string;
+      reversal_kind?: components["schemas"]["PaymentReversalKindDto"] | null;
+      /**
+       * Format: date-time
+       * @description When the payment was reversed, for either reason.
+       */
+      reversed_at?: string | null;
       /** Format: int32 */
       version: number;
     };

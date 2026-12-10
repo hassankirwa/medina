@@ -488,6 +488,7 @@ async fn statements_are_imported_matched_and_cheques_followed(pool: PgPool) {
         .find(|c| c["number"] == "004512")
         .unwrap();
     assert!(bounced_cheque["bounced_at"].is_string());
+    assert_eq!(bounced_cheque["reversal_kind"], "bounced");
     let step = |s: &str| format!("/api/v1/finance/cheques/{}/{s}", id(&second));
     let (s, body) = d
         .post(
@@ -542,4 +543,37 @@ async fn statements_are_imported_matched_and_cheques_followed(pool: PgPool) {
         )
         .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // G6: a cheque reversed as entered in error is not a bounced cheque in the register.
+    let (s, keyed) = d
+        .post(
+            &d.finance,
+            "/api/v1/finance/payments",
+            Some(&Uuid::new_v4().to_string()),
+            json!({"customer_id": afya, "method": "cheque", "amount": "700.00",
+                   "date": "2026-12-04", "reference": "004700",
+                   "cheque_bank": "Synthetic Bank", "cheque_date": "2026-12-04"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{keyed}");
+    let (s, body) = d
+        .post(
+            &d.finance,
+            &format!("/api/v1/finance/payments/{}/reverse", id(&keyed)),
+            Some(&Uuid::new_v4().to_string()),
+            json!({"expected_version": keyed["version"], "reason": "Wrong customer",
+                   "kind": "entered_in_error"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    let (_, all) = d.get(&d.auditor, "/api/v1/finance/cheques").await;
+    let keyed_cheque = all["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["number"] == "004700")
+        .unwrap();
+    assert!(keyed_cheque["bounced_at"].is_null(), "{keyed_cheque}");
+    assert!(keyed_cheque["reversed_at"].is_string());
+    assert_eq!(keyed_cheque["reversal_kind"], "entered_in_error");
 }

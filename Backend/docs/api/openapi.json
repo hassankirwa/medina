@@ -26188,7 +26188,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When the cheque payment was reversed because the cheque bounced."
+            "description": "When the cheque payment was reversed because the cheque bounced (reversal kind\n`bounced` only)."
           },
           "cleared_on": {
             "type": [
@@ -26216,6 +26216,25 @@
           },
           "received_on": {
             "type": "string"
+          },
+          "reversal_kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaymentReversalKindDto",
+                "description": "Why it was reversed; null while it stands."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reversed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the payment was reversed, for either reason."
           },
           "version": {
             "type": "integer",

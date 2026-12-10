@@ -5,6 +5,7 @@ import {
   lineActions,
   nextChequeStep,
   payer,
+  STAGE_LABEL,
   queueCounts,
   statementJournals,
 } from "./matching";
@@ -103,6 +104,16 @@ describe("cheques", () => {
     const bounced = { ...c, banked_on: "2026-12-03", bounced_at: "2026-12-06T08:00:00Z" };
     expect(chequeStage(bounced)).toBe("bounced");
     expect(nextChequeStep(bounced)).toBeNull();
+  });
+  it("shows a cheque reversed as entered in error as reversed, not bounced", () => {
+    const keyed = {
+      ...c,
+      reversed_at: "2026-12-06T08:00:00Z",
+      reversal_kind: "entered_in_error" as const,
+    };
+    expect(chequeStage(keyed)).toBe("reversed");
+    expect(STAGE_LABEL[chequeStage(keyed)]).toBe("Reversed (entered in error)");
+    expect(nextChequeStep(keyed)).toBeNull();
   });
 });
 

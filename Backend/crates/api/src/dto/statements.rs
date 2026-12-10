@@ -11,7 +11,8 @@ use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use crate::dto::customer_payments::PaymentAllocationRequest;
+use crate::dto::customer_payments::{PaymentAllocationRequest, PaymentReversalKindDto};
+use medina_application::ports::customer_payments::ReversalKind;
 
 fn money(d: medina_domain::shared::amount::Decimal) -> String {
     format!("{d:.2}")
@@ -321,9 +322,15 @@ pub struct ChequeDto {
     pub received_on: String,
     pub banked_on: Option<String>,
     pub cleared_on: Option<String>,
-    /// When the cheque payment was reversed because the cheque bounced.
+    /// When the cheque payment was reversed because the cheque bounced (reversal kind
+    /// `bounced` only).
     #[serde(with = "time::serde::rfc3339::option")]
     pub bounced_at: Option<OffsetDateTime>,
+    /// When the payment was reversed, for either reason.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub reversed_at: Option<OffsetDateTime>,
+    /// Why it was reversed; null while it stands.
+    pub reversal_kind: Option<PaymentReversalKindDto>,
     pub version: i32,
 }
 
@@ -340,7 +347,12 @@ impl From<Cheque> for ChequeDto {
             received_on: c.received_on.to_string(),
             banked_on: c.banked_on.map(|d| d.to_string()),
             cleared_on: c.cleared_on.map(|d| d.to_string()),
-            bounced_at: c.bounced_at,
+            bounced_at: c
+                .reversal_kind
+                .filter(|k| *k == ReversalKind::Bounced)
+                .and(c.reversed_at),
+            reversed_at: c.reversed_at,
+            reversal_kind: c.reversal_kind.map(Into::into),
             version: c.version,
         }
     }

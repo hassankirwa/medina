@@ -579,6 +579,7 @@ export function mockPaymentBrief(id: string) {
     reference: r.reference,
     cheque_bank: r.cheque_bank,
     reversed_at: r.reversal?.at ?? null,
+    reversal_kind: r.reversal?.kind ?? null,
     version: r.version,
   };
 }

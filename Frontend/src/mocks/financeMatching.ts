@@ -485,7 +485,9 @@ function cheque(id: string): Schemas["ChequeDto"] {
     received_on: p.date,
     banked_on: steps.banked_on,
     cleared_on: steps.cleared_on,
-    bounced_at: p.reversed_at,
+    bounced_at: p.reversal_kind === "bounced" ? p.reversed_at : null,
+    reversed_at: p.reversed_at,
+    reversal_kind: p.reversal_kind,
     version: p.version,
   };
 }
@@ -648,7 +650,7 @@ export const financeMatchingHandlers = [
       .map((id) => mockPaymentBrief(id)!)
       .filter((p) => p.method === "cheque")
       .map((p) => cheque(p.id))
-      .filter((c) => !open || (!c.cleared_on && !c.bounced_at))
+      .filter((c) => !open || (!c.cleared_on && !c.reversed_at))
       .sort((a, b) => b.received_on.localeCompare(a.received_on));
     return HttpResponse.json({ items, next_cursor: null });
   }),

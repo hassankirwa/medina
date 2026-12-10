@@ -234,7 +234,10 @@ pub struct Cheque {
     pub received_on: Date,
     pub banked_on: Option<Date>,
     pub cleared_on: Option<Date>,
-    pub bounced_at: Option<OffsetDateTime>,
+    /// When the payment was reversed, for either reason.
+    pub reversed_at: Option<OffsetDateTime>,
+    /// Why it was reversed: only `Bounced` is a bounced cheque.
+    pub reversal_kind: Option<crate::ports::customer_payments::ReversalKind>,
     pub version: i32,
 }
 

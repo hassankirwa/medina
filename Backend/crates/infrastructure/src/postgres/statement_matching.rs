@@ -2,7 +2,7 @@
 //! each was matched to, and the cheque register's banked and cleared dates.
 
 use medina_application::context::{CommandMeta, Page, Paged};
-use medina_application::ports::customer_payments::StatementLink;
+use medina_application::ports::customer_payments::{ReversalKind, StatementLink};
 use medina_application::ports::statement_matching::{
     CandidateCustomer, CandidatePayment, Candidates, Cheque, ChequeStep, LineFilter, LineStatus,
     MatchReason, NewStatementImport, StatementImport, StatementLine, StatementStore,
@@ -311,7 +311,8 @@ impl PgDirectory {
 
 const CHEQUE_SELECT: &str = "SELECT p.id, p.reference, p.cheque_bank, p.customer_id,
        c.name AS customer_name, p.amount::text AS amount_text, p.payment_date, p.banked_on,
-       p.cleared_on, p.reversed_at, p.version, p.method::text AS method_text";
+       p.cleared_on, p.reversed_at, p.reversal_kind::text AS reversal_kind_text, p.version,
+       p.method::text AS method_text";
 
 fn cheque_row(r: &PgRow) -> AppResult<Cheque> {
     Ok(Cheque {
@@ -328,7 +329,15 @@ fn cheque_row(r: &PgRow) -> AppResult<Cheque> {
         received_on: r.try_get("payment_date").map_err(db)?,
         banked_on: r.try_get("banked_on").map_err(db)?,
         cleared_on: r.try_get("cleared_on").map_err(db)?,
-        bounced_at: r.try_get("reversed_at").map_err(db)?,
+        reversed_at: r.try_get("reversed_at").map_err(db)?,
+        reversal_kind: r
+            .try_get::<Option<String>, _>("reversal_kind_text")
+            .map_err(db)?
+            .map(|k| {
+                ReversalKind::parse(&k)
+                    .ok_or_else(|| AppError::internal(format!("stored reversal kind {k}")))
+            })
+            .transpose()?,
         version: r.try_get("version").map_err(db)?,
     })
 }
@@ -799,7 +808,9 @@ impl StatementStore for PgDirectory {
         check_version(row.try_get("version").map_err(db)?, expected_version)?;
         let reversed: Option<time::OffsetDateTime> = row.try_get("reversed_at").map_err(db)?;
         if reversed.is_some() {
-            return Err(AppError::InvalidState("this cheque bounced".into()));
+            return Err(AppError::InvalidState(
+                "this cheque payment was reversed".into(),
+            ));
         }
         let received: Date = row.try_get("payment_date").map_err(db)?;
         let banked: Option<Date> = row.try_get("banked_on").map_err(db)?;

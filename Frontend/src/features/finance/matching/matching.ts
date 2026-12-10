@@ -103,12 +103,15 @@ export function payer(l: Pick<StatementLine, "payer_name" | "payer_phone">): str
   return parts.length ? parts.join(" · ") : null;
 }
 
-export type ChequeStage = "received" | "banked" | "cleared" | "bounced";
+export type ChequeStage = "received" | "banked" | "cleared" | "bounced" | "reversed";
 
-export function chequeStage(
-  c: Pick<Cheque, "banked_on" | "cleared_on" | "bounced_at">,
-): ChequeStage {
-  if (c.bounced_at) return "bounced";
+type ChequeSteps = Pick<Cheque, "banked_on" | "cleared_on" | "bounced_at"> &
+  Partial<Pick<Cheque, "reversed_at" | "reversal_kind">>;
+
+/** Only a reversal of kind `bounced` is a bounced cheque; one entered in error is "reversed". */
+export function chequeStage(c: ChequeSteps): ChequeStage {
+  if (c.bounced_at || c.reversal_kind === "bounced") return "bounced";
+  if (c.reversed_at) return "reversed";
   if (c.cleared_on) return "cleared";
   if (c.banked_on) return "banked";
   return "received";
@@ -119,6 +122,7 @@ export const STAGE_LABEL: Record<ChequeStage, string> = {
   banked: "Banked",
   cleared: "Cleared",
   bounced: "Bounced",
+  reversed: "Reversed (entered in error)",
 };
 
 export const STAGE_TONE: Record<ChequeStage, string> = {
@@ -126,10 +130,11 @@ export const STAGE_TONE: Record<ChequeStage, string> = {
   banked: "bg-warning-50 text-warning",
   cleared: "bg-success-50 text-success",
   bounced: "bg-danger-50 text-danger",
+  reversed: "bg-line text-ink",
 };
 
 /** The next step a cheque takes, if any. */
-export function nextChequeStep(c: Pick<Cheque, "banked_on" | "cleared_on" | "bounced_at">) {
+export function nextChequeStep(c: ChequeSteps) {
   const stage = chequeStage(c);
   return stage === "received" ? "banked" : stage === "banked" ? "cleared" : null;
 }

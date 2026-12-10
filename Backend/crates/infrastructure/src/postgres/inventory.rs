@@ -319,13 +319,33 @@ async fn resolve(
                 if kind == "transit"
                     && !matches!(
                         posting.kind,
-                        PostingKind::TransferDispatch | PostingKind::TransitRelease
+                        PostingKind::TransferDispatch
+                            | PostingKind::TransitRelease
+                            | PostingKind::SalesDispatch
+                            | PostingKind::SalesDelivery
+                            | PostingKind::DeliveryReturn
                     ) =>
             {
                 return Err(line_field(
                     i,
                     "location_id",
-                    "stock enters transit only through a transfer",
+                    "stock enters transit only through a transfer or a delivery run",
+                ));
+            }
+            Some((_, kind, _))
+                if kind == "dispatch"
+                    && !matches!(
+                        posting.kind,
+                        PostingKind::SalesPick
+                            | PostingKind::SalesDispatch
+                            | PostingKind::DeliveryReturn
+                            | PostingKind::PickReturn
+                    ) =>
+            {
+                return Err(line_field(
+                    i,
+                    "location_id",
+                    "staged stock moves only by picking, dispatch and returns",
                 ));
             }
             Some(_) => {}
@@ -1046,7 +1066,7 @@ impl InventoryStore for PgDirectory {
         sqlx::query(
             "SELECT s.sku_id,
                     COALESCE(sum(s.quantity) FILTER (
-                        WHERE s.bucket = 'available'
+                        WHERE s.bucket = 'available' AND location_sellable(s.location_id)
                           AND b.expires_on > (now() AT TIME ZONE br.timezone)::date), 0)::bigint
                         AS available,
                     sum(s.quantity)::bigint AS on_hand,

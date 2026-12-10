@@ -255,3 +255,15 @@ typed_id!(
     /// A promise to call a customer back at a set time.
     CallbackId
 );
+typed_id!(
+    /// A pick list (PL-00001): confirmed orders of one site to pick into dispatch staging.
+    PickListId
+);
+typed_id!(
+    /// One order line to pick on a pick list.
+    PickLineId
+);
+typed_id!(
+    /// A delivery run (DR-00001): one site's vehicle on one day, its stops in order.
+    DeliveryRunId
+);

@@ -136,12 +136,14 @@ text_enum!(
 );
 
 text_enum!(
-    /// Stock-holding location type. Transit is a location type, not a stock bucket.
+    /// Stock-holding location type. Transit (on the way) and dispatch (picked, staged for the
+    /// truck) are location types, not stock buckets; stock there is never sold or reserved.
     LocationType, "location_type" {
         Warehouse => "warehouse",
         Store => "store",
         Bin => "bin",
         Transit => "transit",
+        Dispatch => "dispatch",
     }
 );
 

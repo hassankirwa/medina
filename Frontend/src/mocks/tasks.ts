@@ -14,6 +14,7 @@ import { procurementTaskSources } from "./procurement";
 import { salesOrderTaskSources } from "./salesOrders";
 import type { TaskSource } from "./taskSource";
 import { transferTaskSources } from "./transfers";
+import { warehouseTaskSources } from "./warehouse";
 
 type Task = Schemas["TaskDto"];
 
@@ -46,6 +47,7 @@ function sources(): TaskSource[] {
     ...procurementTaskSources(),
     ...catalogueTaskSources(),
     ...salesOrderTaskSources(),
+    ...warehouseTaskSources(),
   ];
 }
 

@@ -17,6 +17,7 @@ import {
   parseQuantity,
   percentChange,
   salesAccess,
+  steps,
   sum,
   whatsappText,
   type OrderForm,
@@ -296,5 +297,48 @@ describe("plain documents (BD-58)", () => {
     expect(text).not.toMatch(/Medina/);
     expect(text).toContain("Order confirmation SO-00042 · Neema Mini Mart");
     expect(text).toContain("Ready for collection");
+  });
+});
+
+describe("order steps (O4 tracker)", () => {
+  const line = (q: Partial<SalesOrder["lines"][number]>) =>
+    ({
+      picked_quantity: 0,
+      packed_quantity: 0,
+      in_transit_quantity: 0,
+      delivered_quantity: 0,
+      ...q,
+    }) as SalesOrder["lines"][number];
+  const order = (status: SalesOrder["status"], lines: SalesOrder["lines"]) =>
+    ({
+      status,
+      lines,
+      exceptions: [],
+      created_at: "2026-12-01T08:00:00Z",
+      confirmed_at: "2026-12-01T09:00:00Z",
+      approved_at: null,
+    }) as unknown as SalesOrder;
+  const done = (o: SalesOrder) =>
+    steps(o)
+      .filter((s) => s.done)
+      .map((s) => s.label);
+
+  it("marks the warehouse steps from the status", () => {
+    expect(done(order("packed", [line({ packed_quantity: 1 })]))).toEqual([
+      "Draft",
+      "Confirmed",
+      "Picked",
+      "Packed",
+    ]);
+  });
+
+  it("marks a step a line reached even when the order is behind (part on the road)", () => {
+    const o = order("picking", [line({ picked_quantity: 2, in_transit_quantity: 1 })]);
+    expect(done(o)).toEqual(["Draft", "Confirmed", "Picked", "Packed", "Dispatched"]);
+  });
+
+  it("names the last step after a partial delivery", () => {
+    const o = order("partly_delivered", [line({ delivered_quantity: 1 })]);
+    expect(steps(o).at(-1)).toMatchObject({ label: "Partly delivered", done: true });
   });
 });

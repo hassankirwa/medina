@@ -5185,6 +5185,722 @@
         ]
       }
     },
+    "/api/v1/delivery-runs": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Delivery runs at the sites the caller may read, latest date first.",
+        "operationId": "list_delivery_runs",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RunStatusDto"
+            }
+          },
+          {
+            "name": "run_date",
+            "in": "query",
+            "description": "`YYYY-MM-DD`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Plans a run (DR number) at one site: a route, date, vehicle and driver (free text) and\nordered stops, each a packed delivery order or a transfer already dispatched from the site\n(G5, G6), none on another planned or open run. Needs `inventory.dispatch.post` at the site.",
+        "operationId": "create_delivery_run",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (an order not packed, a transfer not dispatched, a stop on another run) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: stops, run_date, route_id, vehicle, driver, note",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/delivery-runs/{run_id}": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "One run with its stops and their outcomes.",
+        "operationId": "get_delivery_run",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRunDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Replaces a planned run's details and stops (the site stays). Needs\n`inventory.dispatch.post` at the site.",
+        "operationId": "replace_delivery_run",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (not planned), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/delivery-runs/{run_id}/cancel": {
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Cancels a planned run with a reason: its stops are released and their orders stay packed,\nready for another run. Needs `inventory.dispatch.post` at the site.",
+        "operationId": "cancel_delivery_run",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (not planned), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/delivery-runs/{run_id}/dispatch": {
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Dispatches a planned run: in one transaction every order's packed stock moves from dispatch\nstaging into transit (`sales_dispatch`, one posting per stop). If any order is no longer\npacked nothing moves. Needs `inventory.dispatch.post` at the site.",
+        "operationId": "dispatch_delivery_run",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DispatchRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (not planned, an order no longer packed, a transfer no longer dispatched), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/delivery-runs/{run_id}/stops/{stop_no}/outcome": {
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Records one stop's outcome when the driver is back (G7): delivered (issued from transit,\n`sales_delivery`); partly delivered (the lines say what was delivered, refused or damaged,\nthe rest comes back to staging); failed (everything back to staging and the order Ready\nagain, or to quarantine when refused, G8). Damaged goes to quarantine too; expired\nbatches to the expired bucket. The last outcome completes the run. Needs\n`inventory.dispatch.post` at the site.",
+        "operationId": "record_stop_outcome",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "stop_no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutcomeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (run not dispatched, stop already recorded), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: received_by, reason, failure_reason, lines, delivered_on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/delivery-runs/{run_id}/stops/{stop_no}/scan": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "The kept scan of a stop.",
+        "operationId": "get_stop_scan",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "stop_no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, as `image/jpeg` or `application/pdf`",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Keeps the signed delivery note or a photo with a stop (G12), replacing any kept before. The\nbody is the file: a JPEG or PDF of up to 5 MiB. Needs `inventory.dispatch.post`.",
+        "operationId": "put_stop_scan",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "stop_no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: file (not a JPEG or PDF)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/goods-receipts": {
       "get": {
         "tags": [
@@ -6916,6 +7632,389 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/pick-lists": {
+      "get": {
+        "tags": [
+          "fulfilment"
+        ],
+        "summary": "Pick lists at the sites the caller may read (`inventory.pick` or `inventory.stock.read`),\nnewest first.",
+        "operationId": "list_pick_lists",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PickListStatusDto"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickListPage"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "fulfilment"
+        ],
+        "summary": "Makes a pick list of confirmed orders of one site: each order line still reserved and not\non another open list, in walking order. The orders become `picking`. Needs `inventory.pick`\nat the site.",
+        "operationId": "create_pick_list",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePickListRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickListDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (an order not confirmed, or nothing left to pick) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: order_ids",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/pick-lists/{pick_list_id}": {
+      "get": {
+        "tags": [
+          "fulfilment"
+        ],
+        "summary": "One pick list with what to take for each pending line and what was taken.",
+        "operationId": "get_pick_list",
+        "parameters": [
+          {
+            "name": "pick_list_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickListDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/pick-lists/{pick_list_id}/lines/{line_no}/pick": {
+      "post": {
+        "tags": [
+          "fulfilment"
+        ],
+        "summary": "Records one line as picked: the batches and units taken (a batch the line did not hold is\na swap, refused if another order holds it, and needing `swap_reason` when it expires later\nthan the earliest the line held). Fewer units than asked need `short_reason`; the rest is\nbackordered or cancelled as the order line says. Consumes the line's reservation and moves\nthe stock into dispatch staging. Needs `inventory.pick` at the site.",
+        "operationId": "record_pick",
+        "parameters": [
+          {
+            "name": "pick_list_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "line_no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PickLineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickListDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE, STOCK_RESERVED (another order holds the batch), INSUFFICIENT_STOCK, BATCH_EXPIRED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: picks, short_reason, short_note, swap_reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/pick-lists/{pick_list_id}/lines/{line_no}/short": {
+      "post": {
+        "tags": [
+          "fulfilment"
+        ],
+        "summary": "Records that nothing of a line was found: all of it is short, backordered or cancelled as\nthe order line says, and its reservation is released. Needs `inventory.pick` at the site.",
+        "operationId": "record_short_pick",
+        "parameters": [
+          {
+            "name": "pick_list_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "line_no",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShortLineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickListDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: short_reason, short_note",
             "content": {
               "application/json": {
                 "schema": {
@@ -13158,6 +14257,515 @@
         ]
       }
     },
+    "/api/v1/warehouse/board": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Order counts by stage at one site (to pick, picking, to pack, sent back, ready, on the\nroad), in total and by route; `date` narrows to orders requested for that day.",
+        "operationId": "get_dispatch_board",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "description": "`YYYY-MM-DD`: only orders requested for that day.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoardDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/warehouse/orders/{order_id}": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "A confirmed sales order as the warehouse sees it: each line's stage (staged, packed, in\ntransit, delivered), the batches behind it and the packing checks. Readable by whoever works\nthe order at its site (picking, dispatch, issue, stock reading or selling there).",
+        "operationId": "get_warehouse_order",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseOrderDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/warehouse/orders/{order_id}/delivery-note": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "The delivery note of an order. For a customer with the `plain` document style the\norganization and site names and codes are left empty (G9).",
+        "operationId": "get_delivery_note",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseOrderDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/warehouse/orders/{order_id}/hand-over": {
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Counter hand-over of a collect order (G10): the stock its lines hold is picked and issued\nfrom the shelf in one step, consuming the reservation. Needs `inventory.issue.post` at the\nsite (sales clerks hold it).",
+        "operationId": "hand_over_order",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandOverRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (a delivery order, on a pick list, already picked, nothing held), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/warehouse/orders/{order_id}/pack": {
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "The packing check: every line with picked stock counted (each count must equal what was\npicked), the cartons and a note. The stock is then packed, ready for a run. The packer may\nnot have picked any of it (G4) unless a head of branch overrides with a reason. Needs\n`inventory.pick` at the site (the override: `sales.order.approve_exception`).",
+        "operationId": "pack_order",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN: no right at the site, or the packer picked it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (nothing picked to check, still on a pick list), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: lines (a count that does not match), cartons, override_reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/warehouse/orders/{order_id}/send-back": {
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "The counts did not match: the check is recorded as sent back with the reason and the\npicked stock stays in staging for the picker to put right. Needs `inventory.pick`.",
+        "operationId": "send_back_order",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendBackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/warehouse/ready": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Packed orders at one site waiting for a run, oldest check first.",
+        "operationId": "list_ready_orders",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyList"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/warehouse/to-pick": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Confirmed orders at one site with held stock not yet on a pick list: what to pick next,\nrequested delivery date first. No prices.",
+        "operationId": "list_orders_to_pick",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToPickList"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/health/live": {
       "get": {
         "tags": [
@@ -14540,6 +16148,66 @@
           }
         }
       },
+      "BoardDto": {
+        "type": "object",
+        "description": "Order counts by stage for one site, in total and by route.",
+        "required": [
+          "site_id",
+          "counts",
+          "delivered_today",
+          "runs_on_the_road",
+          "routes"
+        ],
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/StageCountsDto"
+          },
+          "delivered_today": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Orders with a delivery dated today (the site's day)."
+          },
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoardRouteDto"
+            }
+          },
+          "runs_on_the_road": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "BoardRouteDto": {
+        "type": "object",
+        "required": [
+          "counts"
+        ],
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/StageCountsDto"
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null`: orders without a route (and collect orders)."
+          },
+          "route_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "BranchAccessDto": {
         "type": "object",
         "required": [
@@ -15212,6 +16880,23 @@
           },
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "CancelRunRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why the run is not going out (1 to 500 characters)."
           }
         }
       },
@@ -15899,6 +17584,27 @@
             ],
             "format": "uuid",
             "description": "Optional parent in the same branch (e.g. a bin inside a store)."
+          }
+        }
+      },
+      "CreatePickListRequest": {
+        "type": "object",
+        "required": [
+          "site_id",
+          "order_ids"
+        ],
+        "properties": {
+          "order_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Confirmed orders of the site, 1-50, each once."
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -17788,6 +19494,120 @@
           }
         }
       },
+      "DeliveryRunDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "site_id",
+          "run_date",
+          "status",
+          "created_by",
+          "created_by_name",
+          "created_at",
+          "version",
+          "stops"
+        ],
+        "properties": {
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "dispatched_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "dispatched_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "dispatched_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "driver": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "route_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "run_date": {
+            "type": "string"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatusDto"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunStopDto"
+            }
+          },
+          "vehicle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "DependencyCheckDto": {
         "type": "object",
         "required": [
@@ -17940,6 +19760,18 @@
           }
         },
         "additionalProperties": false
+      },
+      "DispatchRunRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "DocumentKindDto": {
         "type": "string",
@@ -18462,6 +20294,16 @@
           "within_30_days",
           "within_31_to_90_days",
           "short_dated"
+        ]
+      },
+      "FailureReasonDto": {
+        "type": "string",
+        "description": "Why nothing was delivered: `refused` goes to quarantine; the others back to staging.",
+        "enum": [
+          "closed",
+          "refused",
+          "wrong_address",
+          "other"
         ]
       },
       "FlagAnswer": {
@@ -19125,6 +20967,18 @@
           }
         },
         "additionalProperties": false
+      },
+      "HandOverRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "HubCountsDto": {
         "type": "object",
@@ -19882,6 +21736,31 @@
           }
         }
       },
+      "LineReportRequest": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "delivered"
+        ],
+        "properties": {
+          "damaged": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "refused": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "LiveResponse": {
         "type": "object",
         "required": [
@@ -19951,7 +21830,8 @@
           "warehouse",
           "store",
           "bin",
-          "transit"
+          "transit",
+          "dispatch"
         ]
       },
       "ManufacturerDto": {
@@ -20478,6 +22358,11 @@
           "reserved_quantity",
           "backordered_quantity",
           "cancelled_quantity",
+          "picked_quantity",
+          "staged_quantity",
+          "packed_quantity",
+          "in_transit_quantity",
+          "delivered_quantity",
           "batches"
         ],
         "properties": {
@@ -20515,8 +22400,17 @@
             "type": "integer",
             "format": "int64"
           },
+          "delivered_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
           "if_short": {
             "$ref": "#/components/schemas/ShortActionDto"
+          },
+          "in_transit_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "On a dispatched delivery run."
           },
           "line_no": {
             "type": "integer",
@@ -20547,10 +22441,20 @@
               "null"
             ]
           },
+          "packed_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Checked and ready for a delivery run (or the counter)."
+          },
           "per_unit": {
             "type": "integer",
             "format": "int64",
             "description": "Base units in one unit."
+          },
+          "picked_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Taken off the shelf (slice 3): staged + packed + in transit + delivered."
           },
           "price_source": {
             "type": [
@@ -20573,6 +22477,11 @@
           },
           "sku_label": {
             "type": "string"
+          },
+          "staged_quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Picked, waiting for the packing check."
           },
           "stock_code": {
             "type": "string",
@@ -20689,11 +22598,16 @@
       },
       "OrderStatusDto": {
         "type": "string",
-        "description": "Draft → awaiting approval → confirmed; or cancelled.",
+        "description": "Draft → awaiting approval → confirmed → picking → packed → dispatched → delivered (or\npartly delivered); or cancelled. After confirmation it follows the lines.",
         "enum": [
           "draft",
           "awaiting_approval",
           "confirmed",
+          "picking",
+          "packed",
+          "dispatched",
+          "partly_delivered",
+          "delivered",
           "cancelled"
         ]
       },
@@ -20760,6 +22674,195 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "OutcomeRequest": {
+        "type": "object",
+        "description": "What happened at a stop. `delivered`: everything on the road for it was received;\n`partly_delivered`: `lines` say what was delivered, refused or damaged, the rest comes back;\n`failed`: nothing delivered, with `failure_reason`.",
+        "required": [
+          "expected_version",
+          "status"
+        ],
+        "properties": {
+          "delivered_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`; default the run's date."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failure_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FailureReasonDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineReportRequest"
+            }
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Needed for `partly_delivered` and for the failure reason `other`."
+          },
+          "received_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who signed for it (delivered or partly delivered)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/StopStatusDto"
+          }
+        }
+      },
+      "PackCountDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "quantity"
+        ],
+        "properties": {
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PackLineRequest": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "quantity"
+        ],
+        "properties": {
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units counted, in the line's sale unit: must equal what was picked."
+          }
+        }
+      },
+      "PackOutcomeDto": {
+        "type": "string",
+        "description": "`packed`: counted and checked; `sent_back`: the counts did not match, back to the picker.",
+        "enum": [
+          "packed",
+          "sent_back"
+        ]
+      },
+      "PackRecordDto": {
+        "type": "object",
+        "required": [
+          "outcome",
+          "counts",
+          "packed_by",
+          "packed_by_name",
+          "packed_at"
+        ],
+        "properties": {
+          "cartons": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackCountDto"
+            }
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The packer's note; for `sent_back`, why."
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/PackOutcomeDto"
+          },
+          "override_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A head of branch packing what they picked themselves (one-person branch)."
+          },
+          "packed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "packed_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packed_by_name": {
+            "type": "string"
+          }
+        }
+      },
+      "PackRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "lines",
+          "cartons"
+        ],
+        "properties": {
+          "cartons": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1-1000."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackLineRequest"
+            },
+            "description": "Every line with picked stock waiting, counted."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "override_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only a head of branch packing what they picked (a one-person branch); needs a reason."
           }
         }
       },
@@ -20834,6 +22937,348 @@
           }
         }
       },
+      "PickBatchDto": {
+        "type": "object",
+        "description": "Base units of one batch at one location: held for the line, or picked.",
+        "required": [
+          "location_id",
+          "location_code",
+          "batch_id",
+          "lot_number",
+          "expires_on",
+          "base_quantity"
+        ],
+        "properties": {
+          "base_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_on": {
+            "type": "string",
+            "description": "YYYY-MM-DD."
+          },
+          "location_code": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lot_number": {
+            "type": "string"
+          }
+        }
+      },
+      "PickLineDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "order_id",
+          "order_reference",
+          "order_line_no",
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "unit_code",
+          "per_unit",
+          "if_short",
+          "quantity",
+          "status",
+          "picked_quantity",
+          "short_quantity",
+          "suggested",
+          "picked"
+        ],
+        "properties": {
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "if_short": {
+            "$ref": "#/components/schemas/ShortActionDto",
+            "description": "What happens to a short quantity: backordered or cancelled."
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "order_reference": {
+            "type": "string",
+            "description": "SO-00001."
+          },
+          "per_unit": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Base units in one unit."
+          },
+          "picked": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickBatchDto"
+            },
+            "description": "What was taken from the shelf."
+          },
+          "picked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "picked_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "picked_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Units to pick."
+          },
+          "short_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "short_quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "short_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ShortReasonDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PickLineStatusDto"
+          },
+          "stock_code": {
+            "type": "string"
+          },
+          "suggested": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickBatchDto"
+            },
+            "description": "Where to pick from (pending lines): the line's reserved batches, earliest expiry first."
+          },
+          "swap_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unit_code": {
+            "type": "string"
+          }
+        }
+      },
+      "PickLineRequest": {
+        "type": "object",
+        "description": "Records one line: the batches taken (a batch the line did not hold is a swap), and why\nless than asked was picked.",
+        "required": [
+          "expected_version",
+          "picks"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "picks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickTakeDto"
+            }
+          },
+          "short_note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Needed when the reason is `other`."
+          },
+          "short_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ShortReasonDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "swap_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Needed when a swapped batch expires later than the earliest the line held."
+          }
+        }
+      },
+      "PickLineStatusDto": {
+        "type": "string",
+        "description": "`pending` to pick; `picked` in full; `short` with less than asked.",
+        "enum": [
+          "pending",
+          "picked",
+          "short"
+        ]
+      },
+      "PickListDto": {
+        "type": "object",
+        "description": "A pick list (PL-00001) with its lines in walking order.",
+        "required": [
+          "id",
+          "reference",
+          "site_id",
+          "status",
+          "created_by_name",
+          "created_at",
+          "version",
+          "lines"
+        ],
+        "properties": {
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickLineDto"
+            }
+          },
+          "reference": {
+            "type": "string"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PickListStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PickListPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PickListSummaryDto"
+            }
+          }
+        }
+      },
+      "PickListStatusDto": {
+        "type": "string",
+        "description": "`open` while any line is still to pick, then `completed`.",
+        "enum": [
+          "open",
+          "completed"
+        ]
+      },
+      "PickListSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "site_id",
+          "status",
+          "created_at",
+          "order_count",
+          "line_count",
+          "pending_count"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "line_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "order_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "pending_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reference": {
+            "type": "string"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PickListStatusDto"
+          }
+        }
+      },
       "PickRequest": {
         "type": "object",
         "required": [
@@ -20863,6 +23308,29 @@
           }
         },
         "additionalProperties": false
+      },
+      "PickTakeDto": {
+        "type": "object",
+        "description": "Units of one batch taken from one location, in the line's unit.",
+        "required": [
+          "location_id",
+          "batch_id",
+          "quantity"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "PostReceiptRequest": {
         "type": "object",
@@ -21033,7 +23501,12 @@
           "reversal",
           "transfer_dispatch",
           "transit_release",
-          "transfer_receipt"
+          "transfer_receipt",
+          "sales_pick",
+          "sales_dispatch",
+          "sales_delivery",
+          "delivery_return",
+          "pick_return"
         ]
       },
       "PostingPage": {
@@ -24197,6 +26670,98 @@
           "hold"
         ]
       },
+      "ReadyList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReadyOrderDto"
+            }
+          }
+        }
+      },
+      "ReadyOrderDto": {
+        "type": "object",
+        "required": [
+          "order_id",
+          "number",
+          "customer_name",
+          "fulfilment",
+          "version"
+        ],
+        "properties": {
+          "cartons": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "delivery_town": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fulfilment": {
+            "$ref": "#/components/schemas/FulfilmentDto"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "packed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "requested_delivery_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "route_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "run_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The planned run it is on, if any (DR number)."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The order's version, for a counter hand-over from this list."
+          }
+        }
+      },
       "ReadyResponse": {
         "type": "object",
         "required": [
@@ -25041,6 +27606,25 @@
         ],
         "description": "Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`."
       },
+      "ReplaceRunRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/RunRequest"
+          },
+          {
+            "type": "object",
+            "required": [
+              "expected_version"
+            ],
+            "properties": {
+              "expected_version": {
+                "type": "integer",
+                "format": "int32"
+              }
+            }
+          }
+        ]
+      },
       "ReservedBatchDto": {
         "type": "object",
         "required": [
@@ -25278,6 +27862,264 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "RunPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunSummaryDto"
+            }
+          }
+        }
+      },
+      "RunRequest": {
+        "type": "object",
+        "required": [
+          "site_id",
+          "run_date",
+          "stops"
+        ],
+        "properties": {
+          "driver": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "run_date": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`."
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StopRequest"
+            },
+            "description": "In delivery order, 1-200."
+          },
+          "vehicle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RunStatusDto": {
+        "type": "string",
+        "description": "Planned (stops can change), dispatched (on the road), completed (every outcome in) or\ncancelled (while planned; its stops released).",
+        "enum": [
+          "planned",
+          "dispatched",
+          "completed",
+          "cancelled"
+        ]
+      },
+      "RunStopDto": {
+        "type": "object",
+        "required": [
+          "stop_no",
+          "kind",
+          "party",
+          "status",
+          "lines",
+          "has_scan"
+        ],
+        "properties": {
+          "delivered_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delivery_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delivery_town": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failure_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FailureReasonDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_scan": {
+            "type": "boolean",
+            "description": "A signed delivery note or photo is kept."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StopKindDto"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StopLineDto"
+            }
+          },
+          "order_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "order_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "party": {
+            "type": "string",
+            "description": "The customer, or the receiving branch."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "received_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recorded_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "recorded_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "recorded_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/StopStatusDto"
+          },
+          "stop_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "transfer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "transfer_number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "RunSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "number",
+          "site_id",
+          "run_date",
+          "status",
+          "stop_count",
+          "pending_count"
+        ],
+        "properties": {
+          "driver": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pending_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Stops without an outcome yet."
+          },
+          "route_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "run_date": {
+            "type": "string"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RunStatusDto"
+          },
+          "stop_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "vehicle": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -25873,6 +28715,23 @@
           "branch"
         ]
       },
+      "SendBackRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string",
+            "description": "What did not match."
+          }
+        }
+      },
       "SetAccessRequest": {
         "type": "object",
         "required": [
@@ -25908,6 +28767,40 @@
         "enum": [
           "backorder",
           "cancel"
+        ]
+      },
+      "ShortLineRequest": {
+        "type": "object",
+        "description": "Nothing (or not all) of a line was found; the rest follows the order line's choice.",
+        "required": [
+          "expected_version",
+          "short_reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "short_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "short_reason": {
+            "$ref": "#/components/schemas/ShortReasonDto"
+          }
+        }
+      },
+      "ShortReasonDto": {
+        "type": "string",
+        "description": "Why less was picked than asked (G2).",
+        "enum": [
+          "not_found",
+          "damaged",
+          "expired",
+          "count_short",
+          "other"
         ]
       },
       "SiteDto": {
@@ -26540,6 +29433,99 @@
         },
         "additionalProperties": false
       },
+      "StageBatchDto": {
+        "type": "object",
+        "required": [
+          "batch_id",
+          "lot_number",
+          "expires_on",
+          "location_id",
+          "location_code",
+          "staged",
+          "packed",
+          "in_transit",
+          "delivered"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expires_on": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`."
+          },
+          "in_transit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "location_code": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Where it was picked from (and goes back to if cancelled)."
+          },
+          "lot_number": {
+            "type": "string"
+          },
+          "packed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "staged": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "StageCountsDto": {
+        "type": "object",
+        "required": [
+          "to_pick",
+          "picking",
+          "to_pack",
+          "sent_back",
+          "ready",
+          "on_the_road"
+        ],
+        "properties": {
+          "on_the_road": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "picking": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Orders on an open pick list."
+          },
+          "ready": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Orders with packed stock waiting for a run."
+          },
+          "sent_back": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, the ones whose last check sent them back."
+          },
+          "to_pack": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Orders with picked stock waiting for the packing check."
+          },
+          "to_pick": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Orders with reserved stock not yet on a pick list."
+          }
+        }
+      },
       "StakePartDto": {
         "oneOf": [
           {
@@ -26964,6 +29950,79 @@
             "example": "18400000.00"
           }
         }
+      },
+      "StopKindDto": {
+        "type": "string",
+        "description": "A packed sales order, or a transfer already dispatched by its own command.",
+        "enum": [
+          "order",
+          "transfer"
+        ]
+      },
+      "StopLineDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "delivered",
+          "returned",
+          "refused",
+          "damaged"
+        ],
+        "properties": {
+          "damaged": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Damaged: to quarantine, out of the order."
+          },
+          "delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "refused": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Refused by the customer: to quarantine, out of the order."
+          },
+          "returned": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Back to staging, ready to send again."
+          }
+        }
+      },
+      "StopRequest": {
+        "type": "object",
+        "description": "One stop: exactly one of `order_id` and `transfer_id`.",
+        "properties": {
+          "order_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "transfer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "StopStatusDto": {
+        "type": "string",
+        "description": "A stop's outcome, recorded when the driver is back.",
+        "enum": [
+          "pending",
+          "delivered",
+          "partly_delivered",
+          "failed"
+        ]
       },
       "StrengthDto": {
         "type": "object",
@@ -27531,7 +30590,9 @@
           "purchase_order",
           "catalogue",
           "quality_release",
-          "sales_order"
+          "sales_order",
+          "short_pick",
+          "delivery_run"
         ]
       },
       "TaskViewDto": {
@@ -27540,6 +30601,85 @@
           "waiting",
           "done"
         ]
+      },
+      "ToPickList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToPickOrderDto"
+            },
+            "description": "Requested delivery date first, then the oldest confirmation."
+          }
+        }
+      },
+      "ToPickOrderDto": {
+        "type": "object",
+        "description": "A confirmed order with held stock not yet on a pick list.",
+        "required": [
+          "order_id",
+          "number",
+          "customer_name",
+          "fulfilment",
+          "line_count"
+        ],
+        "properties": {
+          "confirmed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "delivery_town": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fulfilment": {
+            "$ref": "#/components/schemas/FulfilmentDto"
+          },
+          "line_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Lines with held stock not on an open pick list."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_delivery_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "route_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "TransferDto": {
         "type": "object",
@@ -28450,6 +31590,205 @@
           }
         }
       },
+      "WarehouseLineDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "sku_id",
+          "stock_code",
+          "sku_label",
+          "unit_code",
+          "per_unit",
+          "quantity",
+          "reserved",
+          "backordered",
+          "cancelled",
+          "staged",
+          "packed",
+          "in_transit",
+          "delivered",
+          "batches"
+        ],
+        "properties": {
+          "backordered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "batches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StageBatchDto"
+            }
+          },
+          "cancelled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "delivered": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "in_transit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "packed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Checked and packed, ready for a run."
+          },
+          "per_unit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "reserved": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "staged": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Picked, waiting for the packing check."
+          },
+          "stock_code": {
+            "type": "string"
+          },
+          "unit_code": {
+            "type": "string"
+          }
+        }
+      },
+      "WarehouseOrderDto": {
+        "type": "object",
+        "description": "A sales order as the warehouse sees it: each line's stage and the batches behind it. As a\ndelivery note, a `plain` customer's note leaves out the organization and site names.",
+        "required": [
+          "id",
+          "number",
+          "site_id",
+          "site_code",
+          "site_name",
+          "organization_name",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "document_style",
+          "fulfilment",
+          "status",
+          "version",
+          "lines",
+          "packs"
+        ],
+        "properties": {
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "delivery_address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delivery_label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delivery_town": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "document_style": {
+            "$ref": "#/components/schemas/DocumentStyleDto"
+          },
+          "fulfilment": {
+            "$ref": "#/components/schemas/FulfilmentDto"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WarehouseLineDto"
+            }
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "organization_name": {
+            "type": "string"
+          },
+          "packs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackRecordDto"
+            }
+          },
+          "requested_delivery_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "route_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "site_code": {
+            "type": "string"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "site_name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "WeekdayDto": {
         "type": "string",
         "enum": [
@@ -28584,6 +31923,14 @@
     {
       "name": "telesales",
       "description": "Telesales (sales module, slice 2): call records and callbacks entered by hand (no telephony). An agent starts a call record (CALL-00001), may take an order in it and ends it with an outcome; one call at a time per agent. Callbacks go open → in progress → completed (optionally scheduling the next) or cancelled. The call desk lists the agent's callbacks overdue, due now, later today and upcoming, their call in progress and recent calls. Everything needs sales.callback.manage at the site"
+    },
+    {
+      "name": "warehouse",
+      "description": "Packing and delivery (sales module, slice 3 phase 2; ADR 0016): the packing check by someone other than the picker (G4), the dispatch board and Ready list, delivery runs of packed orders and dispatched transfers, dispatch (staging → transit, all or nothing), proof of delivery per stop (issue from transit; returns to staging, quarantine or damaged), the delivery note, and counter hand-over of collect orders"
+    },
+    {
+      "name": "fulfilment",
+      "description": "Picking (sales module, slice 3): pick lists of confirmed orders at one site, in walking order. A pick takes the batches the order line holds (or swaps to another free batch, with a reason when it expires later), consumes the line's reservation and moves the stock into the site's dispatch staging location; stock leaves the ledger only at delivery. Less than asked needs a reason; the rest is backordered or cancelled as the line says"
     },
     {
       "name": "sales-orders",

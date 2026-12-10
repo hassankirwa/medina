@@ -7,7 +7,16 @@
 
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import { Check, Clock, MessageCircle, Pencil, Printer, ShieldCheck } from "lucide-react";
+import {
+  Check,
+  Clock,
+  FileText,
+  HandCoins,
+  MessageCircle,
+  Pencil,
+  Printer,
+  ShieldCheck,
+} from "lucide-react";
 import { useState } from "react";
 import type { ApiError } from "../../api/client";
 import { ErrorNotice } from "../../components/ErrorNotice";
@@ -17,6 +26,8 @@ import { useCurrentMe } from "../me/MeContext";
 import { formatKes } from "../products/priceMath";
 import { Facts, Loading } from "../products/ProductsShell";
 import { formatDate } from "../products/stockLabels";
+import { useHandOver } from "../warehouse/api";
+import { WAREHOUSE_ERROR, warehouseAccess } from "../warehouse/warehouse";
 import {
   useCancelOrder,
   useExtendHold,
@@ -79,10 +90,36 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
   const cancelKey = useIdempotencyKey();
   const [cancelling, setCancelling] = useState<Cancelling | null>(null);
   const error: ApiError | null = extend.error ?? null;
-  const stale = error?.code === "VERSION_CONFLICT" || cancel.error?.code === "VERSION_CONFLICT";
   const open = o.lines.some((l) => openUnits(l) > 0);
   const toDecide = pending(o);
   const cancelLabel = draft || waiting ? "Cancel order…" : "Cancel remainder…";
+  const handOver = useHandOver(o.id);
+  const handOverKey = useIdempotencyKey();
+  // A collect order goes over the counter (G10): in one step when nothing is picked yet, or
+  // from staging once the warehouse has picked and checked it (nothing staged or on the road).
+  const mayHandOver =
+    o.fulfilment === "collect" &&
+    ["confirmed", "picking", "packed"].includes(o.status) &&
+    o.lines.every((l) => l.staged_quantity === 0 && l.in_transit_quantity === 0) &&
+    o.lines.some((l) => l.reserved_quantity + l.packed_quantity > 0) &&
+    warehouseAccess(me).handOver(o.site.id);
+  const stale =
+    error?.code === "VERSION_CONFLICT" ||
+    cancel.error?.code === "VERSION_CONFLICT" ||
+    handOver.error?.code === "VERSION_CONFLICT";
+  const hasNote = o.lines.some(
+    (l) => l.packed_quantity + l.in_transit_quantity + l.delivered_quantity > 0,
+  );
+  const doHandOver = () =>
+    handOver.mutate(
+      { expected_version: o.version, key: handOverKey.key() },
+      {
+        onSuccess: () => handOverKey.renew(),
+        onError: (e) => {
+          if (e.status >= 400 && e.status < 500) handOverKey.renew();
+        },
+      },
+    );
 
   const doExtend = () =>
     extend.mutate(
@@ -178,6 +215,26 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
                 {cancelLabel}
               </button>
             )}
+            {mayHandOver && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={doHandOver}
+                disabled={handOver.isPending}
+              >
+                <HandCoins aria-hidden className="size-4" />
+                {handOver.isPending ? "Handing over…" : "Hand over at the counter"}
+              </button>
+            )}
+            {hasNote && (
+              <Link
+                to="/warehouse/orders/$orderId/delivery-note"
+                params={{ orderId: o.id }}
+                className="btn btn-outline"
+              >
+                <FileText aria-hidden className="size-4" /> Delivery note
+              </Link>
+            )}
             <Link
               to="/sales/orders/$orderId/print"
               params={{ orderId: o.id }}
@@ -196,6 +253,7 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
           </div>
         </div>
         <Steps order={o} />
+        {handOver.error && <ErrorNotice error={handOver.error} friendly={WAREHOUSE_ERROR} />}
         {stale && (
           <OrderStaleNotice onReload={onReload} error={error ?? cancel.error ?? undefined} />
         )}
@@ -304,7 +362,7 @@ function approvers(o: SalesOrder): Array<[string, string]> {
   return names.length ? [["Approved by", names.join(", ")]] : [];
 }
 
-/** Design O4's tracker: the steps this slice records; picking onwards comes with the warehouse. */
+/** Design O4's tracker: draft to delivered; the warehouse steps have no time on the order. */
 function Steps({ order }: { order: SalesOrder }) {
   const list = steps(order);
   return (
@@ -315,17 +373,17 @@ function Steps({ order }: { order: SalesOrder }) {
           aria-current={s.current ? "step" : undefined}
           className={clsx(
             "flex items-center gap-2",
-            s.current ? "font-bold text-brand-700" : s.at ? "text-ink" : "text-ink-subtle",
+            s.current ? "font-bold text-brand-700" : s.done ? "text-ink" : "text-ink-subtle",
           )}
         >
           <span
             aria-hidden
             className={clsx(
               "grid size-6 place-items-center rounded-full text-xs",
-              s.at ? "bg-brand-600 text-white" : "border border-line",
+              s.done ? "bg-brand-600 text-white" : "border border-line",
             )}
           >
-            {s.at ? <Check className="size-3.5" /> : i + 1}
+            {s.done ? <Check className="size-3.5" /> : i + 1}
           </span>
           {s.label}
           {s.at && <span className="text-xs font-normal text-ink-subtle">{stamp(s.at)}</span>}
@@ -355,6 +413,10 @@ export function Lines({
   onCancelLine?: (line: OrderLine) => void;
 }) {
   const draft = o.status === "draft";
+  // Picked, dispatched and delivered columns once the warehouse has started on the order.
+  const fulfilled = o.lines.some(
+    (l) => l.picked_quantity + l.in_transit_quantity + l.delivered_quantity > 0,
+  );
   return (
     <section aria-labelledby="lines-heading" className="glass min-w-0 px-5 py-5 sm:px-7">
       <h2 id="lines-heading" className="text-lg font-bold">
@@ -383,8 +445,21 @@ export function Lines({
               <th scope="col" className="px-3 py-2 text-right">
                 Cancelled
               </th>
+              {fulfilled && (
+                <>
+                  <th scope="col" className="px-3 py-2 text-right">
+                    Picked
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-right">
+                    Dispatched
+                  </th>
+                  <th scope="col" className="px-3 py-2 text-right">
+                    Delivered
+                  </th>
+                </>
+              )}
               <th scope="col" className="px-3 py-2">
-                Batches reserved
+                {fulfilled ? "Batches" : "Batches reserved"}
               </th>
               <th scope="col" className="px-3 py-2 text-right">
                 Amount
@@ -428,6 +503,17 @@ export function Lines({
                   <td className="px-3 py-2.5 text-right tabular-nums">{l.reserved_quantity}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{l.backordered_quantity}</td>
                   <td className="px-3 py-2.5 text-right tabular-nums">{l.cancelled_quantity}</td>
+                  {fulfilled && (
+                    <>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{l.picked_quantity}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        {l.in_transit_quantity + l.delivered_quantity}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">
+                        {l.delivered_quantity}
+                      </td>
+                    </>
+                  )}
                   <td className="px-3 py-2.5 text-xs">
                     {batches.length
                       ? batches.map((b) => (

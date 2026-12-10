@@ -182,6 +182,12 @@ export function releaseLots(held: HeldLot[]): void {
   }
 }
 
+/** Where a lot sits, for the warehouse mock's pick suggestions and staging. */
+export function lotPlace(batchId: string): { location_id: string; location_code: string } | null {
+  const l = db.lots.find((x) => x.batch_id === batchId);
+  return l ? { location_id: l.location_id, location_code: l.location_code } : null;
+}
+
 /** The lots already held at seed time for confirmed orders, soonest first (sales orders mock). */
 export function heldLots(skuId: string, branchId: string): HeldLot[] {
   return db.lots

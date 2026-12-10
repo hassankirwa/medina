@@ -52,7 +52,9 @@ const ORDER_COLUMNS: &str = "id, number, customer_id, site_id, channel::text AS 
 const LINE_COLUMNS: &str = "line_no, sku_id, unit_code, per_unit, quantity, \
      if_short::text AS if_short, override_price::text AS override_price, override_reason, \
      unit_price::text AS unit_price, price_source, list_price::text AS list_price, below_minimum, \
-     reserved_quantity, backordered_quantity, cancelled_quantity, cancel_reason, backordered_at";
+     reserved_quantity, backordered_quantity, cancelled_quantity, picked_quantity, \
+     staged_quantity, packed_quantity, in_transit_quantity, delivered_quantity, cancel_reason, \
+     backordered_at";
 
 const EXCEPTION_COLUMNS: &str = "id, number, kind::text AS kind, line_no, reason, detail, \
      status::text AS status, requested_by, requested_at, decided_by, decided_at, comment";
@@ -170,6 +172,11 @@ fn line_row(row: &PgRow) -> AppResult<OrderLine> {
         list_price: opt_decimal(row, "list_price")?,
         below_minimum: row.try_get("below_minimum").map_err(db)?,
         reserved_quantity: row.try_get("reserved_quantity").map_err(db)?,
+        picked_quantity: row.try_get("picked_quantity").map_err(db)?,
+        staged_quantity: row.try_get("staged_quantity").map_err(db)?,
+        packed_quantity: row.try_get("packed_quantity").map_err(db)?,
+        in_transit_quantity: row.try_get("in_transit_quantity").map_err(db)?,
+        delivered_quantity: row.try_get("delivered_quantity").map_err(db)?,
         backordered_quantity: row.try_get("backordered_quantity").map_err(db)?,
         cancelled_quantity: row.try_get("cancelled_quantity").map_err(db)?,
         cancel_reason: row.try_get("cancel_reason").map_err(db)?,
@@ -404,6 +411,25 @@ async fn lock_customer(
     Ok(())
 }
 
+/// The number of the pick list an order (or one of its lines) is waiting on, if any.
+async fn pending_pick(
+    conn: &mut PgConnection,
+    order: SalesOrderId,
+    line: Option<i32>,
+) -> AppResult<Option<i32>> {
+    sqlx::query_scalar(
+        "SELECT p.number FROM pick_list_lines pl JOIN pick_lists p ON p.id = pl.pick_list_id
+         WHERE pl.order_id = $1 AND pl.status = 'pending'
+           AND ($2::int IS NULL OR pl.order_line_no = $2)
+         ORDER BY p.number LIMIT 1",
+    )
+    .bind(order.as_uuid())
+    .bind(line)
+    .fetch_optional(conn)
+    .await
+    .map_err(db)
+}
+
 async fn open_orders_in(
     conn: &mut PgConnection,
     org: OrganizationId,
@@ -411,11 +437,8 @@ async fn open_orders_in(
     except: Option<SalesOrderId>,
 ) -> AppResult<Decimal> {
     let text: String = sqlx::query_scalar(
-        "SELECT COALESCE(sum((l.quantity - l.cancelled_quantity) * l.unit_price), 0)::numeric(16,2)::text
-         FROM sales_orders o JOIN sales_order_lines l ON l.order_id = o.id
-         WHERE o.organization_id = $1 AND o.customer_id = $2
-           AND o.status IN ('awaiting_approval', 'confirmed')
-           AND ($3::uuid IS NULL OR o.id <> $3)",
+        // Open order value plus delivered value not yet in a customer balance (G11).
+        "SELECT customer_open_orders_except($1, $2, $3)::numeric(16,2)::text",
     )
     .bind(org.as_uuid())
     .bind(customer.as_uuid())
@@ -1023,6 +1046,29 @@ impl SalesOrderStore for PgDirectory {
         if before.status == OrderStatus::Cancelled {
             return Err(not_status(&before, "cancelled"));
         }
+        if !matches!(
+            before.status,
+            OrderStatus::Draft | OrderStatus::AwaitingApproval
+        ) {
+            // What is on a pick list is cancelled once the pick is recorded; what was picked
+            // into staging or packed goes back to the shelf it came from (`pick_return`,
+            // ADR 0016); what is on the road or delivered is not cancelled.
+            if let Some(list) = pending_pick(&mut tx, id, input.line_no).await? {
+                return Err(AppError::InvalidState(format!(
+                    "{} is on pick list {} and being picked; cancel it once the pick is recorded",
+                    input
+                        .line_no
+                        .map_or_else(|| order_code(before.number), |n| format!("line {n}")),
+                    super::fulfilment::pick_list_code(list)
+                )));
+            }
+            if input.line_no.is_none() && before.lines.iter().any(|l| l.in_transit_quantity > 0) {
+                return Err(AppError::InvalidState(format!(
+                    "{} is on the road; record the delivery outcome first",
+                    order_code(before.number)
+                )));
+            }
+        }
         let whole = match input.line_no {
             None => true,
             Some(n) => {
@@ -1037,27 +1083,47 @@ impl SalesOrderStore for PgDirectory {
                     .iter()
                     .find(|l| l.line_no == n)
                     .ok_or_else(|| AppError::field("line_no", "is not a line of this order"))?;
-                if line.open() == 0 {
+                if line.cancellable() == 0 {
                     return Err(AppError::InvalidState(format!(
                         "line {n} of {} has nothing left to cancel",
                         order_code(before.number)
                     )));
                 }
                 release_in(&mut tx, meta, user, &source(id), Some(n), &input.reason).await?;
+                let returned = super::delivery::return_picked(
+                    &mut tx,
+                    meta,
+                    user,
+                    before.site_id,
+                    id,
+                    Some(n),
+                    &input.reason,
+                )
+                .await?;
                 sqlx::query(
                     "UPDATE sales_order_lines
-                     SET cancelled_quantity = cancelled_quantity + reserved_quantity + backordered_quantity,
+                     SET cancelled_quantity = cancelled_quantity + reserved_quantity
+                                              + backordered_quantity + $4,
                          reserved_quantity = 0, backordered_quantity = 0, cancel_reason = $3
                      WHERE order_id = $1 AND line_no = $2",
                 )
                 .bind(id.as_uuid())
                 .bind(n)
                 .bind(&input.reason)
+                .bind(returned.get(&n).copied().unwrap_or(0))
                 .execute(&mut *tx)
                 .await
                 .map_err(order_error)?;
-                // The last open line cancelled cancels the order.
-                before.lines.iter().all(|l| l.line_no == n || l.open() == 0)
+                // The last open line cancelled cancels the order, unless some of it is on the
+                // road or delivered (then its progress decides).
+                before
+                    .lines
+                    .iter()
+                    .all(|l| l.line_no == n || l.cancellable() == 0)
+                    && before
+                        .lines
+                        .iter()
+                        .all(|l| l.in_transit_quantity + l.delivered_quantity == 0)
             }
         };
         // A cancelled line's own exceptions (a price) go with it. If that leaves an order
@@ -1087,24 +1153,51 @@ impl SalesOrderStore for PgDirectory {
                 confirms = true;
             }
         }
-        if whole {
-            if before.status != OrderStatus::Draft {
-                release_in(&mut tx, meta, user, &source(id), None, &input.reason).await?;
+        if whole && before.status != OrderStatus::Draft {
+            release_in(&mut tx, meta, user, &source(id), None, &input.reason).await?;
+            let returned = super::delivery::return_picked(
+                &mut tx,
+                meta,
+                user,
+                before.site_id,
+                id,
+                None,
+                &input.reason,
+            )
+            .await?;
+            for (line_no, units) in &returned {
                 sqlx::query(
+                    "UPDATE sales_order_lines SET cancelled_quantity = cancelled_quantity + $3
+                         WHERE order_id = $1 AND line_no = $2",
+                )
+                .bind(id.as_uuid())
+                .bind(line_no)
+                .bind(units)
+                .execute(&mut *tx)
+                .await
+                .map_err(order_error)?;
+            }
+            sqlx::query(
                     "UPDATE sales_order_lines
                      SET cancelled_quantity = cancelled_quantity + reserved_quantity + backordered_quantity,
                          reserved_quantity = 0, backordered_quantity = 0,
                          cancel_reason = CASE WHEN reserved_quantity + backordered_quantity > 0
+                                                   OR line_no = ANY($3)
                                               THEN $2 ELSE cancel_reason END
                      WHERE order_id = $1",
                 )
                 .bind(id.as_uuid())
                 .bind(&input.reason)
+                .bind(returned.keys().copied().collect::<Vec<i32>>())
                 .execute(&mut *tx)
                 .await
                 .map_err(order_error)?;
-                void_pending(&mut tx, id).await?;
-            }
+            void_pending(&mut tx, id).await?;
+        }
+        if whole && before.lines.iter().any(|l| l.delivered_quantity > 0) {
+            // Part of it was delivered: the rest is cancelled and the order is delivered.
+            super::delivery::set_progress(&mut tx, id, user, &input.reason).await?;
+        } else if whole {
             sqlx::query(
                 "UPDATE sales_orders SET status = 'cancelled', hold_expires_at = NULL,
                      cancelled_by = $3, cancelled_at = now(), cancel_reason = $4,
@@ -1118,6 +1211,8 @@ impl SalesOrderStore for PgDirectory {
             .execute(&mut *tx)
             .await
             .map_err(order_error)?;
+        } else if before.status != OrderStatus::AwaitingApproval {
+            super::delivery::set_progress(&mut tx, id, user, &input.reason).await?;
         } else {
             sqlx::query(
                 "UPDATE sales_orders
@@ -1220,7 +1315,14 @@ impl SalesOrderStore for PgDirectory {
             return Ok(o);
         }
         let (before, _) = locked(&mut tx, org, id, expected_version).await?;
-        if before.status != OrderStatus::Confirmed {
+        if !matches!(
+            before.status,
+            OrderStatus::Confirmed
+                | OrderStatus::Picking
+                | OrderStatus::Packed
+                | OrderStatus::Dispatched
+                | OrderStatus::PartlyDelivered
+        ) {
             return Err(not_status(
                 &before,
                 "allocated (only a confirmed order's backorders are)",
@@ -1231,6 +1333,13 @@ impl SalesOrderStore for PgDirectory {
             .iter()
             .find(|l| l.line_no == line_no)
             .ok_or(AppError::NotFound("order line"))?;
+        if let Some(list) = pending_pick(&mut tx, id, Some(line_no)).await? {
+            return Err(AppError::InvalidState(format!(
+                "line {line_no} of {} is being picked on {}; allocate once the pick is recorded",
+                order_code(before.number),
+                super::fulfilment::pick_list_code(list)
+            )));
+        }
         if line.backordered_quantity == 0 {
             return Err(AppError::InvalidState(format!(
                 "line {line_no} of {} has nothing backordered",
@@ -1436,13 +1545,13 @@ impl SalesOrderStore for PgDirectory {
                         JOIN branches br ON br.id = s.branch_id
                         WHERE s.organization_id = o.organization_id AND s.branch_id = o.site_id
                           AND s.sku_id = l.sku_id AND s.bucket = 'available' AND s.quantity > 0
-                          AND loc.active AND loc.location_type <> 'transit'
+                          AND loc.active AND loc.location_type NOT IN ('transit', 'dispatch')
                           AND b.expires_on > (now() AT TIME ZONE br.timezone)::date
                     ), 0)::bigint AS free
              FROM sales_order_lines l
              JOIN sales_orders o ON o.id = l.order_id
              WHERE l.organization_id = $1 AND l.backordered_quantity > 0
-               AND o.status = 'confirmed'
+               AND o.status IN ('confirmed', 'picking', 'packed', 'dispatched', 'partly_delivered')
                AND ($2::uuid IS NULL OR o.site_id = $2)
                AND ($3::uuid IS NULL OR l.sku_id = $3)
                AND ($4::uuid[] IS NULL OR o.site_id = ANY($4))

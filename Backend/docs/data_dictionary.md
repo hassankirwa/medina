@@ -43,7 +43,7 @@ Durable background jobs. See ADR 0003.
 | branch_id | uuid | Composite FK `(organization_id, branch_id)` |
 | parent_location_id | uuid, nullable | Composite FK `(organization_id, branch_id, parent_location_id)`: parent must be in the same branch |
 | code | text | Unique per organization, `A-Z0-9_.-`, up to 40 characters |
-| location_type | location_type | `warehouse`, `store`, `bin`, `transit`. Transit is a location type, not a stock bucket |
+| location_type | location_type | `warehouse`, `store`, `bin`, `transit`, `dispatch` (sales staging, ADR 0016). Transit and dispatch are location types, not stock buckets, and are never sellable |
 
 ## Identity and access (increment 1)
 
@@ -415,7 +415,7 @@ Never updated or deleted (`batches_fixed`). A batch is usable while the site's l
 | id, organization_id | uuid | |
 | branch_id | uuid | The site owning every location the posting touches (ADR 0006) |
 | site_seq | bigint | The site's next number, assigned by the database (trigger `inventory_postings_number`); unique per site, no gaps |
-| kind | `posting_kind` | `receipt`, `issue`, `bucket_move`, `adjustment`, `reversal` |
+| kind | `posting_kind` | `receipt`, `issue`, `bucket_move`, `adjustment`, `reversal`; transfers add `transfer_dispatch`, `transit_release`, `transfer_receipt` (ADR 0014); sales fulfilment adds `sales_pick`, `sales_dispatch`, `sales_delivery`, `delivery_return` (ADR 0016) |
 | source_type, source_id | text, uuid | The document posted; unique per organization (`inventory_postings_source_once`): a document posts once. A reversal's source is `posting_reversal` and the reversed posting |
 | reason | text | Required for adjustments and reversals |
 | reverses_posting_id | uuid | Reversals only; same site; unique (`inventory_postings_reversed_once`) |
@@ -954,7 +954,7 @@ The last SO number per organization (SO-00001 onwards).
 | fulfilment | `sales_order_fulfilment` (delivery, collect) | Delivery needs the address snapshot below; collect is at the selling site |
 | delivery_label, delivery_address, delivery_town, delivery_route_id | | A copy of the customer address chosen by label (or the default) when the draft was saved |
 | requested_delivery_on, note | date, text | |
-| status | `sales_order_status` | draft, awaiting_approval, confirmed, cancelled; the guard allows only the documented moves (a rejection or a run-out hold returns to draft) |
+| status | `sales_order_status` | draft, awaiting_approval, confirmed, picking (a pick list exists, slice 3), cancelled; the guard allows only the documented moves (a rejection or a run-out hold returns to draft; confirmed → picking; picking → cancelled while nothing is picked) |
 | makers | uuid[] | Everyone who created, edited or confirmed it; none of them may decide its exceptions (four eyes) |
 | created_by/at, updated_by/at | | |
 | confirmed_by, confirmed_at | | Who last confirmed it |
@@ -974,6 +974,8 @@ The last SO number per organization (SO-00001 onwards).
 | override_price, override_reason | numeric, text | A price typed by the seller, with its reason; always needs a `pricing.override` approval |
 | unit_price, price_source, list_price, below_minimum | | Frozen at confirmation (source agreement, branch, organization or override; BD-55: no retail fallback) |
 | reserved_quantity, backordered_quantity, cancelled_quantity | bigint | The split of the quantity, in the line's unit; never more than the quantity together |
+| picked_quantity | bigint | Picked (slice 3); part of the split (reserved + backordered + cancelled + picked ≤ quantity). Goes down when picked stock is cancelled back to the shelf or refused/damaged at delivery |
+| staged_quantity, packed_quantity, in_transit_quantity, delivered_quantity | bigint | Where the picked units are (slice 3 phase 2); `sales_order_lines_stages`: they add up to `picked_quantity` |
 | cancel_reason, backordered_at | | |
 
 Lines are replaced whole while the order is a draft; after that only the split and price columns change.
@@ -992,7 +994,80 @@ One request for a second person's decision.
 | requested_by/at, decided_by/at, comment | | A comment is required to reject and to approve credit or licence. The guard refuses a decider who is one of the order's makers (`sales_order_exceptions_four_eyes`) |
 
 ### customer_open_orders(organization, customer) (function)
-The sum of (quantity − cancelled) × unit price over the customer's orders awaiting approval or confirmed. It feeds `open_orders` in the credit summary, the credit-control over-limit filter, and the credit check at confirmation.
+`customer_open_orders_except(organization, customer, NULL)`: the sum of (quantity − cancelled − delivered) × unit price over the customer's orders that are neither draft nor cancelled, plus the value of `sales_deliveries` with no customer balance dated on or after the delivery (G11; slice 3 phase 2). The `_except` form leaves one order out (the order being confirmed). It feeds `open_orders` in the credit summary, the credit-control over-limit filter, and the credit check at confirmation.
+
+## Picking (sales slice 3, phase 1; plan `sales-delivery`, ADR 0016, 2026-12-09)
+
+Migrations `20261212000006_fulfilment_kinds.sql` (enum values) and `20261212000007_sales_fulfilment.sql`. Written only by `postgres/fulfilment.rs`. New enum values: `posting_kind` `sales_pick`, `sales_dispatch`, `sales_delivery`, `delivery_return`; `location_type` `dispatch` (one per site, `locations_one_dispatch_per_site`; made on first pick as `{BRANCH}.DISPATCH`); `sales_order_status` `picking`. Function `location_sellable(location)`: false for transit and dispatch; every available figure uses it. Trigger `stock_reservations_not_staged`: no claim at staging. Lock order of a pick: the list row, the order and line rows, the SKU's stock lock, then balances. Audit events (object type `pick_list`): `sales.pick_list.created`, `sales.pick_list.line_picked`; the reservations' own events land on the order. Idempotency scopes `sales.pick_lists.create`, `sales.pick_lists.pick`.
+
+### pick_list_numbers
+The last PL number per organization (PL-00001 onwards).
+
+### pick_lists
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, number | uuid, uuid, integer | Shown as PL-00001 |
+| site_id | uuid | The site picked from; every order on it sells from this site |
+| status | `pick_list_status` | open, completed (when its last line is settled) |
+| created_by, created_at, completed_at | | `completed_at` set exactly when completed |
+| version | integer | Bumped on every pick; each pick sends `expected_version` |
+
+Guard `pick_lists_guard`: an open list changes only its version and, once, its status; nothing is deleted.
+
+### pick_list_lines
+| Column | Type | Meaning |
+| --- | --- | --- |
+| pick_list_id, line_no | | Sorted by first held location, then order and line |
+| organization_id, order_id, order_line_no | | The order line picked (foreign key to `sales_order_lines`) |
+| sku_id, per_unit | | Copied from the order line |
+| quantity | bigint | In the order unit: what the line held when the list was made |
+| status | `pick_line_status` | pending, picked, short; settled once |
+| picked_quantity, short_quantity | bigint | picked + short = quantity once settled |
+| short_reason, short_note | `pick_short_reason` (not_found, damaged, expired, count_short, other), text | Required when short; a note is required for other |
+| swap_reason | text | Why a batch expiring later than the one held was picked (G3) |
+| posting_id | uuid | The `sales_pick` posting (none when nothing was picked) |
+| picked_by, picked_at | | |
+
+`pick_list_lines_one_open`: an order line is on at most one pending list line.
+
+## Packing, delivery runs and proof of delivery (sales slice 3, phase 2; plan `sales-delivery`, ADR 0016, 2026-12-09)
+
+Migrations `20261212000008_delivery_kinds.sql` (enum values: `posting_kind` `pick_return`; `sales_order_status` `packed`, `dispatched`, `partly_delivered`, `delivered`) and `20261212000009_sales_delivery.sql`. Written only by `postgres/delivery.rs` (and the cancel in `postgres/sales_orders.rs`, the pick in `postgres/fulfilment.rs`). Function `sales_order_progress(order)` gives a confirmed order's status from its lines (ADR 0016 section 5). `guard_sales_order` allows any move among confirmed, picking, packed, dispatched and partly delivered, and from those to delivered or cancelled. Audit events: object `sales_order` `sales.order.packed`, `sales.order.pack_sent_back`, `sales.order.handed_over`; object `delivery_run` `delivery.run.created`, `.updated`, `.dispatched`, `.stop_recorded`, `.scan_kept`. Idempotency scopes `sales.warehouse.pack`, `.send_back`, `.hand_over`, `delivery.runs.create`, `.replace`, `.dispatch`, `.outcome` (the scan PUT replaces in place and needs no key). Posting sources: `delivery_dispatch`, `delivery_issue`, `delivery_return` (the stop id), `pick_return`, `hand_over_pick`, `hand_over_dispatch`, `hand_over_issue`.
+
+### sales_order_stock
+Per order line, batch and the store location it was picked from, in base units: `staged`, `packed`, `in_transit`, `delivered` (all ≥ 0). Primary key (order_id, line_no, batch_id, location_id). Filled by picks and hand-overs; moved by packing, dispatch, outcomes and cancels. Returns go back to `location_id`.
+
+### sales_order_packs (append-only)
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, order_id | | |
+| outcome | `sales_order_pack_outcome` | packed, sent_back |
+| counts | jsonb | `[{line_no, quantity}]` as counted, sale units |
+| cartons | integer | 1–1000; exactly when packed |
+| note | text | The packer's note; required when sent back (the reason) |
+| override_reason | text | Only on packed: a head of branch packing what they picked |
+| packed_by, packed_at | | Trigger `guard_sales_order_pack` (`sales_order_packs_four_eyes`): not a picker of units picked since the last packed check, unless overridden |
+
+### delivery_run_numbers, delivery_runs
+`DR-00001` per organization. `delivery_runs`: site_id, route_id (a `delivery_routes` row of the site, optional), run_date, vehicle, driver, note (free text), status `delivery_run_status` (planned, dispatched, completed), created/updated by and at, dispatched_by/at, completed_at, version. `delivery_runs_dispatched`: dispatched fields set exactly once dispatched; completed_at exactly when completed.
+
+### delivery_run_stops
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, run_id, stop_no | | 1–200 in delivery order; the id is the source of the stop's postings |
+| kind, order_id, transfer_id | `delivery_stop_kind` | order or transfer; exactly one id |
+| status | `delivery_stop_status` | pending, delivered, partly_delivered, failed |
+| failure_reason | `delivery_failure_reason` | closed, refused, wrong_address, other; exactly when failed |
+| reason | text | Required for partly delivered and for `other` |
+| received_by, delivered_on | text, date | Who signed; the delivery date (both when something was delivered) |
+| lines | jsonb | `[{line_no, delivered, returned, refused, damaged}]`, sale units |
+| recorded_by, recorded_at | | Set with the outcome |
+| scan, scan_content_type, scan_uploaded_by/at | bytea, text | The signed note or photo: JPEG or PDF, up to 5 MiB (G12) |
+
+Unique partial indexes `delivery_run_stops_one_order` and `_one_transfer`: an order or transfer is on at most one pending stop.
+
+### sales_deliveries (append-only)
+One row per order line delivered at a stop or handed over: quantity (sale units), delivered_on, stop_id (null for a hand-over), recorded_by/at. Feeds `customer_open_orders` (G11) and the board's delivered-today count.
 
 ## Telesales calls and callbacks (sales slice 2, step 4; plan `sales-orders` phase 4, 2026-12-08)
 

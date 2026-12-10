@@ -69,6 +69,13 @@ import {
   type OrdersSearch,
 } from "./features/sales/orders";
 import * as TelesalesLazy from "./features/telesales/lazy";
+import * as WarehouseLazy from "./features/warehouse/lazy";
+import {
+  boardSearch,
+  dispatchSearch,
+  type BoardSearch,
+  type DispatchSearch,
+} from "./features/warehouse/warehouse";
 import {
   callbacksSearch,
   historySearch,
@@ -177,6 +184,8 @@ const moduleRoute = createRoute({
     if (params.moduleId === "procurement") throw redirect({ to: "/procurement" });
     if (params.moduleId === "suppliers") throw redirect({ to: "/procurement/suppliers" });
     if (params.moduleId === "quality") throw redirect({ to: "/procurement/quarantine" });
+    if (params.moduleId === "warehouse") throw redirect({ to: "/warehouse" });
+    if (params.moduleId === "dispatch") throw redirect({ to: "/dispatch" });
   },
   component: function ModuleRoute() {
     return <ModulePage moduleId={moduleRoute.useParams().moduleId} />;
@@ -1074,6 +1083,93 @@ const salesBackorders = createRoute({
   },
 });
 
+// Warehouse and Dispatch (sales slice 3 phase 3, designs W1–W3, D1–D4): the board, pick lists,
+// the packing check, the delivery note, the Ready list and delivery runs; filters in the URL.
+const warehouseBoard = createRoute({
+  getParentRoute: () => app,
+  path: "/warehouse",
+  validateSearch: (s: Record<string, unknown>): BoardSearch => boardSearch(s),
+  component: function WarehouseBoardRoute() {
+    return (
+      <Loading>
+        <WarehouseLazy.BoardPage {...warehouseBoard.useSearch()} />
+      </Loading>
+    );
+  },
+});
+const pickList = createRoute({
+  getParentRoute: () => app,
+  path: "/warehouse/pick-lists/$listId",
+  component: function PickListRoute() {
+    const { listId } = pickList.useParams();
+    return (
+      <Loading>
+        <WarehouseLazy.PickListPage key={listId} id={listId} />
+      </Loading>
+    );
+  },
+});
+const packOrder = createRoute({
+  getParentRoute: () => app,
+  path: "/warehouse/orders/$orderId/pack",
+  component: function PackOrderRoute() {
+    const { orderId } = packOrder.useParams();
+    return (
+      <Loading>
+        <WarehouseLazy.PackPage key={orderId} id={orderId} />
+      </Loading>
+    );
+  },
+});
+const deliveryNote = createRoute({
+  getParentRoute: () => app,
+  path: "/warehouse/orders/$orderId/delivery-note",
+  component: function DeliveryNoteRoute() {
+    const { orderId } = deliveryNote.useParams();
+    return (
+      <Loading>
+        <WarehouseLazy.DeliveryNotePage key={orderId} id={orderId} />
+      </Loading>
+    );
+  },
+});
+const dispatchReady = createRoute({
+  getParentRoute: () => app,
+  path: "/dispatch",
+  validateSearch: (s: Record<string, unknown>): DispatchSearch => dispatchSearch(s),
+  component: function DispatchReadyRoute() {
+    return (
+      <Loading>
+        <WarehouseLazy.ReadyPage {...dispatchReady.useSearch()} />
+      </Loading>
+    );
+  },
+});
+const deliveryRuns = createRoute({
+  getParentRoute: () => app,
+  path: "/dispatch/runs",
+  validateSearch: (s: Record<string, unknown>): DispatchSearch => dispatchSearch(s),
+  component: function DeliveryRunsRoute() {
+    return (
+      <Loading>
+        <WarehouseLazy.RunsPage {...deliveryRuns.useSearch()} />
+      </Loading>
+    );
+  },
+});
+const deliveryRun = createRoute({
+  getParentRoute: () => app,
+  path: "/dispatch/runs/$runId",
+  component: function DeliveryRunRoute() {
+    const { runId } = deliveryRun.useParams();
+    return (
+      <Loading>
+        <WarehouseLazy.RunPage key={runId} id={runId} />
+      </Loading>
+    );
+  },
+});
+
 // Telesales (sales slice 2 phase 4, designs T1–T4): the call desk, a call in progress, the
 // callbacks list and the call history, filters in the URL.
 const telesalesDesk = createRoute({
@@ -1216,6 +1312,13 @@ const routeTree = root.addChildren([
     salesOrderApproval,
     printSalesOrder,
     salesBackorders,
+    warehouseBoard,
+    pickList,
+    packOrder,
+    deliveryNote,
+    dispatchReady,
+    deliveryRuns,
+    deliveryRun,
     telesalesDesk,
     telesalesCall,
     telesalesCallbacks,

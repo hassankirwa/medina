@@ -23,18 +23,33 @@ export const ORDER_STATUSES: OrderStatus[] = [
   "draft",
   "awaiting_approval",
   "confirmed",
+  "picking",
+  "packed",
+  "dispatched",
+  "partly_delivered",
+  "delivered",
   "cancelled",
 ];
 export const STATUS_LABEL: Record<OrderStatus, string> = {
   draft: "Draft",
   awaiting_approval: "Awaiting approval",
   confirmed: "Confirmed",
+  picking: "Picking",
+  packed: "Packed",
+  dispatched: "Dispatched",
+  partly_delivered: "Partly delivered",
+  delivered: "Delivered",
   cancelled: "Cancelled",
 };
 export const STATUS_TONE: Record<OrderStatus, string> = {
   draft: "bg-line/60 text-ink-muted",
   awaiting_approval: "bg-warning-50 text-warning",
   confirmed: "bg-success-50 text-success",
+  picking: "bg-info-50 text-brand-700",
+  packed: "bg-info-50 text-brand-700",
+  dispatched: "bg-info-50 text-brand-700",
+  partly_delivered: "bg-warning-50 text-warning",
+  delivered: "bg-success-50 text-success",
   cancelled: "bg-danger-50 text-danger",
 };
 
@@ -527,32 +542,72 @@ export function activity(o: SalesOrder): Activity[] {
 /** The steps of design O4's tracker this slice records, with where the order is. */
 export function steps(
   o: SalesOrder,
-): Array<{ label: string; at: string | null; current: boolean }> {
+): Array<{ label: string; at: string | null; done: boolean; current: boolean }> {
   const waited = o.exceptions.length > 0;
+  const rank: Record<OrderStatus, number> = {
+    draft: 0,
+    awaiting_approval: 1,
+    confirmed: 2,
+    picking: 3,
+    packed: 4,
+    dispatched: 5,
+    partly_delivered: 6,
+    delivered: 6,
+    cancelled: -1,
+  };
+  const r = rank[o.status];
+  const sum = (f: (l: SalesOrder["lines"][number]) => number) =>
+    o.lines.reduce((n, l) => n + f(l), 0);
+  // Later steps have no timestamp on the order: done when the status or a line got there.
+  const picked = r >= 3 || sum((l) => l.picked_quantity) > 0;
+  const packed = r >= 4 || sum((l) => l.packed_quantity + l.in_transit_quantity) > 0;
+  const dispatched = r >= 5 || sum((l) => l.in_transit_quantity + l.delivered_quantity) > 0;
+  const delivered = r === 6;
   const list = [
-    { label: "Draft", at: o.created_at },
+    { label: "Draft", at: o.created_at, done: true },
     ...(waited || o.status === "awaiting_approval"
-      ? [{ label: "Awaiting approval", at: o.status === "draft" ? null : (o.confirmed_at ?? null) }]
+      ? [
+          {
+            label: "Awaiting approval",
+            at: o.status === "draft" ? null : (o.confirmed_at ?? null),
+            done: o.status !== "draft",
+          },
+        ]
       : []),
     {
       label: "Confirmed",
-      at: o.status === "confirmed" ? (o.approved_at ?? o.confirmed_at ?? null) : null,
+      at: r >= 2 ? (o.approved_at ?? o.confirmed_at ?? null) : null,
+      done: r >= 2,
+    },
+    { label: "Picked", at: null, done: picked },
+    { label: "Packed", at: null, done: packed },
+    { label: "Dispatched", at: null, done: dispatched },
+    {
+      label: o.status === "partly_delivered" ? "Partly delivered" : "Delivered",
+      at: null,
+      done: delivered,
     },
   ];
-  const currentLabel =
-    o.status === "draft"
-      ? "Draft"
-      : o.status === "awaiting_approval"
-        ? "Awaiting approval"
-        : o.status === "confirmed"
-          ? "Confirmed"
-          : null;
-  return list.map((s) => ({ ...s, current: s.label === currentLabel }));
+  const currentLabel: Partial<Record<OrderStatus, string>> = {
+    draft: "Draft",
+    awaiting_approval: "Awaiting approval",
+    confirmed: "Confirmed",
+    picking: "Picked",
+    packed: "Packed",
+    dispatched: "Dispatched",
+    partly_delivered: "Partly delivered",
+    delivered: "Delivered",
+  };
+  return list.map((s) => ({ ...s, current: s.label === currentLabel[o.status] }));
 }
 
-/** Units still open on a line: held or waiting for stock. */
-export const openUnits = (l: { reserved_quantity: number; backordered_quantity: number }) =>
-  l.reserved_quantity + l.backordered_quantity;
+/** Units still open on a line: held, waiting for stock, or picked and not yet on the road. */
+export const openUnits = (l: {
+  reserved_quantity: number;
+  backordered_quantity: number;
+  staged_quantity: number;
+  packed_quantity: number;
+}) => l.reserved_quantity + l.backordered_quantity + l.staged_quantity + l.packed_quantity;
 
 /** The pending exceptions, and whether the caller may decide any of them. */
 export function pending(o: SalesOrder): OrderException[] {

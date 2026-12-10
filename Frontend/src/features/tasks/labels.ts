@@ -22,6 +22,8 @@ export const TASK_TYPES: TaskType[] = [
   "catalogue",
   "quality_release",
   "sales_order",
+  "short_pick",
+  "delivery_run",
 ];
 
 export const TASK_TYPE_LABEL: Record<TaskType, string> = {
@@ -33,6 +35,8 @@ export const TASK_TYPE_LABEL: Record<TaskType, string> = {
   catalogue: "Catalogue review",
   quality_release: "Quality release",
   sales_order: "Sales order exception",
+  short_pick: "Short pick",
+  delivery_run: "Delivery run without outcome",
 };
 
 export function isTaskType(v: unknown): v is TaskType {
@@ -65,6 +69,10 @@ export function documentLabel(t: Task): string {
       return t.title;
     case "sales_order":
       return n == null ? t.title : `SO-${pad(n, 5)}`;
+    case "short_pick":
+      return n == null ? t.title : `SO-${pad(n, 5)} line ${t.line_no ?? 1}`;
+    case "delivery_run":
+      return n == null ? t.title : `DR-${pad(n, 5)}`;
   }
 }
 
@@ -74,6 +82,8 @@ export function documentDetail(t: Task): string | null {
     case "price_change":
     case "price_agreement":
     case "quality_release":
+    case "short_pick":
+    case "delivery_run":
       return t.title;
     case "credit_limit": {
       const n = t.number;
@@ -86,10 +96,12 @@ export function documentDetail(t: Task): string | null {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-function stakePart(p: StakePart): string {
+function stakePart(p: StakePart, type: TaskType): string {
   switch (p.kind) {
     case "lines":
-      return plural(p.count, "line");
+      return type === "delivery_run"
+        ? plural(p.count, "stop") + " pending"
+        : plural(p.count, "line");
     case "below_minimum":
       return `${p.count} below minimum`;
     case "limit_change":
@@ -101,7 +113,9 @@ function stakePart(p: StakePart): string {
     case "route":
       return `${p.from} → ${p.to}`;
     case "quantity":
-      return `${p.quantity} ${p.unit} in quarantine`;
+      return type === "short_pick"
+        ? `${p.quantity} ${p.unit} short`
+        : `${p.quantity} ${p.unit} in quarantine`;
     case "batch":
       return `batch ${p.lot}`;
     case "record":
@@ -113,7 +127,7 @@ function stakePart(p: StakePart): string {
 
 /** "KES 100,000.00 → 130,000.00", "3 lines · 1 below minimum", "KES 412,600.00 · GSK Kenya". */
 export function stakeText(t: Task): string {
-  return t.stake.map(stakePart).join(" · ") || "—";
+  return t.stake.map((p) => stakePart(p, t.type)).join(" · ") || "—";
 }
 
 /** Whether a part needs the reader's attention (prices under the minimum). */
@@ -142,7 +156,9 @@ export type TaskLink =
       params: { collection: Schemas["Collection"]; recordId: string };
     }
   | { to: "/procurement/quarantine" }
-  | { to: "/sales/orders/$orderId/approval"; params: { orderId: string } };
+  | { to: "/sales/orders/$orderId/approval"; params: { orderId: string } }
+  | { to: "/sales/orders/$orderId"; params: { orderId: string } }
+  | { to: "/dispatch/runs/$runId"; params: { runId: string } };
 
 export function taskLink(t: Task): TaskLink {
   switch (t.type) {
@@ -178,6 +194,10 @@ export function taskLink(t: Task): TaskLink {
       return { to: "/procurement/quarantine" };
     case "sales_order":
       return { to: "/sales/orders/$orderId/approval", params: { orderId: t.document_id } };
+    case "short_pick":
+      return { to: "/sales/orders/$orderId", params: { orderId: t.document_id } };
+    case "delivery_run":
+      return { to: "/dispatch/runs/$runId", params: { runId: t.document_id } };
   }
 }
 

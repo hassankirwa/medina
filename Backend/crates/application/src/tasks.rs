@@ -101,6 +101,9 @@ fn permission(t: TaskType) -> Permission {
         TaskType::QualityRelease => Permission::QualityRelease,
         // The kind decides (see `may_decide`); this is the one listed for the type.
         TaskType::SalesOrder => Permission::OrderApproveException,
+        // Sales supervisors and heads of branch hold pricing.override at their sites.
+        TaskType::ShortPick => Permission::PriceOverride,
+        TaskType::DeliveryRun => Permission::OrderApproveException,
     }
 }
 
@@ -134,7 +137,10 @@ fn may_decide(p: &Principal, row: &TaskRow) -> bool {
             (Some(site), Some(kind)) => sales_orders::may_decide_kind(p, kind, site),
             _ => false,
         },
-        TaskType::Transfer | TaskType::QualityRelease => row
+        TaskType::Transfer
+        | TaskType::QualityRelease
+        | TaskType::ShortPick
+        | TaskType::DeliveryRun => row
             .branch_id
             .is_some_and(|b| p.access.require_at(needed, b).is_ok()),
         _ => p.access.has(needed),
@@ -343,6 +349,8 @@ mod tests {
                 p.code().ends_with("approve")
                     || p.code().ends_with("release")
                     || p.code().ends_with("approve_exception")
+                    // A notice (short picks): whoever may override a price at the site.
+                    || (t == TaskType::ShortPick && p.code() == "pricing.override")
             );
         }
     }

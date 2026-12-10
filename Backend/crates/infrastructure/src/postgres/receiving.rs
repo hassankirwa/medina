@@ -383,6 +383,9 @@ async fn check_location(
         }
         Some((_, _, false)) => bad("the location is inactive"),
         Some((_, kind, _)) if kind == "transit" => bad("goods are not received into transit"),
+        Some((_, kind, _)) if kind == "dispatch" => {
+            bad("goods are not received into dispatch staging")
+        }
         Some(_) => Ok(()),
     }
 }

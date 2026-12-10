@@ -17,8 +17,10 @@ import { productsModuleHandlers, resetProductsModule } from "./productsModule";
 import { resetSalesOrders, salesOrderHandlers } from "./salesOrders";
 import { resetStockLedger, stockLedgerHandlers } from "./stockLedger";
 import { taskHandlers } from "./tasks";
+import { dispatchHandlers } from "./dispatch";
 import { resetTelesales, telesalesHandlers } from "./telesales";
 import { resetTransfers, transferHandlers } from "./transfers";
+import { resetWarehouse, warehouseHandlers } from "./warehouse";
 
 // Working-branch choices made during this browser session, per persona.
 const working = new Map<string, string | null>();
@@ -34,6 +36,7 @@ export function resetMockState(): void {
   resetStockLedger();
   resetTelesales();
   resetTransfers();
+  resetWarehouse();
 }
 
 function err(status: number, code: string, message: string) {
@@ -98,6 +101,8 @@ export const handlers = [
   ...customerImportHandlers,
   ...customerHandlers,
   ...salesOrderHandlers,
+  ...warehouseHandlers,
+  ...dispatchHandlers,
   ...telesalesHandlers,
   ...taskHandlers,
 ];

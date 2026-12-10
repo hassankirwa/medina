@@ -49,8 +49,12 @@ macro_rules! mirror {
 }
 
 mirror!(
-    /// Draft → awaiting approval → confirmed; or cancelled.
-    OrderStatusDto <=> OrderStatus { Draft, AwaitingApproval, Confirmed, Cancelled }
+    /// Draft → awaiting approval → confirmed → picking → packed → dispatched → delivered (or
+    /// partly delivered); or cancelled. After confirmation it follows the lines.
+    OrderStatusDto <=> OrderStatus {
+        Draft, AwaitingApproval, Confirmed, Picking, Packed, Dispatched, PartlyDelivered,
+        Delivered, Cancelled
+    }
 );
 mirror!(
     /// How the order came in (recorded by hand).
@@ -222,6 +226,15 @@ pub struct OrderLineDto {
     pub reserved_quantity: i64,
     pub backordered_quantity: i64,
     pub cancelled_quantity: i64,
+    /// Taken off the shelf (slice 3): staged + packed + in transit + delivered.
+    pub picked_quantity: i64,
+    /// Picked, waiting for the packing check.
+    pub staged_quantity: i64,
+    /// Checked and ready for a delivery run (or the counter).
+    pub packed_quantity: i64,
+    /// On a dispatched delivery run.
+    pub in_transit_quantity: i64,
+    pub delivered_quantity: i64,
     pub cancel_reason: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub backordered_at: Option<OffsetDateTime>,
@@ -264,6 +277,11 @@ impl OrderLineDto {
             reserved_quantity: l.reserved_quantity,
             backordered_quantity: l.backordered_quantity,
             cancelled_quantity: l.cancelled_quantity,
+            picked_quantity: l.picked_quantity,
+            staged_quantity: l.staged_quantity,
+            packed_quantity: l.packed_quantity,
+            in_transit_quantity: l.in_transit_quantity,
+            delivered_quantity: l.delivered_quantity,
             cancel_reason: l.cancel_reason.clone(),
             backordered_at: l.backordered_at,
             batches: l

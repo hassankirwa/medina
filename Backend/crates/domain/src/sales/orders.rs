@@ -12,11 +12,20 @@ use crate::catalogue::catalogue_enum;
 use crate::shared::amount::PositiveAmount;
 
 catalogue_enum!(
-    /// Where an order is (slice 2; picking to delivery come in slice 3).
+    /// Where an order is. After confirmation the status follows the lines (slice 3, the
+    /// database's `sales_order_progress`): `picking` (on a pick list or picked, not yet
+    /// checked), `packed` (checked, ready for a run), `dispatched` (on the road),
+    /// `partly_delivered` (some delivered, the rest still coming or never delivered),
+    /// `delivered`.
     OrderStatus, "status" {
         Draft => "draft",
         AwaitingApproval => "awaiting_approval",
         Confirmed => "confirmed",
+        Picking => "picking",
+        Packed => "packed",
+        Dispatched => "dispatched",
+        PartlyDelivered => "partly_delivered",
+        Delivered => "delivered",
         Cancelled => "cancelled",
     }
 );

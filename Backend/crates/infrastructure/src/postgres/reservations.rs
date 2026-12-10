@@ -179,7 +179,7 @@ async fn candidates(
          JOIN branches br ON br.id = s.branch_id
          WHERE s.organization_id = $1 AND s.branch_id = $2 AND s.sku_id = ANY($3)
            AND s.bucket = 'available' AND s.quantity > 0
-           AND l.active AND l.location_type <> 'transit'
+           AND l.active AND l.location_type NOT IN ('transit', 'dispatch')
            AND b.expires_on > (now() AT TIME ZONE br.timezone)::date
          ORDER BY s.location_id, s.sku_id, s.batch_id
          FOR UPDATE OF s",
@@ -718,7 +718,7 @@ impl ReservationStore for PgDirectory {
                    AND r.sku_id = s.sku_id AND r.batch_id = s.batch_id
              WHERE s.organization_id = $1 AND s.branch_id = $2 AND s.sku_id = ANY($3)
                AND s.bucket = 'available' AND s.quantity > 0
-               AND l.active AND l.location_type <> 'transit'
+               AND l.active AND l.location_type NOT IN ('transit', 'dispatch')
                AND b.expires_on > (now() AT TIME ZONE br.timezone)::date
              ORDER BY s.sku_id, b.expires_on, l.code, s.location_id, s.batch_id",
         )

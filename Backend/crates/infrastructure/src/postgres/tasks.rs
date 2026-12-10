@@ -798,6 +798,108 @@ async fn order_exceptions(
     rows.iter().map(order_exception_row).collect()
 }
 
+// ---------------------------------------------------------------------------------------
+// Warehouse notices (plan `sales-delivery`): short picks (G2) and runs left open (G13)
+// ---------------------------------------------------------------------------------------
+
+/// Days a short pick stays in the list.
+const SHORT_PICK_DAYS: i32 = 3;
+
+/// Order lines picked short in the last days, one per line (shorts on several lists summed).
+async fn short_picks(
+    store: &PgDirectory,
+    org: OrganizationId,
+    sites: Option<&[BranchId]>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = sqlx::query(
+        "SELECT o.id, pl.order_line_no AS line_no, o.number::bigint AS number,
+                o.site_id AS branch_id, b.name AS branch_name,
+                (array_agg(pl.picked_by ORDER BY pl.picked_at DESC))[1] AS requested_by,
+                (array_agg(u.display_name ORDER BY pl.picked_at DESC))[1] AS requested_by_name,
+                max(pl.picked_at) AS requested_at,
+                (array_agg(pl.short_reason::text ORDER BY pl.picked_at DESC))[1] AS short_reason,
+                sum(pl.short_quantity)::bigint AS short, l.unit_code, s.display_label,
+                COALESCE(o.customer_name, c.name) AS customer_name
+         FROM pick_list_lines pl
+         JOIN sales_orders o ON o.id = pl.order_id
+         JOIN sales_order_lines l ON l.order_id = pl.order_id AND l.line_no = pl.order_line_no
+         JOIN skus s ON s.id = l.sku_id
+         JOIN customers c ON c.id = o.customer_id
+         JOIN branches b ON b.organization_id = o.organization_id AND b.id = o.site_id
+         LEFT JOIN users u ON u.id = pl.picked_by
+         WHERE pl.organization_id = $1 AND pl.short_quantity > 0
+           AND pl.picked_at > now() - make_interval(days => $3)
+           AND ($4::uuid[] IS NULL OR o.site_id = ANY($4))
+         GROUP BY o.id, pl.order_line_no, b.name, l.unit_code, s.display_label, c.name
+         ORDER BY requested_at, o.id, line_no LIMIT $2",
+    )
+    .bind(org.as_uuid())
+    .bind(WAITING_CAP)
+    .bind(SHORT_PICK_DAYS)
+    .bind(site_ids(sites))
+    .fetch_all(&store.pool)
+    .await
+    .map_err(db)?;
+    rows.iter()
+        .map(|row| {
+            let label: String = row.try_get("display_label").map_err(db)?;
+            let mut t = base(row, TaskType::ShortPick, label)?;
+            t.line_no = row.try_get("line_no").map_err(db)?;
+            t.number = row.try_get("number").map_err(db)?;
+            t.collection = row.try_get("short_reason").map_err(db)?;
+            t.stake.push(StakePart::Quantity {
+                quantity: row.try_get("short").map_err(db)?,
+                unit: row.try_get("unit_code").map_err(db)?,
+            });
+            t.stake.push(StakePart::Party {
+                name: row.try_get("customer_name").map_err(db)?,
+            });
+            Ok(t)
+        })
+        .collect()
+}
+
+/// Runs dispatched over 24 hours ago with a stop still without an outcome.
+async fn overdue_runs(
+    store: &PgDirectory,
+    org: OrganizationId,
+    sites: Option<&[BranchId]>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = sqlx::query(
+        "SELECT dr.id, dr.number::bigint AS number, dr.site_id AS branch_id,
+                b.name AS branch_name, dr.dispatched_by AS requested_by,
+                u.display_name AS requested_by_name, dr.dispatched_at AS requested_at,
+                COALESCE(r.name, dr.driver, 'Delivery run') AS title,
+                (SELECT count(*) FROM delivery_run_stops s
+                 WHERE s.run_id = dr.id AND s.status = 'pending') AS pending
+         FROM delivery_runs dr
+         JOIN branches b ON b.organization_id = dr.organization_id AND b.id = dr.site_id
+         LEFT JOIN delivery_routes r ON r.organization_id = dr.organization_id AND r.id = dr.route_id
+         LEFT JOIN users u ON u.id = dr.dispatched_by
+         WHERE dr.organization_id = $1 AND dr.status = 'dispatched'
+           AND dr.dispatched_at < now() - interval '24 hours'
+           AND ($3::uuid[] IS NULL OR dr.site_id = ANY($3))
+         ORDER BY dr.dispatched_at, dr.id LIMIT $2",
+    )
+    .bind(org.as_uuid())
+    .bind(WAITING_CAP)
+    .bind(site_ids(sites))
+    .fetch_all(&store.pool)
+    .await
+    .map_err(db)?;
+    rows.iter()
+        .map(|row| {
+            let title: String = row.try_get("title").map_err(db)?;
+            let mut t = base(row, TaskType::DeliveryRun, title)?;
+            t.number = row.try_get("number").map_err(db)?;
+            t.stake.push(StakePart::Lines {
+                count: row.try_get("pending").map_err(db)?,
+            });
+            Ok(t)
+        })
+        .collect()
+}
+
 impl TaskStore for PgDirectory {
     async fn waiting_tasks(
         &self,
@@ -833,6 +935,12 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::SalesOrder) {
             out.extend(order_exceptions(self, organization, None, sites, reach).await?);
+        }
+        if wants(TaskType::ShortPick) {
+            out.extend(short_picks(self, organization, sites).await?);
+        }
+        if wants(TaskType::DeliveryRun) {
+            out.extend(overdue_runs(self, organization, sites).await?);
         }
         Ok(out)
     }

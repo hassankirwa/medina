@@ -18,6 +18,7 @@ import type {
   InvoiceSummary,
   ReadyDelivery,
 } from "./invoices";
+import { issueInRuns } from "./invoices";
 
 export const invoicesKey = [...financeKey, "invoices"] as const;
 export const creditNotesKey = [...financeKey, "credit-notes"] as const;
@@ -107,15 +108,21 @@ export function useBulkIssue() {
     ApiError,
     { invoices: Array<{ id: string; expected_version: number }>; key: string }
   >({
-    mutationFn: async ({ invoices, key }) =>
-      (
-        await call(
-          api.POST("/api/v1/finance/invoices/issue", {
-            params: { header: { "Idempotency-Key": key } },
-            body: { invoices },
-          }),
-        )
-      ).results,
+    // The API takes 100 at a time: larger selections go in runs, results merged in order.
+    mutationFn: ({ invoices, key }) =>
+      issueInRuns(
+        invoices,
+        key,
+        async (run, runKey) =>
+          (
+            await call(
+              api.POST("/api/v1/finance/invoices/issue", {
+                params: { header: { "Idempotency-Key": runKey } },
+                body: { invoices: run },
+              }),
+            )
+          ).results,
+      ),
     onSuccess: changed,
   });
 }

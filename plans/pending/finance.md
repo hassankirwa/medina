@@ -285,6 +285,15 @@ manual adjustment with approval.
 | Where drafts live | The ledger holds posted entries only; drafts and approvals live on the documents (bills, credit notes, adjustments); J1's Draft and Awaiting approval rows come from those documents | Same shape as the stock ledger; a posted row never changes, so no update path to guard |
 | Balance due | A projection table `finance_open_items`, written only by ledger triggers | Lines stay fully immutable |
 | Order of phases | Ledger core, payables, receipts, matching; invoicing waits for dispatch | Payables and opening-invoice receipts need nothing from sales |
+| Credit note vs invoice reversal (phase 7 review, 2026-12-10) | Reversal refused while a note is pending or posted (`INVOICE_HAS_CREDIT_NOTES`); reversing a posted note's entry marks it `reversed` and frees it | A reversed invoice frees its deliveries for a new invoice, so a live note would credit twice |
+| Credit note VAT (phase 7 review) | Crediting what is left of a line takes the line's remaining VAT as invoiced; partial credits capped by the remainder; DB caps VAT and gross too | Per-invoice rounding put a cent on one line; a full credit left 0.01 due, three one-unit notes credited a cent too much |
+| Deliveries covered by a recorded balance (phase 7 review) | On or before the latest recorded balance's `as_of`: billed by the old system for every customer; never drafted or counted | G11; ledger customers were drafted and counted twice |
+| per_order_complete in month end (phase 7 review) | Deliveries of incomplete orders are information, not blocking; left out of My Tasks | They can't be invoiced until the order completes |
+| Seller details (phase 7 review) | Issue needs registered name and KRA PIN (`SELLER_DETAILS_MISSING`); no "not set" fallback | Every invoice must name the seller (BD-58 part 3) |
+| Logo body limit (phase 7 review) | Documents proposal routes take the 500 KB logo base64 + 64 KB; history omits logos | The 256 KB default refused any logo over ~190 KB |
+| Bulk issue over 100 (phase 7 review) | Ready to invoice issues a larger selection in runs of 100 (keys `key-0`, `key-1`, …) and merges the results | The API takes 100 per request |
+| Credit note raise replay (phase 7 review) | The Idempotency-Key replays before invoice checks | A retry after the invoice changed must answer the note it made |
+| Closed-month re-draft after reversal (phase 7 review) | Known limitation, not fixed: a freed delivery re-drafts with its own date; issuing in a closed month is refused (`PERIOD_CLOSED`); correct by re-opening the month or by a credit note | No simple consistent fix: the tax point is the delivery date |
 
 ## Not yet specified
 - Phase 3, 7: VAT rates per tax class, withholding VAT, eTIMS required or not, VAT rounded per line or per

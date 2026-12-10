@@ -140,6 +140,7 @@ export const CREDIT_STATUSES: CreditNoteStatus[] = [
   "sent_back",
   "posted",
   "cancelled",
+  "reversed",
 ];
 
 export function isCreditStatus(v: unknown): v is CreditNoteStatus {
@@ -152,6 +153,7 @@ export const CREDIT_STATUS_LABEL: Record<CreditNoteStatus, string> = {
   sent_back: "Sent back",
   posted: "Posted",
   cancelled: "Cancelled",
+  reversed: "Reversed",
 };
 
 export const CREDIT_STATUS_TONE: Record<CreditNoteStatus, string> = {
@@ -160,6 +162,7 @@ export const CREDIT_STATUS_TONE: Record<CreditNoteStatus, string> = {
   sent_back: "bg-danger-50 text-danger",
   posted: "bg-success-50 text-success",
   cancelled: "bg-line text-ink-subtle",
+  reversed: "bg-line text-ink-subtle",
 };
 
 export const REASON_LABEL: Record<CreditReason, string> = {
@@ -210,4 +213,36 @@ export const INVOICE_ERROR: Record<string, string> = {
   INVOICE_ACCOUNTS: "The receivable, sales or VAT account is missing from the account mapping.",
   CREDIT_EXCEEDS_INVOICE: "That is more than is left to credit on this invoice line.",
   SELF_APPROVAL: "You raised this credit note. Another director approves it.",
+  SELLER_DETAILS_MISSING:
+    "The seller's registered name and KRA PIN aren't approved yet. Add them in Finance → Settings → Tax.",
+  INVOICE_HAS_CREDIT_NOTES:
+    "This invoice has credit notes. Cancel them, or reverse the posted ones, before reversing it.",
 };
+
+/** The most invoices one bulk issue request takes (the API refuses more). */
+export const BULK_ISSUE_MAX = 100;
+
+/** `items` in runs of at most `size`, in order. */
+export function chunked<T>(items: T[], size = BULK_ISSUE_MAX): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/**
+ * Issues `invoices` in runs of 100, one after the other, each under its own key (`key-0`,
+ * `key-1`, …; the key itself when one run is enough) so a retry replays the runs already done,
+ * and returns every run's results in order.
+ */
+export async function issueInRuns<I>(
+  invoices: I[],
+  key: string,
+  send: (run: I[], key: string) => Promise<BulkIssueResult[]>,
+): Promise<BulkIssueResult[]> {
+  const runs = chunked(invoices);
+  const results: BulkIssueResult[] = [];
+  for (const [i, run] of runs.entries()) {
+    results.push(...(await send(run, runs.length === 1 ? key : `${key}-${i}`)));
+  }
+  return results;
+}

@@ -3818,7 +3818,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Every document-details proposal, newest first. Same permissions as reading the setting. */
+    /**
+     * Every document-details proposal, newest first, each without its logo (`value.logo` is
+     *     `null`; read the proposal for it). Same permissions as reading the setting.
+     */
     get: operations["list_document_details_history"];
     put?: never;
     post?: never;
@@ -6415,10 +6418,12 @@ export interface components {
     };
     /**
      * @description `draft` → `awaiting_approval` → `posted`; `sent_back` (edit and submit again) or
-     *     `cancelled` before posting.
+     *     `cancelled` before posting; `reversed` once a posted note's entry is reversed (it no longer
+     *     credits the invoice).
      * @enum {string}
      */
-    CreditNoteStatusDto: "draft" | "awaiting_approval" | "sent_back" | "posted" | "cancelled";
+    CreditNoteStatusDto:
+      "draft" | "awaiting_approval" | "sent_back" | "posted" | "cancelled" | "reversed";
     /**
      * @description `submit` (the maker), `approve` and `send_back` (the director, never the maker; approval
      *     posts it), `cancel` (the maker or finance, before posting).
@@ -8787,6 +8792,12 @@ export interface components {
        * @description Deliveries in the month not on an issued invoice.
        */
       deliveries_not_invoiced: number;
+      /**
+       * Format: int64
+       * @description Deliveries in the month waiting for their order to complete (invoice timing
+       *     `per_order_complete`; never blocking).
+       */
+      deliveries_waiting_for_order: number;
       /** @description `YYYY-MM`: the earliest earlier month with entries that is not closed. */
       earlier_open?: string | null;
       /** Format: int64 */
@@ -18143,7 +18154,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed) or IDEMPOTENCY_CONFLICT */
+      /** @description ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed) or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;
@@ -18486,7 +18497,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, OPENING_INVOICES_REQUIRED, INVOICE_ACCOUNTS or IDEMPOTENCY_CONFLICT */
+      /** @description VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, OPENING_INVOICES_REQUIRED, SELLER_DETAILS_MISSING, INVOICE_ACCOUNTS or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;

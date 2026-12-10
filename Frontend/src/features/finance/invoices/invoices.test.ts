@@ -6,6 +6,7 @@ import {
   creditSteps,
   fromCents,
   invoiceAccess,
+  issueInRuns,
   paymentState,
   reasonsFor,
   vatByCode,
@@ -82,5 +83,31 @@ describe("money and VAT", () => {
     expect(paymentState(i("40.00"))?.label).toBe("Part paid");
     expect(paymentState(i("100.00"))?.label).toBe("Unpaid");
     expect(paymentState({ status: "draft", gross: "100.00", balance_due: null })).toBeNull();
+  });
+});
+
+describe("issueInRuns", () => {
+  it("issues more than 100 in runs of 100 under their own keys and merges the results", async () => {
+    const ids = Array.from({ length: 250 }, (_, i) => `inv-${i}`);
+    const calls: Array<{ size: number; key: string }> = [];
+    const results = await issueInRuns(ids, "k", async (run, key) => {
+      calls.push({ size: run.length, key });
+      return run.map((id) => ({ id, outcome: "issued" }) as never);
+    });
+    expect(calls).toEqual([
+      { size: 100, key: "k-0" },
+      { size: 100, key: "k-1" },
+      { size: 50, key: "k-2" },
+    ]);
+    expect(results.map((r) => (r as { id: string }).id)).toEqual(ids);
+  });
+
+  it("sends one run under the key itself", async () => {
+    const keys: string[] = [];
+    await issueInRuns(["a", "b"], "k", async (_, key) => {
+      keys.push(key);
+      return [];
+    });
+    expect(keys).toEqual(["k"]);
   });
 });

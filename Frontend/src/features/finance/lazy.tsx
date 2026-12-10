@@ -57,6 +57,15 @@ export const OpeningInvoicesPage = lazy(() =>
 export const StatementPage = lazy(() =>
   import("./statements/StatementPage").then((m) => ({ default: m.StatementPage })),
 );
+export const StatementRunsPage = lazy(() =>
+  import("./statements/StatementRunPages").then((m) => ({ default: m.StatementRunsPage })),
+);
+export const StatementRunPage = lazy(() =>
+  import("./statements/StatementRunPages").then((m) => ({ default: m.StatementRunPage })),
+);
+export const StatementRunPrintPage = lazy(() =>
+  import("./statements/StatementRunPages").then((m) => ({ default: m.StatementRunPrintPage })),
+);
 export const StatementPrintPage = lazy(() =>
   import("./statements/StatementPrintPage").then((m) => ({ default: m.StatementPrintPage })),
 );

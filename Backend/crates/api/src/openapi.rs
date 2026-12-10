@@ -10,8 +10,8 @@ use crate::routes::{
     customer_payments, customers, delivery_runs, finance, finance_settings, goods_receipts, health,
     imports, invoices, me, month_end, opening_invoices, payables, payment_runs, pick_lists,
     price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
-    search, statements, stock, supplier_bills, suppliers, tasks, telesales, transfers, users,
-    warehouse, write_offs,
+    search, statement_runs, statements, stock, supplier_bills, suppliers, tasks, telesales,
+    transfers, users, warehouse, write_offs,
 };
 
 struct BearerAuth;
@@ -138,6 +138,8 @@ impl Modify for BearerAuth {
         opening_invoices::get_import, opening_invoices::step_import, opening_invoices::template,
         statements::import_statement, statements::list_imports, statements::get_import,
         statements::list_lines, statements::get_line, statements::match_line, statements::split_line,
+        statement_runs::create, statement_runs::list, statement_runs::get,
+        statement_runs::mark_sent,
         statements::bounce_line, statements::set_aside, statements::list_cheques,
         statements::step_cheque,
         month_end::list_periods, month_end::get_period, month_end::step_period,

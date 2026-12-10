@@ -2546,6 +2546,65 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/statement-runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Statement runs, newest first (at most 100). Requires a finance reader. */
+    get: operations["list_statement_runs"];
+    put?: never;
+    /**
+     * Creates a statement run: every customer with a balance on the as-of date (only those with
+     *     something past due when `overdue_only`; only one home branch when given), by name. Requires
+     *     `finance.manage` and an `Idempotency-Key`; a retry returns the run.
+     */
+    post: operations["create_statement_run"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-runs/{run_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A statement run with its customers, their contacts, balances and whether each was sent. */
+    get: operations["get_statement_run"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-runs/{run_id}/customers/{customer_id}/sent": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Marks a customer's statement in the run sent (email, WhatsApp, print or other). Audited;
+     *     marking again changes nothing. Requires `finance.manage`.
+     */
+    post: operations["mark_statement_sent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/write-offs": {
     parameters: {
       query?: never;
@@ -12555,6 +12614,8 @@ export interface components {
       /** @description What did not match. */
       reason: string;
     };
+    /** @enum {string} */
+    SentViaDto: "email" | "whatsapp" | "print" | "other";
     SetAccessRequest: {
       all_branches?: boolean;
       branch_ids?: string[];
@@ -13160,6 +13221,68 @@ export interface components {
     };
     /** @enum {string} */
     StatementLineStatusDto: "unmatched" | "suggested" | "matched" | "bounced" | "set_aside";
+    StatementRunCustomerDto: {
+      /** @description What they owed when the run was made (invoices less unmatched payments). */
+      balance: string;
+      /** @description The accounts contact (else the primary): where the statement goes. */
+      contact_name?: string | null;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      email?: string | null;
+      /** @description What of it was past due. */
+      overdue: string;
+      phone?: string | null;
+      /** Format: date-time */
+      sent_at?: string | null;
+      sent_by_name?: string | null;
+      sent_via?: components["schemas"]["SentViaDto"] | null;
+    };
+    StatementRunDto: {
+      as_of: string;
+      /** Format: uuid */
+      branch_id?: string | null;
+      branch_name?: string | null;
+      /** @description SR-00001. */
+      code: string;
+      /** Format: date-time */
+      created_at: string;
+      created_by_name: string;
+      /** Format: int32 */
+      customer_count: number;
+      /** @description Empty in lists. */
+      customers: components["schemas"]["StatementRunCustomerDto"][];
+      /** Format: uuid */
+      id: string;
+      overdue_only: boolean;
+      /** @description The statements cover `period_from` to `as_of`. */
+      period_from: string;
+      /** Format: int32 */
+      sent_count: number;
+      /** @description The balances added up. */
+      total: string;
+    };
+    StatementRunList: {
+      items: components["schemas"]["StatementRunDto"][];
+    };
+    StatementRunRequest: {
+      /** @description `YYYY-MM-DD`; blank: today. */
+      as_of?: string | null;
+      /**
+       * Format: uuid
+       * @description Only customers whose home branch this is; blank: every branch.
+       */
+      branch_id?: string | null;
+      /** @description Only customers with something past due. */
+      overdue_only?: boolean;
+      /** @description `YYYY-MM-DD`; blank: the first day of the as-of month. */
+      period_from?: string | null;
+    };
+    StatementSentRequest: {
+      /** @description `email`, `whatsapp`, `print` or `other`. */
+      via: string;
+    };
     /** @enum {string} */
     StatementSourceDto: "mpesa" | "bank";
     /** @description One change of the customer's status. */
@@ -21521,6 +21644,172 @@ export interface operations {
         };
       };
       /** @description VALIDATION_FAILED: `parts`, `parts[n].customer_id`, `parts[n].amount`, `customer_id` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_statement_runs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementRunList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_statement_run: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StatementRunRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description NO_STATEMENTS_DUE, RUN_TOO_LARGE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `as_of`, `period_from` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_statement_run: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  mark_statement_sent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StatementSentRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `via` */
       422: {
         headers: {
           [name: string]: unknown;

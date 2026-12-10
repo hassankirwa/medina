@@ -151,3 +151,34 @@ export const STATEMENT_ERROR: Record<string, string> = {
   BALANCE_ON_LEDGER:
     "This customer is on the ledger: the balance comes from posted entries. Record a payment or an invoice instead.",
 };
+
+/** The short text for a run's statement link (WhatsApp body, email body). */
+export function runText(
+  run: { period_from: string; as_of: string },
+  c: { customer_name: string; customer_code: string; balance: string; overdue: string },
+): string {
+  return [
+    `Statement · ${c.customer_name} (${c.customer_code})`,
+    `${formatDate(run.period_from)} – ${formatDate(run.as_of)}`,
+    `Balance: KES ${amount(c.balance)}`,
+    `Overdue: KES ${amount(c.overdue)}`,
+    "Medina Pharmaceuticals",
+  ].join("\n");
+}
+
+/** A mailto link with a run's statement text; null without an address. */
+export function runMailTo(
+  email: string | null | undefined,
+  run: { period_from: string; as_of: string },
+  c: Parameters<typeof runText>[1],
+): string | null {
+  if (!email) return null;
+  const subject = `Statement ${formatDate(run.period_from)} – ${formatDate(run.as_of)}`;
+  return `mailto:${email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(runText(run, c))}`;
+}
+
+export const RUN_ERROR: Record<string, string> = {
+  NO_STATEMENTS_DUE: "No customer matches: nobody owes anything on that date.",
+  RUN_TOO_LARGE: "Too many customers match. Choose a branch or overdue only.",
+  NOT_FOUND: "That statement run was not found.",
+};

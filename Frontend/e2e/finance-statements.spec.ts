@@ -95,6 +95,41 @@ test("receivables ageing comes from the ledger and opens the invoices behind an 
   expect((await download).suggestedFilename()).toMatch(/^receivables-ageing-.*\.csv$/);
 });
 
+test("a statement run picks everyone who owes, and each one is marked sent (G2)", async ({
+  page,
+}) => {
+  await signInAs(page, "Joyce Otieno", "/finance");
+  await financeNav(page).getByRole("link", { name: "Credit control" }).click();
+  await expect(heading(page, "Receivables ageing")).toBeVisible();
+  await main(page).getByRole("link", { name: "Statement runs" }).click();
+  await expect(heading(page, "Statement runs")).toBeVisible();
+  await main(page).getByLabel("Statements from").fill("2026-01-01");
+  await main(page).getByRole("button", { name: "Pick customers" }).click();
+
+  await expect(heading(page, /^Statement run SR-\d{5}$/)).toBeVisible();
+  await expect(main(page)).toContainText("0 of 3 sent · KES 57,900.60");
+  const customers = main(page).getByRole("list", { name: "Customers" });
+  const coast = customers.getByRole("listitem", { name: "Coast Care Pharmacy" });
+  await expect(coast).toContainText("Balance KES 40,300.60");
+  await expect(coast).toContainText("To send");
+  await expect(customers.getByRole("listitem", { name: "Uhuru Clinic" })).toContainText(
+    "Balance KES 8,100.00",
+  );
+  await coast.getByLabel("How the statement went to Coast Care Pharmacy").selectOption("whatsapp");
+  await coast.getByRole("button", { name: "Mark sent" }).click();
+  await expect(coast).toContainText("Sent · WhatsApp");
+  await expect(coast.getByRole("button", { name: "Mark sent" })).toHaveCount(0);
+  await expect(main(page)).toContainText("1 of 3 sent");
+  await expectNoHorizontalScroll(page);
+
+  await main(page).getByRole("link", { name: "Print all" }).click();
+  await expect(page.getByRole("button", { name: "Print or save as PDF" })).toBeEnabled();
+  await expect(page.getByText("Coast Care Pharmacy").first()).toBeVisible();
+  await expect(page.getByText("Lakeview Chemists").first()).toBeVisible();
+  await page.getByRole("link", { name: "Back to the run" }).click();
+  await expect(heading(page, /^Statement run SR-/)).toBeVisible();
+});
+
 test("a customer's Account tab shows the ledger, and credit comes from it", async ({ page }) => {
   await signInAs(page, "Joyce Otieno", `/customers/${UHURU}?tab=account`);
   const figures = main(page).getByRole("region", { name: "Account figures" });

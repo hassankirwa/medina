@@ -35,6 +35,7 @@ pub mod sales_orders;
 pub mod search;
 pub mod settings;
 pub mod statement_matching;
+pub mod statement_runs;
 pub mod store;
 pub mod supplier_bills;
 pub mod tasks;

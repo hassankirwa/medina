@@ -11393,6 +11393,249 @@
         ]
       }
     },
+    "/api/v1/finance/statement-runs": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Statement runs, newest first (at most 100). Requires a finance reader.",
+        "operationId": "list_statement_runs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementRunList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Creates a statement run: every customer with a balance on the as-of date (only those with\nsomething past due when `overdue_only`; only one home branch when given), by name. Requires\n`finance.manage` and an `Idempotency-Key`; a retry returns the run.",
+        "operationId": "create_statement_run",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NO_STATEMENTS_DUE, RUN_TOO_LARGE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `as_of`, `period_from`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/statement-runs/{run_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "A statement run with its customers, their contacts, balances and whether each was sent.",
+        "operationId": "get_statement_run",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/statement-runs/{run_id}/customers/{customer_id}/sent": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Marks a customer's statement in the run sent (email, WhatsApp, print or other). Audited;\nmarking again changes nothing. Requires `finance.manage`.",
+        "operationId": "mark_statement_sent",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatementSentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementRunDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `via`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/write-offs": {
       "get": {
         "tags": [
@@ -43055,6 +43298,15 @@
           }
         }
       },
+      "SentViaDto": {
+        "type": "string",
+        "enum": [
+          "email",
+          "whatsapp",
+          "print",
+          "other"
+        ]
+      },
       "SetAccessRequest": {
         "type": "object",
         "required": [
@@ -44690,6 +44942,214 @@
           "bounced",
           "set_aside"
         ]
+      },
+      "StatementRunCustomerDto": {
+        "type": "object",
+        "required": [
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "balance",
+          "overdue"
+        ],
+        "properties": {
+          "balance": {
+            "type": "string",
+            "description": "What they owed when the run was made (invoices less unmatched payments)."
+          },
+          "contact_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The accounts contact (else the primary): where the statement goes."
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "overdue": {
+            "type": "string",
+            "description": "What of it was past due."
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sent_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sent_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sent_via": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SentViaDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "StatementRunDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "code",
+          "overdue_only",
+          "period_from",
+          "as_of",
+          "created_by_name",
+          "created_at",
+          "customer_count",
+          "sent_count",
+          "total",
+          "customers"
+        ],
+        "properties": {
+          "as_of": {
+            "type": "string"
+          },
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": "string",
+            "description": "SR-00001."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": "string"
+          },
+          "customer_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "customers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementRunCustomerDto"
+            },
+            "description": "Empty in lists."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "overdue_only": {
+            "type": "boolean"
+          },
+          "period_from": {
+            "type": "string",
+            "description": "The statements cover `period_from` to `as_of`."
+          },
+          "sent_count": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "string",
+            "description": "The balances added up."
+          }
+        }
+      },
+      "StatementRunList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementRunDto"
+            }
+          }
+        }
+      },
+      "StatementRunRequest": {
+        "type": "object",
+        "properties": {
+          "as_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`; blank: today."
+          },
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Only customers whose home branch this is; blank: every branch."
+          },
+          "overdue_only": {
+            "type": "boolean",
+            "description": "Only customers with something past due."
+          },
+          "period_from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`; blank: the first day of the as-of month."
+          }
+        },
+        "additionalProperties": false
+      },
+      "StatementSentRequest": {
+        "type": "object",
+        "required": [
+          "via"
+        ],
+        "properties": {
+          "via": {
+            "type": "string",
+            "description": "`email`, `whatsapp`, `print` or `other`."
+          }
+        },
+        "additionalProperties": false
       },
       "StatementSourceDto": {
         "type": "string",

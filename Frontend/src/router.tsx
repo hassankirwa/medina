@@ -1875,6 +1875,45 @@ const statements = createRoute({
   },
 });
 
+// Statement runs (finance gaps G2; design F9r).
+const statementRuns = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/statements/runs",
+  component: function StatementRunsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.StatementRunsPage />
+      </Loading>
+    );
+  },
+});
+
+const statementRun = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/statements/runs/$runId",
+  component: function StatementRunRoute() {
+    const { runId } = statementRun.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.StatementRunPage runId={runId} />
+      </Loading>
+    );
+  },
+});
+
+const statementRunPrint = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/statements/runs/$runId/print",
+  component: function StatementRunPrintRoute() {
+    const { runId } = statementRunPrint.useParams();
+    return (
+      <Loading>
+        <FinanceLazy.StatementRunPrintPage runId={runId} />
+      </Loading>
+    );
+  },
+});
+
 const statementPrint = createRoute({
   getParentRoute: () => app,
   path: "/finance/statements/$customerId/print",
@@ -2035,6 +2074,9 @@ const routeTree = root.addChildren([
     newManualAdjustment,
     manualAdjustment,
     statements,
+    statementRuns,
+    statementRun,
+    statementRunPrint,
     statementPrint,
     receivablesAgeing,
     salesOrders,

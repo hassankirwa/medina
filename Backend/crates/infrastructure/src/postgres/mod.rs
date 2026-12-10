@@ -37,6 +37,7 @@ mod sales_orders;
 mod search;
 mod settings;
 mod statement_matching;
+mod statement_runs;
 mod supplier_bills;
 mod support;
 mod tasks;

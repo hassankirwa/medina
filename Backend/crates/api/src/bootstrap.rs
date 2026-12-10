@@ -34,8 +34,8 @@ fn api_v1() -> Router<AppState> {
         customer_imports, customer_payments, customers, delivery_runs, finance, finance_settings,
         goods_receipts, imports, invoices, me, month_end, opening_invoices, payables, payment_runs,
         pick_lists, price_agreements, prices, pricing, products, purchase_orders, receivables,
-        sales_orders, search, statements, stock, supplier_bills, suppliers, tasks, telesales,
-        transfers, users, warehouse, write_offs,
+        sales_orders, search, statement_runs, statements, stock, supplier_bills, suppliers, tasks,
+        telesales, transfers, users, warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -308,6 +308,15 @@ fn api_v1() -> Router<AppState> {
         )
         .route("/finance/payables/ageing", get(payables::ageing))
         .route("/finance/receivables/ageing", get(receivables::ageing))
+        .route(
+            "/finance/statement-runs",
+            get(statement_runs::list).post(statement_runs::create),
+        )
+        .route("/finance/statement-runs/{run_id}", get(statement_runs::get))
+        .route(
+            "/finance/statement-runs/{run_id}/customers/{customer_id}/sent",
+            post(statement_runs::mark_sent),
+        )
         .route(
             "/finance/receivables/customers/{customer_id}/statement",
             get(receivables::statement),

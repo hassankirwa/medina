@@ -1,6 +1,7 @@
 //! HTTP request/response shapes. Kept separate from application and database types.
 
 pub mod catalogue;
+pub mod collections;
 pub mod credit;
 pub mod credit_notes;
 pub mod customer_hub;

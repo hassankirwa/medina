@@ -1,6 +1,7 @@
 //! Contracts that infrastructure adapters implement.
 
 pub mod catalogue;
+pub mod collections;
 pub mod costing;
 pub mod credit;
 pub mod credit_notes;

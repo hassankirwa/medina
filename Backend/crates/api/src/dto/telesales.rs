@@ -4,7 +4,7 @@ use medina_application::ports::names::Names;
 use medina_application::ports::telesales::{Call, Callback};
 use medina_application::telesales::Desk;
 use medina_domain::sales::calls::{
-    CallDirection, CallOutcome, CallStatus, CallbackStatus, call_code,
+    CallDirection, CallOutcome, CallPurpose, CallStatus, CallbackStatus, call_code,
 };
 use medina_domain::sales::orders::order_code;
 use serde::{Deserialize, Serialize};
@@ -39,6 +39,11 @@ mirror!(
     CallDirectionDto <=> CallDirection { Inbound, Outbound }
 );
 mirror!(
+    /// What a call or callback is for: selling, or collecting what is owed (logged by
+    /// `finance.collections` holders at the customer's home branch; never takes an order).
+    CallPurposeDto <=> CallPurpose { Sales, Collections }
+);
+mirror!(
     /// In progress while the agent is on the phone.
     CallStatusDto <=> CallStatus { InProgress, Ended }
 );
@@ -57,6 +62,8 @@ mirror!(
 pub struct StartCallRequest {
     pub site_id: Uuid,
     pub customer_id: Uuid,
+    /// `sales` when absent.
+    pub purpose: Option<CallPurposeDto>,
     pub direction: CallDirectionDto,
     /// The number rung or ringing.
     pub phone: Option<String>,
@@ -82,6 +89,8 @@ pub struct EndCallRequest {
 pub struct CallbackRequest {
     pub site_id: Uuid,
     pub customer_id: Uuid,
+    /// `sales` when absent.
+    pub purpose: Option<CallPurposeDto>,
     /// The caller when absent; must take callbacks at the site.
     pub assignee_id: Option<Uuid>,
     #[serde(with = "time::serde::rfc3339")]
@@ -139,6 +148,7 @@ pub struct CallDto {
     pub customer_id: Uuid,
     pub customer_code: String,
     pub customer_name: String,
+    pub purpose: CallPurposeDto,
     pub direction: CallDirectionDto,
     pub phone: Option<String>,
     pub agent_id: Uuid,
@@ -167,6 +177,7 @@ impl CallDto {
             customer_id: c.customer_id.as_uuid(),
             customer_code: c.customer_code,
             customer_name: c.customer_name,
+            purpose: c.purpose.into(),
             direction: c.direction.into(),
             phone: c.phone,
             agent_id: c.agent_id.as_uuid(),
@@ -192,6 +203,7 @@ pub struct CallbackDto {
     pub customer_id: Uuid,
     pub customer_code: String,
     pub customer_name: String,
+    pub purpose: CallPurposeDto,
     pub assignee_id: Uuid,
     pub assignee_name: String,
     #[serde(with = "time::serde::rfc3339")]
@@ -220,6 +232,7 @@ impl CallbackDto {
             customer_id: c.customer_id.as_uuid(),
             customer_code: c.customer_code,
             customer_name: c.customer_name,
+            purpose: c.purpose.into(),
             assignee_id: c.assignee_id.as_uuid(),
             assignee_name: names.user(c.assignee_id),
             due_at: c.due_at,
@@ -298,6 +311,7 @@ impl DeskDto {
 pub struct CallQuery {
     pub customer_id: Option<Uuid>,
     pub site_id: Option<Uuid>,
+    pub purpose: Option<CallPurposeDto>,
     /// `true`: only the caller's calls.
     pub mine: Option<bool>,
     pub before: Option<i32>,
@@ -310,6 +324,7 @@ pub struct CallQuery {
 pub struct CallbackQuery {
     pub customer_id: Option<Uuid>,
     pub site_id: Option<Uuid>,
+    pub purpose: Option<CallPurposeDto>,
     /// `true`: only callbacks assigned to the caller.
     pub mine: Option<bool>,
     /// `open` (open and in progress) or `closed` (completed and cancelled); all when absent.

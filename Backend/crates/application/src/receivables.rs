@@ -8,16 +8,32 @@
 //!   less payments not yet matched to an invoice; with the last payment and how long the
 //!   customer takes to pay.
 //! - Finance, the director and the auditor read them (`finance.read`).
+//! - Credit profile (plan `finance` 8.6; design F10b): exposure and ageing, how the customer
+//!   pays (average days to pay, invoices paid late in 12 months, the last payment, a bounced
+//!   one included, the oldest overdue invoice), the current promise, what the credit rules
+//!   found, the suggested limit (when a credit control value is in force) and the hold history.
+//!   BD-51: finance readers and credit staff (`customers.credit.manage`,
+//!   `customers.credit.approve`) only.
 
+use medina_domain::finance::credit_control::{self, PaymentRecord, Suggestion};
+use medina_domain::sales::customers::PaymentTerms;
 use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{BranchId, CustomerId};
 use time::Date;
 
+use crate::credit_rules::today_in_nairobi;
 use crate::error::{AppError, AppResult};
+use crate::finance_settings::effective_credit_control;
 use crate::identity::Principal;
+use crate::ports::collections::{
+    CollectionsStore, PaymentBehaviour, Promise, StatusChange, StoredRuleState,
+};
+use crate::ports::credit::{CreditFigures, CreditStore};
+use crate::ports::customers::{Customer, CustomerStore};
 use crate::ports::receivables::{
     AccountLine, ReceivablesAgeingRow, ReceivablesStore, StatementCustomer,
 };
+use crate::ports::settings::SettingsStore;
 use crate::supplier_bills::require_reader;
 
 /// The longest statement period, in days.
@@ -174,6 +190,91 @@ fn build(
         open_invoices,
         unmatched,
     }
+}
+
+/// The customer's terms in days; `None` for a cash customer.
+pub fn terms_days(terms: PaymentTerms) -> Option<i64> {
+    match terms {
+        PaymentTerms::Cash => None,
+        PaymentTerms::Days7 => Some(7),
+        PaymentTerms::Days14 => Some(14),
+        PaymentTerms::Days30 => Some(30),
+        PaymentTerms::Days60 => Some(60),
+    }
+}
+
+/// A customer's credit profile (F10b).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreditProfile {
+    pub as_of: Date,
+    pub customer: Customer,
+    pub terms_days: Option<i64>,
+    /// Limit, balance (with its age bands), open orders: the credit figures.
+    pub figures: CreditFigures,
+    pub behaviour: PaymentBehaviour,
+    /// The customer's current promise to pay.
+    pub promise: Option<Promise>,
+    /// The credit rules' last findings; `None` before their first run.
+    pub rules: Option<StoredRuleState>,
+    /// From the credit control value in force; `None` without one.
+    pub suggestion: Option<Suggestion>,
+    pub record: PaymentRecord,
+    /// Newest first, at most 20.
+    pub history: Vec<StatusChange>,
+}
+
+/// The credit profile of a customer on today's date (Nairobi). Finance readers and credit
+/// staff only (BD-51).
+pub async fn credit_profile<S>(
+    store: &S,
+    principal: &Principal,
+    customer: CustomerId,
+) -> AppResult<CreditProfile>
+where
+    S: CollectionsStore + CreditStore + CustomerStore + SettingsStore,
+{
+    if !crate::credit::reads_detail(principal) {
+        require_reader(principal)?;
+    }
+    let org = principal.organization_id();
+    let c = store
+        .get_customer(org, customer)
+        .await?
+        .ok_or(AppError::NotFound("customer"))?;
+    let as_of = today_in_nairobi();
+    let figures = store
+        .credit_figures(org, &[customer])
+        .await?
+        .remove(&customer)
+        .unwrap_or_default();
+    let behaviour = store.payment_behaviour(org, customer, as_of).await?;
+    let promise = store
+        .promises(org, customer, as_of, 1)
+        .await?
+        .into_iter()
+        .next();
+    let terms = terms_days(c.payment_terms);
+    let record = PaymentRecord {
+        months_of_history: behaviour.months_of_history,
+        invoiced: behaviour.invoiced,
+        average_days_to_pay: behaviour.average_days_to_pay,
+        terms_days: terms,
+    };
+    let suggestion = effective_credit_control(store, org)
+        .await?
+        .map(|s| credit_control::suggested_limit(&record, &s.suggested_limit));
+    Ok(CreditProfile {
+        as_of,
+        terms_days: terms,
+        figures,
+        behaviour,
+        promise,
+        rules: store.rule_state(org, customer).await?,
+        suggestion,
+        record,
+        history: store.status_history(org, customer, 20).await?,
+        customer: c,
+    })
 }
 
 #[cfg(test)]

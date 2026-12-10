@@ -48,6 +48,14 @@ pub enum TaskTypeDto {
     /// A notice for finance: a sales order (SO number) with deliveries over a day old not on an
     /// issued invoice; nothing to decide.
     DeliveriesToInvoice,
+    /// A customer held by the credit rules (the id is the customer's), for finance and the
+    /// head of its home branch; leaves the list once released.
+    CreditHold,
+    /// A notice: the customer's current promise to pay was broken or partly kept and something
+    /// is still overdue (the id is the customer's), for its collections assignee and finance.
+    BrokenPromise,
+    /// A write-off waiting for the director, never its requester.
+    WriteOff,
 }
 
 impl From<TaskType> for TaskTypeDto {
@@ -68,6 +76,9 @@ impl From<TaskType> for TaskTypeDto {
             TaskType::ManualAdjustment => Self::ManualAdjustment,
             TaskType::CreditNote => Self::CreditNote,
             TaskType::DeliveriesToInvoice => Self::DeliveriesToInvoice,
+            TaskType::CreditHold => Self::CreditHold,
+            TaskType::BrokenPromise => Self::BrokenPromise,
+            TaskType::WriteOff => Self::WriteOff,
         }
     }
 }
@@ -90,6 +101,9 @@ impl From<TaskTypeDto> for TaskType {
             TaskTypeDto::ManualAdjustment => Self::ManualAdjustment,
             TaskTypeDto::CreditNote => Self::CreditNote,
             TaskTypeDto::DeliveriesToInvoice => Self::DeliveriesToInvoice,
+            TaskTypeDto::CreditHold => Self::CreditHold,
+            TaskTypeDto::BrokenPromise => Self::BrokenPromise,
+            TaskTypeDto::WriteOff => Self::WriteOff,
         }
     }
 }
@@ -129,6 +143,8 @@ pub enum StakePartDto {
         exception_kind: String,
         reason: String,
     },
+    /// Why: a credit hold's reason, a broken promise's terms.
+    Reason { text: String },
 }
 
 impl From<StakePart> for StakePartDto {
@@ -150,6 +166,7 @@ impl From<StakePart> for StakePartDto {
                 exception_kind,
                 reason,
             },
+            StakePart::Reason { text } => Self::Reason { text },
         }
     }
 }

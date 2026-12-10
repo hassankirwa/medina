@@ -107,6 +107,11 @@ pub struct MonthFigures {
     pub deliveries_waiting_for_order: i64,
     /// Credit notes raised in the month neither posted nor cancelled (blocking).
     pub credit_notes_not_posted: i64,
+    /// Write-offs requested by the month's end still waiting for the director (blocking).
+    pub write_offs_waiting: i64,
+    /// Write-offs posted in the month and not reversed (listed, never blocking).
+    pub written_off_count: i64,
+    pub written_off: Decimal,
     /// The earliest earlier month with entries that is not closed.
     pub earlier_open: Option<Date>,
     /// The latest later month that is closed.

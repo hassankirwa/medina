@@ -60,6 +60,15 @@ pub trait CreditRulesStore: Send + Sync {
     ) -> impl Future<Output = AppResult<Vec<CustomerFacts>>> + Send;
 
     /// Keeps what the rules found; the same findings again change nothing.
+    /// Stamps `broken_at` once on current promises to pay whose date passed before `as_of`
+    /// short of the amount (plan `finance` 8.5); the number stamped.
+    fn mark_broken_promises(
+        &self,
+        organization: OrganizationId,
+        as_of: Date,
+        customer: Option<CustomerId>,
+    ) -> impl Future<Output = AppResult<u64>> + Send;
+
     fn save_rule_state(
         &self,
         organization: OrganizationId,

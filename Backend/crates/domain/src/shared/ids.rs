@@ -331,3 +331,11 @@ typed_id!(
     /// A sales invoice from deliveries (INV-2026-00001 once issued): the source of its entry.
     SalesInvoiceId
 );
+typed_id!(
+    /// A customer's promise to pay an amount by a date (finance phase 8.5).
+    PaymentPromiseId
+);
+typed_id!(
+    /// An append-only note on a customer's collections.
+    CollectionNoteId
+);

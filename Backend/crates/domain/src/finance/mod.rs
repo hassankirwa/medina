@@ -2,6 +2,7 @@
 //! the journal entry a document posts.
 
 pub mod bill;
+pub mod collections;
 pub mod credit_control;
 pub mod credit_note;
 pub mod entry;

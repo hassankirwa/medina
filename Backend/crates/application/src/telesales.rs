@@ -8,11 +8,17 @@
 //! links to one. A caller who is not yet a customer is created as one first (Q4: no prospects).
 //! Only the agent on a call ends it. A callback's assignee must hold `sales.callback.manage` at
 //! its site.
+//!
+//! Collections (plan `finance` phase 8.5, rule 6): a call or callback with purpose
+//! `collections` is logged by a holder of `finance.collections` (organization-wide: finance
+//! officers, telesales agents, sales supervisors) at the customer's home branch, never takes an
+//! order, and is read by every `finance.collections` holder as well as those who work calls at
+//! its site. A collection callback's assignee must hold `finance.collections`.
 
 use medina_domain::identity::Permission;
 use medina_domain::sales::calls::{
-    self as rules, CallDirection, CallOutcome, CallStatus, CallbackStatus, DUE_NOW_MINUTES,
-    MAX_BACKDATE_DAYS, MAX_CALLBACK_DAYS,
+    self as rules, CallDirection, CallOutcome, CallPurpose, CallStatus, CallbackStatus,
+    DUE_NOW_MINUTES, MAX_BACKDATE_DAYS, MAX_CALLBACK_DAYS,
 };
 use medina_domain::shared::ids::{BranchId, CallId, CallbackId, CustomerId, SalesOrderId, UserId};
 use time::{Duration, OffsetDateTime};
@@ -38,6 +44,66 @@ pub fn works_at(principal: &Principal, site: BranchId) -> bool {
     principal
         .require_at(Permission::CallbackManage, site)
         .is_ok()
+}
+
+/// Whether the principal logs collection calls and promises (`finance.collections`).
+pub fn collects(principal: &Principal) -> bool {
+    principal.require(Permission::FinanceCollections).is_ok()
+}
+
+/// Whether the caller reads a call or callback of `purpose` at `site`.
+fn reads(principal: &Principal, purpose: CallPurpose, site: BranchId) -> bool {
+    works_at(principal, site) || (purpose == CallPurpose::Collections && collects(principal))
+}
+
+/// Checks the caller may log a call or callback of `purpose` with `customer` at `site`.
+async fn may_log<S: TelesalesStores>(
+    store: &S,
+    principal: &Principal,
+    purpose: CallPurpose,
+    customer: CustomerId,
+    site: BranchId,
+    prefix: &str,
+) -> AppResult<()> {
+    match purpose {
+        CallPurpose::Sales => {
+            principal.require_at(Permission::CallbackManage, site)?;
+            get_customer(store, principal, customer).await?;
+        }
+        CallPurpose::Collections => {
+            principal.require(Permission::FinanceCollections)?;
+            let c = get_customer(store, principal, customer).await?;
+            if c.home_branch_id != Some(site) {
+                return Err(AppError::field(
+                    format!("{prefix}site_id"),
+                    "collection calls are logged at the customer's home branch",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The sites where the caller works calls, and whether they read collection calls anywhere.
+async fn reach<S: OrganizationStore>(
+    store: &S,
+    principal: &Principal,
+) -> AppResult<(Vec<BranchId>, bool)> {
+    let collections = collects(principal);
+    let sites: Vec<BranchId> = store
+        .list_branches(principal.organization_id())
+        .await?
+        .iter()
+        .filter(|b| works_at(principal, b.id))
+        .map(|b| b.id)
+        .collect();
+    if sites.is_empty() && !collections {
+        return Err(AppError::Forbidden(
+            "calls and callbacks need sales.callback.manage at a site or finance.collections"
+                .into(),
+        ));
+    }
+    Ok((sites, collections))
 }
 
 async fn visible<S: OrganizationStore>(
@@ -82,6 +148,7 @@ fn check_limit(limit: u32, max: u32) -> AppResult<()> {
 pub struct CallInput {
     pub site: BranchId,
     pub customer: CustomerId,
+    pub purpose: CallPurpose,
     pub direction: CallDirection,
     pub phone: Option<String>,
     pub started_at: Option<OffsetDateTime>,
@@ -104,8 +171,15 @@ pub async fn start_call<S: TelesalesStores>(
     meta: &CommandMeta,
     input: &CallInput,
 ) -> AppResult<Call> {
-    principal.require_at(Permission::CallbackManage, input.site)?;
-    get_customer(store, principal, input.customer).await?;
+    may_log(
+        store,
+        principal,
+        input.purpose,
+        input.customer,
+        input.site,
+        "",
+    )
+    .await?;
     let phone = field("phone", rules::optional_text(input.phone.as_deref(), 40))?;
     let now = OffsetDateTime::now_utc();
     if let Some(at) = input.started_at {
@@ -131,6 +205,7 @@ pub async fn start_call<S: TelesalesStores>(
             &NewCall {
                 site: input.site,
                 customer: input.customer,
+                purpose: input.purpose,
                 direction: input.direction,
                 phone,
                 started_at: input.started_at,
@@ -159,6 +234,14 @@ pub async fn end_call<S: TelesalesStores>(
             "{} has already ended",
             rules::call_code(call.number)
         )));
+    }
+    if call.purpose == CallPurpose::Collections
+        && (input.outcome == CallOutcome::OrderTaken || input.order.is_some())
+    {
+        return Err(AppError::field(
+            "outcome",
+            "a collection call takes no order",
+        ));
     }
     if input.outcome == CallOutcome::OrderTaken && input.order.is_none() {
         return Err(AppError::field(
@@ -195,7 +278,7 @@ pub async fn get_call<S: TelesalesStores>(
         .get_call(principal.organization_id(), id)
         .await?
         .ok_or(AppError::NotFound("call"))?;
-    if !works_at(principal, call.site_id) {
+    if !reads(principal, call.purpose, call.site_id) {
         return Err(AppError::NotFound("call"));
     }
     Ok(call)
@@ -215,8 +298,8 @@ pub async fn list_calls<S: TelesalesStores>(
     mine: bool,
 ) -> AppResult<CallPage> {
     check_limit(filter.limit, 200)?;
-    let visible = visible(store, principal).await?;
-    if filter.site.is_some_and(|s| !visible.contains(&s)) {
+    let (visible, collections) = reach(store, principal).await?;
+    if filter.site.is_some_and(|s| !visible.contains(&s)) && !collections {
         return Err(AppError::NotFound("branch"));
     }
     if let Some(c) = filter.customer {
@@ -226,6 +309,7 @@ pub async fn list_calls<S: TelesalesStores>(
         filter.agent = Some(principal.user_id);
     }
     filter.visible = visible;
+    filter.collections_anywhere = collections;
     let limit = filter.limit as usize;
     filter.limit += 1;
     let mut items = store
@@ -248,6 +332,7 @@ pub async fn list_calls<S: TelesalesStores>(
 pub struct CallbackInput {
     pub site: BranchId,
     pub customer: CustomerId,
+    pub purpose: CallPurpose,
     /// The caller when absent.
     pub assignee: Option<UserId>,
     pub due_at: OffsetDateTime,
@@ -261,14 +346,29 @@ async fn checked_callback<S: TelesalesStores>(
     input: &CallbackInput,
     prefix: &str,
 ) -> AppResult<NewCallback> {
-    principal.require_at(Permission::CallbackManage, input.site)?;
-    get_customer(store, principal, input.customer).await?;
+    may_log(
+        store,
+        principal,
+        input.purpose,
+        input.customer,
+        input.site,
+        prefix,
+    )
+    .await?;
     let reason = field(
         &format!("{prefix}reason"),
         rules::text(&input.reason, 1, 500),
     )?;
     let due_at = checked_due(input.due_at, prefix)?;
-    let assignee = checked_assignee(store, principal, input.assignee, input.site, prefix).await?;
+    let assignee = checked_assignee(
+        store,
+        principal,
+        input.assignee,
+        input.purpose,
+        input.site,
+        prefix,
+    )
+    .await?;
     if let Some(c) = input.source_call {
         let call = get_call(store, principal, c).await?;
         if call.customer_id != input.customer {
@@ -281,6 +381,7 @@ async fn checked_callback<S: TelesalesStores>(
     Ok(NewCallback {
         site: input.site,
         customer: input.customer,
+        purpose: input.purpose,
         assignee,
         due_at,
         reason,
@@ -306,6 +407,7 @@ async fn checked_assignee<S: TelesalesStores>(
     store: &S,
     principal: &Principal,
     assignee: Option<UserId>,
+    purpose: CallPurpose,
     site: BranchId,
     prefix: &str,
 ) -> AppResult<UserId> {
@@ -313,15 +415,20 @@ async fn checked_assignee<S: TelesalesStores>(
         None => Ok(principal.user_id),
         Some(u) if u == principal.user_id => Ok(u),
         Some(u) => {
-            if store
-                .may_take_callbacks(principal.organization_id(), u, site)
-                .await?
-            {
+            let org = principal.organization_id();
+            let may = match purpose {
+                CallPurpose::Sales => store.may_take_callbacks(org, u, site).await?,
+                CallPurpose::Collections => store.may_collect(org, u).await?,
+            };
+            if may {
                 Ok(u)
             } else {
                 Err(AppError::field(
                     format!("{prefix}assignee_id"),
-                    "does not take callbacks at this site",
+                    match purpose {
+                        CallPurpose::Sales => "does not take callbacks at this site",
+                        CallPurpose::Collections => "does not hold finance.collections",
+                    },
                 ))
             }
         }
@@ -347,7 +454,7 @@ async fn load_callback<S: TelesalesStores>(
         .get_callback(principal.organization_id(), id)
         .await?
         .ok_or(AppError::NotFound("callback"))?;
-    if !works_at(principal, c.site_id) {
+    if !reads(principal, c.purpose, c.site_id) {
         return Err(AppError::NotFound("callback"));
     }
     Ok(c)
@@ -395,7 +502,7 @@ pub async fn change_callback<S: TelesalesStores>(
     let assignee = match input.assignee {
         None => c.assignee_id,
         Some(u) if u == c.assignee_id => u,
-        a => checked_assignee(store, principal, a, c.site_id, "").await?,
+        a => checked_assignee(store, principal, a, c.purpose, c.site_id, "").await?,
     };
     store
         .change_callback(
@@ -472,6 +579,7 @@ pub async fn complete_callback<S: TelesalesStores>(
                 &CallbackInput {
                     site: c.site_id,
                     customer: c.customer_id,
+                    purpose: c.purpose,
                     assignee: n.assignee,
                     due_at: n.due_at,
                     reason: n.reason.clone(),
@@ -520,8 +628,8 @@ pub async fn list_callbacks<S: TelesalesStores>(
     mine: bool,
 ) -> AppResult<Vec<Callback>> {
     check_limit(filter.limit, 500)?;
-    let visible = visible(store, principal).await?;
-    if filter.site.is_some_and(|s| !visible.contains(&s)) {
+    let (visible, collections) = reach(store, principal).await?;
+    if filter.site.is_some_and(|s| !visible.contains(&s)) && !collections {
         return Err(AppError::NotFound("branch"));
     }
     if let Some(c) = filter.customer {
@@ -531,6 +639,7 @@ pub async fn list_callbacks<S: TelesalesStores>(
         filter.assignee = Some(principal.user_id);
     }
     filter.visible = visible;
+    filter.collections_anywhere = collections;
     store
         .list_callbacks(principal.organization_id(), &filter)
         .await

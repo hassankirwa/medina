@@ -12,7 +12,9 @@
 //!   release goes through the Customers command (BD-56), which checks again under the row lock,
 //!   so concurrent runs change a customer once; the findings are kept for the credit profile.
 //!   A rerun on the same day finds the same and changes nothing.
-//! - Nothing runs until the director approves a credit control value.
+//! - Current promises to pay whose date passed short are stamped broken once (plan 8.5); the
+//!   broken-promise rule reads them while the customer still has something overdue.
+//! - Nothing else runs until the director approves a credit control value.
 
 use std::sync::Arc;
 
@@ -98,6 +100,11 @@ pub async fn run<S: CreditRulesStore + CustomerStore + SettingsStore>(
     as_of: Date,
     customer: Option<CustomerId>,
 ) -> AppResult<Option<RunSummary>> {
+    // Promises broken by today are stamped whether or not the rules are in force: the
+    // worklist and My Tasks show them.
+    store
+        .mark_broken_promises(organization, as_of, customer)
+        .await?;
     let Some(settings) = effective_credit_control(store, organization).await? else {
         return Ok(None);
     };

@@ -30,12 +30,12 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, credit, credit_notes, customer_hub, customer_imports,
-        customer_payments, customers, delivery_runs, finance, finance_settings, goods_receipts,
-        imports, invoices, me, month_end, opening_invoices, payables, payment_runs, pick_lists,
-        price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
-        search, statements, stock, supplier_bills, suppliers, tasks, telesales, transfers, users,
-        warehouse, write_offs,
+        audit, branches, catalogue, collections, credit, credit_notes, customer_hub,
+        customer_imports, customer_payments, customers, delivery_runs, finance, finance_settings,
+        goods_receipts, imports, invoices, me, month_end, opening_invoices, payables, payment_runs,
+        pick_lists, price_agreements, prices, pricing, products, purchase_orders, receivables,
+        sales_orders, search, statements, stock, supplier_bills, suppliers, tasks, telesales,
+        transfers, users, warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -311,6 +311,23 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/finance/receivables/customers/{customer_id}/statement",
             get(receivables::statement),
+        )
+        .route(
+            "/finance/receivables/customers/{customer_id}/credit-profile",
+            get(collections::credit_profile),
+        )
+        .route("/finance/collections", get(collections::worklist))
+        .route(
+            "/finance/collections/customers/{customer_id}/assignee",
+            put(collections::assign),
+        )
+        .route(
+            "/finance/collections/customers/{customer_id}/promises",
+            get(collections::list_promises).post(collections::record_promise),
+        )
+        .route(
+            "/finance/collections/customers/{customer_id}/notes",
+            get(collections::list_notes).post(collections::add_note),
         )
         .route(
             "/finance/payables/suppliers/{supplier_id}/statement-check",

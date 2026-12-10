@@ -2,6 +2,7 @@
 
 mod audit;
 mod catalogue;
+mod collections;
 mod costing;
 mod credit;
 mod credit_notes;

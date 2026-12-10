@@ -6,7 +6,7 @@ use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
 use crate::routes::{
-    audit, branches, catalogue, credit, credit_notes, customer_hub, customer_imports,
+    audit, branches, catalogue, collections, credit, credit_notes, customer_hub, customer_imports,
     customer_payments, customers, delivery_runs, finance, finance_settings, goods_receipts, health,
     imports, invoices, me, month_end, opening_invoices, payables, payment_runs, pick_lists,
     price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
@@ -119,6 +119,9 @@ impl Modify for BearerAuth {
         invoices::pdf,
         credit_notes::list_notes, credit_notes::create_note, credit_notes::get_note,
         credit_notes::update_note, credit_notes::step_note,
+        collections::worklist, collections::assign, collections::list_promises,
+        collections::record_promise, collections::list_notes, collections::add_note,
+        collections::credit_profile,
         write_offs::list, write_offs::create, write_offs::get_one, write_offs::step,
         write_offs::upload_evidence, write_offs::download_evidence,
         supplier_bills::list_bills, supplier_bills::unbilled_receipts,
@@ -153,6 +156,7 @@ impl Modify for BearerAuth {
         crate::dto::tasks::TaskTypeDto, crate::dto::customers::LicenceFilterDto,
         crate::dto::customer_hub::DocumentKindDto,
         crate::dto::telesales::CallbackStateDto,
+        crate::dto::telesales::CallPurposeDto, crate::dto::collections::OverdueBandDto,
     )),
     modifiers(&BearerAuth),
     tags(

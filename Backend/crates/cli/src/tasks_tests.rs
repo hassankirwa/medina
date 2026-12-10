@@ -242,6 +242,7 @@ async fn transfers_wait_at_the_supplying_site(pool: PgPool) {
             &[TaskType::Transfer],
             Some(&[w.branch_a]),
             &Default::default(),
+            &Default::default(),
         )
         .await
         .expect("BR-A's sites");
@@ -256,13 +257,20 @@ async fn transfers_wait_at_the_supplying_site(pool: PgPool) {
             &[TaskType::Transfer],
             Some(&[w.main]),
             &Default::default(),
+            &Default::default(),
         )
         .await
         .expect("MAIN's sites");
     assert_eq!(at_main.len(), 1);
     let everywhere = w
         .store
-        .waiting_tasks(w.org.id, &[TaskType::Transfer], None, &Default::default())
+        .waiting_tasks(
+            w.org.id,
+            &[TaskType::Transfer],
+            None,
+            &Default::default(),
+            &Default::default(),
+        )
         .await
         .expect("every site");
     assert_eq!(everywhere.len(), 1);

@@ -159,6 +159,18 @@ async fn figures_in(
                AND (n.created_at AT TIME ZONE 'Africa/Nairobi')::date >= m.start
                AND (n.created_at AT TIME ZONE 'Africa/Nairobi')::date < m.stop)
              AS credit_notes_not_posted,
+           (SELECT count(*) FROM write_offs w, m
+             WHERE w.organization_id = $1 AND w.status = 'requested'
+               AND (w.requested_at AT TIME ZONE 'Africa/Nairobi')::date < m.stop)
+             AS write_offs_waiting,
+           (SELECT count(*) FROM write_offs w, m
+             WHERE w.organization_id = $1 AND w.status = 'posted'
+               AND w.write_off_date >= m.start AND w.write_off_date < m.stop)
+             AS written_off_count,
+           (SELECT coalesce(sum(w.amount), 0)::text FROM write_offs w, m
+             WHERE w.organization_id = $1 AND w.status = 'posted'
+               AND w.write_off_date >= m.start AND w.write_off_date < m.stop)
+             AS written_off,
            (SELECT min(date_trunc('month', e.entry_date))::date FROM finance_entries e
              WHERE e.organization_id = $1 AND e.entry_date < $2
                AND NOT EXISTS (SELECT 1 FROM finance_periods p
@@ -185,6 +197,9 @@ async fn figures_in(
         transfers_in_transit: r.try_get("transfers_in_transit").map_err(db)?,
         deliveries_not_invoiced: r.try_get("deliveries_not_invoiced").map_err(db)?,
         credit_notes_not_posted: r.try_get("credit_notes_not_posted").map_err(db)?,
+        write_offs_waiting: r.try_get("write_offs_waiting").map_err(db)?,
+        written_off_count: r.try_get("written_off_count").map_err(db)?,
+        written_off: decimal_of(&r, "written_off")?,
         deliveries_waiting_for_order: r.try_get("deliveries_waiting_for_order").map_err(db)?,
         earlier_open: r.try_get("earlier_open").map_err(db)?,
         later_closed: r.try_get("later_closed").map_err(db)?,

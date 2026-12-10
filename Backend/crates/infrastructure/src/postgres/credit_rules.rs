@@ -5,11 +5,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use medina_application::AppResult;
 use medina_application::credit_rules::{CREDIT_RULES_JOB, today_in_nairobi};
+use medina_application::customers::CREDIT_RULES_ACTOR;
 use medina_application::ports::credit_rules::{
     CreditRulesStore, CustomerFacts, RuleState, RulesRun,
 };
-use medina_domain::finance::credit_control::{BouncedCheque, Facts, OpenInvoice};
+use medina_domain::finance::credit_control::{BouncedCheque, BrokenPromise, Facts, OpenInvoice};
 use medina_domain::shared::amount::Decimal;
+use medina_domain::shared::ids::AuditEventId;
 use medina_domain::shared::ids::{CustomerId, OrganizationId};
 use serde_json::json;
 use sqlx::{PgConnection, Row};
@@ -176,6 +178,37 @@ impl CreditRulesStore for PgDirectory {
                     amount: parse_money(&r.try_get::<String, _>("amount_text").map_err(db)?)?,
                 });
         }
+        // Current promises stamped broken while the customer still has something overdue.
+        let mut promises: BTreeMap<Uuid, Vec<BrokenPromise>> = BTreeMap::new();
+        for r in sqlx::query(
+            "SELECT p.customer_id, p.id, p.due_on, p.amount::text AS amount_text
+             FROM payment_promises p
+             WHERE p.organization_id = $1 AND p.replaced_by IS NULL AND p.broken_at IS NOT NULL
+               AND ($2::uuid IS NULL OR p.customer_id = $2)
+               AND EXISTS (
+                   SELECT 1 FROM finance_open_items oi
+                   JOIN finance_accounts a ON a.id = oi.account_id AND a.kind = 'receivable'
+                   WHERE oi.organization_id = p.organization_id
+                     AND oi.customer_id = p.customer_id AND oi.side = 'debit'
+                     AND oi.balance_due > 0 AND COALESCE(oi.due_date, oi.entry_date) < $3)
+             ORDER BY p.customer_id",
+        )
+        .bind(org)
+        .bind(only)
+        .bind(as_of)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?
+        {
+            promises
+                .entry(r.try_get("customer_id").map_err(db)?)
+                .or_default()
+                .push(BrokenPromise {
+                    id: r.try_get("id").map_err(db)?,
+                    due_date: r.try_get("due_on").map_err(db)?,
+                    amount: parse_money(&r.try_get::<String, _>("amount_text").map_err(db)?)?,
+                });
+        }
         rows.iter()
             .map(|r| {
                 let id: Uuid = r.try_get("id").map_err(db)?;
@@ -190,8 +223,7 @@ impl CreditRulesStore for PgDirectory {
                         credit_limit: limit.as_deref().map(parse_money).transpose()?,
                         credit_used: decimal(&parse("used")?)?,
                         bounced_cheques: bounced.remove(&id).unwrap_or_default(),
-                        // Promises to pay come with collections (phase 8.5).
-                        broken_promises: Vec::new(),
+                        broken_promises: promises.remove(&id).unwrap_or_default(),
                     },
                     status: parse("status")?
                         .parse()
@@ -208,6 +240,58 @@ impl CreditRulesStore for PgDirectory {
                 })
             })
             .collect()
+    }
+
+    async fn mark_broken_promises(
+        &self,
+        organization: OrganizationId,
+        as_of: Date,
+        customer: Option<CustomerId>,
+    ) -> AppResult<u64> {
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        // A concurrent run waits on the row and re-checks `broken_at`: stamped once.
+        let rows = sqlx::query(
+            "UPDATE payment_promises p SET broken_at = now()
+             WHERE p.organization_id = $1 AND p.replaced_by IS NULL AND p.broken_at IS NULL
+               AND p.due_on < $2 AND ($3::uuid IS NULL OR p.customer_id = $3)
+               AND payment_promise_paid(p.organization_id, p.customer_id, p.promised_on, p.due_on)
+                   < p.amount
+             RETURNING p.id, p.customer_id, p.amount::text AS amount, p.due_on,
+                       payment_promise_paid(p.organization_id, p.customer_id, p.promised_on,
+                                            p.due_on)::text AS paid",
+        )
+        .bind(organization.as_uuid())
+        .bind(as_of)
+        .bind(customer.map(|c| c.as_uuid()))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for r in &rows {
+            let id: Uuid = r.try_get("id").map_err(db)?;
+            let due_on: Date = r.try_get("due_on").map_err(db)?;
+            sqlx::query(
+                "INSERT INTO audit_events (id, organization_id, actor_type, actor_label, action,
+                     object_type, object_id, changes)
+                 VALUES ($1, $2, 'service', $3, 'finance.promise.broken', 'payment_promise', $4,
+                         $5)",
+            )
+            .bind(AuditEventId::new().as_uuid())
+            .bind(organization.as_uuid())
+            .bind(CREDIT_RULES_ACTOR)
+            .bind(id)
+            .bind(json!({
+                "customer_id": r.try_get::<Uuid, _>("customer_id").map_err(db)?,
+                "amount": r.try_get::<String, _>("amount").map_err(db)?,
+                "due_on": due_on.to_string(),
+                "paid": r.try_get::<String, _>("paid").map_err(db)?,
+                "as_of": as_of.to_string(),
+            }))
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
+        tx.commit().await.map_err(db)?;
+        Ok(rows.len() as u64)
     }
 
     async fn save_rule_state(

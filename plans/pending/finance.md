@@ -220,8 +220,43 @@ matched by hand into F5; a bank CSV does the same; cheques move received → ban
 Steps 6.1 backend (M), 6.2 screens (M). Blocked by 5.2. File formats: see "Not yet specified".
 
 ### Phase 7: Invoicing from deliveries, credit notes (F1, F2, F2p, F3, F3d, F3b, F3p, F4)
-Blocked by sales slice 3 (dispatch and proof of delivery). Credit notes for price correction, damage and
-short delivery can follow invoicing; return credit notes wait for the returns design.
+
+Status: planned 2026-12-10; gate answered 2026-12-10 (Q1–Q4 below); defaults per the product owner's
+instruction "use best practice for now, allow me to change the settings when I go live" (2026-12-10).
+Builds on `finance-integration` (ADR 0017 finance sub-ledger, ADR 0016 fulfilment). Migrations `20261221*`.
+
+#### Rules
+1. Source: an invoice line is one `sales_deliveries` row: delivered quantity × frozen `sales_order_lines.unit_price` (VAT-exclusive, BD-04).
+2. Never invoiced twice: unique `sales_invoice_lines.delivery_id` over non-cancelled invoices; drafts made with an Idempotency-Key.
+3. Timing (setting `invoice_timing`): `per_delivery` (default) | `per_order_complete`.
+4. Dates: invoice date = `delivered_on` (tax point); due date from `customers.payment_terms` (cash = invoice date).
+5. Tax: product override else organization default class (seed: standard); rate via `effective_tax` / `TaxCode::rate_on(date)` (`TAX_SETTINGS_NOT_APPROVED` if missing); code and rate frozen per line; rounding 2 dp half-up per line (setting `per_line | per_invoice`).
+6. Posting on issue: `post_in` SALES journal: Dr 1100 Receivables (customer, gross, due date); Cr 4000/4010/4020 Sales by tax kind (net); Cr VAT output (tax code's account). Accounts from `effective_accounts`. Number INV-YYYY-NNNNN at posting (BD-54).
+7. eTIMS off by default (`etims_enabled=false`); nullable `etims_invoice_no`, `etims_cu_serial`, `etims_qr`, `etims_signed_at`.
+8. Credit notes CN-YYYY-NNNNN against one posted invoice; reasons price_correction | damage | short_delivery (returns later); quantity ≤ invoiced − credited; original line's code and rate; Dr 4090 Sales credits (new, mapped in A3) + VAT output, Cr Receivables; applied with `match_in` or left on account.
+9. Credit used = ledger balance + not-yet-invoiced open orders (undelivered + delivered without live invoice line), valued with VAT (Q3). Replaces G11 and the `credit::open_orders()` stub.
+10. Plain customers (BD-58 part 3, provisional default): plain layout, sent separately to the accounts contact, never packed with goods; seller registered name, KRA PIN (and eTIMS block when on) always in small print, not switchable.
+
+#### Gate answers (product owner 2026-12-10)
+- Q1 Issuing: drafts generated automatically; a finance officer reviews and issues in bulk from F1; no second approver.
+- Q2 Credit notes: finance officer raises any; sales supervisor may raise damage / short delivery; director (`finance.approve`) approves every one, never the maker; amount limit possible later as a setting.
+- Q3 Credit exposure: not-yet-invoiced valued with VAT.
+- Q4 Customers with only an uploaded balance: first invoice held until their opening invoices are imported.
+
+#### Steps
+- 7.1 Invoice tables, settings (`finance_invoicing`: default_tax_code, rounding, invoice_timing, etims_enabled; key check keeps every key), `product_tax_codes` overrides with bulk proposal (M). Files: `migrations/20261221000001_sales_invoices.sql`, `domain/src/finance/{settings,invoice}.rs`, `application/src/finance_settings.rs`, `cli/src/seed.rs`. Blocked by: integration green.
+- 7.2 Draft generation and issue, idempotent, concurrency-safe; cancel draft frees deliveries; posted fixed only via credit note or `reverse_in`; Q4 hold (M). Files: `application/src/{invoicing,ports/invoicing}.rs`, `postgres/invoicing.rs`. Blocked by: 7.1.
+- 7.3 Credit switches to invoiced quantities (S): redefine `customer_open_orders_except`, remove `credit::open_orders()`. Blocked by: 7.2.
+- 7.4 Invoices API, PDF (`invoice_pdf.rs`, shared `pdf_layout.rs` from `remittance_pdf.rs`), branded and plain, email/WhatsApp links to the accounts contact (M). Blocked by: 7.2.
+- 7.5 Credit notes backend, four eyes in DB, over-credit refused, apply or on account (M). Blocked by: 7.2.
+- 7.6 Month end (`deliveries_invoiced` blocking, credit notes not posted), My Tasks (`CreditNote`, `DeliveriesToInvoice`) (S). Blocked by: 7.2, 7.5.
+- 7.7 Screens F1, F2, F2p, F3d, F3, F3b, F3p print page (M). Blocked by: 7.4.
+- 7.8 Screens F4 credit notes, A4 invoicing settings and bulk product tax override (S). Blocked by: 7.5, 7.6.
+
+Verification: backend `cd Backend; set -a; . ./.env; ./scripts/check.sh` (+ `./scripts/openapi.sh` from 7.4); frontend `npm run gen:api && npm run check`; Playwright `finance-invoices.spec.ts`, `finance-credit-notes.spec.ts`, `--workers=1`.
+
+#### Assumptions
+Whole quantities and 2 dp prices (only VAT rounds); seed adds 4090; credit notes move no stock; refunds later; no discount lines; walk-in hand-over invoiced on hand-over; F2p read-only.
 
 ### Phase 8: Credit control live (F10b auto-hold, F11 collections, F12 write-off)
 F11 call logging reuses telesales calls (sales slice 2). Write-off needs director approval.

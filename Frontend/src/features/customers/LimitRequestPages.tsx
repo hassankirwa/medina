@@ -18,7 +18,7 @@ import { formatDate } from "../products/stockLabels";
 import { useCustomer } from "./api";
 import { CreditShell } from "./CreditControlPage";
 import { AgeingTable, RequestStatusPill } from "./CustomerCredit";
-import { StaleNotice } from "./CustomerPage";
+import { StaleNotice } from "./StaleNotice";
 import {
   CREDIT_ERROR,
   creditAccess,

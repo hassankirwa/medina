@@ -214,6 +214,7 @@ pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> 
             customer_type: c.customer_type,
             kra_pin: None,
             ppb_licence: None,
+            ppb_licence_expires_on: None,
             home_branch_id: c.branch.map(branch).transpose()?,
             price_level: c.level,
             payment_terms: c.terms,
@@ -228,6 +229,9 @@ pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> 
                     phone: Some((*phone).into()),
                     email: None,
                     is_primary: true,
+                    id: None,
+                    receives_statements: false,
+                    receives_invoices: false,
                 })
                 .collect(),
             addresses: c

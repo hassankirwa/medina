@@ -1,21 +1,21 @@
-//! One customer (design S2, phone S2p): the header with status, terms and quick actions,
-//! then the tabs. Overview (S2a: contacts by purpose, delivery addresses, notes), Credit (S2e,
-//! with CR2's detail for finance), Pricing (S2d) and History (S2f) work now; Orders and
-//! Calls & callbacks say what they arrive with. The header carries the credit summary.
-//! Hold, release, block and unblock need a reason (design ST states for a stale version).
+//! One customer (design S2, phone S2p), the hub of plan `customer-hub` (BD-56): the header
+//! reads `/customers/{id}/summary` (status, terms, credit figures, licence warning, quick
+//! actions), then the tabs the registry (`customerTabs.ts`) shows this user: Overview (S2a:
+//! contacts kept one at a time, delivery addresses, notes), Pricing (S2d), Credit (S2e, with
+//! CR2's detail for finance), Documents and History (S2f). Orders and Calls & callbacks join
+//! when their modules are built. Hold, release, block and unblock need a reason (design ST
+//! states for a stale version).
 
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
-import { Mail, MapPin, Pencil, Phone, ScrollText, Star } from "lucide-react";
+import { MapPin, Pencil, Phone, ScrollText } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { ApiError } from "../../api/client";
 import { Dialog } from "../../components/Dialog";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { Field, inputClass } from "../../components/Form";
-import { useIsPhone } from "../../lib/useMediaQuery";
 import { useCurrentMe } from "../me/MeContext";
 import { formatDateTime } from "../products/labels";
-import { Facts, Loading, PhasePlaceholder } from "../products/ProductsShell";
+import { Facts, Loading } from "../products/ProductsShell";
 import {
   useCustomer,
   useCustomerHistory,
@@ -23,21 +23,24 @@ import {
   type Customer,
   type CustomerStatus,
 } from "./api";
+import { ContactsPanel } from "./ContactsPanel";
+import { LicencePill } from "./CustomerChip";
 import { CreditStrip, CreditTab } from "./CustomerCredit";
+import { CustomerDocuments } from "./CustomerDocuments";
 import { CustomerPricing } from "./CustomerPricing";
+import { tabToShow, visibleTabs, type CustomerTabDef } from "./customerTabs";
+import { useCustomerSummary, type CustomerHubSummary } from "./hubApi";
+import { StaleNotice } from "./StaleNotice";
 import { CustomerStatusPill } from "./CustomersPage";
 import { CustomersShell } from "./CustomersShell";
 import {
   CUSTOMER_ERROR,
-  CUSTOMER_TABS,
   customerAccess,
   daysLabel,
   historyLabel,
   LEVEL_LABEL,
-  PURPOSE_LABEL,
   statusActions,
   TERMS_LABEL,
-  TAB_LABEL,
   TYPE_LABEL,
   type CustomerTab,
 } from "./labels";
@@ -75,7 +78,7 @@ type StatusAction = { to: CustomerStatus; label: string };
 
 function CustomerView({
   customer: c,
-  tab,
+  tab: asked,
   onReload,
 }: {
   customer: Customer;
@@ -84,6 +87,13 @@ function CustomerView({
 }) {
   const me = useCurrentMe();
   const access = customerAccess(me);
+  const summary = useCustomerSummary(c.id);
+  const tabs = visibleTabs(me);
+  const tab = tabToShow(asked, tabs);
+  const reload = () => {
+    onReload();
+    void summary.refetch();
+  };
   const actions = statusActions(c.status, {
     hold: access.hold(c.home_branch_id ?? null),
     block: access.block,
@@ -94,19 +104,13 @@ function CustomerView({
   return (
     <CustomersShell tab="customers" crumbs={[{ label: c.name }]}>
       <div className="mx-auto flex max-w-6xl flex-col gap-5">
-        <Header customer={c} actions={actions} onAction={setChanging} />
-        <Tabs customer={c} tab={tab} />
-        {tab === "overview" && <Overview customer={c} />}
-        {tab === "orders" && (
-          <PhasePlaceholder
-            title="Orders"
-            note="Arrives with sales orders: this customer's orders and their status will show here."
-          />
-        )}
-        {tab === "calls" && (
-          <PhasePlaceholder
-            title="Calls & callbacks"
-            note="Arrives with telesales: call history and open callbacks will show here."
+        <Header customer={c} summary={summary.data} actions={actions} onAction={setChanging} />
+        <Tabs customer={c} tab={tab} tabs={tabs} summary={summary.data} />
+        {tab === "overview" && (
+          <Overview
+            customer={c}
+            canEdit={access.edit(c.home_branch_id ?? null)}
+            onReload={reload}
           />
         )}
         {tab === "pricing" && <CustomerPricing customer={c} />}
@@ -129,6 +133,9 @@ function CustomerView({
             }
           />
         )}
+        {tab === "documents" && (
+          <CustomerDocuments customer={c} canUpload={access.edit(c.home_branch_id ?? null)} />
+        )}
         {tab === "history" && <History customerId={c.id} />}
       </div>
       {changing && (
@@ -137,7 +144,7 @@ function CustomerView({
           to={changing.to}
           label={changing.label}
           onClose={() => setChanging(null)}
-          onReload={onReload}
+          onReload={reload}
         />
       )}
     </CustomersShell>
@@ -150,10 +157,13 @@ const LATER = "Arrives with sales orders";
 
 function Header({
   customer: c,
+  summary,
   actions,
   onAction,
 }: {
   customer: Customer;
+  /** The summary once loaded; until then the customer record's own credit figures. */
+  summary: CustomerHubSummary | undefined;
   actions: StatusAction[];
   onAction: (a: StatusAction) => void;
 }) {
@@ -168,6 +178,9 @@ function Header({
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{c.name}</h1>
             <CustomerStatusPill status={c.status} />
+            {summary && (
+              <LicencePill status={summary.licence_status} daysLeft={summary.licence_days_left} />
+            )}
             {c.synthetic && (
               <span className="chip bg-line/60 px-2.5 py-0.5 text-xs text-ink-muted">
                 Sample data
@@ -212,7 +225,7 @@ function Header({
         </div>
       </div>
       <div className="border-t border-line pt-3">
-        <CreditStrip customer={c} />
+        <CreditStrip credit={summary?.credit ?? c.credit} walkIn={c.customer_type === "walk_in"} />
       </div>
       <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
         {["New order", "Log call", "Schedule callback"].map((label) => (
@@ -310,36 +323,25 @@ function StatusDialog({
   );
 }
 
-/** Design ST "stale edit": someone else changed the customer first. */
-export function StaleNotice({ onReload, error }: { onReload: () => void; error?: ApiError }) {
-  return (
-    <div
-      role="alert"
-      className="flex flex-col gap-2 rounded-control bg-warning-50 px-4 py-3 text-sm text-warning sm:flex-row sm:items-center sm:justify-between"
-    >
-      <p className="font-semibold">
-        Someone changed this customer. Reload to see their changes.
-        {error?.requestId && (
-          <span className="block text-xs font-normal text-ink-subtle">
-            request {error.requestId}
-          </span>
-        )}
-      </p>
-      <button type="button" className="btn btn-outline shrink-0" onClick={onReload}>
-        Reload
-      </button>
-    </div>
-  );
-}
-
 // ------------------------------------------------------------------- tabs
 
-function Tabs({ customer, tab }: { customer: Customer; tab: CustomerTab }) {
+function Tabs({
+  customer,
+  tab,
+  tabs,
+  summary,
+}: {
+  customer: Customer;
+  tab: CustomerTab;
+  tabs: CustomerTabDef[];
+  summary: CustomerHubSummary | undefined;
+}) {
   return (
     <nav aria-label="Customer sections" className="min-w-0">
       <ul className="flex [scrollbar-width:none] overflow-x-auto border-b border-line">
-        {CUSTOMER_TABS.map((t) => {
+        {tabs.map(({ id: t, label, count }) => {
           const on = tab === t;
+          const n = summary && count ? count(summary) : null;
           return (
             <li key={t} className="shrink-0">
               <Link
@@ -355,7 +357,16 @@ function Tabs({ customer, tab }: { customer: Customer; tab: CustomerTab }) {
                     : "border-transparent text-ink-muted hover:border-line hover:text-brand-700",
                 )}
               >
-                {TAB_LABEL[t]}
+                {label}
+                {n != null && n > 0 && (
+                  // The tab's name stays its label; the count is for the eye.
+                  <span
+                    aria-hidden
+                    className="chip ml-1.5 bg-line/60 px-1.5 py-0 text-xs text-ink-muted"
+                  >
+                    {n}
+                  </span>
+                )}
               </Link>
             </li>
           );
@@ -377,84 +388,37 @@ function Panel({ title, icon, children }: { title: string; icon: ReactNode; chil
   );
 }
 
-function Overview({ customer: c }: { customer: Customer }) {
-  const phone = useIsPhone();
-  const td = "px-3 py-2.5";
+function Overview({
+  customer: c,
+  canEdit,
+  onReload,
+}: {
+  customer: Customer;
+  canEdit: boolean;
+  onReload: () => void;
+}) {
+  const expires = c.ppb_licence_expires_on;
   return (
     <div className="flex flex-wrap items-start gap-5">
       <div className="flex min-w-0 flex-[999_1_36rem] flex-col gap-5">
-        <Panel title="Contacts" icon={<Phone aria-hidden className="size-5 text-brand-600" />}>
-          {c.contacts.length === 0 ? (
-            <p className="text-sm text-ink-subtle">No contacts recorded.</p>
-          ) : phone ? (
-            <ul className="divide-y divide-line">
-              {c.contacts.map((k, i) => (
-                <li key={i} className="py-2.5">
-                  <p className="font-semibold text-ink">
-                    {k.name}{" "}
-                    <span className="text-sm font-normal text-ink-subtle">
-                      · {PURPOSE_LABEL[k.purpose]}
-                      {k.is_primary && " · primary"}
-                    </span>
-                  </p>
-                  {k.phone && (
-                    <a href={`tel:${k.phone_normalized ?? k.phone}`} className="link text-sm">
-                      {k.phone}
-                    </a>
-                  )}
-                  {k.email && <p className="text-sm">{k.email}</p>}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="overflow-x-auto rounded-control border border-line">
-              <table className="w-full min-w-[36rem] border-collapse text-sm">
-                <caption className="sr-only">Contacts</caption>
-                <thead className="bg-brand-50/60 text-left text-xs font-semibold text-ink-subtle">
-                  <tr>
-                    <th scope="col" className="px-3 py-2">
-                      Name
-                    </th>
-                    <th scope="col" className="px-3 py-2">
-                      Purpose
-                    </th>
-                    <th scope="col" className="px-3 py-2">
-                      Phone
-                    </th>
-                    <th scope="col" className="px-3 py-2">
-                      Email
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-line">
-                  {c.contacts.map((k, i) => (
-                    <tr key={i}>
-                      <td className={clsx(td, "font-semibold text-ink")}>{k.name}</td>
-                      <td className={td}>
-                        {PURPOSE_LABEL[k.purpose]}
-                        {k.is_primary && (
-                          <span className="chip ml-2 bg-brand-50 px-2 py-0.5 text-xs text-brand-700">
-                            <Star aria-hidden className="size-3" /> Primary
-                          </span>
-                        )}
-                      </td>
-                      <td className={td}>{k.phone ?? "—"}</td>
-                      <td className={td}>
-                        {k.email ? (
-                          <span className="inline-flex items-center gap-1">
-                            <Mail aria-hidden className="size-3.5" /> {k.email}
-                          </span>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Panel>
+        <section aria-labelledby="panel-contacts" className="glass px-5 py-5 sm:px-7">
+          <ContactsPanel
+            customer={c}
+            canEdit={canEdit}
+            onReload={onReload}
+            heading={(actions) => (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 id="panel-contacts" className="flex items-center gap-2 text-xl font-bold">
+                  <Phone aria-hidden className="size-5 text-brand-600" /> Contacts
+                  <span className="text-base font-normal text-ink-subtle">
+                    ({c.contacts.length})
+                  </span>
+                </h2>
+                {actions}
+              </div>
+            )}
+          />
+        </section>
 
         <Panel
           title="Delivery addresses"
@@ -509,6 +473,7 @@ function Overview({ customer: c }: { customer: Customer }) {
             ["Customer since", formatDateTime(c.created_at)],
             ["KRA PIN", c.kra_pin ?? "Not recorded"],
             ["PPB licence", c.ppb_licence ?? "Not recorded"],
+            ["Licence valid until", expires ? expires : "Not recorded"],
             ["Previous system code", c.legacy_code ?? "—"],
             ["Last changed", formatDateTime(c.updated_at)],
           ]}

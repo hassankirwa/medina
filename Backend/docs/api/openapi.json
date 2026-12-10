@@ -2654,7 +2654,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Typed text: a word of the code or name starts with it (`coast`, `00118`), or, with 4\ndigits or more, a contact's phone number holds them (`0712 345`).",
+            "description": "Typed text: a word of the code, the name or any contact's name starts with it\n(`coast`, `00118`, `amina`), or, with 4 digits or more, a contact's phone number holds\nthem (`0712 345`).",
             "required": false,
             "schema": {
               "type": "string"
@@ -2703,6 +2703,15 @@
             "required": false,
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "licence",
+            "in": "query",
+            "description": "Only customers whose licence expires within 30 days (`expiring`) or has expired.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/LicenceFilterDto"
             }
           },
           {
@@ -3261,6 +3270,264 @@
         ]
       }
     },
+    "/api/v1/customers/{customer_id}/contacts": {
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Adds one contact (up to 200), leaving the others as they are. Requires `customers.manage`\nat the home branch and the customer's `expected_version`. Field errors name the contact's\nfields (`phone`, `is_primary`). Returns the customer; its version goes up.",
+        "operationId": "add_customer_contact",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/contacts/{contact_id}": {
+      "put": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Edits one contact; it keeps its id. As adding one.",
+        "operationId": "update_customer_contact",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactChangeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The customer, or the contact on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Removes one contact. Requires `customers.manage` at the home branch and the customer's\n`expected_version`.",
+        "operationId": "remove_customer_contact",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "contact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "expected_version",
+            "in": "query",
+            "description": "The customer's `version` you last read.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The customer, or the contact on it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/customers/{customer_id}/credit-limit-requests": {
       "post": {
         "tags": [
@@ -3337,6 +3604,307 @@
           },
           "422": {
             "description": "VALIDATION_FAILED: `requested_limit` (not an amount, or the current limit) or `reason`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/documents": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "A customer's documents, newest first. Requires `customers.read`.",
+        "operationId": "list_customer_documents",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDocumentList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Keeps a document with a customer: the body is the file (PDF, JPEG or PNG, read from its\nbytes; up to 10 MiB). Requires `customers.manage` at the home branch. Audited on the\ncustomer.",
+        "operationId": "upload_customer_document",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DocumentKindDto"
+            }
+          },
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "The file's name as picked (folders are dropped).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "note",
+            "in": "query",
+            "description": "What it is (1-500 characters).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDocumentDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DUPLICATE_DOCUMENT: the customer already has this file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 10 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `file` (empty, or not PDF, JPEG or PNG), `file_name`, `note`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/documents/{document_id}": {
+      "delete": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Removes a document: only its uploader or a super administrator. Audited on the customer.",
+        "operationId": "remove_customer_document",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/documents/{document_id}/content": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "Downloads a document's file. Requires `customers.read`.",
+        "operationId": "download_customer_document",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, as `application/pdf`, `image/jpeg` or `image/png`",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -3587,6 +4155,60 @@
           },
           "422": {
             "description": "VALIDATION_FAILED: `status` unchanged or `reason` missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/summary": {
+      "get": {
+        "tags": [
+          "customers"
+        ],
+        "summary": "The customer page's header in one call: who the customer is, their credit position (limit,\nbalance as of, open orders, used, available, overdue), their licence status and how much\neach tab holds. Requires `customers.read`; the age bands only for credit roles (BD-51).",
+        "operationId": "get_customer_summary",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerHubSummaryDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -10695,6 +11317,13 @@
   },
   "components": {
     "schemas": {
+      "AccountSourceDto": {
+        "type": "string",
+        "description": "Where the balance and age bands come from: `recorded` (finance's recorded balances, BD-48)\nuntil the finance ledger takes over.",
+        "enum": [
+          "recorded"
+        ]
+      },
       "AdjustmentLineRequest": {
         "type": "object",
         "description": "One line of an adjustment.",
@@ -12414,6 +13043,52 @@
           "aliases"
         ]
       },
+      "ContactChangeRequest": {
+        "type": "object",
+        "description": "One contact added or edited on its own; the customer's other contacts stay as they are.",
+        "required": [
+          "expected_version",
+          "name",
+          "purpose"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The customer's `version` you last read."
+          },
+          "is_primary": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string",
+            "example": "Amina Hassan"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "0712 345 678"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/ContactPurposeDto"
+          },
+          "receives_invoices": {
+            "type": "boolean"
+          },
+          "receives_statements": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "ContactDto": {
         "type": "object",
         "required": [
@@ -13290,9 +13965,12 @@
       "CustomerContactDto": {
         "type": "object",
         "required": [
+          "id",
           "name",
           "purpose",
-          "is_primary"
+          "is_primary",
+          "receives_statements",
+          "receives_invoices"
         ],
         "properties": {
           "email": {
@@ -13300,6 +13978,11 @@
               "string",
               "null"
             ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Stays the same while the contact is edited."
           },
           "is_primary": {
             "type": "boolean"
@@ -13324,6 +14007,12 @@
           },
           "purpose": {
             "$ref": "#/components/schemas/ContactPurposeDto"
+          },
+          "receives_invoices": {
+            "type": "boolean"
+          },
+          "receives_statements": {
+            "type": "boolean"
           }
         }
       },
@@ -13339,6 +14028,14 @@
               "string",
               "null"
             ]
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "On an edit, the contact's `id` as read: it keeps the same id. Absent for a new one."
           },
           "is_primary": {
             "type": "boolean",
@@ -13358,9 +14055,90 @@
           },
           "purpose": {
             "$ref": "#/components/schemas/ContactPurposeDto"
+          },
+          "receives_invoices": {
+            "type": "boolean",
+            "description": "Invoices go to this contact."
+          },
+          "receives_statements": {
+            "type": "boolean",
+            "description": "Customer statements go to this contact."
           }
         },
         "additionalProperties": false
+      },
+      "CustomerDocumentDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "file_name",
+          "content_type",
+          "size_bytes",
+          "uploaded_by",
+          "uploaded_at",
+          "can_remove"
+        ],
+        "properties": {
+          "can_remove": {
+            "type": "boolean",
+            "description": "The caller may remove it: they uploaded it, or they are a super administrator."
+          },
+          "content_type": {
+            "type": "string",
+            "example": "application/pdf"
+          },
+          "file_name": {
+            "type": "string",
+            "example": "ppb-licence-2027.pdf"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocumentKindDto"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploaded_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "uploaded_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CustomerDocumentList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerDocumentDto"
+            },
+            "description": "Newest first."
+          }
+        }
       },
       "CustomerDto": {
         "type": "object",
@@ -13456,6 +14234,13 @@
               "null"
             ]
           },
+          "ppb_licence_expires_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`: the licence is valid through this day."
+          },
           "price_level": {
             "$ref": "#/components/schemas/PriceLevelDto"
           },
@@ -13481,6 +14266,114 @@
             "type": "integer",
             "format": "int32",
             "description": "Send back as `expected_version` when editing or changing the status."
+          }
+        }
+      },
+      "CustomerHubSummaryDto": {
+        "type": "object",
+        "description": "The customer page's header and tab counts, in one call.",
+        "required": [
+          "id",
+          "code",
+          "name",
+          "customer_type",
+          "status",
+          "price_level",
+          "payment_terms",
+          "synthetic",
+          "version",
+          "today",
+          "licence_status",
+          "balance_source",
+          "credit",
+          "counts"
+        ],
+        "properties": {
+          "balance_source": {
+            "$ref": "#/components/schemas/AccountSourceDto"
+          },
+          "code": {
+            "type": "string",
+            "example": "CUS-00118"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/HubCountsDto"
+          },
+          "credit": {
+            "$ref": "#/components/schemas/CreditSummaryDto",
+            "description": "Limit, balance (as of), open orders, used, available, overdue; the age bands only for\n`customers.credit.manage` or `customers.credit.approve` holders (BD-51)."
+          },
+          "customer_type": {
+            "$ref": "#/components/schemas/CustomerTypeDto"
+          },
+          "home_branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "home_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "licence_days_left": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Days until the licence expires, negative once expired; null without a date."
+          },
+          "licence_status": {
+            "$ref": "#/components/schemas/LicenceStatusDto"
+          },
+          "name": {
+            "type": "string"
+          },
+          "payment_terms": {
+            "$ref": "#/components/schemas/PaymentTermsDto"
+          },
+          "ppb_licence": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ppb_licence_expires_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price_level": {
+            "$ref": "#/components/schemas/PriceLevelDto"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CustomerStatusDto"
+          },
+          "status_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "synthetic": {
+            "type": "boolean"
+          },
+          "today": {
+            "type": "string",
+            "description": "Today at the home branch (`YYYY-MM-DD`)."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -13939,7 +14832,7 @@
             "items": {
               "$ref": "#/components/schemas/CustomerContactRequest"
             },
-            "description": "Up to 20, in order."
+            "description": "Up to 200, in order."
           },
           "customer_type": {
             "$ref": "#/components/schemas/CustomerTypeDto"
@@ -13993,6 +14886,14 @@
               "string",
               "null"
             ]
+          },
+          "ppb_licence_expires_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`: the licence is valid through this day. The customer page warns 30 days\nahead.",
+            "example": "2027-06-30"
           },
           "price_level": {
             "$ref": "#/components/schemas/PriceLevelDto"
@@ -14093,6 +14994,13 @@
           },
           "payment_terms": {
             "$ref": "#/components/schemas/PaymentTermsDto"
+          },
+          "ppb_licence_expires_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`: the licence is valid through this day."
           },
           "price_level": {
             "$ref": "#/components/schemas/PriceLevelDto"
@@ -14344,6 +15252,15 @@
           }
         },
         "additionalProperties": false
+      },
+      "DocumentKindDto": {
+        "type": "string",
+        "description": "What a document kept with a customer is.",
+        "enum": [
+          "licence",
+          "agreement_scan",
+          "other"
+        ]
       },
       "DraftRequest": {
         "anyOf": [
@@ -15324,6 +16241,41 @@
         },
         "additionalProperties": false
       },
+      "HubCountsDto": {
+        "type": "object",
+        "description": "How much each tab of the customer page holds.",
+        "required": [
+          "contacts",
+          "addresses",
+          "documents",
+          "open_limit_request"
+        ],
+        "properties": {
+          "active_agreements": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Agreements active today; null when the caller may not read agreements."
+          },
+          "addresses": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "contacts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "documents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "open_limit_request": {
+            "type": "boolean"
+          }
+        }
+      },
       "ImportKindDto": {
         "type": "string",
         "description": "What a file holds.",
@@ -15944,6 +16896,24 @@
             "format": "uuid"
           }
         }
+      },
+      "LicenceFilterDto": {
+        "type": "string",
+        "description": "Customers by licence expiry.",
+        "enum": [
+          "expiring",
+          "expired"
+        ]
+      },
+      "LicenceStatusDto": {
+        "type": "string",
+        "description": "Where a customer's pharmacy board licence stands today.",
+        "enum": [
+          "none",
+          "ok",
+          "expiring",
+          "expired"
+        ]
       },
       "LimitRequestStatusDto": {
         "type": "string",

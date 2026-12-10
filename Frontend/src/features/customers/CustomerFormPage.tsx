@@ -40,7 +40,7 @@ import {
   toRequest,
   type CustomerForm,
 } from "./customerForm";
-import { StaleNotice } from "./CustomerPage";
+import { StaleNotice } from "./StaleNotice";
 import { CustomersShell } from "./CustomersShell";
 import {
   CUSTOMER_ERROR,
@@ -266,6 +266,21 @@ function CustomerFormView({
             placeholder="e.g. PPB/RP/…"
             onChange={(v) => set({ ppb_licence: v })}
           />
+          <Field
+            label="Licence valid until (optional)"
+            error={errors.ppb_licence_expires_on}
+            hint="The customer page warns 30 days before."
+          >
+            {(p) => (
+              <input
+                {...p}
+                type="date"
+                className={inputClass}
+                value={form.ppb_licence_expires_on}
+                onChange={(e) => set({ ppb_licence_expires_on: e.target.value })}
+              />
+            )}
+          </Field>
         </div>
       </Section>
 

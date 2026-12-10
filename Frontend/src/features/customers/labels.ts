@@ -154,6 +154,8 @@ const ACTIONS: Record<string, string> = {
   "customer.released": "Hold released",
   "customer.blocked": "Blocked",
   "customer.unblocked": "Unblocked",
+  "customer.document_added": "Document added",
+  "customer.document_removed": "Document removed",
 };
 
 export function historyLabel(action: string): string {
@@ -174,6 +176,7 @@ export const CUSTOMER_TABS = [
   "calls",
   "pricing",
   "credit",
+  "documents",
   "history",
 ] as const;
 export type CustomerTab = (typeof CUSTOMER_TABS)[number];
@@ -184,6 +187,7 @@ export const TAB_LABEL: Record<CustomerTab, string> = {
   calls: "Calls & callbacks",
   pricing: "Pricing",
   credit: "Credit",
+  documents: "Documents",
   history: "History",
 };
 

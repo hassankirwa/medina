@@ -5,13 +5,13 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use medina_application::context::Page;
-use medina_application::customers::{self, CustomerInput};
+use medina_application::customers::{self, ContactChange, CustomerInput};
 use medina_application::identity::Principal;
 use medina_application::ports::credit::CreditFigures;
 use medina_application::ports::customers::Customer;
 use medina_application::ports::customers::CustomerFilter;
 use medina_application::{AppError, AppResult, credit};
-use medina_domain::shared::ids::{BranchId, CustomerId, DeliveryRouteId};
+use medina_domain::shared::ids::{BranchId, CustomerContactId, CustomerId, DeliveryRouteId};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -20,8 +20,9 @@ use crate::bootstrap::AppState;
 use crate::dto::AuditEventPage;
 use crate::dto::credit::CreditSummaryDto;
 use crate::dto::customers::{
-    CustomerDto, CustomerPage, CustomerRequest, CustomerStatusDto, CustomerStatusRequest,
-    CustomerSummaryDto, CustomerTypeDto, DeliveryRouteList, DuplicateCandidates,
+    ContactChangeRequest, CustomerDto, CustomerPage, CustomerRequest, CustomerStatusDto,
+    CustomerStatusRequest, CustomerSummaryDto, CustomerTypeDto, DeliveryRouteList,
+    DuplicateCandidates, LicenceFilterDto,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
@@ -53,8 +54,9 @@ async fn customer_dto(state: &AppState, p: &Principal, c: Customer) -> AppResult
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct CustomerQuery {
-    /// Typed text: a word of the code or name starts with it (`coast`, `00118`), or, with 4
-    /// digits or more, a contact's phone number holds them (`0712 345`).
+    /// Typed text: a word of the code, the name or any contact's name starts with it
+    /// (`coast`, `00118`, `amina`), or, with 4 digits or more, a contact's phone number holds
+    /// them (`0712 345`).
     pub q: Option<String>,
     /// Home branch.
     pub branch_id: Option<Uuid>,
@@ -64,6 +66,8 @@ pub struct CustomerQuery {
     pub status: Option<CustomerStatusDto>,
     /// Only customers whose latest balance is above their credit limit.
     pub over_limit: Option<bool>,
+    /// Only customers whose licence expires within 30 days (`expiring`) or has expired.
+    pub licence: Option<LicenceFilterDto>,
     /// 1-200, default 50.
     pub limit: Option<u32>,
     /// `next_cursor` from the previous page.
@@ -94,6 +98,8 @@ pub async fn list(
         route: q.route_id.map(DeliveryRouteId::from_uuid),
         status: q.status.map(Into::into),
         over_limit: q.over_limit.unwrap_or(false),
+        licence: q.licence.map(Into::into),
+        today: None,
     };
     let result = customers::list_customers(&state.directory, &p, &filter, page)
         .await
@@ -362,4 +368,102 @@ pub async fn routes(
     Ok(Json(DeliveryRouteList {
         items: routes.into_iter().map(Into::into).collect(),
     }))
+}
+
+async fn contact_change(
+    state: &AppState,
+    ctx: &RequestContext,
+    p: &Principal,
+    id: Uuid,
+    expected_version: i32,
+    change: ContactChange,
+) -> Result<Json<CustomerDto>, ApiError> {
+    let customer = customers::change_contact(
+        &state.directory,
+        p,
+        ctx.request_id.clone(),
+        CustomerId::from_uuid(id),
+        expected_version,
+        change,
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    let dto = customer_dto(state, p, customer)
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(dto))
+}
+
+/// Adds one contact (up to 200), leaving the others as they are. Requires `customers.manage`
+/// at the home branch and the customer's `expected_version`. Field errors name the contact's
+/// fields (`phone`, `is_primary`). Returns the customer; its version goes up.
+#[utoipa::path(post, path = "/api/v1/customers/{customer_id}/contacts", operation_id = "add_customer_contact", tag = "customers", security(("bearer" = [])),
+    params(("customer_id" = Uuid, Path)),
+    request_body = ContactChangeRequest,
+    responses(
+        (status = 200, body = CustomerDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT"),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn add_contact(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<ContactChangeRequest>,
+) -> Result<Json<CustomerDto>, ApiError> {
+    let change = ContactChange::Add((&req).into());
+    contact_change(&state, &ctx, &p, id, req.expected_version, change).await
+}
+
+/// Edits one contact; it keeps its id. As adding one.
+#[utoipa::path(put, path = "/api/v1/customers/{customer_id}/contacts/{contact_id}", operation_id = "update_customer_contact", tag = "customers", security(("bearer" = [])),
+    params(("customer_id" = Uuid, Path), ("contact_id" = Uuid, Path)),
+    request_body = ContactChangeRequest,
+    responses(
+        (status = 200, body = CustomerDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody, description = "The customer, or the contact on it"),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT"),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn update_contact(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath((id, contact)): ApiPath<(Uuid, Uuid)>,
+    ApiJson(req): ApiJson<ContactChangeRequest>,
+) -> Result<Json<CustomerDto>, ApiError> {
+    let change = ContactChange::Edit(CustomerContactId::from_uuid(contact), (&req).into());
+    contact_change(&state, &ctx, &p, id, req.expected_version, change).await
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct VersionQuery {
+    /// The customer's `version` you last read.
+    pub expected_version: i32,
+}
+
+/// Removes one contact. Requires `customers.manage` at the home branch and the customer's
+/// `expected_version`.
+#[utoipa::path(delete, path = "/api/v1/customers/{customer_id}/contacts/{contact_id}", operation_id = "remove_customer_contact", tag = "customers", security(("bearer" = [])),
+    params(("customer_id" = Uuid, Path), ("contact_id" = Uuid, Path), VersionQuery),
+    responses(
+        (status = 200, body = CustomerDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody, description = "The customer, or the contact on it"),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT"),
+    ))]
+pub async fn remove_contact(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath((id, contact)): ApiPath<(Uuid, Uuid)>,
+    ApiQuery(q): ApiQuery<VersionQuery>,
+) -> Result<Json<CustomerDto>, ApiError> {
+    let change = ContactChange::Remove(CustomerContactId::from_uuid(contact));
+    contact_change(&state, &ctx, &p, id, q.expected_version, change).await
 }

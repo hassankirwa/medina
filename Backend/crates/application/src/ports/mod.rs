@@ -3,6 +3,7 @@
 pub mod catalogue;
 pub mod costing;
 pub mod credit;
+pub mod customer_hub;
 pub mod customer_import;
 pub mod customers;
 pub mod decimal_text;

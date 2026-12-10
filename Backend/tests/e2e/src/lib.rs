@@ -167,6 +167,9 @@ impl<'a> Call<'a> {
     pub fn patch(path: impl Into<String>) -> Self {
         Self::new(Method::PATCH, path)
     }
+    pub fn delete(path: impl Into<String>) -> Self {
+        Self::new(Method::DELETE, path)
+    }
     pub fn token(mut self, token: &'a str) -> Self {
         self.token = Some(token);
         self
@@ -178,6 +181,11 @@ impl<'a> Call<'a> {
     /// A CSV file as the body (`text/csv`).
     pub fn csv(mut self, bytes: &[u8]) -> Self {
         self.raw = Some(("text/csv", bytes.to_vec()));
+        self
+    }
+    /// Any file as the body, with its content type.
+    pub fn bytes(mut self, content_type: &'static str, bytes: &[u8]) -> Self {
+        self.raw = Some((content_type, bytes.to_vec()));
         self
     }
     pub fn header(mut self, name: &str, value: &str) -> Self {

@@ -212,6 +212,10 @@ typed_id!(
     CustomerAddressId
 );
 typed_id!(
+    /// A scan kept with a customer: a licence, a signed agreement.
+    CustomerDocumentId
+);
+typed_id!(
     /// A delivery route of a branch (M2 Nyali), served on set days.
     DeliveryRouteId
 );

@@ -381,6 +381,9 @@ fn read_row(values: &BTreeMap<String, String>, lookups: &Lookups<'_>) -> ReadRow
                 None
             },
             is_primary: i == 0,
+            id: None,
+            receives_statements: false,
+            receives_invoices: false,
         })
         .collect();
     if contacts.is_empty() && email.is_some() {
@@ -390,6 +393,9 @@ fn read_row(values: &BTreeMap<String, String>, lookups: &Lookups<'_>) -> ReadRow
             phone: None,
             email: email.map(str::to_string),
             is_primary: true,
+            id: None,
+            receives_statements: false,
+            receives_invoices: false,
         });
     }
 
@@ -425,6 +431,7 @@ fn read_row(values: &BTreeMap<String, String>, lookups: &Lookups<'_>) -> ReadRow
         customer_type,
         kra_pin: Some(get("kra_pin").to_string()),
         ppb_licence: Some(get("ppb_licence").to_string()),
+        ppb_licence_expires_on: None,
         home_branch_id: if customer_type == CustomerType::WalkIn {
             None
         } else {

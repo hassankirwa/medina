@@ -3,7 +3,7 @@ use std::time::Duration;
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, Request, StatusCode};
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use medina_infrastructure::oidc::JwtVerifier;
 use medina_infrastructure::postgres::PgDirectory;
 use medina_infrastructure::postgres::readiness::PgReadiness;
@@ -30,9 +30,9 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, credit, customer_imports, customers, goods_receipts, imports,
-        me, price_agreements, prices, pricing, products, purchase_orders, search, stock, suppliers,
-        tasks, transfers, users,
+        audit, branches, catalogue, credit, customer_hub, customer_imports, customers,
+        goods_receipts, imports, me, price_agreements, prices, pricing, products, purchase_orders,
+        search, stock, suppliers, tasks, transfers, users,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -187,6 +187,34 @@ fn api_v1() -> Router<AppState> {
             post(customers::set_status),
         )
         .route("/customers/{customer_id}/history", get(customers::history))
+        .route(
+            "/customers/{customer_id}/contacts",
+            post(customers::add_contact),
+        )
+        .route(
+            "/customers/{customer_id}/summary",
+            get(customer_hub::summary),
+        )
+        .route(
+            "/customers/{customer_id}/documents",
+            get(customer_hub::list_documents)
+                .post(customer_hub::upload_document)
+                .layer(DefaultBodyLimit::max(
+                    medina_domain::sales::customers::MAX_DOCUMENT_BYTES,
+                )),
+        )
+        .route(
+            "/customers/{customer_id}/documents/{document_id}",
+            delete(customer_hub::remove_document),
+        )
+        .route(
+            "/customers/{customer_id}/documents/{document_id}/content",
+            get(customer_hub::download_document),
+        )
+        .route(
+            "/customers/{customer_id}/contacts/{contact_id}",
+            put(customers::update_contact).delete(customers::remove_contact),
+        )
         .route("/delivery-routes", get(customers::routes))
         .route(
             "/customer-imports",

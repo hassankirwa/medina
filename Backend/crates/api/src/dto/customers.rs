@@ -5,11 +5,12 @@ use medina_application::customers::{AddressInput, ContactInput, CustomerInput};
 use medina_application::ports::credit::CreditFigures;
 use medina_application::ports::customers::{
     Address, Customer, CustomerSummary, DeliveryRoute, DuplicateCandidate, DuplicateReason,
+    LicenceFilter,
 };
 use medina_domain::sales::customers::{
     Contact, ContactPurpose, CustomerStatus, CustomerType, PaymentTerms, Weekday,
 };
-use medina_domain::shared::ids::{BranchId, DeliveryRouteId};
+use medina_domain::shared::ids::{BranchId, CustomerContactId, DeliveryRouteId};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -66,6 +67,8 @@ mirror!(
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CustomerContactRequest {
+    /// On an edit, the contact's `id` as read: it keeps the same id. Absent for a new one.
+    pub id: Option<Uuid>,
     #[schema(example = "Amina Hassan")]
     pub name: String,
     pub purpose: ContactPurposeDto,
@@ -76,6 +79,27 @@ pub struct CustomerContactRequest {
     /// The one to call first for this purpose.
     #[serde(default)]
     pub is_primary: bool,
+    /// Customer statements go to this contact.
+    #[serde(default)]
+    pub receives_statements: bool,
+    /// Invoices go to this contact.
+    #[serde(default)]
+    pub receives_invoices: bool,
+}
+
+impl From<&CustomerContactRequest> for ContactInput {
+    fn from(c: &CustomerContactRequest) -> Self {
+        Self {
+            id: c.id.map(CustomerContactId::from_uuid),
+            name: c.name.clone(),
+            purpose: c.purpose.into(),
+            phone: c.phone.clone(),
+            email: c.email.clone(),
+            is_primary: c.is_primary,
+            receives_statements: c.receives_statements,
+            receives_invoices: c.receives_invoices,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -109,6 +133,10 @@ pub struct CustomerRequest {
     #[schema(example = "P051234567X")]
     pub kra_pin: Option<String>,
     pub ppb_licence: Option<String>,
+    /// `YYYY-MM-DD`: the licence is valid through this day. The customer page warns 30 days
+    /// ahead.
+    #[schema(example = "2027-06-30")]
+    pub ppb_licence_expires_on: Option<String>,
     /// Required except for `walk_in`. Creating or moving a customer needs
     /// `customers.manage` at this branch.
     pub home_branch_id: Option<Uuid>,
@@ -117,7 +145,7 @@ pub struct CustomerRequest {
     pub notes: Option<String>,
     /// The customer's code in the previous system.
     pub legacy_code: Option<String>,
-    /// Up to 20, in order.
+    /// Up to 200, in order.
     #[serde(default)]
     pub contacts: Vec<CustomerContactRequest>,
     /// Up to 20, in order.
@@ -135,22 +163,13 @@ impl From<&CustomerRequest> for CustomerInput {
             customer_type: r.customer_type.into(),
             kra_pin: r.kra_pin.clone(),
             ppb_licence: r.ppb_licence.clone(),
+            ppb_licence_expires_on: r.ppb_licence_expires_on.clone(),
             home_branch_id: r.home_branch_id.map(BranchId::from_uuid),
             price_level: r.price_level.into(),
             payment_terms: r.payment_terms.into(),
             notes: r.notes.clone(),
             legacy_code: r.legacy_code.clone(),
-            contacts: r
-                .contacts
-                .iter()
-                .map(|c| ContactInput {
-                    name: c.name.clone(),
-                    purpose: c.purpose.into(),
-                    phone: c.phone.clone(),
-                    email: c.email.clone(),
-                    is_primary: c.is_primary,
-                })
-                .collect(),
+            contacts: r.contacts.iter().map(Into::into).collect(),
             addresses: r
                 .addresses
                 .iter()
@@ -168,6 +187,59 @@ impl From<&CustomerRequest> for CustomerInput {
     }
 }
 
+/// One contact added or edited on its own; the customer's other contacts stay as they are.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ContactChangeRequest {
+    /// The customer's `version` you last read.
+    pub expected_version: i32,
+    #[schema(example = "Amina Hassan")]
+    pub name: String,
+    pub purpose: ContactPurposeDto,
+    #[schema(example = "0712 345 678")]
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    #[serde(default)]
+    pub is_primary: bool,
+    #[serde(default)]
+    pub receives_statements: bool,
+    #[serde(default)]
+    pub receives_invoices: bool,
+}
+
+impl From<&ContactChangeRequest> for ContactInput {
+    fn from(c: &ContactChangeRequest) -> Self {
+        Self {
+            id: None,
+            name: c.name.clone(),
+            purpose: c.purpose.into(),
+            phone: c.phone.clone(),
+            email: c.email.clone(),
+            is_primary: c.is_primary,
+            receives_statements: c.receives_statements,
+            receives_invoices: c.receives_invoices,
+        }
+    }
+}
+
+/// Customers by licence expiry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LicenceFilterDto {
+    /// Expires within 30 days, not yet expired.
+    Expiring,
+    Expired,
+}
+
+impl From<LicenceFilterDto> for LicenceFilter {
+    fn from(v: LicenceFilterDto) -> Self {
+        match v {
+            LicenceFilterDto::Expiring => Self::Expiring,
+            LicenceFilterDto::Expired => Self::Expired,
+        }
+    }
+}
+
 /// Holds, releases, blocks or unblocks a customer.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
@@ -181,6 +253,8 @@ pub struct CustomerStatusRequest {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CustomerContactDto {
+    /// Stays the same while the contact is edited.
+    pub id: Uuid,
     pub name: String,
     pub purpose: ContactPurposeDto,
     /// As typed.
@@ -190,17 +264,22 @@ pub struct CustomerContactDto {
     pub phone_normalized: Option<String>,
     pub email: Option<String>,
     pub is_primary: bool,
+    pub receives_statements: bool,
+    pub receives_invoices: bool,
 }
 
 impl From<Contact> for CustomerContactDto {
     fn from(c: Contact) -> Self {
         Self {
+            id: c.id.map(|i| i.as_uuid()).unwrap_or_default(),
             name: c.name,
             purpose: c.purpose.into(),
             phone: c.phone,
             phone_normalized: c.phone_normalized,
             email: c.email,
             is_primary: c.is_primary,
+            receives_statements: c.receives_statements,
+            receives_invoices: c.receives_invoices,
         }
     }
 }
@@ -242,6 +321,8 @@ pub struct CustomerDto {
     pub customer_type: CustomerTypeDto,
     pub kra_pin: Option<String>,
     pub ppb_licence: Option<String>,
+    /// `YYYY-MM-DD`: the licence is valid through this day.
+    pub ppb_licence_expires_on: Option<String>,
     /// Absent for a walk-in account, which serves every branch.
     pub home_branch_id: Option<Uuid>,
     pub home_branch_name: Option<String>,
@@ -276,6 +357,7 @@ impl From<Customer> for CustomerDto {
             customer_type: c.customer_type.into(),
             kra_pin: c.kra_pin,
             ppb_licence: c.ppb_licence,
+            ppb_licence_expires_on: c.ppb_licence_expires_on.map(|d| d.to_string()),
             home_branch_id: c.home_branch_id.map(|b| b.as_uuid()),
             home_branch_name: c.home_branch_name,
             price_level: c.price_level.into(),
@@ -315,6 +397,8 @@ pub struct CustomerSummaryDto {
     /// The primary orders contact's number, else the first contact's.
     pub primary_phone: Option<String>,
     pub contacts_count: i64,
+    /// `YYYY-MM-DD`: the licence is valid through this day.
+    pub ppb_licence_expires_on: Option<String>,
     /// Always null until sales orders exist.
     #[serde(with = "time::serde::rfc3339::option")]
     pub last_order_at: Option<OffsetDateTime>,
@@ -342,6 +426,7 @@ impl From<CustomerSummary> for CustomerSummaryDto {
             route_name: c.route_name,
             primary_phone: c.primary_phone,
             contacts_count: c.contacts_count,
+            ppb_licence_expires_on: c.ppb_licence_expires_on.map(|d| d.to_string()),
             last_order_at: None,
             synthetic: c.synthetic,
             credit: CreditSummaryDto::new(&CreditFigures::default(), false),

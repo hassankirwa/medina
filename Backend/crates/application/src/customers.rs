@@ -16,7 +16,7 @@ use medina_domain::sales::customers::{
     self, AddressLines, Contact, ContactPurpose, CustomerError, CustomerStatus, CustomerType,
     MAX_ADDRESSES, MAX_CONTACTS, PaymentTerms, Weekday,
 };
-use medina_domain::shared::ids::{BranchId, CustomerId, DeliveryRouteId};
+use medina_domain::shared::ids::{BranchId, CustomerContactId, CustomerId, DeliveryRouteId};
 use serde_json::json;
 
 use crate::catalogue::list_text;
@@ -27,16 +27,36 @@ use crate::ports::customers::{
     CreateOutcome, Customer, CustomerFields, CustomerFilter, CustomerStore, CustomerSummary,
     DeliveryRoute, DuplicateCandidate, DuplicateProbe, NewAddress,
 };
+use crate::ports::pricing::PriceStore;
 use crate::ports::store::{AuditEvent, AuditFilter, AuditStore};
 
 /// A contact as typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContactInput {
+    /// The stored contact this is, when editing; unknown ids are treated as new contacts.
+    pub id: Option<CustomerContactId>,
     pub name: String,
     pub purpose: ContactPurpose,
     pub phone: Option<String>,
     pub email: Option<String>,
     pub is_primary: bool,
+    pub receives_statements: bool,
+    pub receives_invoices: bool,
+}
+
+impl From<&Contact> for ContactInput {
+    fn from(c: &Contact) -> Self {
+        Self {
+            id: c.id,
+            name: c.name.clone(),
+            purpose: c.purpose,
+            phone: c.phone.clone(),
+            email: c.email.clone(),
+            is_primary: c.is_primary,
+            receives_statements: c.receives_statements,
+            receives_invoices: c.receives_invoices,
+        }
+    }
 }
 
 /// A delivery address as typed.
@@ -57,6 +77,8 @@ pub struct CustomerInput {
     pub customer_type: CustomerType,
     pub kra_pin: Option<String>,
     pub ppb_licence: Option<String>,
+    /// `YYYY-MM-DD`: the licence is valid through this day. Blank is absent.
+    pub ppb_licence_expires_on: Option<String>,
     pub home_branch_id: Option<BranchId>,
     pub price_level: PriceLevel,
     pub payment_terms: PaymentTerms,
@@ -93,6 +115,19 @@ pub fn customer_fields(input: &CustomerInput) -> AppResult<CustomerFields> {
     let ppb_licence = opt(customers::ppb_licence(input.ppb_licence.as_deref()));
     let notes = opt(customers::notes(input.notes.as_deref()));
     let legacy_code = opt(customers::legacy_code(input.legacy_code.as_deref()));
+    let ppb_licence_expires_on = match input.ppb_licence_expires_on.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(raw) => {
+            let parsed = crate::receiving::day(raw);
+            if parsed.is_none() {
+                errors.push(FieldError {
+                    field: "ppb_licence_expires_on".into(),
+                    message: "must be a date such as 2027-06-30".into(),
+                });
+            }
+            parsed
+        }
+    };
     if let Err(e) =
         customers::home_branch_required(input.customer_type, input.home_branch_id.is_some())
     {
@@ -117,6 +152,10 @@ pub fn customer_fields(input: &CustomerInput) -> AppResult<CustomerFields> {
                 c.email.as_deref(),
                 c.is_primary,
             )
+            .map(|parsed| Contact {
+                id: c.id,
+                ..parsed.with_documents(c.receives_statements, c.receives_invoices)
+            })
             .map_err(|e| push(&mut errors, &format!("contacts[{i}]."), e))
             .ok()
         })
@@ -168,6 +207,7 @@ pub fn customer_fields(input: &CustomerInput) -> AppResult<CustomerFields> {
             customer_type: input.customer_type,
             kra_pin,
             ppb_licence,
+            ppb_licence_expires_on,
             home_branch_id: input.home_branch_id,
             price_level: input.price_level,
             payment_terms: input.payment_terms,
@@ -210,12 +250,12 @@ fn possible_duplicates(candidates: Vec<DuplicateCandidate>) -> AppError {
 }
 
 /// Reads every customer: `customers.read` at one granted branch at least.
-fn require_read(principal: &Principal) -> AppResult<()> {
+pub(crate) fn require_read(principal: &Principal) -> AppResult<()> {
     principal.require_somewhere(Permission::CustomersRead)
 }
 
 /// `permission` at the customer's home branch, or anywhere for a walk-in account.
-fn require_for(
+pub(crate) fn require_for(
     principal: &Principal,
     permission: Permission,
     home: Option<BranchId>,
@@ -235,7 +275,8 @@ pub async fn create_customer<S: CustomerStore>(
     synthetic: bool,
 ) -> AppResult<Customer> {
     principal.require_somewhere(Permission::CustomersManage)?;
-    let fields = customer_fields(input)?;
+    let mut fields = customer_fields(input)?;
+    keep_contact_ids(&mut fields, &[]);
     require_for(
         principal,
         Permission::CustomersManage,
@@ -271,7 +312,9 @@ pub async fn update_customer<S: CustomerStore>(
         Permission::CustomersManage,
         before.home_branch_id,
     )?;
-    let fields = customer_fields(input)?;
+    let mut fields = customer_fields(input)?;
+    let stored: Vec<CustomerContactId> = before.contacts.iter().filter_map(|c| c.id).collect();
+    keep_contact_ids(&mut fields, &stored);
     if fields.home_branch_id != before.home_branch_id {
         require_for(
             principal,
@@ -298,6 +341,136 @@ pub async fn update_customer<S: CustomerStore>(
             &fields,
         )
         .await
+}
+
+/// Keeps a contact's id only when it is one of the customer's stored contacts and not already
+/// taken by an earlier contact in the list; the others are stored as new contacts.
+fn keep_contact_ids(fields: &mut CustomerFields, stored: &[CustomerContactId]) {
+    let mut seen = Vec::new();
+    for c in &mut fields.contacts {
+        if let Some(id) = c.id {
+            if stored.contains(&id) && !seen.contains(&id) {
+                seen.push(id);
+            } else {
+                c.id = None;
+            }
+        }
+    }
+}
+
+/// One contact added, edited or removed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ContactChange {
+    Add(ContactInput),
+    Edit(CustomerContactId, ContactInput),
+    Remove(CustomerContactId),
+}
+
+/// Adds, edits or removes one contact of a customer, leaving the others as they are. Requires
+/// `customers.manage` at the home branch and the customer's `expected_version` (a stale one
+/// is `VERSION_CONFLICT`); the customer's version goes up, and the change is audited as a
+/// customer edit. Field errors name the contact's own fields (`phone`, `is_primary`). A
+/// contact is not a new business, so no duplicate check is made.
+pub async fn change_contact<S: CustomerStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    id: CustomerId,
+    expected_version: i32,
+    change: ContactChange,
+) -> AppResult<Customer> {
+    principal.require_somewhere(Permission::CustomersManage)?;
+    let before = get_customer(store, principal, id).await?;
+    require_for(
+        principal,
+        Permission::CustomersManage,
+        before.home_branch_id,
+    )?;
+    if before.version != expected_version {
+        return Err(AppError::VersionConflict);
+    }
+    let mut contacts: Vec<ContactInput> = before.contacts.iter().map(Into::into).collect();
+    let find = |contacts: &[ContactInput], contact: CustomerContactId| {
+        contacts
+            .iter()
+            .position(|c| c.id == Some(contact))
+            .ok_or(AppError::NotFound("contact"))
+    };
+    let at = match change {
+        ContactChange::Add(mut c) => {
+            if contacts.len() >= MAX_CONTACTS {
+                return Err(AppError::field(
+                    "contacts",
+                    format!("a customer has at most {MAX_CONTACTS} contacts"),
+                ));
+            }
+            c.id = None;
+            contacts.push(c);
+            Some(contacts.len() - 1)
+        }
+        ContactChange::Edit(contact, mut c) => {
+            let i = find(&contacts, contact)?;
+            c.id = Some(contact);
+            contacts[i] = c;
+            Some(i)
+        }
+        ContactChange::Remove(contact) => {
+            let i = find(&contacts, contact)?;
+            contacts.remove(i);
+            None
+        }
+    };
+    let input = CustomerInput {
+        name: before.name.clone(),
+        customer_type: before.customer_type,
+        kra_pin: before.kra_pin.clone(),
+        ppb_licence: before.ppb_licence.clone(),
+        ppb_licence_expires_on: before.ppb_licence_expires_on.map(|d| d.to_string()),
+        home_branch_id: before.home_branch_id,
+        price_level: before.price_level,
+        payment_terms: before.payment_terms,
+        notes: before.notes.clone(),
+        legacy_code: before.legacy_code.clone(),
+        contacts,
+        addresses: before
+            .addresses
+            .iter()
+            .map(|a| AddressInput {
+                label: a.label.clone(),
+                address: a.address.clone(),
+                town: a.town.clone(),
+                route_id: a.route_id,
+                delivery_days: a.delivery_days.clone(),
+                is_default: a.is_default,
+            })
+            .collect(),
+        confirm_not_duplicate: true,
+    };
+    update_customer(store, principal, request_id, id, expected_version, &input)
+        .await
+        .map_err(|e| contact_errors(e, at))
+}
+
+/// Field errors of the changed contact without their `contacts[i].` prefix.
+fn contact_errors(e: AppError, at: Option<usize>) -> AppError {
+    match (e, at) {
+        (AppError::Validation(errors), Some(i)) => {
+            let prefix = format!("contacts[{i}].");
+            AppError::Validation(
+                errors
+                    .into_iter()
+                    .map(|f| FieldError {
+                        field: f
+                            .field
+                            .strip_prefix(&prefix)
+                            .map_or(f.field.clone(), str::to_owned),
+                        message: f.message,
+                    })
+                    .collect(),
+            )
+        }
+        (e, _) => e,
+    }
 }
 
 /// Holds, releases, blocks or unblocks a customer, with a reason.
@@ -337,7 +510,9 @@ pub async fn get_customer<S: CustomerStore>(
         .ok_or(AppError::NotFound("customer"))
 }
 
-pub async fn list_customers<S: CustomerStore>(
+/// Customers by name. The text matches a word of the code or name, any contact's name, or,
+/// with 4 digits or more, a contact's phone.
+pub async fn list_customers<S: CustomerStore + PriceStore>(
     store: &S,
     principal: &Principal,
     filter: &CustomerFilter,
@@ -345,9 +520,14 @@ pub async fn list_customers<S: CustomerStore>(
 ) -> AppResult<Paged<CustomerSummary>> {
     require_read(principal)?;
     let text = list_text(filter.text.as_deref())?;
+    let today = match filter.licence {
+        Some(_) => Some(store.latest_local_date(principal.organization_id()).await?),
+        None => None,
+    };
     let filter = CustomerFilter {
         phone_digits: text.and_then(customers::phone_search),
         text: text.map(str::to_owned),
+        today,
         ..filter.clone()
     };
     store
@@ -426,6 +606,7 @@ mod tests {
             customer_type: CustomerType::Pharmacy,
             kra_pin: Some("p051234567x".into()),
             ppb_licence: None,
+            ppb_licence_expires_on: None,
             home_branch_id: Some(BranchId::new()),
             price_level: PriceLevel::Wholesale,
             payment_terms: PaymentTerms::Days30,
@@ -437,6 +618,9 @@ mod tests {
                 phone: Some("0712 345 678".into()),
                 email: None,
                 is_primary: true,
+                id: None,
+                receives_statements: false,
+                receives_invoices: false,
             }],
             addresses: vec![
                 AddressInput {
@@ -499,6 +683,9 @@ mod tests {
             phone: Some("12".into()),
             email: None,
             is_primary: true,
+            id: None,
+            receives_statements: false,
+            receives_invoices: false,
         });
         bad.addresses[0].is_default = true;
         bad.addresses[1].is_default = true;

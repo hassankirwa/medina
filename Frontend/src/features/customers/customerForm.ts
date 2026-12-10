@@ -14,11 +14,15 @@ import type {
 } from "./api";
 
 export interface ContactRow {
+  /** The stored contact's id when editing: it keeps its id. */
+  id?: string;
   name: string;
   purpose: ContactPurpose;
   phone: string;
   email: string;
   is_primary: boolean;
+  receives_statements?: boolean;
+  receives_invoices?: boolean;
 }
 
 export interface AddressRow {
@@ -35,6 +39,8 @@ export interface CustomerForm {
   customer_type: CustomerType;
   kra_pin: string;
   ppb_licence: string;
+  /** YYYY-MM-DD or empty. */
+  ppb_licence_expires_on: string;
   home_branch_id: string;
   price_level: PriceLevel;
   /** Empty until chosen: the design asks for an explicit choice. */
@@ -67,6 +73,7 @@ export function emptyForm(homeBranchId: string | null): CustomerForm {
     customer_type: "pharmacy",
     kra_pin: "",
     ppb_licence: "",
+    ppb_licence_expires_on: "",
     home_branch_id: homeBranchId ?? "",
     price_level: "wholesale",
     payment_terms: "",
@@ -82,16 +89,20 @@ export function formFrom(c: Customer): CustomerForm {
     customer_type: c.customer_type,
     kra_pin: c.kra_pin ?? "",
     ppb_licence: c.ppb_licence ?? "",
+    ppb_licence_expires_on: c.ppb_licence_expires_on ?? "",
     home_branch_id: c.home_branch_id ?? "",
     price_level: c.price_level,
     payment_terms: c.payment_terms,
     notes: c.notes ?? "",
     contacts: c.contacts.map((k) => ({
+      id: k.id,
       name: k.name,
       purpose: k.purpose,
       phone: k.phone ?? "",
       email: k.email ?? "",
       is_primary: k.is_primary,
+      receives_statements: k.receives_statements,
+      receives_invoices: k.receives_invoices,
     })),
     addresses: c.addresses.map((a) => ({
       label: a.label,
@@ -198,16 +209,20 @@ export function toRequest(
     customer_type: f.customer_type,
     kra_pin: opt(f.kra_pin)?.toUpperCase() ?? null,
     ppb_licence: opt(f.ppb_licence),
+    ppb_licence_expires_on: opt(f.ppb_licence_expires_on),
     home_branch_id: f.customer_type === "walk_in" ? null : f.home_branch_id || null,
     price_level: f.price_level,
     payment_terms: f.payment_terms || "cash",
     notes: opt(f.notes),
     contacts: f.contacts.map((c) => ({
+      ...(c.id ? { id: c.id } : {}),
       name: c.name.trim(),
       purpose: c.purpose,
       phone: opt(c.phone),
       email: opt(c.email),
       is_primary: c.is_primary,
+      receives_statements: !!c.receives_statements,
+      receives_invoices: !!c.receives_invoices,
     })),
     addresses: f.addresses.map((a) => ({
       label: a.label.trim(),

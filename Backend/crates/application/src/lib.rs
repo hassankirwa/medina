@@ -6,6 +6,7 @@ pub mod catalogue;
 pub mod context;
 pub mod costing;
 pub mod credit;
+pub mod customer_hub;
 pub mod customer_import;
 pub mod customers;
 pub mod error;

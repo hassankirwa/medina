@@ -6,9 +6,9 @@ use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
 use crate::routes::{
-    audit, branches, catalogue, credit, customer_imports, customers, goods_receipts, health,
-    imports, me, price_agreements, prices, pricing, products, purchase_orders, search, stock,
-    suppliers, tasks, transfers, users,
+    audit, branches, catalogue, credit, customer_hub, customer_imports, customers, goods_receipts,
+    health, imports, me, price_agreements, prices, pricing, products, purchase_orders, search,
+    stock, suppliers, tasks, transfers, users,
 };
 
 struct BearerAuth;
@@ -69,6 +69,9 @@ impl Modify for BearerAuth {
         transfers::step, transfers::dispatch, transfers::receive, transfers::resolve,
         customers::list, customers::create, customers::get, customers::update,
         customers::set_status, customers::history, customers::duplicates, customers::routes,
+        customers::add_contact, customers::update_contact, customers::remove_contact,
+        customer_hub::summary, customer_hub::list_documents, customer_hub::upload_document,
+        customer_hub::download_document, customer_hub::remove_document,
         customer_imports::check, customer_imports::list, customer_imports::get,
         customer_imports::apply, customer_imports::template,
         credit::request_limit, credit::list_limit_requests, credit::get_limit_request,
@@ -86,7 +89,8 @@ impl Modify for BearerAuth {
         crate::dto::prices::PriceLevelDto, crate::dto::pricing::ProposalStatusDto,
         crate::routes::prices::PriceFileFormatDto,
         crate::dto::customers::DuplicateCandidateDto, crate::dto::tasks::TaskViewDto,
-        crate::dto::tasks::TaskTypeDto,
+        crate::dto::tasks::TaskTypeDto, crate::dto::customers::LicenceFilterDto,
+        crate::dto::customer_hub::DocumentKindDto,
     )),
     modifiers(&BearerAuth),
     tags(

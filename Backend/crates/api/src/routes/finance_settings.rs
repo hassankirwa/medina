@@ -12,6 +12,7 @@ use medina_application::ports::names::Names;
 use medina_application::ports::settings::SettingProposal;
 use medina_application::settings::{self, SettingView};
 use medina_application::{AppResult, finance_settings};
+use medina_domain::finance::invoice::InvoicingInput;
 use medina_domain::finance::settings::{AccountMappingInput, TaxSettingsInput};
 use medina_domain::settings::{ProposalAction, SettingKey};
 use medina_domain::shared::ids::SettingProposalId;
@@ -20,8 +21,10 @@ use uuid::Uuid;
 use crate::bootstrap::AppState;
 use crate::dto::finance_settings::{
     AccountMappingProposalDto, AccountMappingProposalPage, AccountMappingProposalPatch,
-    AccountMappingProposalRequest, AccountMappingSettingsDto, ProposalFieldsDto, TaxProposalDto,
-    TaxProposalPage, TaxProposalPatch, TaxProposalRequest, TaxSettingsDto,
+    AccountMappingProposalRequest, AccountMappingSettingsDto, InvoicingProposalDto,
+    InvoicingProposalPage, InvoicingProposalPatch, InvoicingProposalRequest, InvoicingSettingsDto,
+    ProposalFieldsDto, TaxProposalDto, TaxProposalPage, TaxProposalPatch, TaxProposalRequest,
+    TaxSettingsDto,
 };
 use crate::dto::pricing::{ProposalStepPath, ProposalStepRequest};
 use crate::errors::{ApiError, ErrorBody, RequestContext};
@@ -51,6 +54,14 @@ fn accounts_dto(p: SettingProposal, names: &Names) -> AppResult<AccountMappingPr
 fn tax_dto(p: SettingProposal, names: &Names) -> AppResult<TaxProposalDto> {
     let value = finance_settings::tax_of(&p.value)?;
     Ok(TaxProposalDto {
+        value: value.into(),
+        proposal: ProposalFieldsDto::named(p, names),
+    })
+}
+
+fn invoicing_dto(p: SettingProposal, names: &Names) -> AppResult<InvoicingProposalDto> {
+    let value = finance_settings::invoicing_of(&p.value)?;
+    Ok(InvoicingProposalDto {
         value: value.into(),
         proposal: ProposalFieldsDto::named(p, names),
     })
@@ -471,4 +482,168 @@ pub async fn step_tax(
     )
     .await?;
     Ok(Json(one(&state, &ctx, &p, proposal, tax_dto).await?))
+}
+
+// ---------- invoicing (plan `finance` phase 7) ----------
+
+/// The invoicing settings in force (`null` until approved) and the proposal under way.
+/// Requires `finance.read`, `finance.manage` or `finance.approve`.
+#[utoipa::path(get, path = "/api/v1/settings/finance-invoicing", operation_id = "get_invoicing_settings", tag = "finance", security(("bearer" = [])),
+    responses((status = 200, body = InvoicingSettingsDto), (status = 403, body = ErrorBody)))]
+pub async fn get_invoicing(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+) -> Result<Json<InvoicingSettingsDto>, ApiError> {
+    let v = view(&state, &ctx, &p, SettingKey::FinanceInvoicing).await?;
+    let effective = match v.effective {
+        Some(e) => Some(one(&state, &ctx, &p, e, invoicing_dto).await?),
+        None => None,
+    };
+    Ok(Json(InvoicingSettingsDto {
+        effective,
+        pending: shaped(&state, &ctx, &p, v.pending, invoicing_dto).await?,
+    }))
+}
+
+/// Every invoicing proposal, newest first. Same permissions as reading the setting.
+#[utoipa::path(get, path = "/api/v1/settings/finance-invoicing/history", operation_id = "list_invoicing_settings_history", tag = "finance", security(("bearer" = [])),
+    params(HistoryQuery),
+    responses((status = 200, body = InvoicingProposalPage), (status = 403, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn invoicing_history(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<HistoryQuery>,
+) -> Result<Json<InvoicingProposalPage>, ApiError> {
+    let (items, next_before) =
+        history_of(&state, &ctx, &p, SettingKey::FinanceInvoicing, q).await?;
+    Ok(Json(InvoicingProposalPage {
+        items: shaped(&state, &ctx, &p, items, invoicing_dto).await?,
+        next_before,
+    }))
+}
+
+/// Drafts a change to the invoicing settings and the product tax overrides, with a comment.
+/// Every code must be an approved sales tax code and every product the catalogue's. Requires
+/// `finance.manage` and an `Idempotency-Key`; one change at a time.
+#[utoipa::path(post, path = "/api/v1/settings/finance-invoicing/proposals", operation_id = "propose_invoicing_settings", tag = "finance", security(("bearer" = [])),
+    params(("Idempotency-Key" = String, Header)),
+    request_body = InvoicingProposalRequest,
+    responses(
+        (status = 201, body = InvoicingProposalDto),
+        (status = 403, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "PROPOSAL_PENDING, TAX_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED naming each field (`value.products[3].tax_code`), or a missing comment"),
+    ))]
+pub async fn propose_invoicing(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiJson(req): ApiJson<InvoicingProposalRequest>,
+) -> Result<(StatusCode, Json<InvoicingProposalDto>), ApiError> {
+    let key = idempotency_key(
+        &headers,
+        &ctx,
+        "settings.finance_invoicing.propose",
+        "",
+        &req,
+    )?;
+    let proposal = finance_settings::propose_invoicing(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        key,
+        &InvoicingInput::from(&req.value),
+        Some(&req.comment),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(one(&state, &ctx, &p, proposal, invoicing_dto).await?),
+    ))
+}
+
+/// One invoicing proposal. Same permissions as reading the setting.
+#[utoipa::path(get, path = "/api/v1/settings/finance-invoicing/proposals/{proposal_id}", operation_id = "get_invoicing_proposal", tag = "finance", security(("bearer" = [])),
+    params(("proposal_id" = Uuid, Path)),
+    responses((status = 200, body = InvoicingProposalDto), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn get_invoicing_proposal(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<InvoicingProposalDto>, ApiError> {
+    let proposal = get_one(&state, &ctx, &p, SettingKey::FinanceInvoicing, id).await?;
+    Ok(Json(one(&state, &ctx, &p, proposal, invoicing_dto).await?))
+}
+
+/// Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer
+/// decide it.
+#[utoipa::path(patch, path = "/api/v1/settings/finance-invoicing/proposals/{proposal_id}", operation_id = "update_invoicing_proposal", tag = "finance", security(("bearer" = [])),
+    params(("proposal_id" = Uuid, Path)),
+    request_body = InvoicingProposalPatch,
+    responses(
+        (status = 200, body = InvoicingProposalDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT or INVALID_STATE"),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn update_invoicing_proposal(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<InvoicingProposalPatch>,
+) -> Result<Json<InvoicingProposalDto>, ApiError> {
+    let input = req.value.as_ref().map(InvoicingInput::from);
+    let proposal = finance_settings::update_invoicing(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        SettingProposalId::from_uuid(id),
+        req.expected_version,
+        input.as_ref(),
+        req.comment.as_deref(),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(one(&state, &ctx, &p, proposal, invoicing_dto).await?))
+}
+
+/// Submits, approves, rejects (sends back) or withdraws an invoicing proposal: finance
+/// proposes, the director (`finance.approve`) decides, never the maker. In force at once.
+#[utoipa::path(post, path = "/api/v1/settings/finance-invoicing/proposals/{proposal_id}/{step}", operation_id = "step_invoicing_proposal", tag = "finance", security(("bearer" = [])),
+    params(("proposal_id" = Uuid, Path), ("step" = ProposalStepPath, Path), ("Idempotency-Key" = String, Header)),
+    request_body = ProposalStepRequest,
+    responses(
+        (status = 200, body = InvoicingProposalDto),
+        (status = 403, body = ErrorBody, description = "FORBIDDEN or SELF_APPROVAL"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn step_invoicing(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiPath((id, step)): ApiPath<(Uuid, ProposalStepPath)>,
+    ApiJson(req): ApiJson<ProposalStepRequest>,
+) -> Result<Json<InvoicingProposalDto>, ApiError> {
+    let proposal = step_one(
+        &state,
+        &ctx,
+        &p,
+        &headers,
+        SettingKey::FinanceInvoicing,
+        id,
+        step,
+        &req,
+    )
+    .await?;
+    Ok(Json(one(&state, &ctx, &p, proposal, invoicing_dto).await?))
 }

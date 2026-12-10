@@ -12,6 +12,7 @@ pub mod finance_settings;
 pub mod goods_receipts;
 pub mod health;
 pub mod imports;
+pub mod invoices;
 pub mod me;
 pub mod month_end;
 pub mod opening_invoices;

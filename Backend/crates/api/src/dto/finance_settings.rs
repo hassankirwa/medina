@@ -1,8 +1,11 @@
 //! Finance's governed settings shapes (plan `finance` phase 3; ADR 0007): the account mapping
-//! (A3) and tax codes (A4). Rates are percent strings such as "16"; dates are `YYYY-MM-DD`.
+//! (A3), tax codes (A4) and invoicing (phase 7). Rates are percent strings such as "16"; dates are `YYYY-MM-DD`.
 
 use medina_application::ports::names::Names;
 use medina_application::ports::settings::SettingProposal;
+use medina_domain::finance::invoice::{
+    InvoiceTiming, InvoicingInput, InvoicingSettings, ProductTaxCodeInput, Rounding,
+};
 use medina_domain::finance::settings::{
     AccountMapping, AccountMappingInput, MappedAccountInput, TaxCodeInput, TaxRateInput,
     TaxSettings, TaxSettingsInput,
@@ -309,5 +312,111 @@ pub struct TaxProposalPatch {
     /// The `version` you last read.
     pub expected_version: i32,
     pub value: Option<TaxSettingsValueDto>,
+    pub comment: Option<String>,
+}
+
+// ---------- invoicing (plan `finance` phase 7) ----------
+
+/// A product sold under another tax code than the default (the bulk override, A4).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProductTaxCodeDto {
+    pub product_id: Uuid,
+    #[schema(example = "EX")]
+    pub tax_code: String,
+}
+
+/// How invoices are made. Every code is an approved sales tax code (not withholding).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InvoicingValueDto {
+    /// The code a product without an override is sold under.
+    #[schema(example = "S16")]
+    pub default_tax_code: String,
+    pub rounding: crate::dto::invoices::RoundingDto,
+    pub invoice_timing: crate::dto::invoices::InvoiceTimingDto,
+    /// eTIMS signing (rule 7); off by default.
+    pub etims_enabled: bool,
+    /// Up to 5000 products, each once.
+    #[serde(default)]
+    pub products: Vec<ProductTaxCodeDto>,
+}
+
+impl From<&InvoicingValueDto> for InvoicingInput {
+    fn from(v: &InvoicingValueDto) -> Self {
+        Self {
+            default_tax_code: v.default_tax_code.clone(),
+            rounding: Rounding::from(v.rounding).as_str().to_owned(),
+            invoice_timing: InvoiceTiming::from(v.invoice_timing).as_str().to_owned(),
+            etims_enabled: v.etims_enabled,
+            products: v
+                .products
+                .iter()
+                .map(|p| ProductTaxCodeInput {
+                    product_id: p.product_id.to_string(),
+                    tax_code: p.tax_code.clone(),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl From<InvoicingSettings> for InvoicingValueDto {
+    fn from(s: InvoicingSettings) -> Self {
+        Self {
+            default_tax_code: s.default_tax_code,
+            rounding: s.rounding.into(),
+            invoice_timing: s.timing.into(),
+            etims_enabled: s.etims_enabled,
+            products: s
+                .products
+                .into_iter()
+                .map(|(product_id, tax_code)| ProductTaxCodeDto {
+                    product_id,
+                    tax_code,
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoicingProposalDto {
+    #[serde(flatten)]
+    pub proposal: ProposalFieldsDto,
+    pub value: InvoicingValueDto,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoicingSettingsDto {
+    /// The approved version in force; `null` until one is approved, and generating invoices
+    /// refuses until then (`INVOICING_SETTINGS_NOT_APPROVED`).
+    pub effective: Option<InvoicingProposalDto>,
+    /// The draft or submitted proposal, if any (at most one at a time).
+    pub pending: Vec<InvoicingProposalDto>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InvoicingProposalPage {
+    /// Newest first.
+    pub items: Vec<InvoicingProposalDto>,
+    pub next_before: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InvoicingProposalRequest {
+    pub value: InvoicingValueDto,
+    /// Why, 1-1000 characters (required).
+    #[schema(example = "Provisional defaults (BD-05)")]
+    pub comment: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InvoicingProposalPatch {
+    /// The `version` you last read.
+    pub expected_version: i32,
+    pub value: Option<InvoicingValueDto>,
     pub comment: Option<String>,
 }

@@ -19,15 +19,19 @@ use medina_domain::finance::invoice::{
     InvoiceError, InvoiceStatus, PostedLine, SaleAccounts, entry_lines,
 };
 use medina_domain::identity::Permission;
+use medina_domain::sales::customers::DocumentStyle;
 use medina_domain::shared::ids::SalesInvoiceId;
 
-use crate::context::IdempotencyKey;
+use crate::context::{IdempotencyKey, Page, Paged};
 use crate::error::{AppError, AppResult};
 use crate::finance_settings::{effective_invoicing, effective_tax};
 use crate::identity::Principal;
 use crate::opening_invoices::RECEIVABLES_ACCOUNT;
 use crate::ports::finance::FinanceStore;
-use crate::ports::invoicing::{InvoiceStore, SalesInvoice};
+use crate::ports::invoicing::{
+    InvoiceFilter, InvoiceRecipient, InvoiceStore, InvoiceSummary, ReadyDelivery, ReadyFilter,
+    SalesInvoice,
+};
 use crate::ports::settings::SettingsStore;
 use crate::supplier_bills::require_reader;
 
@@ -168,11 +172,181 @@ pub async fn issue_invoice<S: InvoiceStore + SettingsStore + FinanceStore>(
         .await
 }
 
+/// What one invoice of a bulk issue came to: issued, or refused with the reason.
+#[derive(Debug)]
+pub struct IssueOutcome {
+    pub id: SalesInvoiceId,
+    pub result: AppResult<SalesInvoice>,
+}
+
+/// The most invoices one bulk issue takes.
+pub const BULK_ISSUE_MAX: usize = 100;
+
+/// Issues each draft on its own (Q1: finance issues in bulk): one refused invoice never
+/// stops the others. Each is idempotent under the request's key and its own id, so a retry
+/// answers the issued ones from the first call and tries the refused ones again. Requires
+/// `finance.manage`.
+pub async fn issue_many<S: InvoiceStore + SettingsStore + FinanceStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    idempotency: IdempotencyKey,
+    items: &[(SalesInvoiceId, i32)],
+) -> AppResult<Vec<IssueOutcome>> {
+    principal.require(Permission::FinanceManage)?;
+    if items.is_empty() || items.len() > BULK_ISSUE_MAX {
+        return Err(AppError::field(
+            "invoices",
+            format!("1 to {BULK_ISSUE_MAX} invoices"),
+        ));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    if !items.iter().all(|(id, _)| seen.insert(*id)) {
+        return Err(AppError::field("invoices", "an invoice is listed twice"));
+    }
+    let mut out = Vec::with_capacity(items.len());
+    for (id, version) in items {
+        let key = IdempotencyKey {
+            key: format!("{}:{}", idempotency.key, id.as_uuid()),
+            request_hash: idempotency.request_hash.clone(),
+        };
+        let result = issue_invoice(store, principal, request_id.clone(), key, *id, *version).await;
+        out.push(IssueOutcome { id: *id, result });
+    }
+    Ok(out)
+}
+
+/// Invoices, newest first. Requires `finance.read`, `finance.manage` or `finance.approve`.
+pub async fn list_invoices<S: InvoiceStore>(
+    store: &S,
+    principal: &Principal,
+    filter: &InvoiceFilter,
+    page: Page,
+) -> AppResult<Paged<InvoiceSummary>> {
+    require_reader(principal)?;
+    if let (Some(from), Some(to)) = (filter.from, filter.to)
+        && from > to
+    {
+        return Err(AppError::field("to", "must be on or after `from`"));
+    }
+    store
+        .list_invoices(principal.organization_id(), filter, page)
+        .await
+}
+
+/// The most deliveries the ready-to-invoice list returns.
+pub const READY_MAX: u32 = 500;
+
+/// Deliveries not yet on a live invoice, oldest first (at most [`READY_MAX`]). Requires
+/// `finance.read`, `finance.manage` or `finance.approve`.
+pub async fn ready_to_invoice<S: InvoiceStore>(
+    store: &S,
+    principal: &Principal,
+    filter: &ReadyFilter,
+) -> AppResult<Vec<ReadyDelivery>> {
+    require_reader(principal)?;
+    store
+        .ready_to_invoice(principal.organization_id(), filter, READY_MAX)
+        .await
+}
+
+/// An invoice with what its document and share links need.
+#[derive(Debug, Clone)]
+pub struct InvoiceDocument {
+    pub invoice: SalesInvoice,
+    pub organization_name: String,
+    /// The seller's registered name and KRA PIN, from the tax settings (A4). Printed on every
+    /// invoice, plain ones too (BD-58 part 3).
+    pub seller_name: Option<String>,
+    pub seller_kra_pin: Option<String>,
+    pub etims_enabled: bool,
+    pub recipient: Option<InvoiceRecipient>,
+    /// `mailto:` to the recipient, when they have an email.
+    pub email_link: Option<String>,
+    /// `https://wa.me/…`, when they have a phone.
+    pub whatsapp_link: Option<String>,
+}
+
+/// Percent-encodes a query value (RFC 3986 unreserved characters kept).
+fn encoded(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// The share message: a plain customer's carries no Medina name (BD-58).
+fn share_text(doc: &InvoiceDocument) -> (String, String) {
+    let i = &doc.invoice;
+    let number = i.code.clone().unwrap_or_else(|| "Draft invoice".into());
+    let from = match i.document_style {
+        DocumentStyle::Branded => format!(" from {}", doc.organization_name),
+        DocumentStyle::Plain => String::new(),
+    };
+    let subject = format!("Invoice {number}{from}");
+    let body = format!(
+        "Dear {}, please find invoice {number} for KES {}, due {}.",
+        i.customer_name, i.gross, i.due_date
+    );
+    (subject, body)
+}
+
+/// One invoice with its seller details, recipient and share links. Same permissions as
+/// [`get_invoice`].
+pub async fn invoice_document<S: InvoiceStore + SettingsStore>(
+    store: &S,
+    principal: &Principal,
+    id: SalesInvoiceId,
+) -> AppResult<InvoiceDocument> {
+    require_reader(principal)?;
+    let org = principal.organization_id();
+    let invoice = load(store, principal, id).await?;
+    let (organization_name, recipient) = store.invoice_recipient(org, invoice.customer_id).await?;
+    let tax = effective_tax(store, org).await.ok().map(|(_, t)| t);
+    let etims_enabled = effective_invoicing(store, org)
+        .await
+        .is_ok_and(|(_, s)| s.etims_enabled);
+    let mut doc = InvoiceDocument {
+        invoice,
+        organization_name,
+        seller_name: tax.as_ref().and_then(|t| t.registered_name.clone()),
+        seller_kra_pin: tax.as_ref().and_then(|t| t.kra_pin.clone()),
+        etims_enabled,
+        recipient,
+        email_link: None,
+        whatsapp_link: None,
+    };
+    let (subject, body) = share_text(&doc);
+    if let Some(r) = &doc.recipient {
+        doc.email_link = r.email.as_ref().map(|e| {
+            format!(
+                "mailto:{e}?subject={}&body={}",
+                encoded(&subject),
+                encoded(&body)
+            )
+        });
+        doc.whatsapp_link = r.phone.as_ref().map(|p| {
+            format!(
+                "https://wa.me/{}?text={}",
+                p.trim_start_matches('+'),
+                encoded(&body)
+            )
+        });
+    }
+    Ok(doc)
+}
+
 /// Cancels a draft with a reason, freeing its deliveries. Requires `finance.manage`.
 pub async fn cancel_draft<S: InvoiceStore>(
     store: &S,
     principal: &Principal,
     request_id: Option<String>,
+    idempotency: IdempotencyKey,
     id: SalesInvoiceId,
     expected_version: i32,
     reason: &str,
@@ -188,7 +362,7 @@ pub async fn cancel_draft<S: InvoiceStore>(
     load(store, principal, id).await?;
     store
         .cancel_draft(
-            &principal.command(request_id, None),
+            &principal.command(request_id, Some(idempotency)),
             id,
             expected_version,
             reason,

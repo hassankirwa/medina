@@ -7,8 +7,8 @@ use utoipa::{Modify, OpenApi};
 use crate::errors::ErrorBody;
 use crate::routes::{
     audit, branches, catalogue, credit, customer_hub, customer_imports, customer_payments,
-    customers, delivery_runs, finance, finance_settings, goods_receipts, health, imports, me,
-    month_end, opening_invoices, payables, payment_runs, pick_lists, price_agreements, prices,
+    customers, delivery_runs, finance, finance_settings, goods_receipts, health, imports, invoices,
+    me, month_end, opening_invoices, payables, payment_runs, pick_lists, price_agreements, prices,
     pricing, products, purchase_orders, receivables, sales_orders, search, statements, stock,
     supplier_bills, suppliers, tasks, telesales, transfers, users, warehouse,
 };
@@ -103,6 +103,12 @@ impl Modify for BearerAuth {
         finance_settings::get_tax, finance_settings::tax_history, finance_settings::propose_tax,
         finance_settings::get_tax_proposal, finance_settings::update_tax_proposal,
         finance_settings::step_tax,
+        finance_settings::get_invoicing, finance_settings::invoicing_history,
+        finance_settings::propose_invoicing, finance_settings::get_invoicing_proposal,
+        finance_settings::update_invoicing_proposal, finance_settings::step_invoicing,
+        invoices::list_invoices, invoices::ready_to_invoice, invoices::generate,
+        invoices::issue_many, invoices::get_invoice, invoices::issue, invoices::cancel,
+        invoices::pdf,
         supplier_bills::list_bills, supplier_bills::unbilled_receipts,
         supplier_bills::create_bill, supplier_bills::get_bill, supplier_bills::update_bill,
         supplier_bills::step_bill,

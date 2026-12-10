@@ -1,0 +1,336 @@
+//! A sales invoice as a PDF (plan `finance` phase 7.4; designs F3, F3p; BD-58 part 3), on the
+//! shared layout (`pdf_layout`). Two styles, frozen on the invoice from the customer:
+//!
+//! - Branded: Medina's coloured band, the organization's name and a contact block naming the
+//!   issuing site.
+//! - Plain: no band, colours, organization name or contact block. The seller's registered name
+//!   and KRA PIN stay in small print on every invoice, and the eTIMS block when eTIMS is on:
+//!   the law asks for them, so they are not switchable.
+//!
+//! Amounts come in as the ledger's strings; no arithmetic happens here.
+
+use medina_application::invoicing::InvoiceDocument;
+use medina_application::ports::invoicing::SalesInvoiceLine;
+use medina_domain::finance::invoice::InvoiceStatus;
+use medina_domain::sales::customers::DocumentStyle;
+
+use crate::pdf_layout::{
+    BOLD, HEIGHT, LEFT, Page, REGULAR, RIGHT, WIDTH, assemble, fit, grouped, number_pages,
+};
+
+const ROWS_FIRST: usize = 22;
+const ROWS_MORE: usize = 34;
+const ROW: i16 = 18;
+/// Medina's brand colour (teal) and white, as fractions.
+const BRAND: [f32; 3] = [0.05, 0.37, 0.42];
+const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
+const GREY: [f32; 3] = [0.35, 0.35, 0.35];
+
+/// Item, then right edges: quantity, unit price; tax code left; net, VAT, total right.
+const ITEM: i16 = LEFT;
+const QTY: i16 = 300;
+const PRICE: i16 = 360;
+const TAX: i16 = 368;
+const NET: i16 = 445;
+const VAT: i16 = 495;
+
+fn table_head(p: &mut Page, y: i16) {
+    p.text(BOLD, 9, ITEM, y, "Item");
+    p.right(BOLD, 9, QTY, y, "Qty");
+    p.right(BOLD, 9, PRICE, y, "Unit price");
+    p.text(BOLD, 9, TAX, y, "Tax");
+    p.right(BOLD, 9, NET, y, "Net");
+    p.right(BOLD, 9, VAT, y, "VAT");
+    p.right(BOLD, 9, RIGHT, y, "Total (KES)");
+    p.rule(y - 6, 0.5);
+}
+
+fn row(p: &mut Page, y: i16, l: &SalesInvoiceLine) {
+    p.text(
+        REGULAR,
+        9,
+        ITEM,
+        y,
+        &fit(&l.product_name, 9, QTY - ITEM - 40),
+    );
+    p.right(
+        REGULAR,
+        9,
+        QTY,
+        y,
+        &format!("{} {}", l.quantity, l.unit_code),
+    );
+    p.right(
+        REGULAR,
+        9,
+        PRICE,
+        y,
+        &grouped(&format!("{:.2}", l.unit_price)),
+    );
+    p.text(REGULAR, 9, TAX, y, &l.tax_code);
+    p.right(REGULAR, 9, NET, y, &grouped(&l.net.to_string()));
+    p.right(REGULAR, 9, VAT, y, &grouped(&l.vat.to_string()));
+    p.right(REGULAR, 9, RIGHT, y, &grouped(&l.gross.to_string()));
+}
+
+/// The invoice in the customer's style.
+pub fn render(doc: &InvoiceDocument) -> Vec<u8> {
+    let i = &doc.invoice;
+    let branded = i.document_style == DocumentStyle::Branded;
+    let number = match (&i.code, i.status) {
+        (Some(code), _) => code.clone(),
+        (None, InvoiceStatus::Draft) => "DRAFT (not issued)".into(),
+        (None, _) => "Not issued".into(),
+    };
+    let mut pages = vec![Page::new()];
+    let p = pages.last_mut().expect("a first page");
+    let mut y = HEIGHT - 60;
+    if branded {
+        p.fill(0, HEIGHT - 90, WIDTH, 90, BRAND);
+        p.colored(BOLD, 18, LEFT, HEIGHT - 52, &doc.organization_name, WHITE);
+        let title = "Tax invoice";
+        p.colored(
+            BOLD,
+            14,
+            RIGHT - crate::pdf_layout::width(title, 14),
+            HEIGHT - 52,
+            title,
+            WHITE,
+        );
+        y = HEIGHT - 112;
+        // The contact block: who issued it and where.
+        p.text(BOLD, 9, LEFT, y, &doc.organization_name);
+        p.text(
+            REGULAR,
+            9,
+            LEFT,
+            y - 12,
+            &format!("Issued from {}", i.site_name),
+        );
+        y -= 40;
+    } else {
+        p.text(BOLD, 18, LEFT, y, "Tax invoice");
+        y -= 34;
+    }
+    let facts: [(&str, String); 6] = [
+        ("Invoice", number.clone()),
+        ("Invoice date", i.invoice_date.to_string()),
+        ("Due date", i.due_date.to_string()),
+        ("Order", format!("SO-{:05}", i.order_number)),
+        (
+            "Bill to",
+            format!("{} ({})", i.customer_name, i.customer_code),
+        ),
+        (
+            "Customer KRA PIN",
+            i.customer_kra_pin.clone().unwrap_or_else(|| "-".into()),
+        ),
+    ];
+    for (label, value) in &facts {
+        p.text(BOLD, 10, LEFT, y, label);
+        p.text(
+            REGULAR,
+            10,
+            LEFT + 110,
+            y,
+            &fit(value, 10, RIGHT - LEFT - 110),
+        );
+        y -= 16;
+    }
+    y -= 14;
+    table_head(p, y);
+    y -= ROW + 2;
+    let mut left_on_page = ROWS_FIRST;
+    for l in &i.lines {
+        if left_on_page == 0 {
+            pages.push(Page::new());
+            y = HEIGHT - 60;
+            let p = pages.last_mut().expect("a new page");
+            p.text(REGULAR, 9, LEFT, y, &format!("{number} (continued)"));
+            y -= 26;
+            table_head(p, y);
+            y -= ROW + 2;
+            left_on_page = ROWS_MORE;
+        }
+        row(pages.last_mut().expect("a page"), y, l);
+        y -= ROW;
+        left_on_page -= 1;
+    }
+    // Totals, the seller's details and eTIMS need about 150 points above the footer.
+    if y < 200 {
+        pages.push(Page::new());
+        y = HEIGHT - 60;
+    }
+    let p = pages.last_mut().expect("a page");
+    p.rule(y + ROW - 6, 0.8);
+    y -= 4;
+    for (label, amount, font) in [
+        ("Net", i.net, REGULAR),
+        ("VAT", i.vat, REGULAR),
+        ("Total", i.gross, BOLD),
+    ] {
+        p.text(font, 10, NET - 60, y, label);
+        p.right(
+            font,
+            10,
+            RIGHT,
+            y,
+            &format!("KES {}", grouped(&amount.to_string())),
+        );
+        y -= 15;
+    }
+    if let Some(balance) = i.balance_due.filter(|b| *b != i.gross) {
+        p.text(REGULAR, 10, NET - 60, y, "Balance due");
+        p.right(
+            REGULAR,
+            10,
+            RIGHT,
+            y,
+            &format!("KES {}", grouped(&balance.to_string())),
+        );
+        y -= 15;
+    }
+    y -= 16;
+    // Small print, on every style (BD-58 part 3).
+    let seller = doc
+        .seller_name
+        .clone()
+        .unwrap_or_else(|| doc.organization_name.clone());
+    p.colored(REGULAR, 7, LEFT, y, &format!("Seller: {seller}"), GREY);
+    y -= 10;
+    p.colored(
+        REGULAR,
+        7,
+        LEFT,
+        y,
+        &format!(
+            "Seller KRA PIN: {}",
+            doc.seller_kra_pin.as_deref().unwrap_or("not set")
+        ),
+        GREY,
+    );
+    y -= 10;
+    if doc.etims_enabled {
+        let e = &i.etims;
+        let signed = e
+            .signed_at
+            .map_or_else(|| "awaiting signature".to_owned(), |t| t.date().to_string());
+        for line in [
+            format!(
+                "eTIMS invoice: {}",
+                e.invoice_no.as_deref().unwrap_or("pending")
+            ),
+            format!("CU serial: {}", e.cu_serial.as_deref().unwrap_or("pending")),
+            format!("Signed: {signed}"),
+        ] {
+            p.colored(REGULAR, 7, LEFT, y, &line, GREY);
+            y -= 10;
+        }
+    }
+    let footer = if branded {
+        format!("{} \u{2013} {number}", doc.organization_name)
+    } else {
+        number
+    };
+    number_pages(&mut pages, &footer);
+    assemble(pages)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use medina_application::ports::invoicing::{Etims, SalesInvoice};
+    use medina_domain::finance::invoice::Rounding;
+    use medina_domain::finance::money::Money;
+    use medina_domain::finance::settings::TaxKind;
+    use medina_domain::shared::amount::Decimal;
+    use medina_domain::shared::ids::*;
+
+    fn sample(style: DocumentStyle, lines: usize, etims: bool) -> InvoiceDocument {
+        let date = time::macros::date!(2026 - 12 - 10);
+        let m = |s: &str| Money::parse("amount", s).unwrap();
+        InvoiceDocument {
+            invoice: SalesInvoice {
+                id: SalesInvoiceId::new(),
+                status: InvoiceStatus::Issued,
+                code: Some("INV-2026-00007".into()),
+                order_id: SalesOrderId::new(),
+                order_number: 42,
+                stop_id: None,
+                customer_id: CustomerId::new(),
+                customer_code: "C-0001".into(),
+                customer_name: "Example Pharmacy".into(),
+                customer_kra_pin: Some("P051234567X".into()),
+                document_style: style,
+                site_id: BranchId::new(),
+                site_name: "Main warehouse".into(),
+                invoice_date: date,
+                due_date: date,
+                rounding: Rounding::PerLine,
+                net: m("320.00"),
+                vat: m("51.20"),
+                gross: m("371.20"),
+                entry_id: None,
+                entry_code: None,
+                balance_due: Some(m("371.20")),
+                etims: Etims::default(),
+                created_by: UserId::new(),
+                created_at: time::OffsetDateTime::UNIX_EPOCH,
+                issued_at: None,
+                cancel_reason: None,
+                version: 2,
+                lines: (0..lines)
+                    .map(|n| SalesInvoiceLine {
+                        line_no: i16::try_from(n + 1).unwrap(),
+                        delivery_id: uuid::Uuid::nil(),
+                        order_line_no: 1,
+                        sku_id: uuid::Uuid::nil(),
+                        product_id: uuid::Uuid::nil(),
+                        product_name: "Synthinv 500 mg tablets, a long product name".into(),
+                        unit_code: "box".into(),
+                        quantity: 1,
+                        unit_price: Decimal::from(320),
+                        tax_code: "S16".into(),
+                        tax_kind: TaxKind::VatStandard,
+                        tax_rate: Some(Decimal::from(16)),
+                        net: m("320.00"),
+                        vat: m("51.20"),
+                        gross: m("371.20"),
+                        released_at: None,
+                    })
+                    .collect(),
+            },
+            organization_name: "Medina Remedies".into(),
+            seller_name: Some("Medina Remedies Limited".into()),
+            seller_kra_pin: Some("P000111222Z".into()),
+            etims_enabled: etims,
+            recipient: None,
+            email_link: None,
+            whatsapp_link: None,
+        }
+    }
+
+    #[test]
+    fn plain_keeps_the_seller_in_small_print_only() {
+        let pdf = render(&sample(DocumentStyle::Plain, 2, true));
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("Seller KRA PIN: P000111222Z"));
+        assert!(text.contains("Seller: Medina Remedies Limited"));
+        assert!(text.contains("eTIMS invoice: pending"));
+        assert!(!text.contains("Issued from"), "no contact block");
+        assert!(!text.contains("(Medina Remedies)"), "no organization name");
+    }
+
+    #[test]
+    fn branded_has_the_contact_block_and_pages() {
+        let pdf = render(&sample(DocumentStyle::Branded, 40, false));
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("Issued from Main warehouse"));
+        assert!(text.contains("Seller KRA PIN: P000111222Z"));
+        assert!(!text.contains("eTIMS"));
+        assert!(text.contains("Page 2 of 2"));
+        if let Ok(path) = std::env::var("INVOICE_PDF_OUT") {
+            std::fs::write(path, &pdf).expect("write the sample");
+        }
+    }
+}

@@ -7184,6 +7184,635 @@
         ]
       }
     },
+    "/api/v1/finance/invoices": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Invoices, newest first, filtered by status, customer, site and invoice dates, or searched\nby INV number, SO number or customer. Requires `finance.read`.",
+        "operationId": "list_sales_invoices",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/InvoiceStatusDto"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "site_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Invoice dates from (`YYYY-MM-DD`), inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Invoice dates to (`YYYY-MM-DD`), inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of the INV number, SO number, customer name or code.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicePage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `from`, `to` or `limit`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/invoices/generate": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Drafts invoices from every delivery not yet invoiced, grouped by the timing setting. Again\nmakes nothing new; two at once make each draft once. Requires `finance.manage`, approved\ntax codes and invoicing settings, and an `Idempotency-Key`.",
+        "operationId": "generate_sales_invoices",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateInvoicesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GeneratedInvoicesDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TAX_SETTINGS_NOT_APPROVED, INVOICING_SETTINGS_NOT_APPROVED, INVOICE_TAX or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/invoices/issue": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Issues drafts in bulk (Q1), each on its own: the answer lists each one issued or refused\nwith the code a single issue would give, and one refusal never stops the others. Requires\n`finance.manage` and an `Idempotency-Key`; a retry with the same key answers the issued\nones from the first call and tries the refused ones again.",
+        "operationId": "issue_sales_invoices",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkIssueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkIssueDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `invoices` empty, over 100 or listing one twice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/invoices/ready-to-invoice": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Deliveries not yet on a live invoice, oldest first (at most 500), by site, customer or\ndelivery date. Requires `finance.read`.",
+        "operationId": "list_deliveries_ready_to_invoice",
+        "parameters": [
+          {
+            "name": "site_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Delivery dates from (`YYYY-MM-DD`), inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Delivery dates to (`YYYY-MM-DD`), inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReadyDeliveryDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/invoices/{invoice_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One invoice: its lines, posted entry, seller details, eTIMS fields and share links.\nRequires `finance.read`.",
+        "operationId": "get_sales_invoice",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/invoices/{invoice_id}/cancel": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Cancels a draft with a reason; its deliveries can be invoiced again. An issued invoice is\ncorrected by a credit note or by reversing its entry. Requires `finance.manage` and an\n`Idempotency-Key`.",
+        "operationId": "cancel_sales_invoice",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelInvoiceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `reason`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/invoices/{invoice_id}/issue": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Issues a draft: numbers it INV-<year>-<n> and posts it to the Sales journal on the invoice\ndate. Requires `finance.manage` and an `Idempotency-Key`.",
+        "operationId": "issue_sales_invoice",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueInvoiceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, OPENING_INVOICES_REQUIRED, INVOICE_ACCOUNTS or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/finance/invoices/{invoice_id}/pdf": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The invoice as a PDF in the customer's style: branded, or plain (no Medina band, colours or\ncontact block; the seller's registered name and KRA PIN in small print, and eTIMS when on).\nRequires `finance.read`.",
+        "operationId": "sales_invoice_pdf",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invoice (.pdf)",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/journals": {
       "get": {
         "tags": [
@@ -15271,6 +15900,415 @@
         ]
       }
     },
+    "/api/v1/settings/finance-invoicing": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The invoicing settings in force (`null` until approved) and the proposal under way.\nRequires `finance.read`, `finance.manage` or `finance.approve`.",
+        "operationId": "get_invoicing_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicingSettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/finance-invoicing/history": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Every invoicing proposal, newest first. Same permissions as reading the setting.",
+        "operationId": "list_invoicing_settings_history",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "`next_before` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicingProposalPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/finance-invoicing/proposals": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Drafts a change to the invoicing settings and the product tax overrides, with a comment.\nEvery code must be an approved sales tax code and every product the catalogue's. Requires\n`finance.manage` and an `Idempotency-Key`; one change at a time.",
+        "operationId": "propose_invoicing_settings",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoicingProposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicingProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PROPOSAL_PENDING, TAX_SETTINGS_NOT_APPROVED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED naming each field (`value.products[3].tax_code`), or a missing comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/finance-invoicing/proposals/{proposal_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One invoicing proposal. Same permissions as reading the setting.",
+        "operationId": "get_invoicing_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicingProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer\ndecide it.",
+        "operationId": "update_invoicing_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoicingProposalPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicingProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/finance-invoicing/proposals/{proposal_id}/{step}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Submits, approves, rejects (sends back) or withdraws an invoicing proposal: finance\nproposes, the director (`finance.approve`) decides, never the maker. In force at once.",
+        "operationId": "step_invoicing_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProposalStepPath"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicingProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/settings/finance-tax": {
       "get": {
         "tags": [
@@ -21887,6 +22925,111 @@
           }
         }
       },
+      "BulkIssueDto": {
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkIssueResultDto"
+            },
+            "description": "In the order asked; one refusal never stops the others."
+          }
+        }
+      },
+      "BulkIssueError": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code the single issue would answer (`OPENING_INVOICES_REQUIRED`, `PERIOD_CLOSED`,\n`VERSION_CONFLICT`, `INVALID_STATE` …)."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "BulkIssueItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "BulkIssueRequest": {
+        "type": "object",
+        "required": [
+          "invoices"
+        ],
+        "properties": {
+          "invoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BulkIssueItem"
+            },
+            "description": "1-100 drafts, each issued on its own."
+          }
+        },
+        "additionalProperties": false
+      },
+      "BulkIssueResultDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "issued"
+        ],
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The INV number and new version, when issued."
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BulkIssueError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issued": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "CallDirectionDto": {
         "type": "string",
         "description": "Who rang whom.",
@@ -22264,6 +23407,25 @@
             "type": "string"
           }
         }
+      },
+      "CancelInvoiceRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, 1-500 characters."
+          }
+        },
+        "additionalProperties": false
       },
       "CancelRequest": {
         "type": "object",
@@ -26837,6 +27999,43 @@
           }
         }
       },
+      "EtimsDto": {
+        "type": "object",
+        "description": "eTIMS (rule 7): all `null` while `etims_enabled` is off or until the invoice is signed.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "cu_serial": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "invoice_no": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "qr": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "signed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "ExceptionDecisionDto": {
         "type": "string",
         "enum": [
@@ -27437,6 +28636,27 @@
           "delivery",
           "collect"
         ]
+      },
+      "GenerateInvoicesRequest": {
+        "type": "object",
+        "description": "Generating takes no input: every delivery not yet invoiced is drafted.",
+        "additionalProperties": false
+      },
+      "GeneratedInvoicesDto": {
+        "type": "object",
+        "required": [
+          "invoice_ids"
+        ],
+        "properties": {
+          "invoice_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The drafts made (none when every delivery is already on an invoice)."
+          }
+        }
       },
       "GoodsReceiptDto": {
         "type": "object",
@@ -28261,6 +29481,593 @@
             ]
           }
         }
+      },
+      "InvoiceDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "order_id",
+          "order_number",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "document_style",
+          "site_id",
+          "site_name",
+          "invoice_date",
+          "due_date",
+          "rounding",
+          "net",
+          "vat",
+          "gross",
+          "etims",
+          "share",
+          "created_by",
+          "created_at",
+          "version",
+          "lines"
+        ],
+        "properties": {
+          "balance_due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cancel_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_kra_pin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "document_style": {
+            "$ref": "#/components/schemas/DocumentStyleDto",
+            "description": "Frozen from the customer when drafted (BD-58): the PDF's layout."
+          },
+          "due_date": {
+            "type": "string"
+          },
+          "entry_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The posted entry (open it at `/finance/entries/{entry_id}`)."
+          },
+          "etims": {
+            "$ref": "#/components/schemas/EtimsDto"
+          },
+          "gross": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invoice_date": {
+            "type": "string"
+          },
+          "issued_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceLineDto"
+            }
+          },
+          "net": {
+            "type": "string"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rounding": {
+            "$ref": "#/components/schemas/RoundingDto"
+          },
+          "seller_kra_pin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seller_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The seller's registered name and KRA PIN, printed on every invoice."
+          },
+          "share": {
+            "$ref": "#/components/schemas/InvoiceShareDto"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "site_name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/InvoiceStatusDto"
+          },
+          "stop_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "vat": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "InvoiceLineDto": {
+        "type": "object",
+        "required": [
+          "line_no",
+          "delivery_id",
+          "order_line_no",
+          "sku_id",
+          "product_id",
+          "product_name",
+          "unit_code",
+          "quantity",
+          "unit_price",
+          "tax_code",
+          "tax_kind",
+          "net",
+          "vat",
+          "gross"
+        ],
+        "properties": {
+          "delivery_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "gross": {
+            "type": "string"
+          },
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "net": {
+            "type": "string"
+          },
+          "order_line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tax_code": {
+            "type": "string",
+            "description": "Frozen when drafted: the code and its rate on the invoice date."
+          },
+          "tax_kind": {
+            "type": "string",
+            "description": "`vat_standard`, `vat_zero` or `vat_exempt`."
+          },
+          "tax_rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Percent; `null` for an exempt code."
+          },
+          "unit_code": {
+            "type": "string"
+          },
+          "unit_price": {
+            "type": "string"
+          },
+          "vat": {
+            "type": "string"
+          }
+        }
+      },
+      "InvoicePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceSummaryDto"
+            },
+            "description": "Newest first."
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "InvoiceShareDto": {
+        "type": "object",
+        "description": "Who the invoice goes to and ready-made links: the customer's contact flagged to receive\ninvoices, else the primary contact. A plain customer's messages carry no Medina name.",
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "email_link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`mailto:` with subject and body."
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipient_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "whatsapp_link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`https://wa.me/…?text=…`."
+          }
+        }
+      },
+      "InvoiceStatusDto": {
+        "type": "string",
+        "description": "`draft` (generated, not posted), `issued` (numbered and posted), `cancelled` (a draft\ncancelled; its deliveries free again), `reversed` (its entry reversed).",
+        "enum": [
+          "draft",
+          "issued",
+          "cancelled",
+          "reversed"
+        ]
+      },
+      "InvoiceSummaryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "order_id",
+          "order_number",
+          "customer_id",
+          "customer_code",
+          "customer_name",
+          "document_style",
+          "site_id",
+          "site_name",
+          "invoice_date",
+          "due_date",
+          "net",
+          "vat",
+          "gross",
+          "line_count",
+          "version"
+        ],
+        "properties": {
+          "balance_due": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What is still owed, once issued."
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "INV-2026-00001, once issued."
+          },
+          "customer_code": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "document_style": {
+            "$ref": "#/components/schemas/DocumentStyleDto"
+          },
+          "due_date": {
+            "type": "string"
+          },
+          "gross": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invoice_date": {
+            "type": "string"
+          },
+          "line_count": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "net": {
+            "type": "string"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "site_name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/InvoiceStatusDto"
+          },
+          "vat": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "InvoiceTimingDto": {
+        "type": "string",
+        "description": "One invoice per hand-over or stop, or one per order once fully delivered.",
+        "enum": [
+          "per_delivery",
+          "per_order_complete"
+        ]
+      },
+      "InvoicingProposalDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProposalFieldsDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "$ref": "#/components/schemas/InvoicingValueDto"
+              }
+            }
+          }
+        ]
+      },
+      "InvoicingProposalPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoicingProposalDto"
+            },
+            "description": "Newest first."
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "InvoicingProposalPatch": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InvoicingValueDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "InvoicingProposalRequest": {
+        "type": "object",
+        "required": [
+          "value",
+          "comment"
+        ],
+        "properties": {
+          "comment": {
+            "type": "string",
+            "description": "Why, 1-1000 characters (required).",
+            "example": "Provisional defaults (BD-05)"
+          },
+          "value": {
+            "$ref": "#/components/schemas/InvoicingValueDto"
+          }
+        },
+        "additionalProperties": false
+      },
+      "InvoicingSettingsDto": {
+        "type": "object",
+        "required": [
+          "pending"
+        ],
+        "properties": {
+          "effective": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InvoicingProposalDto",
+                "description": "The approved version in force; `null` until one is approved, and generating invoices\nrefuses until then (`INVOICING_SETTINGS_NOT_APPROVED`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoicingProposalDto"
+            },
+            "description": "The draft or submitted proposal, if any (at most one at a time)."
+          }
+        }
+      },
+      "InvoicingValueDto": {
+        "type": "object",
+        "description": "How invoices are made. Every code is an approved sales tax code (not withholding).",
+        "required": [
+          "default_tax_code",
+          "rounding",
+          "invoice_timing",
+          "etims_enabled"
+        ],
+        "properties": {
+          "default_tax_code": {
+            "type": "string",
+            "description": "The code a product without an override is sold under.",
+            "example": "S16"
+          },
+          "etims_enabled": {
+            "type": "boolean",
+            "description": "eTIMS signing (rule 7); off by default."
+          },
+          "invoice_timing": {
+            "$ref": "#/components/schemas/InvoiceTimingDto"
+          },
+          "products": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProductTaxCodeDto"
+            },
+            "description": "Up to 5000 products, each once."
+          },
+          "rounding": {
+            "$ref": "#/components/schemas/RoundingDto"
+          }
+        },
+        "additionalProperties": false
+      },
+      "IssueInvoiceRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          }
+        },
+        "additionalProperties": false
       },
       "IssueMethodDto": {
         "type": "string",
@@ -34108,6 +35915,25 @@
           "no_sku"
         ]
       },
+      "ProductTaxCodeDto": {
+        "type": "object",
+        "description": "A product sold under another tax code than the default (the bulk override, A4).",
+        "required": [
+          "product_id",
+          "tax_code"
+        ],
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tax_code": {
+            "type": "string",
+            "example": "EX"
+          }
+        },
+        "additionalProperties": false
+      },
       "ProductsOverviewDto": {
         "type": "object",
         "description": "Figures for the catalogue's summary cards.",
@@ -34892,6 +36718,90 @@
           "release",
           "hold"
         ]
+      },
+      "ReadyDeliveryDto": {
+        "type": "object",
+        "description": "A delivery not yet on a live invoice.",
+        "required": [
+          "delivery_id",
+          "order_id",
+          "order_number",
+          "order_line_no",
+          "delivered_on",
+          "customer_id",
+          "customer_name",
+          "site_id",
+          "site_name",
+          "sku_id",
+          "product_name",
+          "unit_code",
+          "quantity",
+          "unit_price",
+          "order_complete"
+        ],
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "delivered_on": {
+            "type": "string"
+          },
+          "delivery_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_complete": {
+            "type": "boolean",
+            "description": "Nothing left to deliver on the order (what `per_order_complete` waits for)."
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "order_number": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "site_name": {
+            "type": "string"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "stop_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "unit_code": {
+            "type": "string"
+          },
+          "unit_price": {
+            "type": "string"
+          }
+        }
       },
       "ReadyList": {
         "type": "object",
@@ -36223,6 +38133,14 @@
             }
           }
         }
+      },
+      "RoundingDto": {
+        "type": "string",
+        "description": "Where VAT rounds to cents: each line, or once per tax code per invoice.",
+        "enum": [
+          "per_line",
+          "per_invoice"
+        ]
       },
       "RunBillDto": {
         "type": "object",

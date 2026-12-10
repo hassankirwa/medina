@@ -31,7 +31,7 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 fn api_v1() -> Router<AppState> {
     use routes::{
         audit, branches, catalogue, credit, customer_hub, customer_imports, customer_payments,
-        customers, delivery_runs, finance, finance_settings, goods_receipts, imports, me,
+        customers, delivery_runs, finance, finance_settings, goods_receipts, imports, invoices, me,
         month_end, opening_invoices, payables, payment_runs, pick_lists, price_agreements, prices,
         pricing, products, purchase_orders, receivables, sales_orders, search, statements, stock,
         supplier_bills, suppliers, tasks, telesales, transfers, users, warehouse,
@@ -166,6 +166,44 @@ fn api_v1() -> Router<AppState> {
             "/settings/finance-tax/proposals/{proposal_id}/{step}",
             post(finance_settings::step_tax),
         )
+        .route(
+            "/settings/finance-invoicing",
+            get(finance_settings::get_invoicing),
+        )
+        .route(
+            "/settings/finance-invoicing/history",
+            get(finance_settings::invoicing_history),
+        )
+        .route(
+            "/settings/finance-invoicing/proposals",
+            post(finance_settings::propose_invoicing),
+        )
+        .route(
+            "/settings/finance-invoicing/proposals/{proposal_id}",
+            get(finance_settings::get_invoicing_proposal)
+                .patch(finance_settings::update_invoicing_proposal),
+        )
+        .route(
+            "/settings/finance-invoicing/proposals/{proposal_id}/{step}",
+            post(finance_settings::step_invoicing),
+        )
+        .route("/finance/invoices", get(invoices::list_invoices))
+        .route(
+            "/finance/invoices/ready-to-invoice",
+            get(invoices::ready_to_invoice),
+        )
+        .route("/finance/invoices/generate", post(invoices::generate))
+        .route("/finance/invoices/issue", post(invoices::issue_many))
+        .route("/finance/invoices/{invoice_id}", get(invoices::get_invoice))
+        .route(
+            "/finance/invoices/{invoice_id}/issue",
+            post(invoices::issue),
+        )
+        .route(
+            "/finance/invoices/{invoice_id}/cancel",
+            post(invoices::cancel),
+        )
+        .route("/finance/invoices/{invoice_id}/pdf", get(invoices::pdf))
         .route(
             "/finance/bills",
             get(supplier_bills::list_bills).post(supplier_bills::create_bill),

@@ -1,0 +1,285 @@
+# Finance module: double-entry sub-ledger for receivables and payables
+
+Source design: Claude Design canvas (https://claude.ai/artifact/TPsUz1Z31PYhFoNDAYqYWz), finance pages, version
+1796714397-ff22, copied to `Frontend/assets/Designs/finance-module/` (README maps the screen IDs).
+Briefs: `docs/design-briefs/finance.md`, `docs/design-briefs/finance-ledger-addendum.md`.
+Decisions: BD-33 (sub-ledger until go-live; the general ledger stays in the accounting package), BD-53 (no stock
+or cost-of-sales entries; A2 totals them from stock records), BD-54 (numbers with the year, gapless, given on
+posting), BD-07 (moving weighted-average landed cost), BD-40 (super admin), ADR 0007 (maker–checker),
+ADR 0012 (stock ledger pattern reused), ADR 0013 (purchasing and receiving).
+Branch: `finance-designs` (worktree `.claude/worktrees/finance-designs`), stacked on `sales-customers`.
+
+## The rules being built
+
+1. **Entries.** Every finance document posts one journal entry: a header (organization, branch, journal, date,
+   source document) and lines (account, customer or supplier, description, tax code, debit or credit,
+   `numeric(14,2)`). Debits equal credits and are above zero, checked in the posting function.
+2. **Draft → (awaiting approval →) posted.** Drafts are editable, unnumbered and ignored by balances.
+   Credit notes, write-offs, payment runs and manual adjustments need a second person to approve
+   (never the maker, BD-40 applies to super admins too).
+3. **Posted is final.** A trigger refuses any change to a posted entry or its lines except the
+   balance-due column, which only the matching function moves. A fix is a reversal: a mirror entry,
+   linked both ways, at most once per entry.
+4. **Numbers** (BD-54): per organization, document type and year, from a row-locked counter in the
+   posting transaction: INV-2026-00231, CN-, RCP-, BILL-, PR-, WO-, JE-.
+5. **Matching.** A receivable or payable line keeps its balance due. Matching links a debit line and a
+   credit line with the same account and partner for an amount, lowering both. An invoice is Not paid,
+   Part paid or Paid from its balance due. Unmatching keeps the match as history (undone at, by whom).
+6. **Periods.** Calendar months, Open → Closing → Closed. Nothing posts with a date in a closed month;
+   re-opening needs the director and a reason.
+7. **Accounts and taxes are settings.** Medina's short list of accounts (A3), mapped to the package's
+   codes, and tax codes with rates and effective dates (A4) are governed settings (draft → approval →
+   effective date). No rate is in code (BD-05).
+8. **Stock is not posted** (BD-53). A2 totals inventory movement and cost of goods sold from the stock
+   ledger and receipt costs.
+9. **Who does what** (see question 5): finance officer records and posts, director approves, the head
+   of branch and sales clerk take counter payments at their branch, telesales and supervisors see
+   balances and record promises to pay, the auditor reads everything.
+
+## Phases
+
+Order: the ledger core first (highest risk: concurrency, immutability, matching), then payables (needs only
+purchasing, which exists), then receipts against opening invoices (no sales orders needed), then matching,
+and invoicing last, because it waits for sales dispatch and proof of delivery.
+
+### Phase 0: Separate environment for this worktree
+Verified when: `./scripts/check.sh` passes in the worktree against its own Postgres, and the main checkout's
+`medina_dev` has none of the finance migrations.
+
+#### Step 0.1: Own Postgres for the finance worktree (Size: XS)
+- Acceptance criteria: a second Postgres on port 5434 (see question 3); the worktree's `Backend/.env`
+  points at it; the main checkout is untouched.
+- Verification command: `cd Backend; set -a; . ./.env; ./scripts/check.sh`
+- Files likely touched: worktree `Backend/.env` only (untracked)
+- Test seams: the existing gate
+- Blocked by: none
+
+### Phase 1: Ledger core (backend)
+Verified when: entries post balanced with gapless numbers under concurrency, posted entries cannot change,
+reversal and matching keep balances right, closed months refuse postings.
+Files to touch: `Backend/migrations/2026121?_finance_*.sql`, `crates/domain/src/finance/`,
+`crates/application/src/{finance.rs,ports/finance.rs}`, `crates/infrastructure/src/postgres/finance.rs`,
+`crates/cli/src/finance_tests.rs`, `Backend/docs/{data_dictionary.md,adr/0017-finance-sub-ledger.md}`.
+
+#### Step 1.1: Accounts, journals, periods, number counters (Size: M)
+- Acceptance criteria: tables `finance_accounts` (code, name, kind, reconcilable), `finance_journals`
+  (kind sale / purchase / bank / cash / mpesa / adjustment, branch for cash), `finance_periods`,
+  `finance_document_numbers` (organization, document type, year, last number); default accounts and
+  journals seeded per organization.
+- Verification command: `./scripts/check.sh`
+- Files likely touched: one migration, `crates/cli/src/seed.rs`
+- Test seams: migration tests in `crates/cli/src/finance_tests.rs`
+- Blocked by: 0.1
+
+#### Step 1.2: Entries, lines, posting and the lock (Size: M)
+- Acceptance criteria: `post_entry` refuses unbalanced, zero or closed-period entries and assigns the
+  next number in the same transaction; 8 concurrent posts get 8 consecutive numbers; a trigger refuses
+  updates or deletes of posted entries and lines (balance due excepted, through the matching function).
+- Verification command: `./scripts/check.sh`
+- Files likely touched: migration, domain `finance/entry.rs`, Postgres store
+- Test seams: application service against Postgres (`finance_tests.rs`)
+- Blocked by: 1.1
+
+#### Step 1.3: Reversal and matching (Size: M)
+- Acceptance criteria: `reverse_entry(id, reason)` posts the mirror once and links both; `match_lines`
+  requires same account and partner, a debit and a credit, amount ≤ both balances due; `unmatch`
+  restores both balances and keeps history; invoice payment status follows balance due.
+- Verification command: `./scripts/check.sh`
+- Files likely touched: migration (`finance_matches`), domain, store
+- Test seams: application service against Postgres
+- Blocked by: 1.2
+
+#### Step 1.4: Permissions, roles and audit (Size: S)
+- Acceptance criteria: finance permissions granted per question 5 (super admin gets all through the
+  existing trigger); every post, reversal, match and approval is audited; `access_model.py` regenerated.
+- Verification command: `./scripts/check.sh; ./scripts/access_model.py`
+- Files likely touched: migration, `scripts/access_model.py`, `docs/access_model.md`
+- Test seams: e2e permission tests (`tests/e2e/tests/finance_access.rs`)
+- Blocked by: 1.1
+
+### Phase 2: Journals screens and finance shell (J1, J2, F0 skeleton)
+Verified when: a finance officer opens Finance → Journals, filters entries and opens one; the auditor sees
+the same read-only; others get no Finance tab.
+
+#### Step 2.1: Entries API (Size: S)
+- Acceptance criteria: list (journal, status, period, branch, account filters) and detail with lines,
+  matches and reversal links; OpenAPI regenerated.
+- Verification command: `./scripts/check.sh; ./scripts/openapi.sh` then Frontend `npm run gen:api`
+- Files likely touched: `crates/api/src/{routes,dto}/finance.rs`, `tests/e2e/tests/finance_entries.rs`
+- Test seams: e2e API tests
+- Blocked by: 1.3, 1.4
+
+#### Step 2.2: Finance tab, J1, J2, F0 tiles that exist so far (Size: M)
+- Acceptance criteria: routes `/finance`, `/finance/journals`, `/finance/journals/$id`; loading, empty,
+  error states; mock data.
+- Verification command: Frontend `npm run check`; Playwright `e2e/finance-journals.spec.ts` on the mock server
+- Files likely touched: `Frontend/src/features/finance/`, `Frontend/src/mocks/finance.ts`, routes
+- Test seams: Playwright on mock mode, component tests
+- Blocked by: 2.1
+
+### Phase 3: Settings (A3 accounts mapping, A4 tax codes)
+Verified when: a finance officer proposes a mapping or tax rate change, the director approves it, and it
+takes effect on its date; postings use the tax code's rate on the document date.
+
+#### Step 3.1: Governed keys `finance_accounts` and `finance_tax` (Size: M)
+- Acceptance criteria: the setting key check widened; tax codes (standard, zero-rated, exempt,
+  withholding VAT) with rates and effective dates; account mapping to the package's codes.
+- Verification command: `./scripts/check.sh`
+- Files likely touched: migration, `application/src/settings*.rs`, API, e2e tests
+- Test seams: e2e API tests
+- Blocked by: 1.4
+
+#### Step 3.2: A3 and A4 screens (Size: S)
+- Acceptance criteria: both screens with the governed approval flow already used by pricing settings;
+  "sample, to be confirmed by the accountant" banners while BD-05 is open; M-Pesa "Connect" disabled.
+- Verification command: Frontend `npm run check`; Playwright spec
+- Files likely touched: `Frontend/src/features/finance/settings/`
+- Test seams: Playwright on mock mode
+- Blocked by: 3.1
+
+### Phase 4: Payables (P1, P2, P3, P3p, P4)
+Verified when: a bill is entered from a posted goods receipt, matched three ways, an exception decided,
+posted; a payment run is proposed, approved by the director, paid; supplier ageing shows the rest.
+
+#### Step 4.1: Supplier bill with 3-way match, backend (Size: M)
+- Acceptance criteria: a bill names one supplier and one or more posted receipts of that supplier;
+  lines prefilled from the receipts; ordered vs received vs billed on quantity and unit price; each
+  difference needs a decision (accept with approval, pay received only, hold, dispute); posting creates
+  the Purchases entry (question 4 for price differences); due date from supplier terms.
+- Verification command: `./scripts/check.sh`
+- Files likely touched: migration (`supplier_bills`, lines, exceptions), application, store, API, e2e tests
+- Test seams: e2e API tests
+- Blocked by: 1.3, 3.1
+
+#### Step 4.2: P1 and P2 screens (Size: M)
+- Acceptance criteria: list with supplier, status, due this week and exceptions filters; enter-and-match
+  screen with the Accounting panel.
+- Verification command: Frontend `npm run check`; Playwright spec
+- Files likely touched: `Frontend/src/features/finance/payables/`
+- Test seams: Playwright on mock mode
+- Blocked by: 4.1
+
+#### Step 4.3: Payment runs, backend (Size: M)
+- Acceptance criteria: propose bills due up to a date grouped by supplier with a bank account; director
+  approves (never the proposer); "mark paid" posts one payment entry per supplier matched to its bills;
+  remittance advice PDF.
+- Verification command: `./scripts/check.sh`
+- Files likely touched: migration, application, store, API, PDF rendering, e2e tests
+- Test seams: e2e API tests
+- Blocked by: 4.1
+
+#### Step 4.4: P3, P3p, P4 screens and My Tasks types (Size: M)
+- Acceptance criteria: payment run and phone approval; supplier ageing and statement check; My Tasks
+  shows bill exceptions and payment runs.
+- Verification command: Frontend `npm run check`; Playwright spec
+- Files likely touched: `Frontend/src/features/finance/payables/`, `application/src/tasks.rs`
+- Test seams: Playwright on mock mode, e2e API for tasks
+- Blocked by: 4.3
+
+### Phase 5: Customer receipts against opening invoices (F5, F5s, F5c, F6, F9, F9a, F10)
+Verified when: opening invoices imported from the old system show on a customer's Account tab and in ageing;
+a payment (M-Pesa, bank, cash, cheque, withholding certificate) is recorded, allocated oldest first, leftover
+on account; reversing a bounced cheque re-opens the invoices; the statement shows a running balance.
+
+#### Step 5.1: Opening invoices import (Size: M)
+- Acceptance criteria: file upload (preview, errors, apply) of open invoices per customer (number, date,
+  due date, amount still owed) posted against the opening-balances account; approval by a second person;
+  a file is never applied twice.
+- Verification command: `./scripts/check.sh`
+- Files likely touched: migration, application import, API, e2e tests
+- Test seams: e2e API tests
+- Blocked by: 1.3, question 1
+
+#### Step 5.2: Payments and allocation, backend (Size: M)
+- Acceptance criteria: record payment with method and reference; duplicate reference warning; allocation
+  as matches; withholding certificate as its own line against "VAT withheld"; reverse with reason;
+  re-allocate.
+- Verification command: `./scripts/check.sh`
+- Files likely touched: migration (`customer_payments`), application, store, API, e2e tests
+- Test seams: e2e API tests
+- Blocked by: 1.3, 1.4
+
+#### Step 5.3: F5, F5s, F5c (desktop, phone, 80 mm receipt), F6 screens (Size: M)
+- Acceptance criteria: as designed; the counter screen shows no accounting detail.
+- Verification command: Frontend `npm run check`; Playwright spec
+- Files likely touched: `Frontend/src/features/finance/payments/`
+- Test seams: Playwright on mock mode
+- Blocked by: 5.2
+
+#### Step 5.4: Statements, Account tab, live ageing; credit switches to the ledger (Size: M)
+- Acceptance criteria: F9, F9p, F9a and F10 from posted entries; customer credit used = ledger balance +
+  confirmed orders not invoiced; the BD-48 balance upload is retired for customers with ledger history.
+- Verification command: `./scripts/check.sh`; Frontend `npm run check`; Playwright spec
+- Files likely touched: `application/src/credit.rs`, finance statements, `Frontend/src/features/customers/`
+- Test seams: e2e API tests, Playwright
+- Blocked by: 5.2, 5.1
+
+### Phase 6: M-Pesa and bank matching (F7, F8)
+Verified when: an M-Pesa file imports, lines auto-match by account reference or phone, unmatched lines are
+matched by hand into F5; a bank CSV does the same; cheques move received → banked → cleared or bounced.
+Steps 6.1 backend (M), 6.2 screens (M). Blocked by 5.2. File formats: see "Not yet specified".
+
+### Phase 7: Invoicing from deliveries, credit notes (F1, F2, F2p, F3, F3d, F3b, F3p, F4)
+Blocked by sales slice 3 (dispatch and proof of delivery). Credit notes for price correction, damage and
+short delivery can follow invoicing; return credit notes wait for the returns design.
+
+### Phase 8: Credit control live (F10b auto-hold, F11 collections, F12 write-off)
+F11 call logging reuses telesales calls (sales slice 2). Write-off needs director approval.
+
+### Phase 9: Close and export (A1, A2, J3, STf, X1f remaining)
+Month-end checklist, director close and re-open with reason, summary journals CSV/Excel with history,
+manual adjustment with approval.
+
+## Decision log
+| Decision | Chosen option | Why |
+| --- | --- | --- |
+| Accounting boundary | Sub-ledger until go-live, full GL later | BD-33, user 2026-12-07 |
+| Stock entries | None; A2 totals from stock records | BD-53 |
+| Numbering | Per org, type and year, gapless, on posting | BD-54 |
+| Money | Never floats. Postgres plain `numeric` with a whole-cents check (`scale(x) <= 2`, below 1e12) for every ledger amount: a `numeric(14,2)` column silently rounds 0.005 to 0.01 before any check runs, so the ledger refuses sub-cent amounts instead (found by the schema tests, 2026-12-08); unit prices and costs stay `numeric(20,6)`; Rust `rust_decimal::Decimal` inside domain types; JSON strings; web app sums with the BigInt helpers in `features/products/priceMath.ts` (moved to a shared `lib/decimal.ts`), never `Number` | Every document, M-Pesa and bank line is in whole cents, so the ledger is too: a 4-decimal ledger can balance in the database yet differ by a cent on the printed invoice or the export. Extra precision lives on unit prices and costs, and rounding to cents happens at one defined point (the line amount; BD-05 decides line vs invoice VAT rounding). Same as credit limits and price columns today |
+| Concurrency | Row-locked counters, not SERIALIZABLE | Same as stock postings and PO numbers; no retry loops |
+| Immutability | Trigger on posted rows; reversal only | Same as the stock ledger (ADR 0012) |
+| Unmatch | History kept, not deleted | Audit |
+| Opening balances | Each old open invoice imported (BD-59) | User 2026-12-08: ageing and statements right from day one |
+| Working beside sales | Phases 0–6 and 9 now in this worktree; 7–8 wait for sales dispatch and calls | User 2026-12-08 |
+| Test isolation | Second Postgres on port 5434 for this worktree | User 2026-12-08: shared `medina_dev` and parallel sqlx tests collide |
+| Bill vs receipt price | Bill prefilled from posted receipts; a price difference posts to a purchase price variance account; stock cost is not recalculated | User 2026-12-08 (accountant may confirm) |
+| Permissions | As in the brief's role table; super admin all | User 2026-12-08 |
+| Sending statements | PDF download plus WhatsApp link; email later | User 2026-12-08 |
+| Assumed, not objected | KES 2 decimals, calendar-month periods, unmatch kept as history, bills without differences post without approval, PR- prefix for payment runs | Listed at the gate 2026-12-08 |
+| Where drafts live | The ledger holds posted entries only; drafts and approvals live on the documents (bills, credit notes, adjustments); J1's Draft and Awaiting approval rows come from those documents | Same shape as the stock ledger; a posted row never changes, so no update path to guard |
+| Balance due | A projection table `finance_open_items`, written only by ledger triggers | Lines stay fully immutable |
+| Order of phases | Ledger core, payables, receipts, matching; invoicing waits for dispatch | Payables and opening-invoice receipts need nothing from sales |
+
+## Not yet specified
+- Phase 3, 7: VAT rates per tax class, withholding VAT, eTIMS required or not, VAT rounded per line or per
+  invoice (BD-05, accountant). eTIMS connection itself is fog until BD-05 is answered.
+- Phase 5: the old system's open-invoice export columns (BD-30 historical extract).
+- Phase 6: M-Pesa statement file format (paybill statement CSV or Excel columns) and each bank's CSV layout:
+  fog, needs real sample files at pickup.
+- Phase 5, 9: sending statements and remittances by email or WhatsApp: no email or messaging service is
+  chosen (question 6).
+- Phase 7: credit notes from returns wait for the returns design (second canvas).
+- Phase 8: auto-hold rule thresholds (days overdue, amount) need the director's numbers.
+
+## Always / Never
+- Always: money as `Decimal`/`numeric`/strings, never floats or JS `number`; balanced entries, reversal-only fixes, maker–checker on approvals, audit, idempotency keys on
+  creates and actions, branch scoping, loading/empty/error states, sample-rate banners while BD-05 is open.
+- Never (this plan): chart-of-accounts editor, trial balance, P&L, balance sheet, payroll, fixed assets,
+  budgets, multi-currency, live M-Pesa API, stock or cost-of-sales entries, hard-coded tax rates.
+
+## Progress
+| Phase | Status |
+| --- | --- |
+| Groundwork (designs, BD-33, BD-53, BD-54) | done (edf58ab) |
+| Plan | approved 2026-12-08 |
+| 0 Separate environment | done 2026-12-08 (Postgres `medina-finance-postgres` on 5434; gate 572 passed) |
+| 1 Ledger core | Done 2026-12-08. 1.1 + 1.2: migration `finance_ledger` (posted-only entries, drafts live on documents; balance due in `finance_open_items`). 1.3: migration `finance_matching`, domain `finance::{money, entry}`, port, services, store `postgres/finance.rs` (a reversal settles the original's open lines; matching a non-open line is `NOT_FOUND`). 1.4: migration `finance_permissions`, access model regenerated, ADR 0017, data dictionary. 12 schema tests, 4 store tests, 9 unit tests. Permission tests through HTTP (`finance_access.rs`) move to phase 2, where the first routes land |
+| 2 Journals screens | Done 2026-12-08. 2.1: `GET /finance/entries` (journal, status, period, branch, account, search; newest first by date and number; cursor pages), `GET /finance/entries/{id}` (lines with names and balance due, matches per line with undone history, reversal links), `POST /finance/entries/{id}/reverse`, `GET /finance/accounts`, `GET /finance/journals`; 2 API tests incl. permissions (`finance_entries.rs`), 1 more store test. 2.2: Finance module live (replaces the Accounts & Finance and Payments "later" tiles; `/m/accounts` and `/m/payments` redirect), F0 overview with the tiles that have data, J1, J2 with reverse dialog; mock store; auditor persona; `e2e/finance-journals.spec.ts` (3 tests × 3 sizes); full Playwright 206 passed. Deviation: the overview's other tiles are listed as coming, not faked |
+| 3 Settings | Done 2026-12-08. 3.1: governed keys `finance_accounts` and `finance_tax` (migration `finance_settings` widens the key check), domain `finance::settings` (tax kinds, dated rates, KRA PIN; 3 unit tests), service `finance_settings` (chart checks, `effective_tax` refuses with `TAX_SETTINGS_NOT_APPROVED`), 12 routes; 2 API tests (`finance_settings.rs`). 3.2: Settings tab with A3 (package codes per account, M-Pesa Connect disabled) and A4 (codes, dated rates, KRA PIN, eTIMS not decided), one shared governed-flow frame, sample banner, mock store, `e2e/finance-settings.spec.ts` (4 tests × 3 sizes). Backend 605 passed; frontend 250 unit; Playwright 218 passed. Note: the sales branch may widen `setting_proposals_key_check` too: merge keeps every key. Pre-existing flake seen once: `products::heads_of_branch_keep_reorder_rules...` (movement order on equal timestamps), passes alone |
+| 4 Payables | Done. 4.1 done 2026-12-08: migration `supplier_bills` (bills and lines, invoice once per supplier, receipt line once per live bill, four-eyes check, posted and cancelled bills fixed), domain `finance::bill` (match, decisions, line VAT, entry; 3 unit tests), service and store, 6 routes; 2 API tests (`supplier_bills.rs`). 4.2 done 2026-12-08: Bills tab (P1), Enter a bill, bill screen (P2: three-way match, decisions, entry preview, submit, approve or send back, post, cancel); mock store with sample tax codes approved; `e2e/finance-bills.spec.ts` (4 tests × 3 sizes). Backend gate passed; frontend 250 unit; Playwright 230 passed. Mock finance persona gains `procurement.po.read`, as the real role has. OpenAPI schema `BillReceiptLineDto` (a first name collided with receiving's `ReceiptLineDto`). 4.3 done 2026-12-08: migration `payment_runs` (runs PR-<year>-<n>, suppliers, bills, four-eyes check, a bill on one open run), propose, approve or send back, cancel, mark paid (one payment entry per supplier matched to its bills, the bank's reference), remittance PDF (`pdf-writer`, integer layout); API test. 4.4 done 2026-12-08: supplier ageing and statement check reads; My Tasks types `supplier_bill` and `payment_run`; screens Payment runs (list, propose, run with phone-friendly decision, mark paid, remittance PDF and printable page) and Supplier ageing with the statement check; mock store; `e2e/finance-payment-runs.spec.ts` (3 tests × 3 sizes). OpenAPI test `schema_names_are_unique` added after a second schema name collision (`AgeingDto`; supplier ones now `Supplier*`); duplicate `SideDto` removed. Mock fix: the seeded posted bill's total and balance were 0.00. Backend gate passed; frontend 255 unit; Playwright 239 passed. Phase 4 done. |
+| 5 Receipts on opening invoices | Done 2026-12-09. 5.1 done 2026-12-09: migration `opening_invoices` (checked files kept whole, invoices brought in, four-eyes and once-only checks), service, store, 5 routes (check, list, get, approve / send back / apply, template); 2 API tests (`opening_invoices.rs`). Assumption: the old system's export columns are unknown (BD-30), so the file follows Medina's template with common column aliases. Backend gate passed. 5.2 done 2026-12-09: migration `customer_payments` (RCP numbering, methods, references, withholding certificate, reversal), service, store, 7 routes (list, record, by reference, get, re-allocate, reverse, customer's open invoices); counter recording with `finance.counter` (today, oldest first, own branch); ledger `reverse_in` and `unmatch_in` usable inside other transactions; 2 API tests (`customer_payments.rs`), 2 unit tests. Deviation: walk-in cash without a customer and "put on hold" on reversal wait for phases 7 and 8. 5.3 done 2026-12-09: Payments tab (`features/finance/receipts/`): F6 list with filters and a detail drawer (matches, posted entry's Accounting panel, re-allocate dialog, reverse dialog), F5/F5s record payment (methods, live duplicate-reference warning with confirm, cheque fields, withholding certificate, oldest-first editable allocation, over-payment on account, entry preview), F5c counter (phone-first, today at the branch, oldest-first preview, no accounting) and F5cr 80 mm receipt page with print and WhatsApp link, opening invoices screen (check, row errors, director approves or sends back, finance applies); Finance tile and a counter-only Finance for `finance.counter` (heads of branch); overview tile "Payments on account"; mock stores `financePayments.ts`, `financeOpening.ts` (customer ids now the customers mock's; ADJ journal, 3900 account); `e2e/finance-payments.spec.ts` (6 tests × 3 sizes). Deviation: the design's per-match "Unmatch" in the F6 drawer is Re-allocate, as the API has no single-match unmatch for payments. 5.4 done 2026-12-09: customer credit switches to the ledger: a customer with Receivables entries takes its balance and age bands from open items (debits by due date, unmatched payments lower the balance) on today's date in Nairobi; recorded balances refused (`BALANCE_ON_LEDGER`), balance-file rows flagged, and rows of customers that reached the ledger after the check skipped on apply; `balance_from_ledger` on the credit summary. Receivables reads: customer statement (`GET /finance/receivables/customers/{id}/statement`: opening, lines with running balance, closing, ageing on the last day, open invoices, unmatched; at most a year) and receivables ageing (`GET /finance/receivables/ageing`: bands, unmatched, balance, weighted days to pay, last payment); 1 API test (`receivables.rs`), 2 unit tests. Screens: Statements tab (F9, F9p phone layout, A4 print page for PDF, email and WhatsApp links to the accounts contact), Credit control tab with receivables ageing (F10: branch, over-limit and overdue filters, drill-down to invoices, CSV export), customer Account tab for `finance.read` (F9a, Record payment opens on the customer), Credit tab wording for ledger customers; mock `financeStatements.ts`; `e2e/finance-statements.spec.ts` (4 tests × 3 sizes). Assumption: confirmed orders not invoiced stay 0.00 until sales orders exist (superseded 2026-12-10: open orders now come from sales orders, see phase 7). Deferred: F9r statement run (bulk send) and F10's tier column (customers have no tier yet); the PDF is the browser's print-to-PDF of the A4 page |
+| 6 Matching | Done 2026-12-09. 6.1: migration `statement_matching` (imports and lines kept once per journal by reference, date and amount; statuses unmatched, suggested, matched, bounced, set aside; one line per payment; banked and cleared dates on cheque payments), a forgiving statement reader (`application/src/statement_files.rs`: header row found in the first 30 rows, column aliases, day-first dates, `1,234.00`, `KES 1,234.00`, `-350.00` and `(350.00)` amounts, only completed M-Pesa transactions, layouts in `Backend/docs/statement_files.md`), matching on import (a payment already recorded with the reference is linked; the M-Pesa account number or a `CUS-…` in the bank details that is a customer code or old code records the payment at once, oldest first, in the statement's journal, linked in the same transaction; a contact phone (80%) or the customer's name in the bank details (60%) is suggested; money out naming an unreversed cheque is suggested as a bounce), 10 routes (import, list and get imports, list and get lines, match, bounce, set aside, cheque register, banked / cleared); a retry of the same decision returns the line; 1 API test (`statement_matching.rs`) on the made-up sample statements in `Backend/tests/fixtures/statements/` (M-Pesa org portal CSV, KCB-style bank CSV), 4 unit tests. 6.2: Payments sub-sections M-Pesa matching and Bank matching (F7, F8: import with read / new / already imported and rows not read, queues Suggested · Unmatched · Matched · Set aside · Bounced with counts, confirm a suggestion, match by hand with the customer picker, set aside with a reason, confirm a bounce, statements imported) and Cheques (register: not cleared yet / all, mark banked, mark cleared); mock `financeMatching.ts` (reads the same CSVs; seeded lines record no entries, so other specs keep their numbers); `e2e/finance-matching.spec.ts` (4 tests × 3 sizes), 7 unit tests. Assumptions: the M-Pesa and bank layouts are not confirmed from real files (fog until sample files arrive), so the reader takes common column names. Deviations: "split across customers" is deferred; "not a customer payment" is set aside with a reason, and its adjustment (J3, with approval) comes with phase 9; matching by hand allocates oldest first, with re-allocation from Payments, instead of opening F5's allocation inline. |
+| 7 Invoicing, credit notes | Unblocked 2026-12-10: sales slice 3 (PR #22) is built, and `finance-designs` is merged with the sales stack on branch `finance-integration` (finance ADR renumbered 0017; finance's opening-balances decision renumbered BD-59, since sales took BD-55). Credit with the ledger (integration of the sales stack and finance, 2026-12-10, migration `20261220000011_open_orders_ledger.sql`): used = balance (from the ledger for a customer with receivable entries, else the latest recorded balance) + `customer_open_orders`. For a ledger customer no recorded balance covers a delivery, so delivered value stays in open orders until it is invoiced; finance phase 7 (invoices from deliveries) replaces this with the invoice. Recorded customers keep G11. |
+| 8 Credit control | blocked by phase 7 (sales slice 2 is built) |
+| 9 Close and export | Done 2026-12-09. 9.1: migration `month_end` (periods gain who asked to close and a version; a period history with comments required to send back or re-open; manual adjustments and their lines, numbered `MA-YYYY-NNNNN`, with four-eyes checks in the database: the approver is never the maker, the poster never the approver, sent back needs a comment; an export history; none of the history rows can be changed or deleted). A close checklist computed from the ledger: blocking: the month has ended, earlier months closed, debits equal credits, no bill, payment run or adjustment left unposted in the month, no statement line left unmatched or suggested; for information: transfers in transit, deliveries invoiced, stock valuation. Steps (request close, close, send back, re-open) re-check under the period row's lock, which postings hold FOR SHARE. Months close in order; a closed month re-opens only when no later month is closed. Summary journals per journal and account with the approved mapping's package codes, exported as CSV or Excel (amounts as text) and kept in the history with a SHA-256 of the file. Adjustments are trial-posted when sent, so the ledger's rules (active accounts, customer or supplier on control lines, month open) answer at once; posted to the ADJ journal with the approver as `approved_by`. X1f: task type `manual_adjustment` in My Tasks (director, `finance.approve`). 10 routes, 1 API test (`month_end.rs`), 4 unit tests. 9.2: Finance tab Month end with Month-end close (A1: months with status, checklist, figures, steps, history), Journal export (A2: totals by journal and account, each line opening J1 filtered by journal, account and month; CSV and Excel downloads; unmapped accounts warning; history marking previews) and Adjustments (J3: list, new adjustment with a live Difference, "Send for approval" enabled only at 0.00, approve / send back / post / cancel; a set-aside statement line starts one with its money account and amount); STf messages ("Not balanced: debits KES …, credits KES …" and "Posted entries can't be edited. Reverse it instead." on the entry page); mock `financeMonthEnd.ts` (September and October closed, November waiting for the director, MA-2026-00001 waiting; posts nothing, so other specs keep their numbers); `e2e/finance-month-end.spec.ts` (7 tests × 3 sizes), 11 unit tests. Assumptions: amounts in the export are written as text so Excel never turns them into floats; an open month may be exported as a preview, and the history says so. Deviations: A2 does not yet total stock movement and cost of sales from stock records (BD-53), so the checklist lists stock valuation for information only; "deliveries invoiced" waits for sales dispatch (phase 7). |

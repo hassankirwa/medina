@@ -21,9 +21,9 @@ export type StageCounts = Schemas["StageCountsDto"];
 export type ReadyOrder = Schemas["ReadyOrderDto"];
 export type ToPickOrder = Schemas["ToPickOrderDto"];
 export type DeliveryRun = Schemas["DeliveryRunDto"];
-export type RunSummary = Schemas["RunSummaryDto"];
+export type RunSummary = Schemas["DeliveryRunSummaryDto"];
 export type RunStop = Schemas["RunStopDto"];
-export type RunStatus = Schemas["RunStatusDto"];
+export type RunStatus = Schemas["DeliveryRunStatusDto"];
 export type StopStatus = Schemas["StopStatusDto"];
 export type FailureReason = Schemas["FailureReasonDto"];
 export type OutcomeRequest = Schemas["OutcomeRequest"];
@@ -125,7 +125,7 @@ export function useToPick(siteId: string | undefined) {
 }
 
 export function useRuns(siteId: string | undefined, status?: RunStatus) {
-  return useQuery<Schemas["RunPage"], ApiError>({
+  return useQuery<Schemas["DeliveryRunPage"], ApiError>({
     queryKey: [...warehouseKey, "runs", siteId, status ?? ""],
     queryFn: () =>
       call(

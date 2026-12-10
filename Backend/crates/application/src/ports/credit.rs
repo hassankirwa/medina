@@ -134,7 +134,11 @@ pub struct NewBalance {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LatestBalance {
     pub as_of: Date,
+    /// Debits less credits; negative when the customer is in credit.
     pub balance: Decimal,
+    /// From posted entries (the customer has ledger history), not a recorded balance. The
+    /// age bands then hold open invoices only; payments on account lower the balance alone.
+    pub from_ledger: bool,
     pub ageing: Ageing,
 }
 
@@ -263,6 +267,8 @@ pub struct CustomerRef {
     pub code: String,
     pub legacy_code: Option<String>,
     pub name: String,
+    /// Has entries on a receivable account: its balance comes from the ledger.
+    pub on_ledger: bool,
 }
 
 pub trait CreditStore: Send + Sync {

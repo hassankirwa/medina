@@ -3,8 +3,8 @@
 //! branch or organization. Modules added beyond the design (My Tasks, Planning,
 //! Quality, Audit Trail) come from the access model and FRONTEND_PLAN Appendix A.
 //! Catalogue import is a tab of Products, not a module (2026-11-27); opening
-//! balances will belong to Inventory. Accounts & Finance and Payments are out of
-//! the current scope (SCOPE.md): they show as muted "later" tiles to finance users.
+//! balances will belong to Inventory. Finance (plan `finance`) holds receivables,
+//! payables and payments; it shows to those who read or keep the books.
 
 import {
   ArrowLeftRight,
@@ -14,7 +14,6 @@ import {
   ChartSpline,
   ClipboardCheck,
   ClipboardList,
-  CreditCard,
   Handshake,
   Headset,
   Pill,
@@ -232,26 +231,25 @@ export const modules: ModuleDef[] = [
     planned: ["Dispatch queue", "Delivery run", "Proof of delivery"],
   },
   {
-    id: "accounts",
-    label: "Accounts & Finance",
+    id: "finance",
+    label: "Finance",
     icon: Calculator,
-    description: "Receivables, payables and statements.",
-    permissions: ["accounts.read"],
-    keywords: ["finance", "receivables", "payables", "statements", "ledger"],
-    arrivesWith: "a later phase",
-    planned: ["Customer statements", "Supplier balances"],
-    phase: "later",
-  },
-  {
-    id: "payments",
-    label: "Payments",
-    icon: CreditCard,
-    description: "Customer payments, M-Pesa reconciliation and allocation to invoices.",
-    permissions: ["accounts.read"],
-    keywords: ["mpesa", "m-pesa", "receipts", "collections"],
-    arrivesWith: "a later phase",
-    planned: ["Payment allocation", "M-Pesa reconciliation"],
-    phase: "later",
+    description:
+      "Receivables and payables: journals, invoices, payments, statements and supplier bills.",
+    // A branch counter (finance.counter) opens it for the counter receipt only.
+    permissions: ["finance.read", "finance.manage", "finance.counter"],
+    keywords: [
+      "accounts",
+      "receivables",
+      "payables",
+      "statements",
+      "ledger",
+      "journals",
+      "mpesa",
+      "m-pesa",
+    ],
+    arrivesWith: "Finance plan, phase 2",
+    planned: ["Journal entries", "Invoices", "Payments", "Statements"],
   },
   {
     id: "reports",
@@ -319,6 +317,7 @@ const BUILT = {
   customers: "/customers",
   "sales-orders": "/sales/orders",
   telesales: "/telesales",
+  finance: "/finance",
   procurement: "/procurement",
   suppliers: "/procurement/suppliers",
   warehouse: "/warehouse",

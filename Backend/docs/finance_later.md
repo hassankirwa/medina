@@ -2,7 +2,7 @@
 
 Decided 2026-12-07 (BD-48): invoices, payments and the finance module are built **after** the sales module (customers, orders, warehouse, dispatch). This page lists what the sales screens do in the meantime and what switches on once finance exists, so nothing is forgotten.
 
-The accounting boundary itself (BD-33: which records stay in the current system or an accounting package) and tax (BD-05) are still open and are decided before this module starts.
+The accounting boundary is decided (BD-33, 2026-12-07): Medina keeps a double-entry sub-ledger for receivables and payables until go-live, the general ledger stays in the accounting package (summary journals), and a full general ledger in Medina is a later phase. Tax (BD-05) is still open and is decided before this module starts.
 
 ## Until finance exists
 

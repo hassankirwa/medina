@@ -10,6 +10,15 @@ import {
   customerImportHandlers,
   resetCustomers,
 } from "./customers";
+import { financeHandlers, resetFinance } from "./finance";
+import { financeBillsHandlers, resetFinanceBills } from "./financeBills";
+import { financeOpeningHandlers, resetFinanceOpening } from "./financeOpening";
+import { financeMatchingHandlers, resetFinanceMatching } from "./financeMatching";
+import { financeMonthEndHandlers, resetFinanceMonthEnd } from "./financeMonthEnd";
+import { financePaymentsHandlers, resetFinancePayments } from "./financePayments";
+import { financeRunsHandlers, resetFinanceRuns } from "./financeRuns";
+import { financeSettingsHandlers, resetFinanceSettings } from "./financeSettings";
+import { financeStatementHandlers } from "./financeStatements";
 import { importHandlers, resetImports } from "./imports";
 import { personas } from "./personas";
 import { procurementHandlers, resetProcurement } from "./procurement";
@@ -29,6 +38,8 @@ export function resetMockState(): void {
   working.clear();
   resetCatalogue();
   resetCustomers();
+  resetFinance();
+  resetFinanceSettings();
   resetImports();
   resetProcurement();
   resetProductsModule();
@@ -37,6 +48,17 @@ export function resetMockState(): void {
   resetTelesales();
   resetTransfers();
   resetWarehouse();
+  // Last: the bills seed reads the suppliers and posts entries into the finance mock.
+  resetFinanceBills();
+  // After the bills: the seeded runs pay its posted bills.
+  resetFinanceRuns();
+  // After the runs, so the earlier seeds keep their entry numbers: receipts and opening files.
+  resetFinancePayments();
+  resetFinanceOpening();
+  // Last: statement lines link the seeded payments and record none of their own.
+  resetFinanceMatching();
+  // Last: the seeded adjustment waits for approval and posts nothing.
+  resetFinanceMonthEnd();
 }
 
 function err(status: number, code: string, message: string) {
@@ -105,4 +127,13 @@ export const handlers = [
   ...dispatchHandlers,
   ...telesalesHandlers,
   ...taskHandlers,
+  ...financeHandlers,
+  ...financeSettingsHandlers,
+  ...financeBillsHandlers,
+  ...financeRunsHandlers,
+  ...financePaymentsHandlers,
+  ...financeMatchingHandlers,
+  ...financeMonthEndHandlers,
+  ...financeOpeningHandlers,
+  ...financeStatementHandlers,
 ];

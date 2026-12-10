@@ -104,6 +104,9 @@ fn permission(t: TaskType) -> Permission {
         // Sales supervisors and heads of branch hold pricing.override at their sites.
         TaskType::ShortPick => Permission::PriceOverride,
         TaskType::DeliveryRun => Permission::OrderApproveException,
+        TaskType::SupplierBill | TaskType::PaymentRun | TaskType::ManualAdjustment => {
+            Permission::FinanceApprove
+        }
     }
 }
 

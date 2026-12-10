@@ -1,4 +1,5 @@
-//! Governed settings (ADR 0007), first key `pricing` (BD-04).
+//! Governed settings (ADR 0007): `pricing` (BD-04) here; `finance_accounts` and `finance_tax`
+//! in [`crate::finance_settings`].
 //!
 //! - Read with the key's propose or approve permission (`pricing.manage`, `pricing.approve`).
 //! - Draft, edit, submit and withdraw with the propose permission; a proposal needs a comment.
@@ -25,12 +26,18 @@ use crate::ports::settings::{
 pub fn permissions(key: SettingKey) -> (Permission, Permission) {
     match key {
         SettingKey::Pricing => (Permission::PricingManage, Permission::PricingApprove),
+        SettingKey::FinanceAccounts | SettingKey::FinanceTax => {
+            (Permission::FinanceManage, Permission::FinanceApprove)
+        }
     }
 }
 
-fn require_read(principal: &Principal, key: SettingKey) -> AppResult<()> {
+pub(crate) fn require_read(principal: &Principal, key: SettingKey) -> AppResult<()> {
     let (propose, approve) = permissions(key);
-    if principal.access.has(propose) || principal.access.has(approve) {
+    // The auditor reads finance's settings without changing them.
+    let reader = matches!(key, SettingKey::FinanceAccounts | SettingKey::FinanceTax)
+        && principal.access.has(Permission::FinanceRead);
+    if reader || principal.access.has(propose) || principal.access.has(approve) {
         Ok(())
     } else {
         Err(AppError::Forbidden(format!(

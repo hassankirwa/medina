@@ -35,8 +35,7 @@ export const moduleAccents: Record<string, ReactNode> = {
       <circle {...S} cx="7" cy="18" r="2" />
     </>
   ),
-  accounts: <path {...S} d="M8 6h8" />,
-  payments: <path {...S} d="M6 14h2" />,
+  finance: <path {...S} d="M8 6h8" />,
   reports: <path {...S} d="M18 17V9" />,
   "user-admin": <circle {...S} cx="18" cy="15" r="3" />,
   audit: <path {...S} d="M15 12h-5M15 8h-5" />,

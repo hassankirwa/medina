@@ -43,7 +43,7 @@ mirror!(
 mirror!(
     /// Planned (stops can change), dispatched (on the road), completed (every outcome in) or
     /// cancelled (while planned; its stops released).
-    RunStatusDto <=> RunStatus { Planned, Dispatched, Completed, Cancelled }
+    DeliveryRunStatusDto <=> RunStatus { Planned, Dispatched, Completed, Cancelled }
 );
 mirror!(
     /// A packed sales order, or a transfer already dispatched by its own command.
@@ -516,7 +516,7 @@ pub struct DeliveryRunDto {
     pub vehicle: Option<String>,
     pub driver: Option<String>,
     pub note: Option<String>,
-    pub status: RunStatusDto,
+    pub status: DeliveryRunStatusDto,
     pub created_by: Uuid,
     pub created_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
@@ -562,7 +562,7 @@ impl DeliveryRunDto {
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct RunSummaryDto {
+pub struct DeliveryRunSummaryDto {
     pub id: Uuid,
     pub number: i32,
     pub site_id: Uuid,
@@ -570,13 +570,13 @@ pub struct RunSummaryDto {
     pub run_date: String,
     pub vehicle: Option<String>,
     pub driver: Option<String>,
-    pub status: RunStatusDto,
+    pub status: DeliveryRunStatusDto,
     pub stop_count: i64,
     /// Stops without an outcome yet.
     pub pending_count: i64,
 }
 
-impl From<&RunSummary> for RunSummaryDto {
+impl From<&RunSummary> for DeliveryRunSummaryDto {
     fn from(r: &RunSummary) -> Self {
         Self {
             id: r.id.as_uuid(),
@@ -594,15 +594,15 @@ impl From<&RunSummary> for RunSummaryDto {
 }
 
 #[derive(Debug, Clone, Serialize, ToSchema)]
-pub struct RunPage {
-    pub items: Vec<RunSummaryDto>,
+pub struct DeliveryRunPage {
+    pub items: Vec<DeliveryRunSummaryDto>,
 }
 
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct RunQuery {
     pub site_id: Option<Uuid>,
-    pub status: Option<RunStatusDto>,
+    pub status: Option<DeliveryRunStatusDto>,
     /// `YYYY-MM-DD`.
     pub run_date: Option<String>,
     /// 1-200, default 50.

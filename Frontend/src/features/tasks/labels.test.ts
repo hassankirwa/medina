@@ -49,6 +49,12 @@ describe("documentLabel", () => {
     expect(documentLabel(task({ type: "catalogue", number: null, title: "Synthamol" }))).toBe(
       "Synthamol",
     );
+    expect(
+      documentLabel(task({ type: "supplier_bill", title: "Sample Supplies, invoice SS-1197" })),
+    ).toBe("Sample Supplies, invoice SS-1197");
+    expect(documentLabel(task({ type: "payment_run", number: 3, title: "PR-2026-00003" }))).toBe(
+      "PR-2026-00003",
+    );
   });
 
   it("adds the request number under a credit limit", () => {
@@ -139,6 +145,18 @@ describe("taskLink", () => {
     expect(taskLink(task({ type: "sales_order" }))).toEqual({
       to: "/sales/orders/$orderId/approval",
       params: { orderId: "doc-1" },
+    });
+    expect(taskLink(task({ type: "supplier_bill" }))).toEqual({
+      to: "/finance/bills/$billId",
+      params: { billId: "doc-1" },
+    });
+    expect(taskLink(task({ type: "payment_run" }))).toEqual({
+      to: "/finance/payment-runs/$runId",
+      params: { runId: "doc-1" },
+    });
+    expect(taskLink(task({ type: "manual_adjustment" }))).toEqual({
+      to: "/finance/adjustments/$adjustmentId",
+      params: { adjustmentId: "doc-1" },
     });
   });
 });

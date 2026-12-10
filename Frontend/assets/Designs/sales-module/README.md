@@ -1,6 +1,6 @@
 # Sales module designs
 
-Source: Claude Design canvas "Medina Products Module" (https://claude.ai/artifact/TPsUz1Z31PYhFoNDAYqYWz), sales pages, read 2026-12-07.
+Source: Claude Design canvas "Medina Products Module" (https://claude.ai/artifact/TPsUz1Z31PYhFoNDAYqYWz), sales pages, read 2026-12-07, refreshed 2026-12-08 (only change: the header logo).
 Brief: `docs/design-briefs/sales-order-to-delivery.md`. Start with `Artboard-3i8p.dc.html` (screen index).
 These supersede the older sales PNGs in `../` (call desk, order entry, order review, warehouse handoff); the PNGs stay as content reference only.
 
@@ -36,3 +36,6 @@ These supersede the older sales PNGs in `../` (call desk, order entry, order rev
 | ST | ST-States | Loading, empty, error, stale edit, offline, cost variants |
 
 Not yet designed: the second canvas (returns, stocktake, inventory, user admin, settings, audit), brief section 6.
+
+The header logo is `<img src="/_blob/…">`, an image stored on the canvas that does not load from these copies; the app's logo is `Frontend/public/medina-logo.png`.
+Finance pages (invoices, payments, CR1/CR2 redrawn as F10/F10b, My Tasks finance types X1f) are in `../finance-module/`.

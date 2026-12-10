@@ -334,6 +334,19 @@ export function resetProcurement(): void {
   db = seed();
 }
 
+/** The suppliers, and the posted receipts with their orders, for the supplier bills mock. */
+export function mockBillingSource(): {
+  suppliers: Supplier[];
+  receipts: Array<{ receipt: Receipt; order: Order }>;
+} {
+  return {
+    suppliers: [...db.suppliers.values()],
+    receipts: [...db.receipts.values()]
+      .filter((r) => r.status === "posted")
+      .map((r) => ({ receipt: r, order: db.orders.get(r.purchase_order_id)! })),
+  };
+}
+
 /** The mock's stock locations, shared with the stock ledger mock. */
 export function mockLocations(): Schemas["LocationDto"][] {
   return db.locations;

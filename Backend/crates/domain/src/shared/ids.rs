@@ -267,3 +267,63 @@ typed_id!(
     /// A delivery run (DR-00001): one site's vehicle on one day, its stops in order.
     DeliveryRunId
 );
+typed_id!(
+    /// An account of the finance sub-ledger (receivables control, M-Pesa, VAT output…).
+    FinanceAccountId
+);
+typed_id!(
+    /// A journal entries are posted in (Sales, Purchases, M-Pesa, Bank, a branch's cash).
+    FinanceJournalId
+);
+typed_id!(
+    /// A posted accounting entry (JE-2026-01390).
+    FinanceEntryId
+);
+typed_id!(
+    /// One debit or credit line of a posted entry.
+    FinanceLineId
+);
+typed_id!(
+    /// A match of a debit line against a credit line (a payment settling an invoice).
+    FinanceMatchId
+);
+typed_id!(
+    /// A supplier bill: the supplier's invoice matched to its receipts (BILL-2026-00054).
+    SupplierBillId
+);
+typed_id!(
+    /// A supplier payment run: bills paid together from one bank journal (PR-2026-00003).
+    PaymentRunId
+);
+typed_id!(
+    /// A file of invoices still open in the old system, checked, approved and applied once.
+    OpeningImportId
+);
+typed_id!(
+    /// One invoice brought in from the old system: the source of its entry.
+    OpeningInvoiceId
+);
+typed_id!(
+    /// A payment from a customer (RCP-2026-00891): money, a withholding certificate, or both.
+    CustomerPaymentId
+);
+typed_id!(
+    /// One M-Pesa or bank statement file imported for matching.
+    StatementImportId
+);
+typed_id!(
+    /// One line of an imported M-Pesa or bank statement.
+    StatementLineId
+);
+typed_id!(
+    /// A manual adjustment (MA-2026-00001): balanced lines posted in the Adjustments journal.
+    ManualAdjustmentId
+);
+typed_id!(
+    /// One journal export of a month (A2).
+    FinanceExportId
+);
+typed_id!(
+    /// One step in a month's close (asked, closed, sent back, re-opened).
+    PeriodEventId
+);

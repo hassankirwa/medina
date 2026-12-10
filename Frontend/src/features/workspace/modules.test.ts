@@ -28,8 +28,7 @@ describe("visibleModules", () => {
       "procurement",
       "suppliers",
       "planning",
-      "accounts",
-      "payments",
+      "finance",
       "reports",
       "user-admin",
       "audit",
@@ -46,11 +45,16 @@ describe("visibleModules", () => {
     expect(moduleLink("my-tasks")).toEqual({ to: "/tasks" });
   });
 
-  it("marks out-of-scope modules as later and shows them only to finance readers", () => {
-    const later = modules.filter((m) => m.phase === "later").map((m) => m.id);
-    expect(later).toEqual(["accounts", "payments"]);
-    expect(ids("director")).toEqual(expect.arrayContaining(later));
-    expect(ids("agent")).not.toContain("accounts");
+  it("shows Finance to those who read or keep the books, the counter, and no one else", () => {
+    for (const reader of ["finance", "director", "auditor", "superadmin"]) {
+      expect(ids(reader)).toContain("finance");
+    }
+    // Heads of branch take payments at the counter (finance.counter).
+    expect(ids("head")).toContain("finance");
+    // Telesales follow up balances (finance.collections) but have no Finance module yet.
+    expect(ids("agent")).not.toContain("finance");
+    expect(ids("warehouse")).not.toContain("finance");
+    expect(moduleLink("finance")).toEqual({ to: "/finance" });
   });
 });
 

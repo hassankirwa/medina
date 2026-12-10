@@ -29,6 +29,7 @@ import * as TelesalesLazy from "../telesales/lazy";
 import { telesalesAccess } from "../telesales/telesales";
 import { ContactsPanel } from "./ContactsPanel";
 import { LicencePill } from "./CustomerChip";
+import { AccountTab } from "./CustomerAccount";
 import { CreditStrip, CreditTab } from "./CustomerCredit";
 import { CustomerDocuments } from "./CustomerDocuments";
 import { CustomerPricing } from "./CustomerPricing";
@@ -150,6 +151,7 @@ function CustomerView({
         {tab === "documents" && (
           <CustomerDocuments customer={c} canUpload={access.edit(c.home_branch_id ?? null)} />
         )}
+        {tab === "account" && <AccountTab customer={c} />}
         {tab === "history" && <History customerId={c.id} />}
       </div>
       {changing && (

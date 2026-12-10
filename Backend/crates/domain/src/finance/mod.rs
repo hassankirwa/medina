@@ -1,0 +1,8 @@
+//! Finance sub-ledger rules (plan `finance`; BD-33, BD-53, BD-54): money in whole cents and
+//! the journal entry a document posts.
+
+pub mod bill;
+pub mod entry;
+pub mod money;
+pub mod payment_run;
+pub mod settings;

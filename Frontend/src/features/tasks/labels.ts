@@ -24,6 +24,9 @@ export const TASK_TYPES: TaskType[] = [
   "sales_order",
   "short_pick",
   "delivery_run",
+  "supplier_bill",
+  "payment_run",
+  "manual_adjustment",
 ];
 
 export const TASK_TYPE_LABEL: Record<TaskType, string> = {
@@ -37,6 +40,9 @@ export const TASK_TYPE_LABEL: Record<TaskType, string> = {
   sales_order: "Sales order exception",
   short_pick: "Short pick",
   delivery_run: "Delivery run without outcome",
+  supplier_bill: "Supplier bill",
+  payment_run: "Payment run",
+  manual_adjustment: "Manual adjustment",
 };
 
 export function isTaskType(v: unknown): v is TaskType {
@@ -66,6 +72,9 @@ export function documentLabel(t: Task): string {
     case "quality_release":
       return n == null ? t.title : `${receiptNumber(n)} line ${t.line_no ?? 1}`;
     case "catalogue":
+    case "supplier_bill":
+    case "payment_run":
+    case "manual_adjustment":
       return t.title;
     case "sales_order":
       return n == null ? t.title : `SO-${pad(n, 5)}`;
@@ -158,7 +167,10 @@ export type TaskLink =
   | { to: "/procurement/quarantine" }
   | { to: "/sales/orders/$orderId/approval"; params: { orderId: string } }
   | { to: "/sales/orders/$orderId"; params: { orderId: string } }
-  | { to: "/dispatch/runs/$runId"; params: { runId: string } };
+  | { to: "/dispatch/runs/$runId"; params: { runId: string } }
+  | { to: "/finance/bills/$billId"; params: { billId: string } }
+  | { to: "/finance/payment-runs/$runId"; params: { runId: string } }
+  | { to: "/finance/adjustments/$adjustmentId"; params: { adjustmentId: string } };
 
 export function taskLink(t: Task): TaskLink {
   switch (t.type) {
@@ -198,6 +210,12 @@ export function taskLink(t: Task): TaskLink {
       return { to: "/sales/orders/$orderId", params: { orderId: t.document_id } };
     case "delivery_run":
       return { to: "/dispatch/runs/$runId", params: { runId: t.document_id } };
+    case "supplier_bill":
+      return { to: "/finance/bills/$billId", params: { billId: t.document_id } };
+    case "payment_run":
+      return { to: "/finance/payment-runs/$runId", params: { runId: t.document_id } };
+    case "manual_adjustment":
+      return { to: "/finance/adjustments/$adjustmentId", params: { adjustmentId: t.document_id } };
   }
 }
 

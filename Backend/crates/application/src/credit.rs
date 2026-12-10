@@ -295,7 +295,32 @@ fn note(raw: Option<&str>) -> AppResult<Option<String>> {
     }
 }
 
-/// Records a customer's balance by hand. Requires `customers.credit.manage`.
+/// What a recorded balance hits once the customer has ledger history.
+const ON_LEDGER: &str = "the balance comes from posted entries; record a payment or an invoice";
+
+fn ledger_balance() -> AppError {
+    AppError::Precondition {
+        code: "BALANCE_ON_LEDGER",
+        message: format!("This customer is on the ledger: {ON_LEDGER}."),
+    }
+}
+
+/// Whether the customer has ledger history, so recorded balances no longer count.
+async fn on_ledger<S: CreditStore>(
+    store: &S,
+    principal: &Principal,
+    customer: CustomerId,
+) -> AppResult<bool> {
+    Ok(store
+        .credit_figures(principal.organization_id(), &[customer])
+        .await?
+        .get(&customer)
+        .and_then(|f| f.balance)
+        .is_some_and(|b| b.from_ledger))
+}
+
+/// Records a customer's balance by hand; refused (`BALANCE_ON_LEDGER`) once the customer
+/// has ledger history. Requires `customers.credit.manage`.
 pub async fn record_balance<S: CreditStore + CustomerStore + PriceStore>(
     store: &S,
     principal: &Principal,
@@ -310,6 +335,9 @@ pub async fn record_balance<S: CreditStore + CustomerStore + PriceStore>(
         .get_customer(org, customer)
         .await?
         .ok_or(AppError::NotFound("customer"))?;
+    if on_ledger(store, principal, customer).await? {
+        return Err(ledger_balance());
+    }
     let today = store.latest_local_date(org).await?;
     let (as_of, balance, ageing) = checked_balance(input, today).map_err(AppError::Validation)?;
     let note = note(input.note.as_deref())?;
@@ -688,6 +716,12 @@ pub async fn check_upload<S: CreditStore + PriceStore>(
                     None
                 }
                 Some(c) => {
+                    if c.on_ledger {
+                        errors.push(UploadRowError {
+                            field: "customer_code".into(),
+                            message: format!("{} is on the ledger: {ON_LEDGER}", c.code),
+                        });
+                    }
                     if let Some(first) = seen.get(&c.id) {
                         errors.push(UploadRowError {
                             field: "customer_code".into(),
@@ -814,13 +848,22 @@ pub async fn apply_upload<S: CreditStore>(
     if run.status == UploadRunStatus::Applied {
         return store.apply_balance_upload(&meta, id, &[]).await;
     }
+    // A customer that reached the ledger after the check keeps its ledger balance.
+    let named: Vec<CustomerId> = run.rows.iter().filter_map(|r| r.customer_id).collect();
+    let ledger: BTreeSet<CustomerId> = store
+        .credit_figures(principal.organization_id(), &named)
+        .await?
+        .into_iter()
+        .filter(|(_, f)| f.balance.is_some_and(|b| b.from_ledger))
+        .map(|(id, _)| id)
+        .collect();
     let mut customers = BTreeSet::new();
     let mut balances = Vec::new();
     for row in run.rows.iter().filter(|r| r.status == UploadRowStatus::Ok) {
         let (Some(customer), Some(checked)) = (row.customer_id, &row.checked) else {
             return Err(AppError::internal("ok row without customer or figures"));
         };
-        if !customers.insert(customer) {
+        if ledger.contains(&customer) || !customers.insert(customer) {
             continue;
         }
         let as_of = checked

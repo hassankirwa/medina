@@ -34,10 +34,16 @@ pub enum TaskType {
     /// A delivery run dispatched over a day ago with stops still without an outcome (G13),
     /// for the head of the run's site. `document_id` is the run.
     DeliveryRun,
+    /// A supplier bill whose accepted differences wait for approval (plan `finance` 4.4).
+    SupplierBill,
+    /// A supplier payment run waiting for approval (plan `finance` 4.4).
+    PaymentRun,
+    /// A manual adjustment waiting for approval (plan `finance` phase 9, X1f).
+    ManualAdjustment,
 }
 
 impl TaskType {
-    pub const ALL: [TaskType; 10] = [
+    pub const ALL: [TaskType; 13] = [
         TaskType::PriceChange,
         TaskType::PriceAgreement,
         TaskType::CreditLimit,
@@ -48,6 +54,9 @@ impl TaskType {
         TaskType::SalesOrder,
         TaskType::ShortPick,
         TaskType::DeliveryRun,
+        TaskType::SupplierBill,
+        TaskType::PaymentRun,
+        TaskType::ManualAdjustment,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -62,6 +71,9 @@ impl TaskType {
             Self::SalesOrder => "sales_order",
             Self::ShortPick => "short_pick",
             Self::DeliveryRun => "delivery_run",
+            Self::SupplierBill => "supplier_bill",
+            Self::PaymentRun => "payment_run",
+            Self::ManualAdjustment => "manual_adjustment",
         }
     }
 }

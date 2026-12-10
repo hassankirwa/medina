@@ -76,6 +76,15 @@ catalogue_enum!(
 );
 
 catalogue_enum!(
+    /// Who set the customer's current status: a person, or the finance credit rules (plan
+    /// `finance` phase 8, rule 2). The rules release only the holds they placed.
+    StatusSource, "status_source" {
+        Person => "person",
+        CreditRule => "credit_rule",
+    }
+);
+
+catalogue_enum!(
     /// What a contact is called about. Each purpose has at most one primary contact.
     ContactPurpose, "purpose" {
         Orders => "orders",

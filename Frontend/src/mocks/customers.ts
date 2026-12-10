@@ -145,6 +145,7 @@ function state(): State {
     document_style: "branded",
     status: "active",
     status_reason: null,
+    status_source: "person",
     kra_pin: null,
     ppb_licence: null,
     ppb_licence_expires_on: null,
@@ -782,6 +783,7 @@ export const customerHandlers = [
             : "customer.released";
     c.status = body.status;
     c.status_reason = body.status === "active" ? null : body.reason.trim();
+    c.status_source = "person";
     c.version += 1;
     c.updated_at = now();
     s.events.push(event(c.id, action, me.user_id, body.reason.trim()));

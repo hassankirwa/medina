@@ -15,6 +15,7 @@ import {
   MessageCircle,
   Pencil,
   Printer,
+  ReceiptText,
   ShieldCheck,
 } from "lucide-react";
 import { useState } from "react";
@@ -50,6 +51,7 @@ import {
 } from "./orders";
 import { ChannelLabel, OrderStaleNotice, OrderStatusPill, ReasonDialog } from "./parts";
 import { SalesShell } from "./SalesShell";
+import { invoiceAccess } from "../finance/invoices/invoices";
 
 export function OrderPage({ id }: { id: string }) {
   const order = useSalesOrder(id);
@@ -121,6 +123,7 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
       },
     );
 
+  const seesInvoices = invoiceAccess(me).read;
   const doExtend = () =>
     extend.mutate(
       { expected_version: o.version, key: extendKey.key() },
@@ -242,6 +245,11 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
             >
               <Printer aria-hidden className="size-4" /> Print / PDF
             </Link>
+            {seesInvoices && o.status !== "draft" && (
+              <Link to="/finance/invoices" search={{ q: o.reference }} className="btn btn-outline">
+                <ReceiptText aria-hidden className="size-4" /> Invoices
+              </Link>
+            )}
             <a
               href={whatsappLink(whatsappText(o, plain))}
               target="_blank"

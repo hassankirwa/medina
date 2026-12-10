@@ -79,6 +79,13 @@ export function AccountTab({ customer: c }: { customer: Customer }) {
               >
                 Statement <ArrowRight aria-hidden className="size-4" />
               </Link>
+              <Link
+                to="/finance/invoices"
+                search={{ customer: c.id }}
+                className="inline-flex items-center gap-1 font-semibold"
+              >
+                Invoices <ArrowRight aria-hidden className="size-4" />
+              </Link>
             </div>
             <p className="text-sm text-ink-subtle">Running balance · posted entries only.</p>
             <ActivityTable statement={s} />

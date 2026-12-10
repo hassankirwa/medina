@@ -19,6 +19,7 @@ use medina_application::ports::sales_orders::{
     ReservedBatch, SalesOrder, SalesOrderStore, SalesOrderSummary,
 };
 use medina_application::{AppError, AppResult};
+use medina_domain::finance::bill::cents;
 use medina_domain::inventory::reservations::ReservationHold;
 use medina_domain::sales::credit;
 use medina_domain::sales::orders::{
@@ -430,6 +431,34 @@ async fn pending_pick(
     .map_err(db)
 }
 
+/// VAT percent in force today (Nairobi) on each SKU's product (finance Q3; 0 when no tax or
+/// invoicing settings are approved).
+async fn vat_rates_in(
+    conn: &mut PgConnection,
+    org: OrganizationId,
+    skus: &[SkuId],
+) -> AppResult<std::collections::BTreeMap<SkuId, Decimal>> {
+    let ids: Vec<Uuid> = skus.iter().map(|s| s.as_uuid()).collect();
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT s.id, finance_sales_vat_rate($1, s.product_id,
+                    (now() AT TIME ZONE 'Africa/Nairobi')::date)::text
+         FROM skus s WHERE s.organization_id = $1 AND s.id = ANY($2)",
+    )
+    .bind(org.as_uuid())
+    .bind(&ids)
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    rows.into_iter()
+        .map(|(id, rate)| {
+            Ok((
+                SkuId::from_uuid(id),
+                Decimal::from_str_exact(&rate).map_err(AppError::internal)?,
+            ))
+        })
+        .collect()
+}
+
 async fn open_orders_in(
     conn: &mut PgConnection,
     org: OrganizationId,
@@ -703,6 +732,9 @@ impl SalesOrderStore for PgDirectory {
         let mut splits = Vec::with_capacity(before.lines.len());
         let mut requests = Vec::new();
         let mut total = Decimal::ZERO;
+        // What the order adds to credit used: with VAT (finance Q3).
+        let rates = vat_rates_in(&mut tx, org, &skus.iter().copied().collect::<Vec<_>>()).await?;
+        let mut with_vat = Decimal::ZERO;
         for l in &before.lines {
             let price = plan
                 .lines
@@ -720,7 +752,13 @@ impl SalesOrderStore for PgDirectory {
                     base_quantity: split.reserved * l.per_unit,
                 });
             }
-            total += rules::line_total(price.unit_price, l.quantity - split.cancelled);
+            let line_total = rules::line_total(price.unit_price, l.quantity - split.cancelled);
+            total += line_total;
+            with_vat += line_total
+                + cents(
+                    line_total * rates.get(&l.sku_id).copied().unwrap_or_default()
+                        / Decimal::ONE_HUNDRED,
+                );
             splits.push((l, price, split));
         }
         total.rescale(2);
@@ -729,13 +767,14 @@ impl SalesOrderStore for PgDirectory {
         let mut exceptions = plan.exceptions.clone();
         if let Some(check) = &plan.credit {
             let open = open_orders_in(&mut tx, org, before.customer_id, Some(id)).await?;
-            let position = credit::position(Some(check.limit), check.balance, open + total);
+            with_vat.rescale(2);
+            let position = credit::position(Some(check.limit), check.balance, open + with_vat);
             if position.over_limit {
                 let detail = json!({
                     "limit": check.limit.to_string(),
                     "balance": check.balance.map(|b| b.to_string()),
                     "open_orders": open.to_string(),
-                    "this_order": total.to_string(),
+                    "this_order": with_vat.to_string(),
                     "used_after": position.used.to_string(),
                     "over_by": (position.used - check.limit).to_string(),
                 });
@@ -1615,6 +1654,15 @@ impl SalesOrderStore for PgDirectory {
         .await
         .map_err(db)?;
         Ok(rows.into_iter().map(SkuId::from_uuid).collect())
+    }
+
+    async fn vat_rates(
+        &self,
+        organization: OrganizationId,
+        skus: &[SkuId],
+    ) -> AppResult<std::collections::BTreeMap<SkuId, Decimal>> {
+        let mut conn = self.pool.acquire().await.map_err(db)?;
+        vat_rates_in(&mut conn, organization, skus).await
     }
 
     async fn open_orders_value(

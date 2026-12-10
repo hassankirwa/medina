@@ -441,7 +441,16 @@ pub trait SalesOrderStore: Send + Sync {
         skus: &[SkuId],
     ) -> impl Future<Output = AppResult<std::collections::BTreeSet<SkuId>>> + Send;
 
-    /// Confirmed and awaiting-approval value not cancelled (rule 9), excluding `except`.
+    /// VAT percent in force today on each SKU's product, from the approved invoicing and tax
+    /// settings; 0 while none are approved. Credit counts orders with VAT (finance Q3).
+    fn vat_rates(
+        &self,
+        organization: OrganizationId,
+        skus: &[SkuId],
+    ) -> impl Future<Output = AppResult<std::collections::BTreeMap<SkuId, Decimal>>> + Send;
+
+    /// Open order value with VAT: what is not yet delivered and what is delivered but not on
+    /// an issued invoice (rule 9; finance Q3), excluding `except`.
     fn open_orders_value(
         &self,
         organization: OrganizationId,

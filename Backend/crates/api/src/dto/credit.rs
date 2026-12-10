@@ -72,6 +72,8 @@ pub struct CreditSummaryDto {
     /// The balance comes from posted entries (the customer has ledger history); recorded
     /// balances and balance files no longer apply to it.
     pub balance_from_ledger: bool,
+    /// Orders not yet invoiced, with VAT: what is not delivered, and what is delivered but not
+    /// on an issued invoice.
     #[schema(example = "0.00")]
     pub open_orders: String,
     #[schema(example = "94800.00")]

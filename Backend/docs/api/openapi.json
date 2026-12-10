@@ -23527,13 +23527,14 @@
           },
           "open_orders": {
             "type": "string",
-            "description": "The customer's other open orders."
+            "description": "The customer's other open orders not yet invoiced, with VAT."
           },
           "over_limit": {
             "type": "boolean"
           },
           "this_order": {
-            "type": "string"
+            "type": "string",
+            "description": "This order's value with VAT (VAT from the approved tax settings; none until approved)."
           },
           "used_after": {
             "type": "string"
@@ -23598,6 +23599,7 @@
           },
           "open_orders": {
             "type": "string",
+            "description": "Orders not yet invoiced, with VAT: what is not delivered, and what is delivered but not\non an issued invoice.",
             "example": "0.00"
           },
           "over_limit": {

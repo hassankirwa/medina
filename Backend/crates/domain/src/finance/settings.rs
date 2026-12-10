@@ -399,7 +399,7 @@ impl TaxSettings {
     }
 }
 
-fn tax_code(field: &str, raw: &str) -> Result<String, SettingsError> {
+pub(crate) fn tax_code(field: &str, raw: &str) -> Result<String, SettingsError> {
     let t = raw.trim();
     let ok = (1..=20).contains(&t.len())
         && t.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit())

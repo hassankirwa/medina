@@ -19,6 +19,7 @@ pub mod health;
 pub mod identity;
 pub mod imports;
 pub mod inventory;
+pub mod invoicing;
 pub mod jobs;
 pub mod month_end;
 pub mod names;

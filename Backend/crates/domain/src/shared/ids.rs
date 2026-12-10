@@ -327,3 +327,7 @@ typed_id!(
     /// One step in a month's close (asked, closed, sent back, re-opened).
     PeriodEventId
 );
+typed_id!(
+    /// A sales invoice from deliveries (INV-2026-00001 once issued): the source of its entry.
+    SalesInvoiceId
+);

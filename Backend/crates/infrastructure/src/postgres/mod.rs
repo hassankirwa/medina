@@ -14,6 +14,7 @@ mod fulfilment;
 mod identity;
 mod imports;
 mod inventory;
+mod invoicing;
 pub mod jobs;
 mod month_end;
 mod names;

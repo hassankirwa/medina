@@ -34,6 +34,9 @@ catalogue_enum!(
         FinanceAccounts => "finance_accounts",
         // Tax codes with dated rates and the accounts they post to (A4; rates per BD-05).
         FinanceTax => "finance_tax",
+        // Invoicing from deliveries: default tax code, product overrides, rounding, timing,
+        // eTIMS (plan `finance` phase 7; BD-05 provisional defaults).
+        FinanceInvoicing => "finance_invoicing",
     }
 );
 

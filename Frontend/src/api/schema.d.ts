@@ -5827,9 +5827,10 @@ export interface components {
       available_after: string;
       balance?: string | null;
       limit: string;
-      /** @description The customer's other open orders. */
+      /** @description The customer's other open orders not yet invoiced, with VAT. */
       open_orders: string;
       over_limit: boolean;
+      /** @description This order's value with VAT (VAT from the approved tax settings; none until approved). */
       this_order: string;
       used_after: string;
     };
@@ -5859,7 +5860,11 @@ export interface components {
       balance_from_ledger: boolean;
       /** @example 100000.00 */
       credit_limit?: string | null;
-      /** @example 0.00 */
+      /**
+       * @description Orders not yet invoiced, with VAT: what is not delivered, and what is delivered but not
+       *     on an issued invoice.
+       * @example 0.00
+       */
       open_orders: string;
       over_limit: boolean;
       /**

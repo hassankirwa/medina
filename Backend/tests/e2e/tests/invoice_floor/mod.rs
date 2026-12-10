@@ -316,6 +316,74 @@ impl Floor {
         Ok(())
     }
 
+    /// Credit control rules, proposed by finance and approved by the director (plan `finance`
+    /// phase 8).
+    pub async fn credit_control(
+        &self,
+        name: &str,
+        input: &medina_domain::finance::credit_control::CreditControlInput,
+    ) {
+        let p = finance_settings::propose_credit_control(
+            &self.w.directory,
+            &self.fin,
+            None,
+            key(&format!("{name}-propose")),
+            input,
+            Some("Sample thresholds"),
+        )
+        .await
+        .expect("propose credit control");
+        for (who, action, step) in [
+            (&self.fin, ProposalAction::Submit, "submit"),
+            (&self.dir, ProposalAction::Approve, "approve"),
+        ] {
+            settings::step_proposal(
+                &self.w.directory,
+                who,
+                None,
+                key(&format!("{name}-{step}")),
+                SettingKey::FinanceCreditControl,
+                p.id,
+                action,
+                None,
+            )
+            .await
+            .expect("step");
+        }
+    }
+
+    /// The customer as read over HTTP by finance.
+    pub async fn customer_row(&self, customer: &str) -> Value {
+        let (s, c) = Call::get(format!("/api/v1/customers/{customer}"))
+            .token(&self.finance.token)
+            .send(&self.w.app)
+            .await;
+        assert_eq!(s, StatusCode::OK, "{c}");
+        c
+    }
+
+    /// The customer's open invoice lines: (line_id, balance_due), oldest first.
+    pub async fn open_lines(&self, customer: &str) -> Vec<(String, String)> {
+        let (s, open) = Call::get(format!(
+            "/api/v1/finance/customers/{customer}/open-invoices"
+        ))
+        .token(&self.finance.token)
+        .send(&self.w.app)
+        .await;
+        assert_eq!(s, StatusCode::OK, "{open}");
+        open["invoices"]
+            .as_array()
+            .expect("invoices")
+            .iter()
+            .map(|i| {
+                (
+                    i["line_id"].as_str().expect("line").to_owned(),
+                    i["balance_due"].as_str().expect("due").to_owned(),
+                )
+            })
+            .collect()
+    }
+
     pub fn defaults() -> InvoicingInput {
         InvoicingInput {
             default_tax_code: "S16".into(),

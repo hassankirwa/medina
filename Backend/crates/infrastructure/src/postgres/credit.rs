@@ -137,7 +137,7 @@ const FIGURES_COLUMNS: &str = "c.credit_limit::text AS credit_limit,
 /// a receivable account takes its balance from the ledger on today's date in Nairobi: open
 /// debits less unmatched credits, the debits aged by due date. The others keep the latest
 /// balance finance recorded (BD-48).
-const FIGURES_JOINS: &str = "LEFT JOIN LATERAL (
+pub(super) const FIGURES_JOINS: &str = "LEFT JOIN LATERAL (
          SELECT count(*) > 0 AS history,
                 (now() AT TIME ZONE 'Africa/Nairobi')::date AS as_of,
                 coalesce(sum(CASE WHEN oi.side = 'debit' THEN oi.balance_due

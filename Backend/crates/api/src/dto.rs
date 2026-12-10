@@ -33,6 +33,7 @@ pub mod supplier_bills;
 pub mod tasks;
 pub mod telesales;
 pub mod transfers;
+pub mod write_offs;
 
 use medina_application::identity::{BranchAccess, Workspace};
 use medina_application::ports::store::{

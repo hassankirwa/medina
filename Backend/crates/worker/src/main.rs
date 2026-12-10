@@ -4,6 +4,7 @@
 use std::time::Duration;
 
 use anyhow::Context;
+use medina_application::credit_rules::{self, CreditRulesHandler};
 use medina_application::imports::ImportStepHandler;
 use medina_application::jobs::{JobRunner, RunnerConfig, TickOutcome};
 use medina_application::reservations::ReservationExpiryHandler;
@@ -39,7 +40,14 @@ async fn main() -> anyhow::Result<()> {
     // Holds of orders awaiting approval that ran out (BD-08, ADR 0015).
     .register(ReservationExpiryHandler::new(PgDirectory::new(
         pool.clone(),
-    )));
+    )))
+    // The finance credit rules: daily at 06:00 Nairobi and after payments, credit notes and
+    // write-offs (plan `finance` phase 8.3).
+    .register(CreditRulesHandler::new(PgDirectory::new(pool.clone())));
+    // Today's daily run for every organization; each run queues the next day's (once per day).
+    if let Err(error) = credit_rules::schedule_today(&PgDirectory::new(pool.clone())).await {
+        tracing::error!(%error, "cannot schedule today's credit rules");
+    }
     tracing::info!(%worker_id, kinds = ?runner.registered_kinds(), "medina-worker started");
 
     let (stop_tx, mut stop_rx) = watch::channel(false);

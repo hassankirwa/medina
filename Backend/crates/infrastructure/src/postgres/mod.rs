@@ -5,6 +5,7 @@ mod catalogue;
 mod costing;
 mod credit;
 mod credit_notes;
+mod credit_rules;
 mod customer_hub;
 mod customer_import;
 mod customer_payments;
@@ -40,6 +41,7 @@ mod support;
 mod tasks;
 mod telesales;
 mod transfers;
+mod write_offs;
 
 use sqlx::migrate::Migrator;
 pub use sqlx::postgres::PgPool;

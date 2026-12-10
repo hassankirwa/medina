@@ -572,6 +572,15 @@ impl CustomerPaymentStore for PgDirectory {
                     }),
                 )
                 .await?;
+                // The credit rules look at the customer again (plan `finance` phase 8.3).
+                super::credit_rules::enqueue_customer_rules(
+                    &mut tx,
+                    org,
+                    payment.customer,
+                    "payment",
+                    payment.id.as_uuid(),
+                )
+                .await?;
                 complete(&mut tx, meta, SCOPE, &payment.id).await?;
                 payment.id
             }
@@ -654,6 +663,21 @@ impl CustomerPaymentStore for PgDirectory {
                 Some(reason),
                 json!({"undone": undone, "reversal_entry_id": reversal.as_uuid(),
                        "date": date.to_string()}),
+            )
+            .await?;
+            // A bounced cheque or a mistaken payment: the credit rules look again (phase 8.3).
+            let customer: Uuid =
+                sqlx::query_scalar("SELECT customer_id FROM customer_payments WHERE id = $1")
+                    .bind(id.as_uuid())
+                    .fetch_one(&mut *tx)
+                    .await
+                    .map_err(db)?;
+            super::credit_rules::enqueue_customer_rules(
+                &mut tx,
+                org,
+                CustomerId::from_uuid(customer),
+                "payment_reversal",
+                id.as_uuid(),
             )
             .await?;
             complete(&mut tx, meta, SCOPE, &id).await?;

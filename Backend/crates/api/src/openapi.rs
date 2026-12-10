@@ -11,7 +11,7 @@ use crate::routes::{
     imports, invoices, me, month_end, opening_invoices, payables, payment_runs, pick_lists,
     price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
     search, statements, stock, supplier_bills, suppliers, tasks, telesales, transfers, users,
-    warehouse,
+    warehouse, write_offs,
 };
 
 struct BearerAuth;
@@ -110,12 +110,17 @@ impl Modify for BearerAuth {
         finance_settings::get_documents, finance_settings::documents_history,
         finance_settings::propose_documents, finance_settings::get_documents_proposal,
         finance_settings::update_documents_proposal, finance_settings::step_documents,
+        finance_settings::get_credit_control, finance_settings::credit_control_history,
+        finance_settings::propose_credit_control, finance_settings::get_credit_control_proposal,
+        finance_settings::update_credit_control_proposal, finance_settings::step_credit_control,
         finance_settings::document_details,
         invoices::list_invoices, invoices::ready_to_invoice, invoices::generate,
         invoices::issue_many, invoices::get_invoice, invoices::issue, invoices::cancel,
         invoices::pdf,
         credit_notes::list_notes, credit_notes::create_note, credit_notes::get_note,
         credit_notes::update_note, credit_notes::step_note,
+        write_offs::list, write_offs::create, write_offs::get_one, write_offs::step,
+        write_offs::upload_evidence, write_offs::download_evidence,
         supplier_bills::list_bills, supplier_bills::unbilled_receipts,
         supplier_bills::create_bill, supplier_bills::get_bill, supplier_bills::update_bill,
         supplier_bills::step_bill,
@@ -138,7 +143,7 @@ impl Modify for BearerAuth {
         month_end::step_adjustment,
     ),
     components(schemas(
-        ErrorBody, crate::dto::credit_notes::CreditNoteStepDto, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, crate::dto::opening_invoices::OpeningImportStepDto, crate::dto::statements::ChequeStepDto, crate::dto::month_end::PeriodStepDto, crate::dto::month_end::ExportFormatDto, crate::dto::month_end::ManualAdjustmentStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
+        ErrorBody, crate::dto::credit_notes::CreditNoteStepDto, crate::dto::write_offs::WriteOffStepDto, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, crate::dto::opening_invoices::OpeningImportStepDto, crate::dto::statements::ChequeStepDto, crate::dto::month_end::PeriodStepDto, crate::dto::month_end::ExportFormatDto, crate::dto::month_end::ManualAdjustmentStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
         imports::MappingStep, crate::dto::purchase_orders::OrderStepPath,
         crate::dto::products::ExpiryWindowDto, crate::dto::products::ProductStockStatusDto,
         crate::dto::products::ScheduleDto, crate::dto::pricing::ProposalStepPath,

@@ -8,9 +8,13 @@
 //! - Invoicing (`finance_invoicing`, plan phase 7): the default tax code and each product's
 //!   own code must be sales codes of the tax settings in force (not withholding), and each
 //!   product must exist.
+//! - Credit control (`finance_credit_control`, plan phase 8): the auto-hold rules and their
+//!   thresholds, exempt customers (each must exist), the daily run, the grace after a person's
+//!   release, write-off VAT and the suggested limit.
 //! - Nothing is in force until a person approves a value: [`effective_tax`] says so
 //!   (`TAX_SETTINGS_NOT_APPROVED`), and a document uses the rate in force on its own date.
 
+use medina_domain::finance::credit_control::{CreditControl, CreditControlInput};
 use medina_domain::finance::invoice::{InvoicingInput, InvoicingSettings};
 use medina_domain::finance::settings::{
     AccountMapping, AccountMappingInput, TaxSettings, TaxSettingsInput,
@@ -23,6 +27,7 @@ use serde_json::Value;
 use crate::context::IdempotencyKey;
 use crate::error::{AppError, AppResult};
 use crate::identity::Principal;
+use crate::ports::customers::CustomerStore;
 use crate::ports::finance::{AccountRow, FinanceStore};
 use crate::ports::invoicing::InvoiceStore;
 use crate::ports::settings::{NewProposal, ProposalChanges, SettingProposal, SettingsStore};
@@ -547,6 +552,121 @@ pub async fn effective_documents<S: SettingsStore>(
         .await?
     {
         Some(v) => documents_of(&v.value).map(Some),
+        None => Ok(None),
+    }
+}
+
+// ---------- credit control (plan `finance` phase 8.2) ----------
+
+/// The credit control value of a stored value; a value that does not read is a bug.
+pub fn credit_control_of(value: &Value) -> AppResult<CreditControl> {
+    let input: CreditControlInput = stored("finance_credit_control", value)?;
+    CreditControl::parse("", &input)
+        .map_err(|e| AppError::internal(format!("stored credit control is invalid: {e:?}")))
+}
+
+async fn credit_control_value<S: CustomerStore>(
+    store: &S,
+    organization: OrganizationId,
+    input: &CreditControlInput,
+    errors: &mut Vec<SettingsError>,
+) -> AppResult<Option<Value>> {
+    let checked = match CreditControl::parse("value.", input) {
+        Ok(c) => c,
+        Err(e) => {
+            errors.extend(e);
+            return Ok(None);
+        }
+    };
+    for (i, e) in checked.exempt.iter().enumerate() {
+        if store
+            .get_customer(organization, e.customer_id)
+            .await?
+            .is_none()
+        {
+            errors.push(SettingsError {
+                field: format!("value.exempt[{i}].customer_id"),
+                message: "no such customer".into(),
+            });
+        }
+    }
+    if !errors.is_empty() {
+        return Ok(None);
+    }
+    value_of(&checked.to_input()).map(Some)
+}
+
+/// Drafts a change to the credit control rules. Requires `finance.manage` and a comment; the
+/// director approves it like the other finance settings.
+pub async fn propose_credit_control<S: SettingsStore + CustomerStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    idempotency: IdempotencyKey,
+    input: &CreditControlInput,
+    reason: Option<&str>,
+) -> AppResult<SettingProposal> {
+    let key = SettingKey::FinanceCreditControl;
+    principal.require(permissions(key).0)?;
+    let mut errors = Vec::new();
+    let value =
+        credit_control_value(store, principal.organization_id(), input, &mut errors).await?;
+    propose(
+        store,
+        principal,
+        request_id,
+        idempotency,
+        key,
+        value,
+        reason,
+        errors,
+    )
+    .await
+}
+
+/// Edits a draft credit control proposal. Requires `finance.manage`.
+#[allow(clippy::too_many_arguments)]
+pub async fn update_credit_control<S: SettingsStore + CustomerStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    id: SettingProposalId,
+    expected_version: i32,
+    input: Option<&CreditControlInput>,
+    reason: Option<&str>,
+) -> AppResult<SettingProposal> {
+    let key = SettingKey::FinanceCreditControl;
+    principal.require(permissions(key).0)?;
+    get_proposal(store, principal, key, id).await?;
+    let mut errors = Vec::new();
+    let value = match input {
+        Some(i) => credit_control_value(store, principal.organization_id(), i, &mut errors).await?,
+        None => None,
+    };
+    update(
+        store,
+        principal,
+        request_id,
+        id,
+        expected_version,
+        value,
+        reason,
+        errors,
+    )
+    .await
+}
+
+/// The credit control rules in force. `None` until the director approves a value: the rules
+/// do not run on numbers nobody approved (rule 3; the sample only prefills the first proposal).
+pub async fn effective_credit_control<S: SettingsStore>(
+    store: &S,
+    organization: OrganizationId,
+) -> AppResult<Option<CreditControl>> {
+    match store
+        .effective(organization, SettingKey::FinanceCreditControl)
+        .await?
+    {
+        Some(v) => credit_control_of(&v.value).map(Some),
         None => Ok(None),
     }
 }

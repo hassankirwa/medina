@@ -140,6 +140,14 @@ impl DocumentDetails {
     }
 }
 
+impl Logo {
+    /// The image's bytes (PNG or JPEG), decoded from its `data:` URL; checked on parse.
+    pub fn decoded(&self) -> Option<Vec<u8>> {
+        let (_, data) = self.data_url.split_once(";base64,")?;
+        decode_base64(data)
+    }
+}
+
 fn logo(url: &str) -> Result<Logo, String> {
     let (content_type, data) = if let Some(rest) = url.strip_prefix("data:image/png;base64,") {
         ("image/png", rest)

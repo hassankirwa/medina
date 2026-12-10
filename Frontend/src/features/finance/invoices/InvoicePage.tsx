@@ -18,7 +18,8 @@ import { useCurrentMe } from "../../me/MeContext";
 import { formatDateTime } from "../../products/labels";
 import { Loading } from "../../products/ProductsShell";
 import { formatDate } from "../../products/stockLabels";
-import { amount } from "../finance";
+import { amount, financeAccess } from "../finance";
+import { InvoiceWriteOffs } from "../credit/WriteOffPages";
 import { FinanceShell } from "../FinanceShell";
 import { Pill } from "../payables/Pill";
 import { InvoicesNav } from "./InvoicesNav";
@@ -203,6 +204,9 @@ function Detail({ i }: { i: Invoice }) {
       </div>
 
       {!draft && <InvoiceCredits invoiceId={i.id} />}
+      {!draft && i.code && financeAccess(me).read && (
+        <InvoiceWriteOffs customerId={i.customer_id} document={i.code} />
+      )}
 
       {dialog === "issue" && <IssueDialog i={i} onClose={() => setDialog(null)} />}
       {dialog === "cancel" && <CancelDialog i={i} onClose={() => setDialog(null)} />}

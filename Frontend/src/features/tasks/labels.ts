@@ -191,9 +191,9 @@ export type TaskLink =
   | { to: "/finance/payment-runs/$runId"; params: { runId: string } }
   | { to: "/finance/adjustments/$adjustmentId"; params: { adjustmentId: string } }
   | { to: "/finance/credit-notes/$creditNoteId"; params: { creditNoteId: string } }
+  | { to: "/finance/write-offs/$writeOffId"; params: { writeOffId: string } }
   | { to: "/finance/invoices/ready" }
-  | { to: "/customers/$customerId"; params: { customerId: string } }
-  | { to: "/customers" };
+  | { to: "/customers/$customerId"; params: { customerId: string } };
 
 export function taskLink(t: Task): TaskLink {
   switch (t.type) {
@@ -246,12 +246,12 @@ export function taskLink(t: Task): TaskLink {
       };
     case "deliveries_to_invoice":
       return { to: "/finance/invoices/ready" };
-    // Credit control: the customer (document_id); write-offs get their screen in phase 8.9.
+    // Credit control: the customer (document_id); a write-off opens its screen (F12).
     case "credit_hold":
     case "broken_promise":
       return { to: "/customers/$customerId", params: { customerId: t.document_id } };
     case "write_off":
-      return { to: "/customers" };
+      return { to: "/finance/write-offs/$writeOffId", params: { writeOffId: t.document_id } };
   }
 }
 

@@ -128,3 +128,12 @@ export const CreditProfilePanel = lazy(() =>
 export const CollectionsPage = lazy(() =>
   import("./credit/CollectionsPage").then((m) => ({ default: m.CollectionsPage })),
 );
+export const WriteOffsPage = lazy(() =>
+  import("./credit/WriteOffPages").then((m) => ({ default: m.WriteOffsPage })),
+);
+export const NewWriteOffPage = lazy(() =>
+  import("./credit/WriteOffPages").then((m) => ({ default: m.NewWriteOffPage })),
+);
+export const WriteOffPage = lazy(() =>
+  import("./credit/WriteOffPages").then((m) => ({ default: m.WriteOffPage })),
+);

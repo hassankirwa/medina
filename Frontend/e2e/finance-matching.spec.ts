@@ -132,6 +132,43 @@ test("finance imports a bank statement; a name suggestion is confirmed", async (
   await expectNoHorizontalScroll(page);
 });
 
+test("one M-Pesa line is split across two customers (G3)", async ({ page }) => {
+  await openPayments(page);
+  await sections(page).getByRole("link", { name: "M-Pesa matching" }).click();
+  await queue(page, /Unmatched/).click();
+  await lineOf(page, "QK8B7UNK3Y").getByRole("button", { name: "Match to a customer" }).click();
+  const dialog = page.getByRole("dialog", { name: "Match to a customer" });
+  await dialog.getByText("Split across customers").click();
+  const split = page.getByRole("dialog", { name: "Split across customers" });
+  await expect(split).toContainText("left to assign KES 900.00");
+  const parts = split.getByRole("list", { name: "Parts" }).getByRole("listitem");
+  async function pick(n: number, search: string, label: RegExp, amount: string) {
+    const row = parts.nth(n - 1);
+    await row.getByLabel(`Find customer ${n}`).fill(search);
+    const select = row.getByLabel(`Customer ${n}`, { exact: true });
+    await expect(select.locator("option", { hasText: label })).toHaveCount(1);
+    await select.selectOption({
+      label: (await select.locator("option", { hasText: label }).textContent())!,
+    });
+    await row.getByLabel(`Amount ${n} (KES)`).fill(amount);
+  }
+  await pick(1, "Lake", /Lakeview Chemists/, "500");
+  await pick(2, "Coast", /Coast Care Pharmacy/, "300");
+  await split.getByRole("button", { name: "Record payments" }).click();
+  await expect(split.getByRole("alert")).toContainText("KES 100.00 is still to assign.");
+  await parts.nth(1).getByLabel("Amount 2 (KES)").fill("400");
+  await expect(split).toContainText("left to assign KES 0.00");
+  await split.getByRole("button", { name: "Record payments" }).click();
+  await expect(split).toBeHidden();
+
+  await queue(page, /Matched/).click();
+  const done = main(page).getByRole("list", { name: "Split of QK8B7UNK3Y" });
+  await expect(done).toContainText("Lakeview Chemists KES 500.00");
+  await expect(done).toContainText("Coast Care Pharmacy KES 400.00");
+  await expect(done.getByRole("link", { name: /RCP-2026-\d{5}/ })).toHaveCount(2);
+  await expectNoHorizontalScroll(page);
+});
+
 test("a cheque is banked and cleared; a returned one bounces its payment", async ({ page }) => {
   await openPayments(page);
   // Two cheques from Coast Care.

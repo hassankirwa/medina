@@ -132,7 +132,43 @@ pub struct StatementLine {
     pub set_aside_reason: Option<String>,
     pub decided_by_name: Option<String>,
     pub decided_at: Option<OffsetDateTime>,
+    /// Payments the line was split into (G3), live and undone, oldest first.
+    pub parts: Vec<LinePart>,
     pub version: i32,
+}
+
+impl StatementLine {
+    /// What is still to match: the line less its live parts while unmatched or suggested;
+    /// nothing once decided.
+    pub fn open_amount(&self) -> Decimal {
+        if !matches!(self.status, LineStatus::Unmatched | LineStatus::Suggested) {
+            return Decimal::ZERO;
+        }
+        let live: Decimal = self
+            .parts
+            .iter()
+            .filter(|p| p.undone_at.is_none())
+            .map(|p| p.amount)
+            .sum();
+        self.amount - live
+    }
+
+    /// Whether some of it already stands as live parts.
+    pub fn partly_matched(&self) -> bool {
+        self.parts.iter().any(|p| p.undone_at.is_none())
+    }
+}
+
+/// One customer's share of a split line: the payment recorded for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinePart {
+    pub payment_id: CustomerPaymentId,
+    pub payment_code: String,
+    pub customer_id: CustomerId,
+    pub customer_name: String,
+    pub amount: Decimal,
+    /// When its payment was reversed as entered in error.
+    pub undone_at: Option<OffsetDateTime>,
 }
 
 /// A line to keep, with what the import found for it.
@@ -234,7 +270,10 @@ pub struct Cheque {
     pub received_on: Date,
     pub banked_on: Option<Date>,
     pub cleared_on: Option<Date>,
-    pub bounced_at: Option<OffsetDateTime>,
+    /// When the payment was reversed, for either reason.
+    pub reversed_at: Option<OffsetDateTime>,
+    /// Why it was reversed: only `Bounced` is a bounced cheque.
+    pub reversal_kind: Option<crate::ports::customer_payments::ReversalKind>,
     pub version: i32,
 }
 
@@ -245,6 +284,14 @@ pub enum ChequeStep {
 }
 
 pub trait StatementStore: Send + Sync {
+    /// Of these payments, the ones a statement line already stands for: a matched line names
+    /// it, or it is a live part of a split line.
+    fn payments_on_lines(
+        &self,
+        organization: OrganizationId,
+        payments: &[CustomerPaymentId],
+    ) -> impl Future<Output = AppResult<Vec<CustomerPaymentId>>> + Send;
+
     fn candidates(
         &self,
         organization: OrganizationId,
@@ -299,6 +346,16 @@ pub trait StatementStore: Send + Sync {
         payment: CustomerPaymentId,
         customer: CustomerId,
         reason: MatchReason,
+    ) -> impl Future<Output = AppResult<StatementLine>> + Send;
+
+    /// Records one payment per part and matches the line to them, in one transaction under
+    /// the command's idempotency key (G3). The line is open at `expected_version`.
+    fn split_line(
+        &self,
+        meta: &CommandMeta,
+        id: StatementLineId,
+        expected_version: i32,
+        parts: &[crate::ports::customer_payments::NewPayment],
     ) -> impl Future<Output = AppResult<StatementLine>> + Send;
 
     /// Marks a line bounced after its cheque payment was reversed.

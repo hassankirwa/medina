@@ -97,7 +97,8 @@ pub fn month_label(month: Date) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckItem {
     /// `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,
-    /// `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided` (blocking);
+    /// `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided`
+    /// (blocking);
     /// `transfers_in_transit`, `written_off`, `stock_valuation`.
     pub key: &'static str,
     pub label: String,
@@ -237,6 +238,23 @@ pub fn checklist(month: Date, today: Date, f: &MonthFigures) -> Vec<CheckItem> {
                         "write-off waits"
                     } else {
                         "write-offs wait"
+                    }
+                )
+            }),
+        ),
+        item(
+            "vat_relief_decided",
+            "No VAT relief claim left undecided",
+            f.vat_relief_waiting == 0,
+            true,
+            (f.vat_relief_waiting > 0).then(|| {
+                format!(
+                    "{} VAT relief {} for the director to approve or reject",
+                    f.vat_relief_waiting,
+                    if f.vat_relief_waiting == 1 {
+                        "claim waits"
+                    } else {
+                        "claims wait"
                     }
                 )
             }),
@@ -1044,6 +1062,7 @@ mod tests {
         f.deliveries_not_invoiced = 2;
         f.credit_notes_not_posted = 1;
         f.write_offs_waiting = 1;
+        f.vat_relief_waiting = 2;
         let bad = checklist(nov, date!(2026 - 12 - 09), &f);
         let keys: Vec<_> = failing(&bad).iter().map(|i| i.key).collect();
         assert_eq!(
@@ -1055,7 +1074,8 @@ mod tests {
                 "statement_lines",
                 "deliveries_invoiced",
                 "credit_notes_posted",
-                "write_offs_decided"
+                "write_offs_decided",
+                "vat_relief_decided"
             ]
         );
         let late = bad.iter().find(|i| i.key == "deliveries_invoiced").unwrap();

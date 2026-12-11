@@ -2,10 +2,10 @@
 //! each was matched to, and the cheque register's banked and cleared dates.
 
 use medina_application::context::{CommandMeta, Page, Paged};
-use medina_application::ports::customer_payments::StatementLink;
+use medina_application::ports::customer_payments::{NewPayment, ReversalKind, StatementLink};
 use medina_application::ports::statement_matching::{
-    CandidateCustomer, CandidatePayment, Candidates, Cheque, ChequeStep, LineFilter, LineStatus,
-    MatchReason, NewStatementImport, StatementImport, StatementLine, StatementStore,
+    CandidateCustomer, CandidatePayment, Candidates, Cheque, ChequeStep, LineFilter, LinePart,
+    LineStatus, MatchReason, NewStatementImport, StatementImport, StatementLine, StatementStore,
 };
 use medina_application::statement_files::{SkippedRow, StatementSource};
 use medina_application::{AppError, AppResult};
@@ -23,7 +23,7 @@ use uuid::Uuid;
 use super::PgDirectory;
 use super::customer_payments::CODE_SQL;
 use super::finance::user;
-use super::support::{AuditEntry, audit_meta, check_version, db};
+use super::support::{AuditEntry, Claim, audit_meta, check_version, claim, complete, db};
 
 fn decimal_of(r: &PgRow, column: &str) -> AppResult<Decimal> {
     let text: String = r.try_get(column).map_err(db)?;
@@ -42,7 +42,18 @@ const LINE_SELECT: &str = "SELECT l.id, l.import_id, l.journal_id, j.name AS jou
        c.name AS customer_name, l.match_reason, l.confidence, l.payment_id,
        CASE WHEN p.id IS NULL THEN NULL ELSE ('RCP-' || p.year || '-' || CASE WHEN p.number < 100000
             THEN lpad(p.number::text, 5, '0') ELSE p.number::text END) END AS payment_code,
-       l.set_aside_reason, du.display_name AS decided_by_name, l.decided_at, l.version
+       l.set_aside_reason, du.display_name AS decided_by_name, l.decided_at, l.version,
+       (SELECT coalesce(json_agg(json_build_object(
+                    'payment_id', sp.payment_id,
+                    'payment_code', 'RCP-' || pp.year || '-' || CASE WHEN pp.number < 100000
+                        THEN lpad(pp.number::text, 5, '0') ELSE pp.number::text END,
+                    'customer_id', sp.customer_id, 'customer_name', sc.name,
+                    'amount', sp.amount::text, 'undone_at', sp.undone_at)
+                    ORDER BY sp.created_at, sp.payment_id), '[]'::json)
+          FROM statement_line_payments sp
+          JOIN customer_payments pp ON pp.id = sp.payment_id
+          JOIN customers sc ON sc.id = sp.customer_id
+         WHERE sp.organization_id = l.organization_id AND sp.line_id = l.id) AS parts_json
      FROM statement_lines l
      JOIN finance_journals j ON j.id = l.journal_id
      LEFT JOIN customers c ON c.id = l.customer_id
@@ -86,8 +97,41 @@ fn line_row(r: &PgRow) -> AppResult<StatementLine> {
         set_aside_reason: r.try_get("set_aside_reason").map_err(db)?,
         decided_by_name: r.try_get("decided_by_name").map_err(db)?,
         decided_at: r.try_get("decided_at").map_err(db)?,
+        parts: parts_of(r)?,
         version: r.try_get("version").map_err(db)?,
     })
+}
+
+#[derive(serde::Deserialize)]
+struct PartJson {
+    payment_id: Uuid,
+    payment_code: String,
+    customer_id: Uuid,
+    customer_name: String,
+    amount: String,
+    #[serde(with = "time::serde::rfc3339::option", default)]
+    undone_at: Option<time::OffsetDateTime>,
+}
+
+fn parts_of(r: &PgRow) -> AppResult<Vec<LinePart>> {
+    let raw: serde_json::Value = r.try_get("parts_json").map_err(db)?;
+    let parts: Vec<PartJson> = serde_json::from_value(raw).map_err(AppError::internal)?;
+    parts
+        .into_iter()
+        .map(|p| {
+            Ok(LinePart {
+                payment_id: CustomerPaymentId::from_uuid(p.payment_id),
+                payment_code: p.payment_code,
+                customer_id: CustomerId::from_uuid(p.customer_id),
+                customer_name: p.customer_name,
+                amount: p
+                    .amount
+                    .parse()
+                    .map_err(|_| AppError::internal("bad part amount in the database"))?,
+                undone_at: p.undone_at,
+            })
+        })
+        .collect()
 }
 
 const IMPORT_SELECT: &str = "SELECT i.id, i.source::text AS source_text, i.journal_id,
@@ -251,6 +295,75 @@ async fn decide_in(
 }
 
 /// Marks a line matched to a payment recorded from it, in the payment's transaction.
+/// Puts back to unmatched every line a payment reversed as entered in error stood for: a
+/// split part is undone (kept as history) and its line reopened for what is now open; a
+/// plain match is cleared. Inside the reversal's transaction.
+pub(crate) async fn reopen_lines_in(
+    conn: &mut PgConnection,
+    meta: &CommandMeta,
+    payment: CustomerPaymentId,
+) -> AppResult<Vec<Uuid>> {
+    let by = user(meta)?;
+    let org = meta.organization_id.as_uuid();
+    let mut lines: Vec<Uuid> = sqlx::query_scalar(
+        "UPDATE statement_line_payments SET undone_at = now(), undone_by = $3
+         WHERE organization_id = $1 AND payment_id = $2 AND undone_at IS NULL
+         RETURNING line_id",
+    )
+    .bind(org)
+    .bind(payment.as_uuid())
+    .bind(by.as_uuid())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    let plain: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM statement_lines
+         WHERE organization_id = $1 AND payment_id = $2 AND status = 'matched'",
+    )
+    .bind(org)
+    .bind(payment.as_uuid())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(db)?;
+    lines.extend(plain);
+    lines.sort();
+    lines.dedup();
+    let mut reopened = Vec::new();
+    for line in lines {
+        let changed = sqlx::query(
+            "UPDATE statement_lines
+             SET status = 'unmatched', payment_id = NULL, customer_id = NULL,
+                 match_reason = NULL, confidence = NULL, decided_by = NULL, decided_at = NULL,
+                 version = version + 1
+             WHERE organization_id = $1 AND id = $2 AND status = 'matched'",
+        )
+        .bind(org)
+        .bind(line)
+        .execute(&mut *conn)
+        .await
+        .map_err(db)?
+        .rows_affected();
+        if changed == 0 {
+            continue;
+        }
+        audit_meta(
+            conn,
+            meta,
+            AuditEntry {
+                action: "finance.statement_line_reopened",
+                object_type: "statement_line",
+                object_id: Some(line),
+                reason: None,
+                changes: json!({"status": "unmatched",
+                                "reversed_payment_id": payment.as_uuid()}),
+            },
+        )
+        .await?;
+        reopened.push(line);
+    }
+    Ok(reopened)
+}
+
 pub(crate) async fn match_line_in(
     conn: &mut PgConnection,
     meta: &CommandMeta,
@@ -311,7 +424,8 @@ impl PgDirectory {
 
 const CHEQUE_SELECT: &str = "SELECT p.id, p.reference, p.cheque_bank, p.customer_id,
        c.name AS customer_name, p.amount::text AS amount_text, p.payment_date, p.banked_on,
-       p.cleared_on, p.reversed_at, p.version, p.method::text AS method_text";
+       p.cleared_on, p.reversed_at, p.reversal_kind::text AS reversal_kind_text, p.version,
+       p.method::text AS method_text";
 
 fn cheque_row(r: &PgRow) -> AppResult<Cheque> {
     Ok(Cheque {
@@ -328,7 +442,15 @@ fn cheque_row(r: &PgRow) -> AppResult<Cheque> {
         received_on: r.try_get("payment_date").map_err(db)?,
         banked_on: r.try_get("banked_on").map_err(db)?,
         cleared_on: r.try_get("cleared_on").map_err(db)?,
-        bounced_at: r.try_get("reversed_at").map_err(db)?,
+        reversed_at: r.try_get("reversed_at").map_err(db)?,
+        reversal_kind: r
+            .try_get::<Option<String>, _>("reversal_kind_text")
+            .map_err(db)?
+            .map(|k| {
+                ReversalKind::parse(&k)
+                    .ok_or_else(|| AppError::internal(format!("stored reversal kind {k}")))
+            })
+            .transpose()?,
         version: r.try_get("version").map_err(db)?,
     })
 }
@@ -342,6 +464,29 @@ fn cheque_sql(tail: &str) -> String {
 }
 
 impl StatementStore for PgDirectory {
+    async fn payments_on_lines(
+        &self,
+        organization: OrganizationId,
+        payments: &[CustomerPaymentId],
+    ) -> AppResult<Vec<CustomerPaymentId>> {
+        let ids: Vec<Uuid> = payments.iter().map(|p| p.as_uuid()).collect();
+        let on: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT p FROM unnest($2::uuid[]) AS p
+             WHERE EXISTS (SELECT 1 FROM statement_lines l
+                           WHERE l.organization_id = $1 AND l.payment_id = p
+                             AND l.status IN ('matched', 'bounced'))
+                OR EXISTS (SELECT 1 FROM statement_line_payments sp
+                           WHERE sp.organization_id = $1 AND sp.payment_id = p
+                             AND sp.undone_at IS NULL)",
+        )
+        .bind(organization.as_uuid())
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?;
+        Ok(on.into_iter().map(CustomerPaymentId::from_uuid).collect())
+    }
+
     async fn candidates(
         &self,
         organization: OrganizationId,
@@ -432,6 +577,9 @@ impl StatementStore for PgDirectory {
                             IN (SELECT digits FROM refs WHERE digits <> '')))
                AND NOT EXISTS (SELECT 1 FROM statement_lines l
                                WHERE l.payment_id = p.id AND l.status IN ('matched', 'bounced'))
+               AND NOT EXISTS (SELECT 1 FROM statement_line_payments sp
+                               WHERE sp.organization_id = p.organization_id
+                                 AND sp.payment_id = p.id AND sp.undone_at IS NULL)
              ORDER BY p.id DESC LIMIT 2000",
         )
         .bind(organization.as_uuid())
@@ -703,6 +851,98 @@ impl StatementStore for PgDirectory {
         .await
     }
 
+    async fn split_line(
+        &self,
+        meta: &CommandMeta,
+        id: StatementLineId,
+        expected_version: i32,
+        parts: &[NewPayment],
+    ) -> AppResult<StatementLine> {
+        const SCOPE: &str = "finance.statement_line.split";
+        let org = meta.organization_id;
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        if let Claim::Fresh = claim::<StatementLineId>(&mut tx, meta, SCOPE).await? {
+            let by = user(meta)?;
+            // The line first: concurrent splits or matches of it wait here.
+            let line = sqlx::query(
+                "SELECT status::text AS status_text, version FROM statement_lines
+                 WHERE organization_id = $1 AND id = $2 FOR UPDATE",
+            )
+            .bind(org.as_uuid())
+            .bind(id.as_uuid())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db)?
+            .ok_or(AppError::NotFound("statement line"))?;
+            check_version(line.try_get("version").map_err(db)?, expected_version)?;
+            let status: String = line.try_get("status_text").map_err(db)?;
+            if !matches!(status.as_str(), "unmatched" | "suggested") {
+                return Err(AppError::Precondition {
+                    code: "INVALID_STATE",
+                    message: format!("this line is already {}", status.replace('_', " ")),
+                });
+            }
+            for part in parts {
+                super::customer_payments::record_in(&mut tx, meta, part).await?;
+                sqlx::query(
+                    "INSERT INTO statement_line_payments (organization_id, line_id, payment_id,
+                         customer_id, amount, created_by)
+                     VALUES ($1, $2, $3, $4, $5::numeric, $6)",
+                )
+                .bind(org.as_uuid())
+                .bind(id.as_uuid())
+                .bind(part.id.as_uuid())
+                .bind(part.customer.as_uuid())
+                .bind(part.amount.to_string())
+                .bind(by.as_uuid())
+                .execute(&mut *tx)
+                .await
+                .map_err(db)?;
+            }
+            let first = parts
+                .first()
+                .ok_or_else(|| AppError::internal("a split with no parts"))?;
+            decide_in(
+                &mut tx,
+                meta,
+                id,
+                expected_version,
+                LineStatus::Matched,
+                Some(first.id),
+                Some(first.customer),
+                Some(MatchReason::ByHand),
+                None,
+                "finance.statement_line_split",
+            )
+            .await?;
+            // Everything recorded for the line adds up to it (the parts' trigger checks the
+            // ceiling; the application checked the sum against what was open).
+            let short: bool = sqlx::query_scalar(
+                "SELECT l.amount <> (SELECT coalesce(sum(amount), 0) FROM statement_line_payments
+                                      WHERE organization_id = l.organization_id
+                                        AND line_id = l.id AND undone_at IS NULL)
+                 FROM statement_lines l WHERE l.organization_id = $1 AND l.id = $2",
+            )
+            .bind(org.as_uuid())
+            .bind(id.as_uuid())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db)?;
+            if short {
+                return Err(AppError::Precondition {
+                    code: "SPLIT_NOT_WHOLE",
+                    message: "the parts must add up to the statement line".into(),
+                });
+            }
+            complete(&mut tx, meta, SCOPE, &id).await?;
+        }
+        let line = line_in(&mut tx, org, id)
+            .await?
+            .ok_or(AppError::NotFound("statement line"))?;
+        tx.commit().await.map_err(db)?;
+        Ok(line)
+    }
+
     async fn bounce_line(
         &self,
         meta: &CommandMeta,
@@ -799,7 +1039,9 @@ impl StatementStore for PgDirectory {
         check_version(row.try_get("version").map_err(db)?, expected_version)?;
         let reversed: Option<time::OffsetDateTime> = row.try_get("reversed_at").map_err(db)?;
         if reversed.is_some() {
-            return Err(AppError::InvalidState("this cheque bounced".into()));
+            return Err(AppError::InvalidState(
+                "this cheque payment was reversed".into(),
+            ));
         }
         let received: Date = row.try_get("payment_date").map_err(db)?;
         let banked: Option<Date> = row.try_get("banked_on").map_err(db)?;

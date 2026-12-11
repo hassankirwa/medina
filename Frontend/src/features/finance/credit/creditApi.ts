@@ -4,6 +4,7 @@
 //! per intent; a stale version answers 409.
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { tasksKey } from "../../tasks/api";
 import { api, call, type ApiError, type Schemas } from "../../../api/client";
 import { customersKey } from "../../customers/api";
 import { saveFile } from "../../products/pricingApi";
@@ -57,6 +58,16 @@ export interface WorklistFilter {
   branch_id?: string;
   broken_only?: boolean;
   band?: OverdueBand;
+}
+
+/** People a customer's collections may be assigned to (holders of finance.collections). */
+export function useCollectors(enabled = true) {
+  return useQuery<Schemas["CollectorList"], ApiError>({
+    queryKey: [...collectionsKey, "collectors"],
+    queryFn: () => call(api.GET("/api/v1/finance/collectors")),
+    enabled,
+    staleTime: 5 * 60_000,
+  });
 }
 
 export function useWorklist(filter: WorklistFilter, enabled = true) {
@@ -342,5 +353,72 @@ export function useBlockCustomer() {
       void qc.invalidateQueries({ queryKey: customersKey });
       void qc.invalidateQueries({ queryKey: receivablesKey });
     },
+  });
+}
+
+// ------------------------------------------------------------------- VAT relief (G4)
+
+export type VatRelief = Schemas["VatReliefDto"];
+export type VatReliefStep = Schemas["VatReliefStepDto"];
+
+function useReliefChanged(writeOffId: string) {
+  const qc = useQueryClient();
+  return () => {
+    void qc.invalidateQueries({ queryKey: [...writeOffsKey, "one", writeOffId] });
+    void qc.invalidateQueries({ queryKey: [...writeOffsKey, "list"] });
+    void qc.invalidateQueries({ queryKey: financeKey });
+    // The director's queue and badge: a claim waiting, approved or rejected.
+    void qc.invalidateQueries({ queryKey: tasksKey });
+  };
+}
+
+/** Asks for VAT bad-debt relief on a posted write-off. */
+export function useRequestRelief(writeOffId: string) {
+  const changed = useReliefChanged(writeOffId);
+  return useMutation<
+    VatRelief,
+    ApiError,
+    { ground: Schemas["ReliefGroundDto"]; note: string; key: string }
+  >({
+    mutationFn: ({ ground, note, key }) =>
+      call(
+        api.POST("/api/v1/finance/write-offs/{write_off_id}/vat-relief", {
+          params: { path: { write_off_id: writeOffId }, ...header(key) },
+          body: { ground, note: note.trim() || null },
+        }),
+      ),
+    onSuccess: changed,
+  });
+}
+
+/** Approve, reject, withdraw, or KRA's answer (refunded, refused). */
+export function useStepRelief(writeOffId: string) {
+  const changed = useReliefChanged(writeOffId);
+  return useMutation<
+    VatRelief,
+    ApiError,
+    {
+      id: string;
+      step: VatReliefStep;
+      expected_version: number;
+      comment?: string;
+      date?: string;
+      journal_id?: string;
+      key: string;
+    }
+  >({
+    mutationFn: ({ id, step, expected_version, comment, date, journal_id, key }) =>
+      call(
+        api.POST("/api/v1/finance/vat-relief/{claim_id}/{step}", {
+          params: { path: { claim_id: id, step }, ...header(key) },
+          body: {
+            expected_version,
+            comment: comment?.trim() || null,
+            date: date || null,
+            journal_id: journal_id || null,
+          },
+        }),
+      ),
+    onSuccess: changed,
   });
 }

@@ -124,6 +124,15 @@ impl Page {
         self.content.set_fill_rgb(0.0, 0.0, 0.0);
     }
 
+    /// Draws the page's image (see [`assemble_with`]) into a `w` × `h` box at (`x`, `y`).
+    pub fn image(&mut self, x: i16, y: i16, w: i16, h: i16) {
+        self.content
+            .save_state()
+            .transform([pt(w), 0.0, 0.0, pt(h), pt(x), pt(y)])
+            .x_object(crate::pdf_image::LOGO)
+            .restore_state();
+    }
+
     pub fn rule(&mut self, y: i16, weight: f32) {
         self.content
             .set_line_width(weight)
@@ -154,6 +163,11 @@ pub fn number_pages(pages: &mut [Page], footer: &str) {
 
 /// The finished PDF of `pages`.
 pub fn assemble(pages: Vec<Page>) -> Vec<u8> {
+    assemble_with(pages, None)
+}
+
+/// The finished PDF of `pages`, with `image` available to every page as `/Im1`.
+pub fn assemble_with(pages: Vec<Page>, image: Option<&crate::pdf_image::Image>) -> Vec<u8> {
     let count = pages.len();
     let mut pdf = Pdf::new();
     let catalog = Ref::new(1);
@@ -166,6 +180,7 @@ pub fn assemble(pages: Vec<Page>) -> Vec<u8> {
             (Ref::new(n), Ref::new(n + 1))
         })
         .collect();
+    let image_id = Ref::new(5 + 2 * count as i32);
     pdf.catalog(catalog).pages(tree);
     pdf.pages(tree)
         .kids(ids.iter().map(|(page, _)| *page))
@@ -181,12 +196,20 @@ pub fn assemble(pages: Vec<Page>) -> Vec<u8> {
         page.media_box(Rect::new(0.0, 0.0, pt(WIDTH), pt(HEIGHT)))
             .parent(tree)
             .contents(*content_id);
-        page.resources()
+        let mut resources = page.resources();
+        resources
             .fonts()
             .pair(Name(REGULAR), regular)
             .pair(Name(BOLD), bold);
+        if image.is_some() {
+            resources.x_objects().pair(crate::pdf_image::LOGO, image_id);
+        }
+        resources.finish();
         page.finish();
         pdf.stream(*content_id, &p.content.finish());
+    }
+    if let Some(img) = image {
+        img.write(&mut pdf, image_id);
     }
     pdf.finish()
 }

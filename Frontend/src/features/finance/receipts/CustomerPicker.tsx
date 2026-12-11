@@ -17,10 +17,13 @@ export function CustomerPicker({
   onChange,
   error,
   branchId,
+  label = "Customer",
 }: {
   value: PickedCustomer | null;
   onChange: (c: PickedCustomer | null) => void;
   error?: string;
+  /** The select's label; distinct per row when several pickers share a form. */
+  label?: string;
   /** Only this branch's customers (the counter). */
   branchId?: string;
 }) {
@@ -34,7 +37,7 @@ export function CustomerPicker({
   ].map((c) => ({ value: c.id, label: `${c.name} · ${c.code}` }));
   return (
     <div className="grid gap-3 sm:grid-cols-2">
-      <Field label="Find the customer">
+      <Field label={label === "Customer" ? "Find the customer" : `Find ${label.toLowerCase()}`}>
         {(p) => (
           <input
             {...p}
@@ -47,7 +50,7 @@ export function CustomerPicker({
         )}
       </Field>
       <SelectField
-        label="Customer"
+        label={label}
         value={value?.id ?? ""}
         placeholder={list.isPending ? "Loading…" : "Choose…"}
         error={error}

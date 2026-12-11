@@ -110,6 +110,25 @@ export function useMatchLine() {
   });
 }
 
+/** Splits a line of money in across customers (G3). */
+export function useSplitLine() {
+  const changed = useLinesChanged();
+  return useMutation<
+    StatementLine,
+    ApiError,
+    { id: string; body: Schemas["StatementLineSplitRequest"]; key: string }
+  >({
+    mutationFn: ({ id, body, key }) =>
+      call(
+        api.POST("/api/v1/finance/statement-lines/{line_id}/split", {
+          params: { path: { line_id: id }, header: { "Idempotency-Key": key } },
+          body,
+        }),
+      ),
+    onSuccess: changed,
+  });
+}
+
 export function useBounceLine() {
   const changed = useLinesChanged();
   return useMutation<StatementLine, ApiError, { id: string; expected_version: number }>({

@@ -339,3 +339,7 @@ typed_id!(
     /// An append-only note on a customer's collections.
     CollectionNoteId
 );
+typed_id!(
+    /// A statement run: customers picked to receive their statements (finance gaps G2).
+    StatementRunId
+);

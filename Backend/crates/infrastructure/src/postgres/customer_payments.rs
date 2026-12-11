@@ -349,6 +349,108 @@ async fn audit_payment(
     .await
 }
 
+/// Records a checked payment inside `tx`: its entry, row, matches, the statement line it was
+/// recorded from, audit and the credit rules' run. The caller claims and completes the
+/// command's idempotency.
+pub(crate) async fn record_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    meta: &CommandMeta,
+    payment: &NewPayment,
+) -> AppResult<()> {
+    let org = meta.organization_id;
+    let recorder = user(meta)?;
+    let year = payment.date.year();
+    let number: i64 = sqlx::query_scalar("SELECT next_finance_number($1, 'RCP', $2)")
+        .bind(org.as_uuid())
+        .bind(year)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(db)?;
+    let entry = post_in(tx, meta, &payment.entry, None).await?;
+    sqlx::query(
+        "INSERT INTO customer_payments (id, organization_id, year, number,
+             customer_id, branch_id, journal_id, method, payment_date, amount,
+             reference, paid_by, cheque_bank, cheque_date, withholding_number,
+             withholding_date, withholding_amount, note, at_counter, entry_id,
+             recorded_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8::customer_payment_method, $9,
+                 $10::numeric, $11, $12, $13, $14, $15, $16, $17::numeric, $18, $19,
+                 $20, $21)",
+    )
+    .bind(payment.id.as_uuid())
+    .bind(org.as_uuid())
+    .bind(i16::try_from(year).map_err(AppError::internal)?)
+    .bind(number)
+    .bind(payment.customer.as_uuid())
+    .bind(payment.branch.as_uuid())
+    .bind(payment.journal.as_uuid())
+    .bind(payment.method.as_str())
+    .bind(payment.date)
+    .bind(payment.amount.to_string())
+    .bind(payment.reference.as_deref())
+    .bind(payment.paid_by.as_deref())
+    .bind(payment.cheque_bank.as_deref())
+    .bind(payment.cheque_date)
+    .bind(payment.withholding.as_ref().map(|w| w.number.as_str()))
+    .bind(payment.withholding.as_ref().map(|w| w.date))
+    .bind(payment.withholding.as_ref().map(|w| w.amount.to_string()))
+    .bind(payment.note.as_deref())
+    .bind(payment.at_counter)
+    .bind(entry.as_uuid())
+    .bind(recorder.as_uuid())
+    .execute(&mut **tx)
+    .await
+    .map_err(payment_refused)?;
+    let credit_line: Uuid = sqlx::query_scalar(
+        "SELECT id FROM finance_lines WHERE entry_id = $1 AND customer_id IS NOT NULL",
+    )
+    .bind(entry.as_uuid())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(db)?;
+    allocate(
+        tx,
+        meta,
+        FinanceLineId::from_uuid(credit_line),
+        &payment.allocations,
+    )
+    .await?;
+    if let Some(link) = &payment.statement_line {
+        super::statement_matching::match_line_in(tx, meta, link, payment.id, payment.customer)
+            .await?;
+    }
+    audit_payment(
+        tx,
+        meta,
+        "finance.customer_payment_recorded",
+        payment.id,
+        None,
+        json!({
+            "code": document_code("RCP", year, number),
+            "customer_id": payment.customer.as_uuid(),
+            "method": payment.method.as_str(),
+            "amount": payment.amount.to_string(),
+            "reference": payment.reference,
+            "withholding": payment.withholding.as_ref().map(|w| json!({
+                "number": w.number, "amount": w.amount.to_string(),
+            })),
+            "at_counter": payment.at_counter,
+            "allocations": allocation_json(&payment.allocations),
+        }),
+    )
+    .await?;
+    // The credit rules look at the customer again (plan `finance` phase 8.3).
+    super::credit_rules::enqueue_customer_rules(
+        tx,
+        org,
+        payment.customer,
+        "payment",
+        payment.id.as_uuid(),
+    )
+    .await?;
+    Ok(())
+}
+
 impl CustomerPaymentStore for PgDirectory {
     async fn paying_customer(
         &self,
@@ -495,102 +597,7 @@ impl CustomerPaymentStore for PgDirectory {
         let id = match claim::<CustomerPaymentId>(&mut tx, meta, SCOPE).await? {
             Claim::Replay(id) => id,
             Claim::Fresh => {
-                let recorder = user(meta)?;
-                let year = payment.date.year();
-                let number: i64 = sqlx::query_scalar("SELECT next_finance_number($1, 'RCP', $2)")
-                    .bind(org.as_uuid())
-                    .bind(year)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(db)?;
-                let entry = post_in(&mut tx, meta, &payment.entry, None).await?;
-                sqlx::query(
-                    "INSERT INTO customer_payments (id, organization_id, year, number,
-                         customer_id, branch_id, journal_id, method, payment_date, amount,
-                         reference, paid_by, cheque_bank, cheque_date, withholding_number,
-                         withholding_date, withholding_amount, note, at_counter, entry_id,
-                         recorded_by)
-                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::customer_payment_method, $9,
-                             $10::numeric, $11, $12, $13, $14, $15, $16, $17::numeric, $18, $19,
-                             $20, $21)",
-                )
-                .bind(payment.id.as_uuid())
-                .bind(org.as_uuid())
-                .bind(i16::try_from(year).map_err(AppError::internal)?)
-                .bind(number)
-                .bind(payment.customer.as_uuid())
-                .bind(payment.branch.as_uuid())
-                .bind(payment.journal.as_uuid())
-                .bind(payment.method.as_str())
-                .bind(payment.date)
-                .bind(payment.amount.to_string())
-                .bind(payment.reference.as_deref())
-                .bind(payment.paid_by.as_deref())
-                .bind(payment.cheque_bank.as_deref())
-                .bind(payment.cheque_date)
-                .bind(payment.withholding.as_ref().map(|w| w.number.as_str()))
-                .bind(payment.withholding.as_ref().map(|w| w.date))
-                .bind(payment.withholding.as_ref().map(|w| w.amount.to_string()))
-                .bind(payment.note.as_deref())
-                .bind(payment.at_counter)
-                .bind(entry.as_uuid())
-                .bind(recorder.as_uuid())
-                .execute(&mut *tx)
-                .await
-                .map_err(payment_refused)?;
-                let credit_line: Uuid = sqlx::query_scalar(
-                    "SELECT id FROM finance_lines WHERE entry_id = $1 AND customer_id IS NOT NULL",
-                )
-                .bind(entry.as_uuid())
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(db)?;
-                allocate(
-                    &mut tx,
-                    meta,
-                    FinanceLineId::from_uuid(credit_line),
-                    &payment.allocations,
-                )
-                .await?;
-                if let Some(link) = &payment.statement_line {
-                    super::statement_matching::match_line_in(
-                        &mut tx,
-                        meta,
-                        link,
-                        payment.id,
-                        payment.customer,
-                    )
-                    .await?;
-                }
-                audit_payment(
-                    &mut tx,
-                    meta,
-                    "finance.customer_payment_recorded",
-                    payment.id,
-                    None,
-                    json!({
-                        "code": document_code("RCP", year, number),
-                        "customer_id": payment.customer.as_uuid(),
-                        "method": payment.method.as_str(),
-                        "amount": payment.amount.to_string(),
-                        "reference": payment.reference,
-                        "withholding": payment.withholding.as_ref().map(|w| json!({
-                            "number": w.number, "amount": w.amount.to_string(),
-                        })),
-                        "at_counter": payment.at_counter,
-                        "allocations": allocation_json(&payment.allocations),
-                    }),
-                )
-                .await?;
-                // The credit rules look at the customer again (plan `finance` phase 8.3).
-                super::credit_rules::enqueue_customer_rules(
-                    &mut tx,
-                    org,
-                    payment.customer,
-                    "payment",
-                    payment.id.as_uuid(),
-                )
-                .await?;
+                record_in(&mut tx, meta, payment).await?;
                 complete(&mut tx, meta, SCOPE, &payment.id).await?;
                 payment.id
             }
@@ -668,6 +675,13 @@ impl CustomerPaymentStore for PgDirectory {
             .execute(&mut *tx)
             .await
             .map_err(payment_refused)?;
+            // A mistaken payment leaves its statement line's money to match again (G3); a
+            // bounced cheque leaves the line alone: the bank did pay it in.
+            let reopened = if kind == ReversalKind::EnteredInError {
+                super::statement_matching::reopen_lines_in(&mut tx, meta, id).await?
+            } else {
+                Vec::new()
+            };
             audit_payment(
                 &mut tx,
                 meta,
@@ -675,7 +689,8 @@ impl CustomerPaymentStore for PgDirectory {
                 id,
                 Some(reason),
                 json!({"undone": undone, "reversal_entry_id": reversal.as_uuid(),
-                       "date": date.to_string(), "kind": kind.as_str()}),
+                       "date": date.to_string(), "kind": kind.as_str(),
+                       "statement_lines_reopened": reopened}),
             )
             .await?;
             // A bounced cheque or a mistaken payment: the credit rules look again (phase 8.3).

@@ -1523,6 +1523,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/collectors": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The people a customer's collections may be assigned to: active members holding
+     *     `finance.collections`, by name. Requires `finance.collections` or a finance reader.
+     */
+    get: operations["list_collectors"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/credit-notes": {
     parameters: {
       query?: never;
@@ -2504,6 +2524,145 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/statement-lines/{line_id}/split": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Splits a line of money in across customers (finance gaps G3): one payment per customer in
+     *     the statement's journal, dated the line's date, with its reference, oldest invoice first,
+     *     all recorded with the line in one transaction. The amounts add up to what is open on the
+     *     line. Requires `finance.manage` and an `Idempotency-Key`; a retry returns the matched line.
+     */
+    post: operations["split_statement_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-runs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Statement runs, newest first (at most 100). Requires a finance reader. */
+    get: operations["list_statement_runs"];
+    put?: never;
+    /**
+     * Creates a statement run: every customer with a balance on the as-of date (only those with
+     *     something past due when `overdue_only`; only one home branch when given), by name. Requires
+     *     `finance.manage` and an `Idempotency-Key`; a retry returns the run.
+     */
+    post: operations["create_statement_run"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-runs/{run_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A statement run with its customers, their contacts, balances and whether each was sent. */
+    get: operations["get_statement_run"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-runs/{run_id}/customers/{customer_id}/sent": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Marks a customer's statement in the run sent (email, WhatsApp, print or other). Audited;
+     *     marking again changes nothing. Requires `finance.manage`.
+     */
+    post: operations["mark_statement_sent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/statement-runs/{run_id}/statements": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A page of the run's statements (50 customers, in the run's order), each for the run's
+     *     period: what the printed pack shows. Requires a finance reader.
+     */
+    get: operations["statement_run_statements"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/vat-relief/{claim_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One claim. Requires `finance.read`, `finance.manage` or `finance.approve`. */
+    get: operations["get_vat_relief"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/vat-relief/{claim_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approves (the director, never the requester: posts VR-YYYY-NNNNN in the Adjustments journal,
+     *     Dr 2215 / Cr 6100), rejects, withdraws, or records KRA's answer: `refunded` (Dr the bank or
+     *     M-Pesa journal's account / Cr 2215) or `refused` (the relief entry is reversed).
+     */
+    post: operations["step_vat_relief"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/write-offs": {
     parameters: {
       query?: never;
@@ -2555,7 +2714,7 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Keeps a piece of evidence with a requested write-off: the body is the file (PDF, JPEG or
+     * Keeps a piece of evidence with a requested or posted write-off (evidence for VAT relief): the body is the file (PDF, JPEG or
      *     PNG, read from its bytes; up to 10 MiB); at most 5. Requires `finance.manage`.
      */
     post: operations["upload_write_off_evidence"];
@@ -2576,6 +2735,28 @@ export interface paths {
     get: operations["download_write_off_evidence"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/finance/write-offs/{write_off_id}/vat-relief": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Asks for VAT bad-debt relief on a posted write-off: the VAT in each written-off invoice
+     *     (its VAT times the written-off share of its gross). Ground `age`: every invoice older than
+     *     the setting's `relief_years`; `insolvency`: a note, and evidence on the write-off. Requires
+     *     `finance.manage` and the credit control setting `write_off_vat = claim_relief`.
+     */
+    post: operations["request_vat_relief"];
     delete?: never;
     options?: never;
     head?: never;
@@ -6291,7 +6472,7 @@ export interface components {
       detail?: string | null;
       /**
        * @description `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,
-       *     `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided` (blocking);
+       *     `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided` (blocking);
        *     `transfers_in_transit`, `written_off`,
        *     `stock_valuation` (for information).
        */
@@ -6305,7 +6486,8 @@ export interface components {
       banked_on?: string | null;
       /**
        * Format: date-time
-       * @description When the cheque payment was reversed because the cheque bounced.
+       * @description When the cheque payment was reversed because the cheque bounced (reversal kind
+       *     `bounced` only).
        */
       bounced_at?: string | null;
       cleared_on?: string | null;
@@ -6318,6 +6500,12 @@ export interface components {
       /** Format: uuid */
       payment_id: string;
       received_on: string;
+      reversal_kind?: components["schemas"]["PaymentReversalKindDto"] | null;
+      /**
+       * Format: date-time
+       * @description When the payment was reversed, for either reason.
+       */
+      reversed_at?: string | null;
       /** Format: int32 */
       version: number;
     };
@@ -6364,6 +6552,15 @@ export interface components {
     };
     CollectionNoteList: {
       items: components["schemas"]["CollectionNoteDto"][];
+    };
+    /** @description A person a customer's collections may be assigned to. */
+    CollectorDto: {
+      name: string;
+      /** Format: uuid */
+      user_id: string;
+    };
+    CollectorList: {
+      items: components["schemas"]["CollectorDto"][];
     };
     CompleteCallbackRequest: {
       /**
@@ -6678,6 +6875,12 @@ export interface components {
       release_grace_days: number;
       /** @description Release the rules' own hold when nothing holds any more. */
       release_when_clear: boolean;
+      /**
+       * Format: int64
+       * @description Invoices older than this many years qualify for VAT relief (1-10).
+       * @example 3
+       */
+      relief_years?: number;
       /** @example 06:00 */
       run_at: string;
       suggested_limit: components["schemas"]["SuggestedLimitRuleDto"];
@@ -11733,6 +11936,12 @@ export interface components {
       checked_at: string;
       differences: components["schemas"]["LedgerDifferenceDto"][];
     };
+    /**
+     * @description Why the VAT is relieved: the invoices are older than the setting's `relief_years`, or the
+     *     customer is insolvent (with evidence).
+     * @enum {string}
+     */
+    ReliefGroundDto: "age" | "insolvency";
     ReorderRuleDto: {
       /** Format: uuid */
       branch_id: string;
@@ -12497,6 +12706,8 @@ export interface components {
       /** @description What did not match. */
       reason: string;
     };
+    /** @enum {string} */
+    SentViaDto: "email" | "whatsapp" | "print" | "other";
     SetAccessRequest: {
       all_branches?: boolean;
       branch_ids?: string[];
@@ -12970,6 +13181,14 @@ export interface components {
       /** Format: uuid */
       journal_id: string;
       journal_name: string;
+      /**
+       * @description What is still to match: the line less its live split parts while unmatched or
+       *     suggested; 0.00 once decided.
+       * @example 30000.00
+       */
+      open_amount: string;
+      /** @description The payments the line was split into, live and undone, oldest first. */
+      parts: components["schemas"]["StatementLinePartDto"][];
       payer_name?: string | null;
       /** @description `+2547…`, when the file gives the whole number. */
       payer_phone?: string | null;
@@ -13055,14 +13274,123 @@ export interface components {
       /** Format: uuid */
       next_cursor?: string | null;
     };
+    /** @description One customer's share of a split line. */
+    StatementLinePartDto: {
+      amount: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      payment_code: string;
+      /** Format: uuid */
+      payment_id: string;
+      /**
+       * Format: date-time
+       * @description When its payment was reversed as entered in error.
+       */
+      undone_at?: string | null;
+    };
+    /** @description A customer's share in a split. */
+    StatementLinePartRequest: {
+      /** @example 12000.00 */
+      amount: string;
+      /** Format: uuid */
+      customer_id: string;
+    };
     StatementLineSetAsideRequest: {
       /** Format: int32 */
       expected_version: number;
       /** @description Why it is no customer's money (bank charges, a transfer between accounts). Up to 500. */
       reason?: string | null;
     };
+    StatementLineSplitRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /**
+       * @description Each customer once, adding up to what is open on the line (at least two when nothing
+       *     is matched yet).
+       */
+      parts: components["schemas"]["StatementLinePartRequest"][];
+    };
     /** @enum {string} */
     StatementLineStatusDto: "unmatched" | "suggested" | "matched" | "bounced" | "set_aside";
+    StatementRunCustomerDto: {
+      /** @description What they owed when the run was made (invoices less unmatched payments). */
+      balance: string;
+      /** @description The accounts contact (else the primary): where the statement goes. */
+      contact_name?: string | null;
+      customer_code: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      email?: string | null;
+      /** @description What of it was past due. */
+      overdue: string;
+      phone?: string | null;
+      /** Format: date-time */
+      sent_at?: string | null;
+      sent_by_name?: string | null;
+      sent_via?: components["schemas"]["SentViaDto"] | null;
+    };
+    StatementRunDto: {
+      as_of: string;
+      /** Format: uuid */
+      branch_id?: string | null;
+      branch_name?: string | null;
+      /** @description SR-00001. */
+      code: string;
+      /** Format: date-time */
+      created_at: string;
+      created_by_name: string;
+      /** Format: int32 */
+      customer_count: number;
+      /** @description Empty in lists. */
+      customers: components["schemas"]["StatementRunCustomerDto"][];
+      /** Format: uuid */
+      id: string;
+      overdue_only: boolean;
+      /** @description The statements cover `period_from` to `as_of`. */
+      period_from: string;
+      /** Format: int32 */
+      sent_count: number;
+      /** @description The balances added up. */
+      total: string;
+    };
+    StatementRunList: {
+      items: components["schemas"]["StatementRunDto"][];
+    };
+    StatementRunRequest: {
+      /** @description `YYYY-MM-DD`; blank: today. */
+      as_of?: string | null;
+      /**
+       * Format: uuid
+       * @description Only customers whose home branch this is; blank: every branch.
+       */
+      branch_id?: string | null;
+      /** @description Only customers with something past due. */
+      overdue_only?: boolean;
+      /** @description `YYYY-MM-DD`; blank: the first day of the as-of month. */
+      period_from?: string | null;
+    };
+    /** @description One page of a run's statements, in the run's order. */
+    StatementRunStatementsDto: {
+      items: components["schemas"]["CustomerStatementDto"][];
+      /**
+       * Format: int32
+       * @description 0-based.
+       */
+      page: number;
+      /** Format: int32 */
+      page_size: number;
+      /**
+       * Format: int32
+       * @description Customers in the run.
+       */
+      total: number;
+    };
+    StatementSentRequest: {
+      /** @description `email`, `whatsapp`, `print` or `other`. */
+      via: string;
+    };
     /** @enum {string} */
     StatementSourceDto: "mpesa" | "bank";
     /** @description One change of the customer's status. */
@@ -13526,7 +13854,8 @@ export interface components {
       | "deliveries_to_invoice"
       | "credit_hold"
       | "broken_promise"
-      | "write_off";
+      | "write_off"
+      | "vat_relief";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
     TaxCodeDto: {
@@ -14023,6 +14352,89 @@ export interface components {
     };
     /** @enum {string} */
     UserStatusDto: "invited" | "active" | "disabled";
+    VatReliefDto: {
+      /** @description The VAT relieved: Dr 2215 VAT bad-debt relief, Cr 6100 Bad debts. */
+      amount: string;
+      /** @description VR-2026-00001, once claimed. */
+      code?: string | null;
+      /** Format: date-time */
+      decided_at?: string | null;
+      decided_by_name?: string | null;
+      decision_comment?: string | null;
+      /** Format: uuid */
+      entry_id?: string | null;
+      ground: components["schemas"]["ReliefGroundDto"];
+      /** Format: uuid */
+      id: string;
+      lines: components["schemas"]["VatReliefLineDto"][];
+      /** @description What the evidence is (required for insolvency). */
+      note?: string | null;
+      /** Format: date-time */
+      outcome_at?: string | null;
+      outcome_by_name?: string | null;
+      /**
+       * Format: uuid
+       * @description The refund entry, or the relief's reversal.
+       */
+      outcome_entry_id?: string | null;
+      outcome_note?: string | null;
+      /** Format: date-time */
+      requested_at: string;
+      /** Format: uuid */
+      requested_by: string;
+      requested_by_name: string;
+      status: components["schemas"]["VatReliefStatusDto"];
+      /** Format: int32 */
+      version: number;
+      /** Format: uuid */
+      write_off_id: string;
+    };
+    VatReliefLineDto: {
+      document: string;
+      invoice_date: string;
+      invoice_gross: string;
+      /** @description 0.00 for opening invoices (no VAT breakdown). */
+      invoice_vat: string;
+      /** @description The invoice's VAT times the written-off share of its gross, in cents. */
+      vat: string;
+      written_off: string;
+    };
+    VatReliefRequest: {
+      /** @description `age` or `insolvency`. */
+      ground: string;
+      /** @description Required for insolvency: what the evidence is (a gazette notice, a liquidator's letter). */
+      note?: string | null;
+    };
+    /**
+     * @description Where a claim stands: requested (waiting for the director), claimed (relief posted),
+     *     rejected, withdrawn, refunded (KRA paid it) or refused (KRA said no; the relief is reversed).
+     * @enum {string}
+     */
+    VatReliefStatusDto: "requested" | "claimed" | "rejected" | "withdrawn" | "refunded" | "refused";
+    /**
+     * @description A step on a claim.
+     * @enum {string}
+     */
+    VatReliefStepDto: "approve" | "reject" | "withdraw" | "refunded" | "refused";
+    VatReliefStepRequest: {
+      /** @description Required to reject (why) and when KRA refused (what KRA said); optional otherwise. */
+      comment?: string | null;
+      /**
+       * @description When KRA refunded or refused (2026-12-10); today when absent.
+       * @example 2026-12-10
+       */
+      date?: string | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      /**
+       * Format: uuid
+       * @description The bank or M-Pesa journal the refund came into; the first bank journal when absent.
+       */
+      journal_id?: string | null;
+    };
     VersionRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -14199,6 +14611,8 @@ export interface components {
       id: string;
       lines: components["schemas"]["WriteOffLineDto"][];
       reason: string;
+      /** @description VAT relief claims on it, newest first. */
+      relief: components["schemas"]["VatReliefDto"][];
       /** Format: date-time */
       requested_at: string;
       /** Format: uuid */
@@ -14286,8 +14700,8 @@ export interface components {
       expected_version: number;
     };
     /**
-     * @description How a write-off treats VAT: the full amount to bad debts (now), or claiming the relief by
-     *     adjustment (later, BD-05).
+     * @description How a write-off treats VAT: the gross always goes to bad debts; `claim_relief` lets finance
+     *     claim the VAT back afterwards (VAT bad-debt relief).
      * @enum {string}
      */
     WriteOffVatDto: "gross" | "claim_relief";
@@ -18899,6 +19313,33 @@ export interface operations {
       };
     };
   };
+  list_collectors: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CollectorList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_credit_notes: {
     parameters: {
       query?: {
@@ -19324,7 +19765,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed), USE_WRITE_OFF_REVERSE (a write-off is reversed from the write-off) or IDEMPOTENCY_CONFLICT */
+      /** @description ALREADY_REVERSED, MATCHED_PAYMENTS (unmatch them first), INVOICE_HAS_CREDIT_NOTES (cancel or reverse them first), PERIOD_CLOSED, ENTRY_RULES (a reversal is not reversed), USE_WRITE_OFF_REVERSE (a write-off is reversed from the write-off), USE_VAT_RELIEF_REFUSED (VAT relief is reversed by recording the refusal on the claim) or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;
@@ -21267,7 +21708,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, DUPLICATE_REFERENCE, PAYMENT_ALREADY_MATCHED, MATCH_TOO_LARGE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      /** @description VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, LINE_PARTLY_MATCHED (split what is open), DUPLICATE_REFERENCE, PAYMENT_ALREADY_MATCHED, MATCH_TOO_LARGE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;
@@ -21326,7 +21767,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description VERSION_CONFLICT or INVALID_STATE */
+      /** @description VERSION_CONFLICT, INVALID_STATE or LINE_PARTLY_MATCHED */
       409: {
         headers: {
           [name: string]: unknown;
@@ -21336,6 +21777,373 @@ export interface operations {
         };
       };
       /** @description VALIDATION_FAILED: `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  split_statement_line: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        line_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StatementLineSplitRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementFileLineDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, SPLIT_NOT_WHOLE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `parts`, `parts[n].customer_id`, `parts[n].amount`, `customer_id` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_statement_runs: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementRunList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_statement_run: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StatementRunRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description NO_STATEMENTS_DUE, RUN_TOO_LARGE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `as_of`, `period_from` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_statement_run: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  mark_statement_sent: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        run_id: string;
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StatementSentRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementRunDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `via` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  statement_run_statements: {
+    parameters: {
+      query?: {
+        /** @description 0-based page of 50 customers; the first when left out. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementRunStatementsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_vat_relief: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        claim_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VatReliefDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_vat_relief: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        claim_id: string;
+        step: components["schemas"]["VatReliefStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["VatReliefStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VatReliefDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, VAT_RELIEF_ACCOUNTS or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment`, `date`, `journal_id` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -21525,7 +22333,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description INVALID_STATE (not requested any more) or EVIDENCE_LIMIT */
+      /** @description INVALID_STATE (not requested or posted) or EVIDENCE_LIMIT */
       409: {
         headers: {
           [name: string]: unknown;
@@ -21593,6 +22401,67 @@ export interface operations {
       };
     };
   };
+  request_vat_relief: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        write_off_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["VatReliefRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VatReliefDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (not posted), VAT_RELIEF_OFF, VAT_RELIEF_LIVE, RELIEF_NOT_DUE, RELIEF_EVIDENCE_REQUIRED, NO_VAT_TO_RELIEVE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `ground`, `note` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   step_write_off: {
     parameters: {
       query?: never;
@@ -21636,7 +22505,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, WRITE_OFF_EXCEEDS_DUE, WRITE_OFF_ACCOUNTS, VAT_RELIEF_NOT_READY or IDEMPOTENCY_CONFLICT */
+      /** @description VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, WRITE_OFF_EXCEEDS_DUE, WRITE_OFF_ACCOUNTS, VAT_RELIEF_LIVE (reversing with a live VAT relief claim) or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;

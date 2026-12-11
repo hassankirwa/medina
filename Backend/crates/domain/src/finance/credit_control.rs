@@ -53,8 +53,8 @@ catalogue_enum!(
 );
 
 catalogue_enum!(
-    /// How a write-off treats VAT (Q2): the full amount to bad debts now; claiming the VAT
-    /// relief by adjustment is for later (BD-05).
+    /// How a write-off treats VAT (Q2): the gross always goes to bad debts; with
+    /// `claim_relief` finance may then claim the VAT back (finance gaps G4).
     WriteOffVat, "write_off_vat" {
         Gross => "gross",
         ClaimRelief => "claim_relief",
@@ -134,7 +134,14 @@ pub struct CreditControlInput {
     pub run_at: String,
     pub release_grace_days: i64,
     pub write_off_vat: WriteOffVat,
+    /// Invoices older than this many years qualify for VAT relief (1-10; finance gaps G4).
+    #[serde(default = "default_relief_years")]
+    pub relief_years: i64,
     pub suggested_limit: SuggestedLimitInput,
+}
+
+fn default_relief_years() -> i64 {
+    super::vat_relief::DEFAULT_RELIEF_YEARS
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -169,6 +176,7 @@ pub struct CreditControl {
     pub run_at: (u8, u8),
     pub release_grace_days: i64,
     pub write_off_vat: WriteOffVat,
+    pub relief_years: i64,
     pub suggested_limit: SuggestedLimitRule,
 }
 
@@ -239,6 +247,7 @@ impl CreditControl {
             run_at: "06:00".into(),
             release_grace_days: 7,
             write_off_vat: WriteOffVat::Gross,
+            relief_years: default_relief_years(),
             suggested_limit: SuggestedLimitInput {
                 months: 12,
                 cover: "1.2".into(),
@@ -309,6 +318,7 @@ impl CreditControl {
             input.release_grace_days,
             0..=90,
         );
+        let relief_years = whole(&mut errors, at("relief_years"), input.relief_years, 1..=10);
         let s = &input.suggested_limit;
         let months = whole(&mut errors, at("suggested_limit.months"), s.months, 1..=36);
         let cover = match Decimal::from_str_exact(s.cover.trim()) {
@@ -362,6 +372,7 @@ impl CreditControl {
             run_at,
             release_grace_days,
             write_off_vat: input.write_off_vat,
+            relief_years,
             suggested_limit: SuggestedLimitRule {
                 months,
                 cover: cover.normalize(),
@@ -403,6 +414,7 @@ impl CreditControl {
             run_at: format!("{:02}:{:02}", self.run_at.0, self.run_at.1),
             release_grace_days: self.release_grace_days,
             write_off_vat: self.write_off_vat,
+            relief_years: self.relief_years,
             suggested_limit: SuggestedLimitInput {
                 months: self.suggested_limit.months,
                 cover: self.suggested_limit.cover.to_string(),

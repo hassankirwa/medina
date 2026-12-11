@@ -37,11 +37,13 @@ mod sales_orders;
 mod search;
 mod settings;
 mod statement_matching;
+mod statement_runs;
 mod supplier_bills;
 mod support;
 mod tasks;
 mod telesales;
 mod transfers;
+mod vat_relief;
 mod write_offs;
 
 use sqlx::migrate::Migrator;

@@ -26,7 +26,8 @@ use crate::credit_rules::today_in_nairobi;
 use crate::error::{AppError, AppResult};
 use crate::identity::Principal;
 use crate::ports::collections::{
-    CollectionNote, CollectionsStore, NewNote, NewPromise, Promise, WorklistFilter, WorklistPage,
+    CollectionNote, CollectionsStore, Collector, NewNote, NewPromise, Promise, WorklistFilter,
+    WorklistPage,
 };
 use crate::ports::customers::CustomerStore;
 use crate::ports::telesales::TelesalesStore;
@@ -115,6 +116,16 @@ pub async fn worklist<S: CollectionStores>(
             },
         )
         .await
+}
+
+/// The people a customer may be assigned to: active members holding `finance.collections`.
+/// Read like the worklist.
+pub async fn collectors<S: CollectionStores>(
+    store: &S,
+    p: &Principal,
+) -> AppResult<Vec<Collector>> {
+    require_worklist(p)?;
+    store.collectors(p.organization_id()).await
 }
 
 /// Assigns the customer's collections to a person holding `finance.collections`, or to

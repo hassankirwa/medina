@@ -177,7 +177,20 @@ pub struct StatusChange {
     pub changed_at: OffsetDateTime,
 }
 
+/// A person who may take collections (holds `finance.collections`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Collector {
+    pub user_id: UserId,
+    pub name: String,
+}
+
 pub trait CollectionsStore: Send + Sync {
+    /// Active members of the organization holding `finance.collections`, by name.
+    fn collectors(
+        &self,
+        organization: OrganizationId,
+    ) -> impl Future<Output = AppResult<Vec<Collector>>> + Send;
+
     /// Customers with something overdue on `as_of` or a current promise open, broken or
     /// partly kept; most at stake first (overdue × days of the oldest).
     fn worklist(

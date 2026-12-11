@@ -34,8 +34,8 @@ fn api_v1() -> Router<AppState> {
         customer_imports, customer_payments, customers, delivery_runs, finance, finance_settings,
         goods_receipts, imports, invoices, me, month_end, opening_invoices, payables, payment_runs,
         pick_lists, price_agreements, prices, pricing, products, purchase_orders, receivables,
-        sales_orders, search, statements, stock, supplier_bills, suppliers, tasks, telesales,
-        transfers, users, warehouse, write_offs,
+        sales_orders, search, statement_runs, statements, stock, supplier_bills, suppliers, tasks,
+        telesales, transfers, users, vat_relief, warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -258,8 +258,17 @@ fn api_v1() -> Router<AppState> {
             get(write_offs::download_evidence),
         )
         .route(
+            "/finance/write-offs/{write_off_id}/vat-relief",
+            post(vat_relief::request),
+        )
+        .route(
             "/finance/write-offs/{write_off_id}/{step}",
             post(write_offs::step),
+        )
+        .route("/finance/vat-relief/{claim_id}", get(vat_relief::get_one))
+        .route(
+            "/finance/vat-relief/{claim_id}/{step}",
+            post(vat_relief::step),
         )
         .route(
             "/finance/credit-notes",
@@ -309,6 +318,19 @@ fn api_v1() -> Router<AppState> {
         .route("/finance/payables/ageing", get(payables::ageing))
         .route("/finance/receivables/ageing", get(receivables::ageing))
         .route(
+            "/finance/statement-runs",
+            get(statement_runs::list).post(statement_runs::create),
+        )
+        .route("/finance/statement-runs/{run_id}", get(statement_runs::get))
+        .route(
+            "/finance/statement-runs/{run_id}/statements",
+            get(statement_runs::statements),
+        )
+        .route(
+            "/finance/statement-runs/{run_id}/customers/{customer_id}/sent",
+            post(statement_runs::mark_sent),
+        )
+        .route(
             "/finance/receivables/customers/{customer_id}/statement",
             get(receivables::statement),
         )
@@ -317,6 +339,7 @@ fn api_v1() -> Router<AppState> {
             get(collections::credit_profile),
         )
         .route("/finance/collections", get(collections::worklist))
+        .route("/finance/collectors", get(collections::list_collectors))
         .route(
             "/finance/collections/customers/{customer_id}/assignee",
             put(collections::assign),
@@ -410,6 +433,10 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/finance/statement-lines/{line_id}/match",
             post(statements::match_line),
+        )
+        .route(
+            "/finance/statement-lines/{line_id}/split",
+            post(statements::split_line),
         )
         .route(
             "/finance/statement-lines/{line_id}/bounce",

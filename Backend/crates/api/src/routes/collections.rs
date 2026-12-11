@@ -18,9 +18,9 @@ use uuid::Uuid;
 
 use crate::bootstrap::AppState;
 use crate::dto::collections::{
-    AssignRequest, AssignmentDto, CollectionNoteDto, CollectionNoteList, CreditProfileDto,
-    NoteRequest, PromiseDto, PromiseList, PromiseRequest, WorklistPageDto, WorklistQuery,
-    WorklistRowDto,
+    AssignRequest, AssignmentDto, CollectionNoteDto, CollectionNoteList, CollectorDto,
+    CollectorList, CreditProfileDto, NoteRequest, PromiseDto, PromiseList, PromiseRequest,
+    WorklistPageDto, WorklistQuery, WorklistRowDto,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
@@ -83,6 +83,29 @@ pub async fn worklist(
             .items
             .into_iter()
             .map(|r| WorklistRowDto::named(r, &names))
+            .collect(),
+    }))
+}
+
+/// The people a customer's collections may be assigned to: active members holding
+/// `finance.collections`, by name. Requires `finance.collections` or a finance reader.
+#[utoipa::path(get, path = "/api/v1/finance/collectors", operation_id = "list_collectors", tag = "finance", security(("bearer" = [])),
+    responses((status = 200, body = CollectorList), (status = 403, body = ErrorBody)))]
+pub async fn list_collectors(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+) -> Result<Json<CollectorList>, ApiError> {
+    let items = collections::collectors(&state.directory, &p)
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(CollectorList {
+        items: items
+            .into_iter()
+            .map(|c| CollectorDto {
+                user_id: c.user_id.as_uuid(),
+                name: c.name,
+            })
             .collect(),
     }))
 }

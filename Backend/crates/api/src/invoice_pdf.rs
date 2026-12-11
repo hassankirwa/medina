@@ -1,7 +1,8 @@
 //! A sales invoice as a PDF (plan `finance` phase 7.4; designs F3, F3p; BD-58 part 3), on the
 //! shared layout (`pdf_layout`). Two styles, frozen on the invoice from the customer:
 //!
-//! - Branded: Medina's coloured band, the organization's name and a contact block naming the
+//! - Branded: Medina's coloured band, the organization's logo when the document details have
+//!   one (on a white tile at the band's left), its name and a contact block naming the
 //!   issuing site.
 //! - Plain: no band, colours, organization name or contact block. The seller's registered name
 //!   and KRA PIN stay in small print on every invoice, and the eTIMS block when eTIMS is on:
@@ -14,9 +15,13 @@ use medina_application::ports::invoicing::SalesInvoiceLine;
 use medina_domain::finance::invoice::InvoiceStatus;
 use medina_domain::sales::customers::DocumentStyle;
 
+use crate::pdf_image::Image;
 use crate::pdf_layout::{
-    BOLD, HEIGHT, LEFT, Page, REGULAR, RIGHT, WIDTH, assemble, fit, grouped, number_pages,
+    BOLD, HEIGHT, LEFT, Page, REGULAR, RIGHT, WIDTH, assemble_with, fit, grouped, number_pages,
 };
+
+/// The logo's box inside the band, in points.
+const LOGO_BOX: i16 = 62;
 
 const ROWS_FIRST: usize = 22;
 const ROWS_MORE: usize = 34;
@@ -85,9 +90,30 @@ pub fn render(doc: &InvoiceDocument) -> Vec<u8> {
     let mut pages = vec![Page::new()];
     let p = pages.last_mut().expect("a first page");
     let mut y = HEIGHT - 60;
+    // Plain invoices never carry the logo.
+    let logo = branded
+        .then_some(doc.documents.as_ref())
+        .flatten()
+        .and_then(|d| d.logo.as_ref())
+        .and_then(|l| l.decoded())
+        .and_then(|bytes| Image::from_bytes(&bytes));
     if branded {
         p.fill(0, HEIGHT - 90, WIDTH, 90, BRAND);
-        p.colored(BOLD, 18, LEFT, HEIGHT - 52, &doc.organization_name, WHITE);
+        let mut name_x = LEFT;
+        if let Some(img) = &logo {
+            // A white tile so a dark logo reads on the band.
+            let tile_y = HEIGHT - 45 - LOGO_BOX / 2 - 4;
+            p.fill(LEFT - 4, tile_y, LOGO_BOX + 8, LOGO_BOX + 8, WHITE);
+            let (w, h) = img.fit(LOGO_BOX, LOGO_BOX);
+            p.image(
+                LEFT + (LOGO_BOX - w) / 2,
+                tile_y + 4 + (LOGO_BOX - h) / 2,
+                w,
+                h,
+            );
+            name_x = LEFT + LOGO_BOX + 16;
+        }
+        p.colored(BOLD, 18, name_x, HEIGHT - 52, &doc.organization_name, WHITE);
         let title = "Tax invoice";
         p.colored(
             BOLD,
@@ -231,7 +257,7 @@ pub fn render(doc: &InvoiceDocument) -> Vec<u8> {
         number
     };
     number_pages(&mut pages, &footer);
-    assemble(pages)
+    assemble_with(pages, logo.as_ref())
 }
 
 #[cfg(test)]
@@ -335,6 +361,41 @@ mod tests {
             !text.contains("info@medina.example"),
             "no contacts on a plain invoice"
         );
+    }
+
+    const PNG_LOGO: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
+
+    fn with_logo(style: DocumentStyle) -> InvoiceDocument {
+        let mut doc = sample(style, 2, false);
+        doc.documents = Some(
+            DocumentDetails::parse(
+                "",
+                &DocumentDetailsInput {
+                    registered_address: "P.O. Box 1, Nairobi".into(),
+                    logo: Some(PNG_LOGO.into()),
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        );
+        doc
+    }
+
+    #[test]
+    fn only_branded_draws_the_logo() {
+        let branded = render(&with_logo(DocumentStyle::Branded));
+        let text = String::from_utf8_lossy(&branded);
+        assert!(text.contains("/Subtype /Image"), "an image XObject");
+        assert!(text.contains("/Im1 Do"), "drawn on the page");
+        let plain = render(&with_logo(DocumentStyle::Plain));
+        let text = String::from_utf8_lossy(&plain);
+        assert!(
+            !text.contains("/Subtype /Image"),
+            "never on a plain invoice"
+        );
+        assert!(!text.contains("/Im1"));
+        let none = render(&sample(DocumentStyle::Branded, 2, false));
+        assert!(!String::from_utf8_lossy(&none).contains("/Subtype /Image"));
     }
 
     #[test]

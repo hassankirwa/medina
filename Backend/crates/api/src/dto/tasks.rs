@@ -56,6 +56,9 @@ pub enum TaskTypeDto {
     BrokenPromise,
     /// A write-off waiting for the director, never its requester.
     WriteOff,
+    /// A VAT bad-debt relief claim waiting for the director, never its requester (the id is
+    /// the write-off's: its page decides the claim).
+    VatRelief,
 }
 
 impl From<TaskType> for TaskTypeDto {
@@ -79,6 +82,7 @@ impl From<TaskType> for TaskTypeDto {
             TaskType::CreditHold => Self::CreditHold,
             TaskType::BrokenPromise => Self::BrokenPromise,
             TaskType::WriteOff => Self::WriteOff,
+            TaskType::VatRelief => Self::VatRelief,
         }
     }
 }
@@ -104,6 +108,7 @@ impl From<TaskTypeDto> for TaskType {
             TaskTypeDto::CreditHold => Self::CreditHold,
             TaskTypeDto::BrokenPromise => Self::BrokenPromise,
             TaskTypeDto::WriteOff => Self::WriteOff,
+            TaskTypeDto::VatRelief => Self::VatRelief,
         }
     }
 }

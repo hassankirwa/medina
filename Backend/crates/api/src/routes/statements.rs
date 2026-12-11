@@ -19,7 +19,7 @@ use crate::dto::statements::{
     ChequeDto, ChequePage, ChequeQuery, ChequeStepDto, ChequeStepRequest, StatementFileLineDto,
     StatementImportDto, StatementImportPage, StatementImportPageQuery, StatementImportQuery,
     StatementLineBounceRequest, StatementLineMatchRequest, StatementLinePage, StatementLineQuery,
-    StatementLineSetAsideRequest,
+    StatementLineSetAsideRequest, StatementLineSplitRequest,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
@@ -179,7 +179,7 @@ pub async fn get_line(
         (status = 200, body = StatementFileLineDto),
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, DUPLICATE_REFERENCE, PAYMENT_ALREADY_MATCHED, MATCH_TOO_LARGE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT"),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, LINE_PARTLY_MATCHED (split what is open), DUPLICATE_REFERENCE, PAYMENT_ALREADY_MATCHED, MATCH_TOO_LARGE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT"),
         (status = 422, body = ErrorBody, description = "VALIDATION_FAILED: `customer_id`, `allocations…`"),
     ))]
 pub async fn match_line(
@@ -211,6 +211,54 @@ pub async fn match_line(
         req.expected_version,
         req.customer_id.map(CustomerId::from_uuid),
         allocations,
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(line.into()))
+}
+
+/// Splits a line of money in across customers (finance gaps G3): one payment per customer in
+/// the statement's journal, dated the line's date, with its reference, oldest invoice first,
+/// all recorded with the line in one transaction. The amounts add up to what is open on the
+/// line. Requires `finance.manage` and an `Idempotency-Key`; a retry returns the matched line.
+#[utoipa::path(post, path = "/api/v1/finance/statement-lines/{line_id}/split", operation_id = "split_statement_line", tag = "finance", security(("bearer" = [])),
+    params(("line_id" = Uuid, Path), ("Idempotency-Key" = String, Header)),
+    request_body = StatementLineSplitRequest,
+    responses(
+        (status = 200, body = StatementFileLineDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT, INVALID_STATE (already decided), NOT_MONEY_IN, SPLIT_NOT_WHOLE, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED: `parts`, `parts[n].customer_id`, `parts[n].amount`, `customer_id`"),
+    ))]
+pub async fn split_line(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<StatementLineSplitRequest>,
+) -> Result<Json<StatementFileLineDto>, ApiError> {
+    let key = idempotency_key(
+        &headers,
+        &ctx,
+        "finance.statement_line.split",
+        &id.to_string(),
+        &req,
+    )?;
+    let parts = req
+        .parts
+        .into_iter()
+        .map(|p| (CustomerId::from_uuid(p.customer_id), p.amount))
+        .collect();
+    let line = statement_matching::split_line(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        key,
+        StatementLineId::from_uuid(id),
+        req.expected_version,
+        parts,
     )
     .await
     .map_err(|e| ctx.err(e))?;
@@ -257,7 +305,7 @@ pub async fn bounce_line(
         (status = 200, body = StatementFileLineDto),
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT or INVALID_STATE"),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT, INVALID_STATE or LINE_PARTLY_MATCHED"),
         (status = 422, body = ErrorBody, description = "VALIDATION_FAILED: `reason`"),
     ))]
 pub async fn set_aside(

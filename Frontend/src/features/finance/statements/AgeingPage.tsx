@@ -5,7 +5,7 @@
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
-import { Download } from "lucide-react";
+import { Download, Send } from "lucide-react";
 import { ErrorNotice } from "../../../components/ErrorNotice";
 import { SelectField } from "../../../components/Form";
 import { useCurrentMe } from "../../me/MeContext";
@@ -117,19 +117,24 @@ export function AgeingPage(search: ReceivablesSearch) {
               {formatDate(ageing.data?.as_of ?? today)}
             </p>
           </div>
-          <button
-            type="button"
-            className="btn btn-outline"
-            disabled={rows.length === 0}
-            onClick={() =>
-              saveFile(
-                new Blob([csv(rows)], { type: "text/csv" }),
-                `receivables-ageing-${ageing.data?.as_of ?? today}.csv`,
-              )
-            }
-          >
-            <Download aria-hidden className="size-4" /> Export to Excel
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <Link to="/finance/statements/runs" className="btn btn-outline">
+              <Send aria-hidden className="size-4" /> Statement runs
+            </Link>
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={rows.length === 0}
+              onClick={() =>
+                saveFile(
+                  new Blob([csv(rows)], { type: "text/csv" }),
+                  `receivables-ageing-${ageing.data?.as_of ?? today}.csv`,
+                )
+              }
+            >
+              <Download aria-hidden className="size-4" /> Export to Excel
+            </button>
+          </div>
         </header>
 
         <section

@@ -147,3 +147,42 @@ test("a posted write-off is undone only by reversal, and the invoice shows its w
   await expect(writeOffs).toContainText("WO-2026-00001");
   await expect(writeOffs).toContainText("Reversed");
 });
+
+test("VAT relief is asked on a posted write-off and blocks its reversal (G4)", async ({ page }) => {
+  // Hassan Kirwa holds every finance permission: he approves Joyce's write-off, then asks for
+  // the VAT back himself, so another approver must decide it. The demo claims relief; the
+  // mock takes its seeded invoices as standard-rated: 9,500.00 carries 1,310.34 of VAT.
+  await signInAs(page, "Hassan Kirwa", "/finance/write-offs");
+  await page
+    .getByRole("list", { name: "Write-offs" })
+    .getByRole("link", { name: /Lakeview Chemists/ })
+    .click();
+  const decision = page.getByRole("region", { name: "Decision" });
+  await decision.getByRole("button", { name: "Approve & post write-off" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "WO-2026-00002 · Lakeview Chemists" }),
+  ).toBeVisible();
+
+  const relief = page.getByRole("region", { name: "VAT relief" });
+  const ask = relief.getByRole("form", { name: "Claim VAT relief" });
+  await ask.getByRole("button", { name: "Ask the director to claim VAT relief" }).click();
+  await expect(ask.getByText("Say what shows the customer is insolvent.")).toBeVisible();
+  await ask.getByLabel("What shows it (required)").fill("Gazette notice 4521: winding-up order");
+  await ask.getByRole("button", { name: "Ask the director to claim VAT relief" }).click();
+
+  const claim = relief.getByRole("article", { name: "VAT relief request" });
+  await expect(claim).toContainText("Awaiting approval");
+  await expect(claim).toContainText("VAT KES 1,310.34");
+  await expect(claim.getByRole("row", { name: /INV-0160/ })).toContainText("1,310.34");
+  await expect(claim.getByText("You asked for this. Another approver must decide.")).toBeVisible();
+  await expect(claim.getByRole("button", { name: "Approve & post relief" })).toBeDisabled();
+  await expect(ask).toHaveCount(0);
+  // A live claim keeps the write-off from being reversed.
+  await expect(page.getByRole("button", { name: "Reverse" })).toBeDisabled();
+  await expectNoHorizontalScroll(page);
+
+  await claim.getByRole("button", { name: "Withdraw" }).click();
+  await expect(claim).toContainText("Withdrawn");
+  await expect(page.getByRole("button", { name: "Reverse" })).toBeEnabled();
+  await expect(relief.getByRole("form", { name: "Claim VAT relief" })).toBeVisible();
+});

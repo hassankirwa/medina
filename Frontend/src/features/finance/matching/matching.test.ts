@@ -5,6 +5,9 @@ import {
   lineActions,
   nextChequeStep,
   payer,
+  checkSplit,
+  partlyMatched,
+  STAGE_LABEL,
   queueCounts,
   statementJournals,
 } from "./matching";
@@ -38,6 +41,8 @@ function line(over: Partial<StatementLine>): StatementLine {
     set_aside_reason: null,
     decided_by_name: null,
     decided_at: null,
+    open_amount: "30000.00",
+    parts: [],
     version: 1,
     ...over,
   };
@@ -104,6 +109,16 @@ describe("cheques", () => {
     expect(chequeStage(bounced)).toBe("bounced");
     expect(nextChequeStep(bounced)).toBeNull();
   });
+  it("shows a cheque reversed as entered in error as reversed, not bounced", () => {
+    const keyed = {
+      ...c,
+      reversed_at: "2026-12-06T08:00:00Z",
+      reversal_kind: "entered_in_error" as const,
+    };
+    expect(chequeStage(keyed)).toBe("reversed");
+    expect(STAGE_LABEL[chequeStage(keyed)]).toBe("Reversed (entered in error)");
+    expect(nextChequeStep(keyed)).toBeNull();
+  });
 });
 
 describe("statement journals", () => {
@@ -114,5 +129,41 @@ describe("statement journals", () => {
       { id: "c", kind: "bank", active: false },
     ];
     expect(statementJournals(js, "bank").map((j) => j.id)).toEqual(["b"]);
+  });
+});
+
+describe("splits", () => {
+  it("adds up exactly, each customer once", () => {
+    const ok = checkSplit(
+      [
+        { customerId: "a", amount: "9,000" },
+        { customerId: "b", amount: "6000.00" },
+      ],
+      "15000.00",
+      2,
+    );
+    expect(ok.errors).toEqual([]);
+    expect(ok.parts).toEqual([
+      { customer_id: "a", amount: "9000.00" },
+      { customer_id: "b", amount: "6000.00" },
+    ]);
+    const short = checkSplit([{ customerId: "a", amount: "9000" }], "15000.00", 2);
+    expect(short.left).toBe("6000.00");
+    expect(short.errors).toContain("Split between at least 2 customers.");
+    const twice = checkSplit(
+      [
+        { customerId: "a", amount: "1" },
+        { customerId: "a", amount: "1" },
+      ],
+      "2.00",
+      2,
+    );
+    expect(twice.errors[0]).toMatch(/already in the split/);
+    expect(checkSplit([{ customerId: "c", amount: "6000" }], "6000.00", 1).errors).toEqual([]);
+  });
+  it("knows a line with live parts", () => {
+    expect(partlyMatched({ parts: [] })).toBe(false);
+    expect(partlyMatched({ parts: [{ undone_at: "2026-12-10T08:00:00Z" } as never] })).toBe(false);
+    expect(partlyMatched({ parts: [{ undone_at: null } as never] })).toBe(true);
   });
 });

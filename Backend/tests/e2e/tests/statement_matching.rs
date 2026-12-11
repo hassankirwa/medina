@@ -488,6 +488,7 @@ async fn statements_are_imported_matched_and_cheques_followed(pool: PgPool) {
         .find(|c| c["number"] == "004512")
         .unwrap();
     assert!(bounced_cheque["bounced_at"].is_string());
+    assert_eq!(bounced_cheque["reversal_kind"], "bounced");
     let step = |s: &str| format!("/api/v1/finance/cheques/{}/{s}", id(&second));
     let (s, body) = d
         .post(
@@ -542,4 +543,282 @@ async fn statements_are_imported_matched_and_cheques_followed(pool: PgPool) {
         )
         .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // G6: a cheque reversed as entered in error is not a bounced cheque in the register.
+    let (s, keyed) = d
+        .post(
+            &d.finance,
+            "/api/v1/finance/payments",
+            Some(&Uuid::new_v4().to_string()),
+            json!({"customer_id": afya, "method": "cheque", "amount": "700.00",
+                   "date": "2026-12-04", "reference": "004700",
+                   "cheque_bank": "Synthetic Bank", "cheque_date": "2026-12-04"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{keyed}");
+    let (s, body) = d
+        .post(
+            &d.finance,
+            &format!("/api/v1/finance/payments/{}/reverse", id(&keyed)),
+            Some(&Uuid::new_v4().to_string()),
+            json!({"expected_version": keyed["version"], "reason": "Wrong customer",
+                   "kind": "entered_in_error"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    let (_, all) = d.get(&d.auditor, "/api/v1/finance/cheques").await;
+    let keyed_cheque = all["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["number"] == "004700")
+        .unwrap();
+    assert!(keyed_cheque["bounced_at"].is_null(), "{keyed_cheque}");
+    assert!(keyed_cheque["reversed_at"].is_string());
+    assert_eq!(keyed_cheque["reversal_kind"], "entered_in_error");
+}
+
+/// Finance gaps G3: one bank line paying for two customers is split, one payment each, in one
+/// go; a retry returns it; the parts must add up; reversing one part as entered in error
+/// reopens the line for what is open, and the rest is matched again; a bounced cheque's
+/// reversal would leave a line alone.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_line_is_split_across_customers_and_reopened_by_a_mistaken_part(pool: PgPool) {
+    let d = Desk::new(pool).await;
+    let afya = d
+        .customer("Afya Split Chemists", "S1", "+254711000001", "9000.00")
+        .await;
+    let baraka = d
+        .customer("Baraka Split Pharmacy", "S2", "+254711000002", "9000.00")
+        .await;
+    let chama = d
+        .customer("Chama Split Clinic", "S3", "+254711000003", "9000.00")
+        .await;
+    let bank = d.journal("bank").await;
+    let file = "Transaction Date,Value Date,Transaction Details,Reference,Money Out,Money In,Ledger Balance\n\
+                08/12/2026,08/12/2026,GROUP PAYMENT TWO SHOPS,FT26350SPLIT,,\"15,000.00\",\"15,000.00\"\n";
+    let (s, import) = d
+        .import(&d.finance, bank, "split.csv", file.as_bytes())
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{import}");
+    let l = line(&import, "FT26350SPLIT").clone();
+    assert_eq!(l["open_amount"], "15000.00");
+    let split = format!("{LINES}/{}/split", id(&l));
+
+    // The parts must add up, each customer once, at least two.
+    let (s, body) = d
+        .post(
+            &d.finance,
+            &split,
+            Some("split-short"),
+            json!({"expected_version": l["version"], "parts": [
+                {"customer_id": afya, "amount": "9000.00"},
+                {"customer_id": baraka, "amount": "5000.00"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (s, body) = d
+        .post(
+            &d.finance,
+            &split,
+            Some("split-one"),
+            json!({"expected_version": l["version"], "parts": [
+                {"customer_id": afya, "amount": "15000.00"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (s, _) = d
+        .post(
+            &d.auditor,
+            &split,
+            Some("split-auditor"),
+            json!({"expected_version": l["version"], "parts": [
+                {"customer_id": afya, "amount": "9000.00"},
+                {"customer_id": baraka, "amount": "6000.00"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    let body = json!({"expected_version": l["version"], "parts": [
+        {"customer_id": afya, "amount": "9000.00"},
+        {"customer_id": baraka, "amount": "6000.00"}]});
+    let (s, matched) = d
+        .post(&d.finance, &split, Some("split-ok"), body.clone())
+        .await;
+    assert_eq!(s, StatusCode::OK, "{matched}");
+    assert_eq!(matched["status"], "matched");
+    assert_eq!(matched["open_amount"], "0.00");
+    let parts = matched["parts"].as_array().expect("parts");
+    assert_eq!(parts.len(), 2);
+    assert_eq!(parts[0]["amount"], "9000.00");
+    assert_eq!(parts[1]["customer_name"], "Baraka Split Pharmacy");
+    // A retry returns the same line; nothing is recorded twice.
+    let (s, again) = d.post(&d.finance, &split, Some("split-ok"), body).await;
+    assert_eq!(s, StatusCode::OK, "{again}");
+    assert_eq!(again["version"], matched["version"]);
+    let (_, payments) = d
+        .get(&d.auditor, "/api/v1/finance/payments?search=FT26350SPLIT")
+        .await;
+    assert_eq!(
+        payments["items"].as_array().map(Vec::len),
+        Some(2),
+        "{payments}"
+    );
+    // Each paid its own invoice, oldest first: Afya's is settled, Baraka's part paid.
+    let afya_payment = parts[0]["payment_id"].as_str().expect("payment");
+    let (_, p) = d
+        .get(
+            &d.auditor,
+            &format!("/api/v1/finance/payments/{afya_payment}"),
+        )
+        .await;
+    assert_eq!(p["matches"][0]["amount"], "9000.00", "{p}");
+
+    // Baraka's part was keyed to the wrong shop: reversed as entered in error, the line
+    // reopens with 6,000.00 open and Afya's part standing.
+    let baraka_payment = parts[1]["payment_id"].as_str().expect("payment");
+    let (_, bp) = d
+        .get(
+            &d.auditor,
+            &format!("/api/v1/finance/payments/{baraka_payment}"),
+        )
+        .await;
+    let (s, rev) = d
+        .post(
+            &d.finance,
+            &format!("/api/v1/finance/payments/{baraka_payment}/reverse"),
+            Some("rev-baraka"),
+            json!({"expected_version": bp["version"], "reason": "Was Chama's money",
+                   "kind": "entered_in_error"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{rev}");
+    let (_, reopened) = d.get(&d.auditor, &format!("{LINES}/{}", id(&l))).await;
+    assert_eq!(reopened["status"], "unmatched", "{reopened}");
+    assert_eq!(reopened["open_amount"], "6000.00");
+    assert!(reopened["parts"][1]["undone_at"].is_string());
+    assert!(reopened["parts"][0]["undone_at"].is_null());
+    // A plain match would record the whole line again: refused.
+    let (s, body) = d
+        .post(
+            &d.finance,
+            &format!("{LINES}/{}/match", id(&l)),
+            Some("match-whole"),
+            json!({"expected_version": reopened["version"], "customer_id": chama}),
+        )
+        .await;
+    assert_eq!(
+        (s, &body["code"]),
+        (StatusCode::CONFLICT, &json!("LINE_PARTLY_MATCHED")),
+        "{body}"
+    );
+    // What is open goes to Chama: one part is enough now.
+    let (s, rematched) = d
+        .post(
+            &d.finance,
+            &split,
+            Some("split-rest"),
+            json!({"expected_version": reopened["version"], "parts": [
+                {"customer_id": chama, "amount": "6000.00"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{rematched}");
+    assert_eq!(rematched["status"], "matched");
+    assert_eq!(rematched["parts"].as_array().map(Vec::len), Some(3));
+    let audit: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE action = 'finance.statement_line_reopened'",
+    )
+    .fetch_one(&d.w.pool)
+    .await
+    .expect("audit");
+    assert_eq!(audit, 1);
+}
+
+/// Review fix: a split's later part is a payment no other line may stand for. A second line
+/// with the same reference and the part's amount, matched to the part's customer, records a
+/// payment of its own instead of taking the part's; the database refuses the link outright.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_split_part_is_never_taken_by_another_line(pool: PgPool) {
+    let d = Desk::new(pool).await;
+    let afya = d
+        .customer("Afya Reuse Chemists", "R1", "+254711000011", "9000.00")
+        .await;
+    let baraka = d
+        .customer("Baraka Reuse Pharmacy", "R2", "+254711000012", "9000.00")
+        .await;
+    let bank = d.journal("bank").await;
+    let first = "Transaction Date,Value Date,Transaction Details,Reference,Money Out,Money In,Ledger Balance\n\
+                 08/12/2026,08/12/2026,GROUP PAYMENT,FT26350REUSE,,\"5,000.00\",\"5,000.00\"\n";
+    let (s, import) = d
+        .import(&d.finance, bank, "reuse-1.csv", first.as_bytes())
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{import}");
+    let l = line(&import, "FT26350REUSE").clone();
+    let (s, matched) = d
+        .post(
+            &d.finance,
+            &format!("{LINES}/{}/split", id(&l)),
+            Some("reuse-split"),
+            json!({"expected_version": l["version"], "parts": [
+                {"customer_id": afya, "amount": "3000.00"},
+                {"customer_id": baraka, "amount": "2000.00"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{matched}");
+    let baraka_part = matched["parts"][1]["payment_id"]
+        .as_str()
+        .expect("part")
+        .to_owned();
+
+    // The bank reuses the reference a day later for 2,000.00.
+    let second = "Transaction Date,Value Date,Transaction Details,Reference,Money Out,Money In,Ledger Balance\n\
+                  09/12/2026,09/12/2026,BARAKA REUSE PHARMACY,FT26350REUSE,,\"2,000.00\",\"7,000.00\"\n";
+    let (s, import2) = d
+        .import(&d.finance, bank, "reuse-2.csv", second.as_bytes())
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{import2}");
+    let l2 = line(&import2, "FT26350REUSE").clone();
+    assert_ne!(
+        l2["payment_id"].as_str(),
+        Some(baraka_part.as_str()),
+        "the part is never suggested again: {l2}"
+    );
+    if l2["status"] != "matched" {
+        let (s, m2) = d
+            .post(
+                &d.finance,
+                &format!("{LINES}/{}/match", id(&l2)),
+                Some("reuse-match"),
+                json!({"expected_version": l2["version"], "customer_id": baraka}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{m2}");
+        assert_eq!(m2["status"], "matched");
+        assert_ne!(
+            m2["payment_id"].as_str(),
+            Some(baraka_part.as_str()),
+            "{m2}"
+        );
+    }
+    let (_, payments) = d
+        .get(&d.auditor, "/api/v1/finance/payments?search=FT26350REUSE")
+        .await;
+    assert_eq!(
+        payments["items"].as_array().map(Vec::len),
+        Some(3),
+        "the second line's money is a payment of its own: {payments}"
+    );
+
+    // The database refuses a line standing for a payment that is a live part elsewhere.
+    let refused = sqlx::query(
+        "UPDATE statement_lines SET status = 'matched', payment_id = $1, customer_id = $2,
+             decided_at = now(), decided_by = (SELECT id FROM users LIMIT 1)
+         WHERE id = $3",
+    )
+    .bind(Uuid::parse_str(&baraka_part).expect("uuid"))
+    .bind(Uuid::parse_str(&baraka).expect("uuid"))
+    .bind(Uuid::parse_str(id(&l2)).expect("uuid"))
+    .execute(&d.w.pool)
+    .await;
+    assert!(refused.is_err(), "a part linked to a second line");
 }

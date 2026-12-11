@@ -32,6 +32,7 @@ export const TASK_TYPES: TaskType[] = [
   "credit_hold",
   "broken_promise",
   "write_off",
+  "vat_relief",
 ];
 
 export const TASK_TYPE_LABEL: Record<TaskType, string> = {
@@ -53,6 +54,7 @@ export const TASK_TYPE_LABEL: Record<TaskType, string> = {
   credit_hold: "Credit hold",
   broken_promise: "Broken promise to pay",
   write_off: "Write-off",
+  vat_relief: "VAT bad-debt relief",
 };
 
 export function isTaskType(v: unknown): v is TaskType {
@@ -89,6 +91,7 @@ export function documentLabel(t: Task): string {
     case "credit_hold":
     case "broken_promise":
     case "write_off":
+    case "vat_relief":
       return t.title;
     case "deliveries_to_invoice":
     case "sales_order":
@@ -250,7 +253,9 @@ export function taskLink(t: Task): TaskLink {
     case "credit_hold":
     case "broken_promise":
       return { to: "/customers/$customerId", params: { customerId: t.document_id } };
+    // VAT relief: document_id is the write-off the claim is on (finance gaps G4).
     case "write_off":
+    case "vat_relief":
       return { to: "/finance/write-offs/$writeOffId", params: { writeOffId: t.document_id } };
   }
 }

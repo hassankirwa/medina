@@ -214,6 +214,18 @@ pub struct AssignRequest {
     pub assignee_id: Option<Uuid>,
 }
 
+/// A person a customer's collections may be assigned to.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CollectorDto {
+    pub user_id: Uuid,
+    pub name: String,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct CollectorList {
+    pub items: Vec<CollectorDto>,
+}
+
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AssignmentDto {
     pub customer_id: Uuid,

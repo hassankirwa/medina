@@ -106,7 +106,7 @@ pub async fn get_one(
         (status = 200, body = WriteOffDto),
         (status = 403, body = ErrorBody, description = "FORBIDDEN or SELF_APPROVAL"),
         (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, WRITE_OFF_EXCEEDS_DUE, WRITE_OFF_ACCOUNTS, VAT_RELIEF_NOT_READY or IDEMPOTENCY_CONFLICT"),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT, INVALID_STATE, PERIOD_CLOSED, WRITE_OFF_EXCEEDS_DUE, WRITE_OFF_ACCOUNTS, VAT_RELIEF_LIVE (reversing with a live VAT relief claim) or IDEMPOTENCY_CONFLICT"),
         (status = 422, body = ErrorBody, description = "VALIDATION_FAILED: `comment` (required to reject or reverse), `date`"),
     ))]
 pub async fn step(
@@ -161,7 +161,7 @@ pub async fn step(
     Ok(Json(w.into()))
 }
 
-/// Keeps a piece of evidence with a requested write-off: the body is the file (PDF, JPEG or
+/// Keeps a piece of evidence with a requested or posted write-off (evidence for VAT relief): the body is the file (PDF, JPEG or
 /// PNG, read from its bytes; up to 10 MiB); at most 5. Requires `finance.manage`.
 #[utoipa::path(post, path = "/api/v1/finance/write-offs/{write_off_id}/evidence", operation_id = "upload_write_off_evidence", tag = "finance", security(("bearer" = [])),
     params(("write_off_id" = Uuid, Path), EvidenceUploadQuery),
@@ -170,7 +170,7 @@ pub async fn step(
         (status = 201, body = WriteOffDto),
         (status = 403, body = ErrorBody),
         (status = 404, body = ErrorBody),
-        (status = 409, body = ErrorBody, description = "INVALID_STATE (not requested any more) or EVIDENCE_LIMIT"),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE (not requested or posted) or EVIDENCE_LIMIT"),
         (status = 413, body = ErrorBody, description = "Over 10 MiB"),
         (status = 422, body = ErrorBody, description = "VALIDATION_FAILED: `file` (empty, or not PDF, JPEG or PNG), `file_name`"),
     ))]

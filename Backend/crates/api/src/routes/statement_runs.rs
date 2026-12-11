@@ -11,10 +11,11 @@ use uuid::Uuid;
 
 use crate::bootstrap::AppState;
 use crate::dto::statement_runs::{
-    StatementRunDto, StatementRunList, StatementRunRequest, StatementSentRequest,
+    StatementRunDto, StatementRunList, StatementRunRequest, StatementRunStatementsDto,
+    StatementRunStatementsQuery, StatementSentRequest,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
-use crate::extract::{ApiJson, ApiPath, Auth, idempotency_key};
+use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
 use crate::routes::finance::iso_date;
 
 /// Creates a statement run: every customer with a balance on the as-of date (only those with
@@ -86,6 +87,35 @@ pub async fn get(
         .await
         .map_err(|e| ctx.err(e))?;
     Ok(Json(run.into()))
+}
+
+/// A page of the run's statements (50 customers, in the run's order), each for the run's
+/// period: what the printed pack shows. Requires a finance reader.
+#[utoipa::path(get, path = "/api/v1/finance/statement-runs/{run_id}/statements", operation_id = "statement_run_statements", tag = "finance", security(("bearer" = [])),
+    params(("run_id" = Uuid, Path), StatementRunStatementsQuery),
+    responses((status = 200, body = StatementRunStatementsDto), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn statements(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(q): ApiQuery<StatementRunStatementsQuery>,
+) -> Result<Json<StatementRunStatementsDto>, ApiError> {
+    let page = q.page.unwrap_or(0);
+    let (items, total) = statement_runs::run_statements(
+        &state.directory,
+        &p,
+        StatementRunId::from_uuid(id),
+        usize::try_from(page).unwrap_or(usize::MAX),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(StatementRunStatementsDto {
+        items: items.into_iter().map(Into::into).collect(),
+        page,
+        page_size: u32::try_from(statement_runs::STATEMENTS_PAGE).unwrap_or(50),
+        total: u32::try_from(total).unwrap_or(u32::MAX),
+    }))
 }
 
 /// Marks a customer's statement in the run sent (email, WhatsApp, print or other). Audited;

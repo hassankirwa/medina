@@ -140,7 +140,7 @@ impl Modify for BearerAuth {
         statements::import_statement, statements::list_imports, statements::get_import,
         statements::list_lines, statements::get_line, statements::match_line, statements::split_line,
         statement_runs::create, statement_runs::list, statement_runs::get,
-        statement_runs::mark_sent,
+        statement_runs::mark_sent, statement_runs::statements,
         statements::bounce_line, statements::set_aside, statements::list_cheques,
         statements::step_cheque,
         month_end::list_periods, month_end::get_period, month_end::step_period,

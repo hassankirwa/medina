@@ -132,10 +132,34 @@ pub async fn request<S: VatReliefStore + WriteOffStore + SettingsStore>(
         return Err(live_claim());
     }
     let basis = store.relief_basis(org, write_off_id).await?;
+    let lines: Vec<VatReliefLine> = basis
+        .into_iter()
+        .map(|b| VatReliefLine {
+            vat: vat_share(b.invoice_gross, b.invoice_vat, b.written_off),
+            basis: b,
+        })
+        .collect();
+    let amount = lines
+        .iter()
+        .try_fold(Money::ZERO, |t, l| t.checked_add(l.vat))
+        .ok_or_else(|| AppError::internal("relief total overflow"))?;
+    if amount.is_zero() {
+        return Err(AppError::Precondition {
+            code: "NO_VAT_TO_RELIEVE",
+            message: "the invoices written off carry no VAT".into(),
+        });
+    }
     match ground {
         ReliefGround::Age => {
+            // Only lines that carry VAT need to be old enough: a recent opening balance written
+            // off with an old invoice does not hold the old invoice's relief back.
             let cutoff = age_cutoff(today(), years);
-            if let Some(b) = basis.iter().find(|b| b.invoice_date > cutoff) {
+            if let Some(b) = lines
+                .iter()
+                .filter(|l| !l.vat.is_zero())
+                .map(|l| &l.basis)
+                .find(|b| b.invoice_date > cutoff)
+            {
                 return Err(AppError::Precondition {
                     code: "RELIEF_NOT_DUE",
                     message: format!(
@@ -154,23 +178,6 @@ pub async fn request<S: VatReliefStore + WriteOffStore + SettingsStore>(
                 });
             }
         }
-    }
-    let lines: Vec<VatReliefLine> = basis
-        .into_iter()
-        .map(|b| VatReliefLine {
-            vat: vat_share(b.invoice_gross, b.invoice_vat, b.written_off),
-            basis: b,
-        })
-        .collect();
-    let amount = lines
-        .iter()
-        .try_fold(Money::ZERO, |t, l| t.checked_add(l.vat))
-        .ok_or_else(|| AppError::internal("relief total overflow"))?;
-    if amount.is_zero() {
-        return Err(AppError::Precondition {
-            code: "NO_VAT_TO_RELIEVE",
-            message: "the invoices written off carry no VAT".into(),
-        });
     }
     store
         .create_relief(

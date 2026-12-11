@@ -733,3 +733,92 @@ async fn a_line_is_split_across_customers_and_reopened_by_a_mistaken_part(pool: 
     .expect("audit");
     assert_eq!(audit, 1);
 }
+
+/// Review fix: a split's later part is a payment no other line may stand for. A second line
+/// with the same reference and the part's amount, matched to the part's customer, records a
+/// payment of its own instead of taking the part's; the database refuses the link outright.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_split_part_is_never_taken_by_another_line(pool: PgPool) {
+    let d = Desk::new(pool).await;
+    let afya = d
+        .customer("Afya Reuse Chemists", "R1", "+254711000011", "9000.00")
+        .await;
+    let baraka = d
+        .customer("Baraka Reuse Pharmacy", "R2", "+254711000012", "9000.00")
+        .await;
+    let bank = d.journal("bank").await;
+    let first = "Transaction Date,Value Date,Transaction Details,Reference,Money Out,Money In,Ledger Balance\n\
+                 08/12/2026,08/12/2026,GROUP PAYMENT,FT26350REUSE,,\"5,000.00\",\"5,000.00\"\n";
+    let (s, import) = d
+        .import(&d.finance, bank, "reuse-1.csv", first.as_bytes())
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{import}");
+    let l = line(&import, "FT26350REUSE").clone();
+    let (s, matched) = d
+        .post(
+            &d.finance,
+            &format!("{LINES}/{}/split", id(&l)),
+            Some("reuse-split"),
+            json!({"expected_version": l["version"], "parts": [
+                {"customer_id": afya, "amount": "3000.00"},
+                {"customer_id": baraka, "amount": "2000.00"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{matched}");
+    let baraka_part = matched["parts"][1]["payment_id"]
+        .as_str()
+        .expect("part")
+        .to_owned();
+
+    // The bank reuses the reference a day later for 2,000.00.
+    let second = "Transaction Date,Value Date,Transaction Details,Reference,Money Out,Money In,Ledger Balance\n\
+                  09/12/2026,09/12/2026,BARAKA REUSE PHARMACY,FT26350REUSE,,\"2,000.00\",\"7,000.00\"\n";
+    let (s, import2) = d
+        .import(&d.finance, bank, "reuse-2.csv", second.as_bytes())
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{import2}");
+    let l2 = line(&import2, "FT26350REUSE").clone();
+    assert_ne!(
+        l2["payment_id"].as_str(),
+        Some(baraka_part.as_str()),
+        "the part is never suggested again: {l2}"
+    );
+    if l2["status"] != "matched" {
+        let (s, m2) = d
+            .post(
+                &d.finance,
+                &format!("{LINES}/{}/match", id(&l2)),
+                Some("reuse-match"),
+                json!({"expected_version": l2["version"], "customer_id": baraka}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{m2}");
+        assert_eq!(m2["status"], "matched");
+        assert_ne!(
+            m2["payment_id"].as_str(),
+            Some(baraka_part.as_str()),
+            "{m2}"
+        );
+    }
+    let (_, payments) = d
+        .get(&d.auditor, "/api/v1/finance/payments?search=FT26350REUSE")
+        .await;
+    assert_eq!(
+        payments["items"].as_array().map(Vec::len),
+        Some(3),
+        "the second line's money is a payment of its own: {payments}"
+    );
+
+    // The database refuses a line standing for a payment that is a live part elsewhere.
+    let refused = sqlx::query(
+        "UPDATE statement_lines SET status = 'matched', payment_id = $1, customer_id = $2,
+             decided_at = now(), decided_by = (SELECT id FROM users LIMIT 1)
+         WHERE id = $3",
+    )
+    .bind(Uuid::parse_str(&baraka_part).expect("uuid"))
+    .bind(Uuid::parse_str(&baraka).expect("uuid"))
+    .bind(Uuid::parse_str(id(&l2)).expect("uuid"))
+    .execute(&d.w.pool)
+    .await;
+    assert!(refused.is_err(), "a part linked to a second line");
+}

@@ -448,7 +448,12 @@ async fn finance_generates_issues_in_bulk_and_shares_invoices_in_the_customers_s
 
     // A 450 KB logo fits the body limit of a documents proposal (its base64 is ~600 KB), on
     // create and edit; the history leaves the logo off, the proposal keeps it.
+    // A PNG header (IHDR, 100 × 100: logos are at most 2000 × 2000 pixels), padded to size.
     let mut png = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    png.extend_from_slice(&[0, 0, 0, 13]);
+    png.extend_from_slice(b"IHDR");
+    png.extend_from_slice(&100u32.to_be_bytes());
+    png.extend_from_slice(&100u32.to_be_bytes());
     png.resize(450 * 1024, 7);
     let logo = format!("data:image/png;base64,{}", base64(&png));
     let value = |website: &str| {

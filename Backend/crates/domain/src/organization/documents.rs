@@ -12,6 +12,9 @@ use crate::settings::{SettingsError, invalid};
 
 /// The largest logo, decoded.
 pub const MAX_LOGO_BYTES: usize = 500 * 1024;
+/// The largest logo, in pixels each way: a small file can still decode to a huge image, and
+/// branded PDFs decode it on every render.
+pub const MAX_LOGO_PIXELS: u32 = 2000;
 /// The body limit of a documents proposal: the logo base64-encoded (4/3 of its bytes) with room
 /// for the rest of the JSON.
 pub const MAX_PROPOSAL_BODY_BYTES: usize = MAX_LOGO_BYTES / 3 * 4 + 64 * 1024;
@@ -170,13 +173,62 @@ fn logo(url: &str) -> Result<Logo, String> {
     let png = bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]);
     let jpeg = bytes.starts_with(&[0xFF, 0xD8, 0xFF]);
     match (content_type, png, jpeg) {
-        ("image/png", true, _) | ("image/jpeg", _, true) => Ok(Logo {
-            content_type,
-            data_url: url.to_owned(),
-            bytes: bytes.len(),
-        }),
+        ("image/png", true, _) | ("image/jpeg", _, true) => {
+            let (w, h) =
+                image_size(&bytes).ok_or_else(|| "must be a PNG or JPEG image".to_owned())?;
+            if w > MAX_LOGO_PIXELS || h > MAX_LOGO_PIXELS {
+                return Err(format!(
+                    "must be at most {MAX_LOGO_PIXELS} × {MAX_LOGO_PIXELS} pixels (this one is {w} × {h})"
+                ));
+            }
+            Ok(Logo {
+                content_type,
+                data_url: url.to_owned(),
+                bytes: bytes.len(),
+            })
+        }
         _ => Err("must be a PNG or JPEG image".into()),
     }
+}
+
+/// A PNG's or JPEG's width and height in pixels, read from its header (PNG IHDR, JPEG start of
+/// frame); `None` when it can't be read.
+pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let be32 = |b: &[u8]| -> Option<u32> { Some(u32::from_be_bytes(b.try_into().ok()?)) };
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        if bytes.get(12..16)? != b"IHDR" {
+            return None;
+        }
+        let (w, h) = (be32(bytes.get(16..20)?)?, be32(bytes.get(20..24)?)?);
+        return (w > 0 && h > 0).then_some((w, h));
+    }
+    if !bytes.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    let mut i = 2;
+    while i + 4 <= bytes.len() {
+        if bytes[i] != 0xFF {
+            return None;
+        }
+        let marker = bytes[i + 1];
+        if marker == 0xFF {
+            i += 1;
+            continue;
+        }
+        if (0xD0..=0xD9).contains(&marker) || marker == 0x01 {
+            i += 2;
+            continue;
+        }
+        let len = usize::from(u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]));
+        if (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker) {
+            let seg = bytes.get(i + 4..i + 2 + len)?;
+            let h = u32::from(u16::from_be_bytes([*seg.get(1)?, *seg.get(2)?]));
+            let w = u32::from(u16::from_be_bytes([*seg.get(3)?, *seg.get(4)?]));
+            return (w > 0 && h > 0).then_some((w, h));
+        }
+        i += 2 + len;
+    }
+    None
 }
 
 /// Standard base64 with padding (RFC 4648 §4); `None` for anything else.
@@ -267,6 +319,25 @@ mod tests {
             fields,
             ["value.phone", "value.email", "value.website", "value.logo"]
         );
+    }
+
+    #[test]
+    fn refuses_a_logo_over_2000_pixels() {
+        // A PNG header 3000 wide and 10 high: tiny as a file, too large as an image.
+        let wide = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAC7gAAAAKCAIAAACrcoSq";
+        let err = logo(wide).expect_err("too wide");
+        assert!(err.contains("2000"), "{err}");
+        assert_eq!(
+            image_size(&logo(PNG_1PX).expect("1px").decoded().expect("bytes")),
+            Some((1, 1))
+        );
+        // A JPEG's size comes from its start of frame (40 wide, 20 high).
+        let jpeg = [
+            0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00,
+            0x14, 0x00, 0x28, 0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF,
+            0xD9,
+        ];
+        assert_eq!(image_size(&jpeg), Some((40, 20)));
     }
 
     #[test]

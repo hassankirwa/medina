@@ -284,6 +284,14 @@ pub enum ChequeStep {
 }
 
 pub trait StatementStore: Send + Sync {
+    /// Of these payments, the ones a statement line already stands for: a matched line names
+    /// it, or it is a live part of a split line.
+    fn payments_on_lines(
+        &self,
+        organization: OrganizationId,
+        payments: &[CustomerPaymentId],
+    ) -> impl Future<Output = AppResult<Vec<CustomerPaymentId>>> + Send;
+
     fn candidates(
         &self,
         organization: OrganizationId,

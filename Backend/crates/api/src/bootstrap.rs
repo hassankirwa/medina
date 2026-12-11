@@ -323,6 +323,10 @@ fn api_v1() -> Router<AppState> {
         )
         .route("/finance/statement-runs/{run_id}", get(statement_runs::get))
         .route(
+            "/finance/statement-runs/{run_id}/statements",
+            get(statement_runs::statements),
+        )
+        .route(
             "/finance/statement-runs/{run_id}/customers/{customer_id}/sent",
             post(statement_runs::mark_sent),
         )

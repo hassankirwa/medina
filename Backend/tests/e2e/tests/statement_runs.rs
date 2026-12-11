@@ -57,6 +57,18 @@ impl Desk {
 
     /// A customer at `branch` owing one opening invoice dated `dated` (30 days' terms).
     async fn owing(&self, name: &str, branch: Uuid, dated: Date, owed: &str) -> String {
+        self.owing_with(name, branch, dated, owed, true).await
+    }
+
+    /// As `owing`; the accounts contact receives statements only when `statements`.
+    async fn owing_with(
+        &self,
+        name: &str,
+        branch: Uuid,
+        dated: Date,
+        owed: &str,
+        statements: bool,
+    ) -> String {
         let phone = format!("+2547110000{:02}", name.len());
         let (s, c) = Call::post("/api/v1/customers")
             .token(&self.head.token)
@@ -66,7 +78,7 @@ impl Desk {
                 "price_level": "wholesale", "payment_terms": "days30",
                 "contacts": [{"name": "Accounts", "purpose": "accounts",
                               "phone": phone, "email": format!("{}@example.test", name.len()),
-                              "is_primary": true}],
+                              "is_primary": true, "receives_statements": statements}],
             }))
             .send(&self.w.app)
             .await;
@@ -247,4 +259,104 @@ async fn statement_runs_pick_customers_and_mark_each_sent(pool: PgPool) {
     .await
     .expect("audit");
     assert_eq!(audits, 1);
+
+    // Review fix: a retry replays the run before picking customers again. Amani pays in
+    // full, so nobody is overdue at branch A any more; the retried "narrow" still answers the
+    // run first saved instead of NO_STATEMENTS_DUE.
+    let (s, open) = Call::get(format!("/api/v1/finance/customers/{late}/open-invoices"))
+        .token(&d.finance.token)
+        .send(&d.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{open}");
+    let line = open["invoices"][0]["line_id"]
+        .as_str()
+        .expect("line")
+        .to_owned();
+    let (s, paid) = Call::post("/api/v1/finance/payments")
+        .token(&d.finance.token)
+        .idempotency("pay-amani")
+        .json(
+            json!({"customer_id": late, "method": "cash", "amount": "4000.00",
+                     "allocations": [{"line_id": line, "amount": "4000.00"}]}),
+        )
+        .send(&d.w.app)
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{paid}");
+    let (s, body) = d
+        .create(
+            &d.finance,
+            "narrow-now",
+            json!({"branch_id": a, "overdue_only": true}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "NO_STATEMENTS_DUE");
+    let (s, replayed) = d
+        .create(
+            &d.finance,
+            "narrow",
+            json!({"branch_id": a, "overdue_only": true}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{replayed}");
+    assert_eq!(replayed["id"], narrow["id"]);
+
+    // The pack's statements come a page at a time, in the run's order.
+    let (s, page) = Call::get(format!("{RUNS}/{}/statements", id(&all)))
+        .token(&d.director.token)
+        .send(&d.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{page}");
+    assert_eq!(
+        (&page["total"], &page["page"], &page["page_size"]),
+        (&json!(3), &json!(0), &json!(50))
+    );
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(3));
+    assert_eq!(page["items"][0]["customer"]["name"], "Amani Late Pharmacy");
+    let (_, past) = Call::get(format!("{RUNS}/{}/statements?page=1", id(&all)))
+        .token(&d.director.token)
+        .send(&d.w.app)
+        .await;
+    assert_eq!(past["items"].as_array().map(Vec::len), Some(0), "{past}");
+}
+
+/// Review fix: a statement goes only to a contact flagged to receive statements; with none
+/// flagged the run names no contact rather than whoever is primary.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_run_names_only_contacts_that_receive_statements(pool: PgPool) {
+    let d = Desk::new(pool).await;
+    let today = d.today().await;
+    let a = d.w.br_a.id.as_uuid();
+    d.owing_with(
+        "Dawa Unflagged",
+        a,
+        today - Duration::days(10),
+        "500.00",
+        false,
+    )
+    .await;
+    d.owing_with(
+        "Elimu Flagged Chemists",
+        a,
+        today - Duration::days(10),
+        "700.00",
+        true,
+    )
+    .await;
+    let (s, run) = d.create(&d.finance, "flags", json!({})).await;
+    assert_eq!(s, StatusCode::CREATED, "{run}");
+    let by_name = |n: &str| {
+        run["customers"]
+            .as_array()
+            .expect("customers")
+            .iter()
+            .find(|c| c["customer_name"] == n)
+            .cloned()
+            .expect("customer")
+    };
+    let unflagged = by_name("Dawa Unflagged");
+    assert!(unflagged["contact_name"].is_null(), "{unflagged}");
+    assert!(unflagged["email"].is_null() && unflagged["phone"].is_null());
+    let flagged = by_name("Elimu Flagged Chemists");
+    assert_eq!(flagged["contact_name"], "Accounts", "{flagged}");
 }

@@ -60,11 +60,16 @@ can change at go-live.
 | Split allocations | Exact sum to the line, at least two customers, oldest-first per customer | A split that leaves money unassigned is a set-aside, not a match |
 | Reversing one split payment | Line goes back to unmatched; the other payments stay | A line is matched only when all its money is accounted for; re-match the rest by hand |
 | VAT relief grounds | Older than `relief_years` (default 3, from the invoice date) or insolvency with evidence, as alternatives | Best-practice default, governed setting, changeable at go-live; VAT Act 2013 s.31, commentary differs on whether the grounds are alternatives: accountant to confirm |
-| VAT relief amount | Invoice VAT × written-off share of the invoice's gross, per invoice, rounded to cents | The write-off posts the gross; relief returns only the VAT part |
+| VAT relief amount | Invoice VAT × written-off share of the invoice's gross, both net of posted credit notes, per invoice, rounded to cents | The write-off posts the gross; relief returns only the VAT part; a credit note already took its VAT back (review fix) |
+| VAT relief on age | Only written-off lines that carry VAT need to be older than `relief_years`; none carrying VAT: nothing to relieve | A recent untaxed balance written off alongside must not hold an old invoice's relief back (review fix) |
 | VAT relief approval | Finance requests, director approves, never own request | Same four eyes as write-offs |
 | VAT relief outcome | Refunded into a bank or M-Pesa journal (Dr bank / Cr 2215), or refused (relief reversed) | As briefed; if relief is taken in the VAT return instead, the outcome account becomes VAT output: accountant to confirm |
 | VAT relief and the setting | Claims only when `write_off_vat = claim_relief`; the write-off always posts the gross | Keeps the write-off and the claim as separate approvals |
-| Logo formats | JPEG drawn as is (DCTDecode); PNG decoded to RGB (alpha flattened on white) | The PDF writer takes raw image data |
+| Logo formats | JPEG drawn as is (DCTDecode; an Adobe CMYK JPEG with `/Decode [1 0 1 0 1 0 1 0]`); PNG decoded to RGB (alpha flattened on white) | The PDF writer takes raw image data; Photoshop's CMYK JPEGs store inverted channels (review fix) |
+| Logo size | At most 2000 × 2000 pixels, refused on upload and never decoded beyond it | A 500 KB file can decode to a gigabyte on every branded PDF (review fix); best-practice default |
+| Statement run contact | Only a contact flagged to receive statements (accounts first); none flagged: the run names no contact | Balances go only to whom the customer chose (BD-56) (review fix) |
+| Statement pack | Fetched a page of 50 statements at a time (`GET /finance/statement-runs/{id}/statements`), retried, next page after the last | A run of up to 2,000 customers never fires 2,000 requests (review fix) |
+| One payment, one line | A payment that is a live part of a split line is never offered or linked to another line; database triggers refuse it | `statement_lines_payment_once` only saw the line's first part (review fix) |
 
 ## Not yet specified
 - Real email sending of statements: fog until an email provider is chosen.
@@ -84,3 +89,4 @@ can change at go-live.
 | G4 | done: grounds as alternatives and `relief_years` = 3 for the accountant to confirm |
 | G5 | done (3e26913) |
 | G6 | done (cfd529f) |
+| Review fixes | done: 10 findings of the independent review fixed (split parts never taken by another line, VAT relief net of credit notes and age on taxed lines only, statement contacts by flag, paged statement pack, logo size cap and Adobe CMYK, idempotency keys renewed on edits, My Tasks refreshed after relief steps, run creation replays first) |

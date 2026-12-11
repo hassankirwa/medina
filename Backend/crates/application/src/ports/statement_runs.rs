@@ -94,6 +94,13 @@ pub struct StatementRun {
 }
 
 pub trait StatementRunStore: Send + Sync {
+    /// The run a retry of this command's idempotency key already saved, if any (a different
+    /// request under the key is a conflict).
+    fn replayed_run(
+        &self,
+        meta: &CommandMeta,
+    ) -> impl Future<Output = AppResult<Option<StatementRun>>> + Send;
+
     /// Saves the run and its rows under the command's idempotency key; a retry returns the
     /// run as first saved.
     fn create_run(

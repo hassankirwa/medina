@@ -47,6 +47,12 @@ pub async fn create_run<S: StatementRunStore + ReceivablesStore>(
     input: RunInput,
 ) -> AppResult<StatementRun> {
     principal.require(Permission::FinanceManage)?;
+    // A retry replays the run first saved, before the customers are picked again (balances
+    // may have moved since).
+    let meta = principal.command(request_id, Some(idempotency));
+    if let Some(run) = store.replayed_run(&meta).await? {
+        return Ok(run);
+    }
     let today = today_in_nairobi();
     let as_of = input.as_of.unwrap_or(today);
     if as_of > today {
@@ -98,7 +104,6 @@ pub async fn create_run<S: StatementRunStore + ReceivablesStore>(
             ),
         });
     }
-    let meta = principal.command(request_id, Some(idempotency));
     store
         .create_run(
             &meta,
@@ -124,6 +129,40 @@ pub async fn get_run<S: StatementRunStore>(
         .get_run(principal.organization_id(), id)
         .await?
         .ok_or(AppError::NotFound("statement run"))
+}
+
+/// Customers per page of a run's statements.
+pub const STATEMENTS_PAGE: usize = 50;
+
+/// One page of a run's statements (`STATEMENTS_PAGE` customers, in the run's order), each
+/// for the run's period, and how many customers the run has. Requires a finance reader.
+pub async fn run_statements<S: StatementRunStore + ReceivablesStore>(
+    store: &S,
+    principal: &Principal,
+    id: StatementRunId,
+    page: usize,
+) -> AppResult<(Vec<crate::receivables::Statement>, usize)> {
+    let run = get_run(store, principal, id).await?;
+    let total = run.customers.len();
+    let mut out = Vec::new();
+    for c in run
+        .customers
+        .iter()
+        .skip(page.saturating_mul(STATEMENTS_PAGE))
+        .take(STATEMENTS_PAGE)
+    {
+        out.push(
+            crate::receivables::statement(
+                store,
+                principal,
+                c.customer_id,
+                run.period_from,
+                run.as_of,
+            )
+            .await?,
+        );
+    }
+    Ok((out, total))
 }
 
 pub async fn list_runs<S: StatementRunStore>(

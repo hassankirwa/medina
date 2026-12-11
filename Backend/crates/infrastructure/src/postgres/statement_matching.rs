@@ -464,6 +464,29 @@ fn cheque_sql(tail: &str) -> String {
 }
 
 impl StatementStore for PgDirectory {
+    async fn payments_on_lines(
+        &self,
+        organization: OrganizationId,
+        payments: &[CustomerPaymentId],
+    ) -> AppResult<Vec<CustomerPaymentId>> {
+        let ids: Vec<Uuid> = payments.iter().map(|p| p.as_uuid()).collect();
+        let on: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT p FROM unnest($2::uuid[]) AS p
+             WHERE EXISTS (SELECT 1 FROM statement_lines l
+                           WHERE l.organization_id = $1 AND l.payment_id = p
+                             AND l.status IN ('matched', 'bounced'))
+                OR EXISTS (SELECT 1 FROM statement_line_payments sp
+                           WHERE sp.organization_id = $1 AND sp.payment_id = p
+                             AND sp.undone_at IS NULL)",
+        )
+        .bind(organization.as_uuid())
+        .bind(&ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?;
+        Ok(on.into_iter().map(CustomerPaymentId::from_uuid).collect())
+    }
+
     async fn candidates(
         &self,
         organization: OrganizationId,
@@ -554,6 +577,9 @@ impl StatementStore for PgDirectory {
                             IN (SELECT digits FROM refs WHERE digits <> '')))
                AND NOT EXISTS (SELECT 1 FROM statement_lines l
                                WHERE l.payment_id = p.id AND l.status IN ('matched', 'bounced'))
+               AND NOT EXISTS (SELECT 1 FROM statement_line_payments sp
+                               WHERE sp.organization_id = p.organization_id
+                                 AND sp.payment_id = p.id AND sp.undone_at IS NULL)
              ORDER BY p.id DESC LIMIT 2000",
         )
         .bind(organization.as_uuid())

@@ -135,3 +135,21 @@ pub struct StatementSentRequest {
     /// `email`, `whatsapp`, `print` or `other`.
     pub via: String,
 }
+
+/// One page of a run's statements, in the run's order.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StatementRunStatementsDto {
+    pub items: Vec<crate::dto::receivables::CustomerStatementDto>,
+    /// 0-based.
+    pub page: u32,
+    pub page_size: u32,
+    /// Customers in the run.
+    pub total: u32,
+}
+
+#[derive(Debug, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct StatementRunStatementsQuery {
+    /// 0-based page of 50 customers; the first when left out.
+    pub page: Option<u32>,
+}

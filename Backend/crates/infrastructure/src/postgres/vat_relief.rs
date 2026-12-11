@@ -210,13 +210,20 @@ impl VatReliefStore for PgDirectory {
         sqlx::query(
             "SELECT l.line_no, l.document, l.amount::text AS written_text,
                     COALESCE(si.invoice_date, oi.invoice_date, e.entry_date) AS invoice_date,
-                    COALESCE(si.gross, oi.amount, d.debit)::text AS gross_text,
-                    COALESCE(si.vat, 0)::text AS vat_text
+                    COALESCE(GREATEST(si.gross - cn.gross, 0), oi.amount, d.debit)::text AS gross_text,
+                    COALESCE(GREATEST(si.vat - cn.vat, 0), 0)::text AS vat_text
              FROM write_off_lines l
              JOIN finance_lines d ON d.id = l.debit_line_id
              JOIN finance_entries e ON e.id = d.entry_id
              LEFT JOIN sales_invoices si ON si.entry_id = d.entry_id
              LEFT JOIN opening_invoices oi ON oi.entry_id = d.entry_id
+             -- Posted credit notes took their VAT back already: the basis is what the
+             -- invoice still carries, gross and VAT, after them.
+             LEFT JOIN LATERAL (
+               SELECT COALESCE(sum(n.gross), 0) AS gross, COALESCE(sum(n.vat), 0) AS vat
+               FROM credit_notes n
+               WHERE n.organization_id = si.organization_id AND n.invoice_id = si.id
+                 AND n.status = 'posted') cn ON si.id IS NOT NULL
              WHERE l.organization_id = $1 AND l.write_off_id = $2
              ORDER BY l.line_no",
         )

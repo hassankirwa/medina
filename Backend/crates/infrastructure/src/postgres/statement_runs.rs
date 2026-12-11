@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::PgDirectory;
 use super::finance::user;
-use super::support::{AuditEntry, Claim, audit_meta, claim, complete, db};
+use super::support::{AuditEntry, Claim, audit_meta, claim, complete, db, peek};
 
 fn decimal(r: &PgRow, column: &str) -> AppResult<Decimal> {
     let text: String = r.try_get(column).map_err(db)?;
@@ -90,7 +90,9 @@ async fn run_in(
          LEFT JOIN users su ON su.id = x.sent_by
          LEFT JOIN LATERAL (
              SELECT name, phone, email FROM customer_contacts
-             WHERE customer_id = c.id
+             -- Only a contact flagged to receive statements: balances never go to anyone
+             -- else (no flagged contact, no contact: the run says so).
+             WHERE customer_id = c.id AND receives_statements
              ORDER BY (purpose = 'accounts') DESC, is_primary DESC, position LIMIT 1) k ON true
          WHERE x.organization_id = $1 AND x.run_id = $2
          ORDER BY x.position",
@@ -123,13 +125,23 @@ async fn run_in(
     Ok(Some(run))
 }
 
+const CREATE_SCOPE: &str = "finance.statement_runs.create";
+
 impl StatementRunStore for PgDirectory {
+    async fn replayed_run(&self, meta: &CommandMeta) -> AppResult<Option<StatementRun>> {
+        let mut conn = self.pool.acquire().await.map_err(db)?;
+        match peek::<StatementRunId>(&mut conn, meta, CREATE_SCOPE).await? {
+            None => Ok(None),
+            Some(id) => run_in(&mut conn, meta.organization_id, id).await,
+        }
+    }
+
     async fn create_run(
         &self,
         meta: &CommandMeta,
         run: &NewStatementRun,
     ) -> AppResult<StatementRun> {
-        const SCOPE: &str = "finance.statement_runs.create";
+        const SCOPE: &str = CREATE_SCOPE;
         let org = meta.organization_id;
         let mut tx = self.pool.begin().await.map_err(db)?;
         let id = match claim::<StatementRunId>(&mut tx, meta, SCOPE).await? {

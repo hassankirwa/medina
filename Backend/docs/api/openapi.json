@@ -11636,6 +11636,71 @@
         ]
       }
     },
+    "/api/v1/finance/statement-runs/{run_id}/statements": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "A page of the run's statements (50 customers, in the run's order), each for the run's\nperiod: what the printed pack shows. Requires a finance reader.",
+        "operationId": "statement_run_statements",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "0-based page of 50 customers; the first when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatementRunStatementsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/vat-relief/{claim_id}": {
       "get": {
         "tags": [
@@ -45398,6 +45463,41 @@
           }
         },
         "additionalProperties": false
+      },
+      "StatementRunStatementsDto": {
+        "type": "object",
+        "description": "One page of a run's statements, in the run's order.",
+        "required": [
+          "items",
+          "page",
+          "page_size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerStatementDto"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0-based.",
+            "minimum": 0
+          },
+          "page_size": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Customers in the run.",
+            "minimum": 0
+          }
+        }
       },
       "StatementSentRequest": {
         "type": "object",

@@ -7,6 +7,7 @@ use std::io::Write;
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
+use medina_domain::organization::documents::MAX_LOGO_PIXELS;
 use pdf_writer::{Filter, Name, Pdf, Ref};
 
 /// An image ready to be written as an XObject.
@@ -17,6 +18,9 @@ pub struct Image {
     /// 1 (grey) or 3 (RGB); a CMYK JPEG is 4.
     pub components: u8,
     pub filter: ImageFilter,
+    /// An Adobe CMYK JPEG (APP14 "Adobe" marker) stores its channels inverted: written with a
+    /// `/Decode [1 0 1 0 1 0 1 0]` so it doesn't print as a negative.
+    pub inverted: bool,
     pub data: Vec<u8>,
 }
 
@@ -27,7 +31,8 @@ pub enum ImageFilter {
 }
 
 impl Image {
-    /// A PNG or JPEG; `None` when it can't be read.
+    /// A PNG or JPEG of at most `MAX_LOGO_PIXELS` each way (checked before decoding); `None`
+    /// when it can't be read or is larger.
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
             jpeg(bytes)
@@ -65,6 +70,9 @@ impl Image {
             _ => x.color_space().device_rgb(),
         };
         x.bits_per_component(8);
+        if self.inverted {
+            x.decode([1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0]);
+        }
         x.filter(match self.filter {
             ImageFilter::Dct => Filter::DctDecode,
             ImageFilter::Flate => Filter::FlateDecode,
@@ -78,6 +86,7 @@ pub const LOGO: Name<'static> = Name(b"Im1");
 /// A baseline or progressive JPEG: its size and components from the first SOF marker.
 fn jpeg(bytes: &[u8]) -> Option<Image> {
     let mut i = 2;
+    let mut adobe = false;
     while i + 4 <= bytes.len() {
         if bytes[i] != 0xFF {
             return None;
@@ -93,13 +102,22 @@ fn jpeg(bytes: &[u8]) -> Option<Image> {
             continue;
         }
         let len = usize::from(u16::from_be_bytes([bytes[i + 2], bytes[i + 3]]));
+        // APP14 "Adobe": Photoshop's CMYK JPEGs are stored inverted.
+        if marker == 0xEE && bytes.get(i + 4..i + 9) == Some(b"Adobe".as_slice()) {
+            adobe = true;
+        }
         // SOF0..SOF15 except DHT (C4), JPG (C8) and DAC (CC).
         if (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker) {
             let seg = bytes.get(i + 4..i + 2 + len)?;
             let height = u32::from(u16::from_be_bytes([*seg.get(1)?, *seg.get(2)?]));
             let width = u32::from(u16::from_be_bytes([*seg.get(3)?, *seg.get(4)?]));
             let components = *seg.get(5)?;
-            if width == 0 || height == 0 || ![1, 3, 4].contains(&components) {
+            if width == 0
+                || height == 0
+                || width > MAX_LOGO_PIXELS
+                || height > MAX_LOGO_PIXELS
+                || ![1, 3, 4].contains(&components)
+            {
                 return None;
             }
             return Some(Image {
@@ -107,6 +125,7 @@ fn jpeg(bytes: &[u8]) -> Option<Image> {
                 height,
                 components,
                 filter: ImageFilter::Dct,
+                inverted: adobe && components == 4,
                 data: bytes.to_vec(),
             });
         }
@@ -125,6 +144,11 @@ fn png_rgb(bytes: &[u8]) -> Option<Image> {
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().ok()?;
+    // Never allocate for an image larger than a logo may be (a small file can be a huge image).
+    let (w, h) = (reader.info().width, reader.info().height);
+    if w > MAX_LOGO_PIXELS || h > MAX_LOGO_PIXELS {
+        return None;
+    }
     let mut buf = vec![0; reader.output_buffer_size()?];
     let info = reader.next_frame(&mut buf).ok()?;
     let pixels = &buf[..info.buffer_size()];
@@ -157,6 +181,7 @@ fn png_rgb(bytes: &[u8]) -> Option<Image> {
         height: info.height,
         components: 3,
         filter: ImageFilter::Flate,
+        inverted: false,
         data: z.finish().ok()?,
     })
 }
@@ -196,5 +221,43 @@ mod tests {
         assert_eq!(img.filter, ImageFilter::Dct);
         assert_eq!(img.fit(60, 60), (60, 30));
         assert!(Image::from_bytes(b"GIF89a").is_none());
+        assert!(!img.inverted);
+    }
+
+    #[test]
+    fn an_adobe_cmyk_jpeg_is_written_inverted() {
+        // SOI, APP14 "Adobe" (length 14), SOF0 (20 high, 40 wide, 4 components), EOI.
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xEE, 0x00, 0x0E];
+        jpeg.extend_from_slice(b"Adobe");
+        jpeg.extend_from_slice(&[0x00, 0x64, 0x00, 0x00, 0x00, 0x00, 0x02]);
+        jpeg.extend_from_slice(&[
+            0xFF, 0xC0, 0x00, 0x14, 0x08, 0x00, 0x14, 0x00, 0x28, 0x04, 0x01, 0x11, 0x00, 0x02,
+            0x11, 0x00, 0x03, 0x11, 0x00, 0x04, 0x11, 0x00, 0xFF, 0xD9,
+        ]);
+        let img = Image::from_bytes(&jpeg).expect("cmyk jpeg");
+        assert_eq!(img.components, 4);
+        assert!(img.inverted);
+        let mut pdf = Pdf::new();
+        img.write(&mut pdf, Ref::new(1));
+        let out = pdf.finish();
+        let text = String::from_utf8_lossy(&out);
+        assert!(text.contains("/Decode [1 0 1 0 1 0 1 0]"), "{text}");
+    }
+
+    #[test]
+    fn refuses_an_image_larger_than_a_logo() {
+        // A PNG header 3000 wide: refused before any pixel buffer is made.
+        let wide = [
+            0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48,
+            0x44, 0x52, 0x00, 0x00, 0x0B, 0xB8, 0x00, 0x00, 0x00, 0x0A, 0x08, 0x02, 0x00, 0x00,
+            0x00, 0xAB, 0x72, 0x84, 0xAA,
+        ];
+        assert!(Image::from_bytes(&wide).is_none());
+        // A JPEG 3000 wide.
+        let jpeg = [
+            0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x00, 0x14, 0x0B, 0xB8, 0x03, 0x01, 0x22,
+            0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01, 0xFF, 0xD9,
+        ];
+        assert!(Image::from_bytes(&jpeg).is_none());
     }
 }

@@ -422,3 +422,175 @@ async fn old_invoices_qualify_on_age_and_the_requester_never_approves(pool: PgPo
         (&json!("withdrawn"), &Value::Null)
     );
 }
+
+/// Review fixes: the VAT relieved is the VAT the invoice still carries after its posted credit
+/// notes, over what it still grosses after them, in both directions (a note on the taxed part
+/// leaves less VAT; a note on the untaxed part leaves the VAT whole). And on age, only the lines
+/// that carry VAT need to be old.
+#[sqlx::test(migrations = "../../migrations")]
+async fn relief_is_net_of_credit_notes_and_age_reads_only_taxed_lines(pool: PgPool) {
+    let f = Floor::new(pool.clone()).await;
+    f.tax().await;
+    f.invoicing("inv", Floor::defaults())
+        .await
+        .expect("settings");
+    f.credit_control(
+        "cc",
+        &CreditControlInput {
+            write_off_vat: WriteOffVat::ClaimRelief,
+            ..CreditControl::sample()
+        },
+    )
+    .await;
+    f.receive("LOT-1", 20).await;
+    let customer = f.customer("Example Pharmacy").await;
+
+    // 5 boxes: 1,600.00 + 256.00 VAT = 1,856.00; a damaged box credited: 320.00 + 51.20.
+    f.delivered("order-1", &customer, 5).await;
+    let made = f.generate("g1").await.expect("generate");
+    let invoice = f.issue("issue-1", made[0]).await.expect("issue");
+    let invoice_id = invoice.id.as_uuid();
+    let (s, note) = f
+        .post(
+            &f.finance,
+            "/api/v1/finance/credit-notes",
+            "cn-1",
+            json!({"invoice_id": invoice_id, "reason": "damage", "note": "Crushed box",
+                   "lines": [{"invoice_line_no": 1, "quantity": 1}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{note}");
+    let (s, note) = f
+        .post(
+            &f.finance,
+            &format!("/api/v1/finance/credit-notes/{}/submit", id(&note)),
+            "cn-1-submit",
+            json!({"expected_version": version(&note)}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{note}");
+    let (s, note) = f
+        .post(
+            &f.director,
+            &format!("/api/v1/finance/credit-notes/{}/approve", id(&note)),
+            "cn-1-approve",
+            json!({"expected_version": version(&note), "comment": "Seen"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{note}");
+    assert_eq!(
+        (&note["vat"], &note["gross"]),
+        (&json!("51.20"), &json!("371.20"))
+    );
+    // A fixture: the invoice also carried 5,000.00 of untaxed goods (the floor sells one
+    // standard-rated product), so the credit note's share of VAT is no longer the invoice's.
+    f.unguarded(
+        "UPDATE sales_invoices SET gross = gross + 5000, net = net + 5000 WHERE id = $1",
+        invoice_id,
+    )
+    .await;
+
+    let open = f.open_lines(&customer).await;
+    let (s, w) = f
+        .post(
+            &f.finance,
+            WO,
+            "wo-1",
+            json!({"customer_id": customer, "reason": "Pharmacy in liquidation",
+                   "lines": [{"line_id": open[0].0, "amount": "1484.80"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{w}");
+    let (s, w) = f
+        .post(
+            &f.director,
+            &format!("{WO}/{}/approve", id(&w)),
+            "wo-1-approve",
+            json!({"expected_version": version(&w)}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{w}");
+    let (s, body) = Call::post(format!("{WO}/{}/evidence?file_name=gazette.pdf", id(&w)))
+        .token(&f.finance.token)
+        .bytes("application/octet-stream", b"%PDF-1.7 synthetic gazette")
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{body}");
+    let insolvent = json!({"ground": "insolvency", "note": "Gazette notice 4521"});
+
+    // The note took back taxed goods: 204.80 of VAT left in 6,484.80; 1,484.80 written off
+    // carries 204.80 × 1,484.80 / 6,484.80 = 46.89 (on the original totals it would be 55.44).
+    let (s, r) = f.relief(&f.finance, &w, "vr-1", insolvent.clone()).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    assert_eq!(r["amount"], "46.89", "{r}");
+    let (s, gone) = f
+        .step_vr(&f.finance, &r, "withdraw", json!({"comment": "Redo"}))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{gone}");
+
+    // The other direction: the note took back untaxed goods only (a fixture: its VAT is 0), so
+    // the invoice keeps its 256.00: 256.00 × 1,484.80 / 6,484.80 = 58.62.
+    f.unguarded(
+        "UPDATE credit_notes SET vat = 0, net = gross WHERE invoice_id = $1",
+        invoice_id,
+    )
+    .await;
+    let (s, r) = f.relief(&f.finance, &w, "vr-2", insolvent.clone()).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    assert_eq!(r["amount"], "58.62", "{r}");
+    let (s, _) = f
+        .step_vr(&f.finance, &r, "withdraw", json!({"comment": "Redo"}))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+
+    // Age: the invoice is four years old; a second, recent invoice written off with it carries
+    // no VAT (a fixture), so it does not hold the relief back.
+    f.unguarded(
+        "UPDATE sales_invoices SET invoice_date = (invoice_date - interval '4 years')::date, year = year - 4
+         WHERE id = $1",
+        invoice_id,
+    )
+    .await;
+    f.delivered("order-2", &customer, 1).await;
+    let made = f.generate("g2").await.expect("generate");
+    let recent = f.issue("issue-2", made[0]).await.expect("issue");
+    f.unguarded(
+        "UPDATE sales_invoices SET vat = 0, gross = net WHERE id = $1",
+        recent.id.as_uuid(),
+    )
+    .await;
+    // The first invoice is written off whole: the recent one is all that is open.
+    let open = f.open_lines(&customer).await;
+    assert_eq!(open.len(), 1, "{open:?}");
+    let recent_line = open[0].0.clone();
+    let (s, w2) = f
+        .post(
+            &f.finance,
+            WO,
+            "wo-2",
+            json!({"customer_id": customer, "reason": "Recent, no VAT",
+                   "lines": [{"line_id": recent_line, "amount": "100.00"}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{w2}");
+    let (s, w2) = f
+        .post(
+            &f.director,
+            &format!("{WO}/{}/approve", id(&w2)),
+            "wo-2-approve",
+            json!({"expected_version": version(&w2)}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{w2}");
+    // Alone, the recent untaxed invoice has nothing to relieve.
+    let (s, body) = f
+        .relief(&f.finance, &w2, "vr-none", json!({"ground": "age"}))
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "NO_VAT_TO_RELIEVE");
+    // The old taxed one qualifies on age.
+    let (s, r) = f
+        .relief(&f.finance, &w, "vr-age", json!({"ground": "age"}))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+}

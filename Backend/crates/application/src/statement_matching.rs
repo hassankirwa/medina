@@ -330,6 +330,7 @@ where
             line.reason.unwrap_or(MatchReason::ByHand),
             None,
             line_key(line, customer),
+            false,
         )
         .await
         {
@@ -389,6 +390,7 @@ async fn record_from_line<S>(
     reason: MatchReason,
     allocations: Option<Vec<(FinanceLineId, String)>>,
     idempotency: IdempotencyKey,
+    confirm_duplicate: bool,
 ) -> AppResult<()>
 where
     S: StatementStore + CustomerPaymentStore + FinanceStore,
@@ -419,6 +421,7 @@ where
             reference: Some(line.reference.clone()),
             paid_by: paid_by.map(|p| p.chars().take(200).collect()),
             allocations,
+            confirm_duplicate,
             statement_line: Some(StatementLink {
                 id: line.id,
                 expected_version: line.version,
@@ -509,15 +512,29 @@ where
     } else {
         MatchReason::ByHand
     };
-    let earlier = store
+    let live: Vec<_> = store
         .with_reference(principal.organization_id(), &line.reference)
         .await?
         .into_iter()
-        .find(|p| {
-            p.customer_id == customer
-                && p.reversed_at.is_none()
-                && p.amount.as_decimal() == line.amount
-        });
+        .filter(|p| p.reversed_at.is_none())
+        .collect();
+    // A payment another line already stands for (matched, or a part of a split) is never
+    // linked again: this line's money is recorded as a payment of its own.
+    let taken = if live.is_empty() {
+        Vec::new()
+    } else {
+        let ids: Vec<_> = live.iter().map(|p| p.id).collect();
+        store
+            .payments_on_lines(principal.organization_id(), &ids)
+            .await?
+    };
+    // Every earlier payment with the reference stands for a statement line of its own: this
+    // line is the bank's evidence of a different payment (a reused reference), so recording
+    // it is not a duplicate. Otherwise the duplicate check still asks.
+    let reference_reused = !live.is_empty() && live.iter().all(|p| taken.contains(&p.id));
+    let earlier = live.into_iter().find(|p| {
+        p.customer_id == customer && p.amount.as_decimal() == line.amount && !taken.contains(&p.id)
+    });
     if let Some(p) = earlier {
         let meta = principal.command(request_id, None);
         return store
@@ -540,6 +557,7 @@ where
         reason,
         allocations,
         idempotency,
+        reference_reused,
     )
     .await?;
     load_line(store, principal, id).await

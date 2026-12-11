@@ -4,6 +4,7 @@
 //! per intent; a stale version answers 409.
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { tasksKey } from "../../tasks/api";
 import { api, call, type ApiError, type Schemas } from "../../../api/client";
 import { customersKey } from "../../customers/api";
 import { saveFile } from "../../products/pricingApi";
@@ -366,6 +367,8 @@ function useReliefChanged(writeOffId: string) {
     void qc.invalidateQueries({ queryKey: [...writeOffsKey, "one", writeOffId] });
     void qc.invalidateQueries({ queryKey: [...writeOffsKey, "list"] });
     void qc.invalidateQueries({ queryKey: financeKey });
+    // The director's queue and badge: a claim waiting, approved or rejected.
+    void qc.invalidateQueries({ queryKey: tasksKey });
   };
 }
 

@@ -212,13 +212,25 @@ function ageingRows(asOf: string, branch: string | null): Schemas["ReceivablesAg
 
 type MockCustomer = NonNullable<ReturnType<typeof mockCustomer>>;
 
-/** Where a statement goes: the accounts contact, else the primary one. */
-function contactOf(c: MockCustomer) {
+/** Where a statement read names: the accounts contact, else the primary one (as the API). */
+function statementContactOf(c: MockCustomer) {
   return (
     c.contacts.find((k) => k.purpose === "accounts" && k.is_primary) ??
     c.contacts.find((k) => k.purpose === "accounts") ??
     c.contacts.find((k) => k.is_primary) ??
     c.contacts[0]
+  );
+}
+
+/** Where a run's statement goes: a contact flagged to receive statements, the accounts one
+ * first; none flagged, no contact (as the API). */
+function contactOf(c: MockCustomer) {
+  const flagged = c.contacts.filter((k) => k.receives_statements);
+  return (
+    flagged.find((k) => k.purpose === "accounts" && k.is_primary) ??
+    flagged.find((k) => k.purpose === "accounts") ??
+    flagged.find((k) => k.is_primary) ??
+    flagged[0]
   );
 }
 
@@ -235,7 +247,7 @@ function summary(r: Run): Run {
   return { ...r, customers: [] };
 }
 
-export const financeStatementHandlers = [
+const statementReadHandlers = [
   http.get("*/api/v1/finance/receivables/customers/:id/statement", ({ request, params }) => {
     const me = who(request);
     if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
@@ -250,47 +262,75 @@ export const financeStatementHandlers = [
     if (to < from) return err(422, "VALIDATION_FAILED", "is before from", "to");
     if (days(from, to) >= 366)
       return err(422, "VALIDATION_FAILED", "a statement covers at most a year", "from");
-    const all = lines(c.id);
-    const opening = all.filter((l) => l.date < from).reduce((t, l) => t + net(l), 0n);
-    let running = opening;
-    const period = all
-      .filter((l) => l.date >= from && l.date <= to)
-      .map((l) => {
-        running += net(l);
-        return { ...l, balance: money(running) };
-      });
-    const open = openOf(all);
-    const a = ageOpen(open, to);
-    const contact = contactOf(c);
-    const body: Schemas["CustomerStatementDto"] = {
-      customer: {
-        id: c.id,
-        code: c.code,
-        name: c.name,
-        contact_name: contact?.name ?? null,
-        phone: contact?.phone ?? null,
-        email: contact?.email ?? null,
-      },
-      from,
-      to,
-      opening_balance: money(opening),
-      lines: period,
-      closing_balance: money(running),
-      ageing: {
-        not_due: money(a.bands.not_due),
-        days_1_30: money(a.bands.days_1_30),
-        days_31_60: money(a.bands.days_31_60),
-        days_61_90: money(a.bands.days_61_90),
-        over_90: money(a.bands.over_90),
-        unallocated: money(a.unallocated),
-        total_due: money(a.balance),
-      },
-      open_invoices: open.filter((l) => cents(l.credit) === 0n),
-      unmatched: open.filter((l) => cents(l.credit) > 0n),
+    return HttpResponse.json(statementOf(c, from, to));
+  }),
+
+  http.get("*/api/v1/finance/statement-runs/:id/statements", ({ request, params }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    if (!reads(me)) return err(403, "FORBIDDEN", "Your roles don't allow this.");
+    const run = runs.find((r) => r.id === params.id);
+    if (!run) return err(404, "NOT_FOUND", "statement run not found");
+    const page = Number(new URL(request.url).searchParams.get("page") ?? "0") || 0;
+    const size = 50;
+    const items = run.customers
+      .slice(page * size, page * size + size)
+      .map((rc) => mockCustomer(rc.customer_id))
+      .filter((c): c is MockCustomer => !!c)
+      .map((c) => statementOf(c, run.period_from, run.as_of));
+    const body: Schemas["StatementRunStatementsDto"] = {
+      items,
+      page,
+      page_size: size,
+      total: run.customers.length,
     };
     return HttpResponse.json(body);
   }),
+];
 
+function statementOf(c: MockCustomer, from: string, to: string): Schemas["CustomerStatementDto"] {
+  const all = lines(c.id);
+  const opening = all.filter((l) => l.date < from).reduce((t, l) => t + net(l), 0n);
+  let running = opening;
+  const period = all
+    .filter((l) => l.date >= from && l.date <= to)
+    .map((l) => {
+      running += net(l);
+      return { ...l, balance: money(running) };
+    });
+  const open = openOf(all);
+  const a = ageOpen(open, to);
+  const contact = statementContactOf(c);
+  const body: Schemas["CustomerStatementDto"] = {
+    customer: {
+      id: c.id,
+      code: c.code,
+      name: c.name,
+      contact_name: contact?.name ?? null,
+      phone: contact?.phone ?? null,
+      email: contact?.email ?? null,
+    },
+    from,
+    to,
+    opening_balance: money(opening),
+    lines: period,
+    closing_balance: money(running),
+    ageing: {
+      not_due: money(a.bands.not_due),
+      days_1_30: money(a.bands.days_1_30),
+      days_31_60: money(a.bands.days_31_60),
+      days_61_90: money(a.bands.days_61_90),
+      over_90: money(a.bands.over_90),
+      unallocated: money(a.unallocated),
+      total_due: money(a.balance),
+    },
+    open_invoices: open.filter((l) => cents(l.credit) === 0n),
+    unmatched: open.filter((l) => cents(l.credit) > 0n),
+  };
+  return body;
+}
+
+const financeStatementHandlersRest = [
   http.get("*/api/v1/finance/receivables/ageing", ({ request }) => {
     const me = who(request);
     if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
@@ -401,3 +441,5 @@ export const financeStatementHandlers = [
     },
   ),
 ];
+
+export const financeStatementHandlers = [...statementReadHandlers, ...financeStatementHandlersRest];

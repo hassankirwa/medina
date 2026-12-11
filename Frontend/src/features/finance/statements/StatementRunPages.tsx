@@ -294,7 +294,7 @@ function RunRow({ run, row: c, manage }: { run: StatementRun; row: RunCustomer; 
           </span>
         )}
         <span className="text-ink-subtle">
-          {c.contact_name ?? "No contact"}
+          {c.contact_name ?? "No statement contact"}
           {c.phone ? ` · ${c.phone}` : ""}
           {c.email ? ` · ${c.email}` : ""}
         </span>
@@ -352,9 +352,9 @@ function RunRow({ run, row: c, manage }: { run: StatementRun; row: RunCustomer; 
 export function StatementRunPrintPage({ runId }: { runId: string }) {
   const access = financeAccess(useCurrentMe());
   const run = useStatementRun(runId, access.read);
-  const statements = useRunStatements(run.data);
+  const pack = useRunStatements(runId, access.read);
   if (!access.read) return <NoAccess what="Finance" />;
-  const pending = run.isPending || statements.some((s) => s.isPending);
+  const pending = run.isPending || pack.loading;
   return (
     <main className="flex flex-col items-center gap-5 bg-surface p-6 print:bg-white print:p-0">
       <style>{"@page { size: A4; margin: 14mm; }"}</style>
@@ -365,26 +365,32 @@ export function StatementRunPrintPage({ runId }: { runId: string }) {
         <button
           type="button"
           className="btn btn-primary"
-          disabled={pending}
+          disabled={pending || !!pack.error}
           onClick={() => window.print()}
         >
           Print or save as PDF
         </button>
       </div>
       {run.error && <ErrorNotice error={run.error} friendly={RUN_ERROR} />}
-      {pending ? (
-        <Loading />
-      ) : (
-        statements.map((s, i) =>
-          s.data ? (
-            <div key={s.data.customer.id} className="break-after-page">
-              <StatementSheet statement={s.data} />
-            </div>
-          ) : s.error ? (
-            <ErrorNotice key={i} error={s.error} friendly={STATEMENT_ERROR} />
-          ) : null,
-        )
+      {pack.error && (
+        <div className="flex flex-col items-center gap-2 print:hidden">
+          <ErrorNotice error={pack.error} friendly={STATEMENT_ERROR} />
+          <button type="button" className="btn btn-outline" onClick={pack.retry}>
+            Try again
+          </button>
+        </div>
       )}
+      {pending && !pack.error && (
+        <p className="text-muted text-sm print:hidden" role="status">
+          <Spinner /> Loading statements: {pack.statements.length}
+          {pack.total ? ` of ${pack.total}` : ""}
+        </p>
+      )}
+      {pack.statements.map((s) => (
+        <div key={s.customer.id} className="break-after-page">
+          <StatementSheet statement={s} />
+        </div>
+      ))}
     </main>
   );
 }

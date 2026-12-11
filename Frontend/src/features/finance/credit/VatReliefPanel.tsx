@@ -287,6 +287,11 @@ function Decide({
               onChange={(e) => {
                 setComment(e.target.value);
                 setMissing(false);
+                // A different comment is a different request: a retry after a failure must
+                // not reuse the key the old comment was sent under.
+                keys.approve.renew();
+                keys.reject.renew();
+                keys.withdraw.renew();
               }}
             />
           )}
@@ -367,7 +372,11 @@ function Outcome({ w, r }: { w: WriteOff; r: VatRelief }) {
           value={journal}
           placeholder="The bank journal"
           options={money.map((j) => ({ value: j.id, label: `${j.name} (${j.code})` }))}
-          onChange={setJournal}
+          onChange={(j) => {
+            setJournal(j);
+            keys.refunded.renew();
+            keys.refused.renew();
+          }}
         />
         <Field label="Date">
           {(p) => (
@@ -376,7 +385,11 @@ function Outcome({ w, r }: { w: WriteOff; r: VatRelief }) {
               type="date"
               className={inputClass}
               value={date}
-              onChange={(e) => setDate(e.target.value)}
+              onChange={(e) => {
+                setDate(e.target.value);
+                keys.refunded.renew();
+                keys.refused.renew();
+              }}
             />
           )}
         </Field>
@@ -393,6 +406,8 @@ function Outcome({ w, r }: { w: WriteOff; r: VatRelief }) {
               onChange={(e) => {
                 setNote(e.target.value);
                 setMissing(false);
+                keys.refunded.renew();
+                keys.refused.renew();
               }}
             />
           )}

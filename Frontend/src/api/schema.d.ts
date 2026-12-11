@@ -2605,6 +2605,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/statement-runs/{run_id}/statements": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A page of the run's statements (50 customers, in the run's order), each for the run's
+     *     period: what the printed pack shows. Requires a finance reader.
+     */
+    get: operations["statement_run_statements"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/vat-relief/{claim_id}": {
     parameters: {
       query?: never;
@@ -13351,6 +13371,22 @@ export interface components {
       /** @description `YYYY-MM-DD`; blank: the first day of the as-of month. */
       period_from?: string | null;
     };
+    /** @description One page of a run's statements, in the run's order. */
+    StatementRunStatementsDto: {
+      items: components["schemas"]["CustomerStatementDto"][];
+      /**
+       * Format: int32
+       * @description 0-based.
+       */
+      page: number;
+      /** Format: int32 */
+      page_size: number;
+      /**
+       * Format: int32
+       * @description Customers in the run.
+       */
+      total: number;
+    };
     StatementSentRequest: {
       /** @description `email`, `whatsapp`, `print` or `other`. */
       via: string;
@@ -21969,6 +22005,46 @@ export interface operations {
       };
       /** @description VALIDATION_FAILED: `via` */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  statement_run_statements: {
+    parameters: {
+      query?: {
+        /** @description 0-based page of 50 customers; the first when left out. */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        run_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StatementRunStatementsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
         headers: {
           [name: string]: unknown;
         };

@@ -598,7 +598,10 @@ function MatchDialog({ line: l, onClose }: { line: StatementLine; onClose: () =>
                         type="button"
                         className="btn btn-ghost"
                         aria-label={`Remove part ${i + 1}`}
-                        onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}
+                        onClick={() => {
+                          setRows((rs) => rs.filter((x) => x.key !== r.key));
+                          intent.renew();
+                        }}
                       >
                         <Trash2 aria-hidden className="size-4" />
                       </button>

@@ -1,6 +1,13 @@
 //! Statement run calls (finance gaps G2; design F9r).
 
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { api, call, type ApiError, type Schemas } from "../../../api/client";
 import { receivablesKey } from "../api";
 import type { Statement } from "./statement";
@@ -66,21 +73,41 @@ export function useMarkSent(runId: string) {
   });
 }
 
-/** Every customer's statement in the run, for the printable pack. */
-export function useRunStatements(run: StatementRun | undefined) {
-  return useQueries({
-    queries: (run?.customers ?? []).map((c) => ({
-      queryKey: [...receivablesKey, "statement", c.customer_id, run!.period_from, run!.as_of],
-      queryFn: () =>
-        call(
-          api.GET("/api/v1/finance/receivables/customers/{customer_id}/statement", {
-            params: {
-              path: { customer_id: c.customer_id },
-              query: { from: run!.period_from, to: run!.as_of },
-            },
-          }),
-        ) as Promise<Statement>,
-      retry: false,
-    })),
+/** Every customer's statement in the run, for the printable pack: one page of 50 at a time
+ * (never one request per customer), each page retried on failure, the next fetched when the
+ * last arrives. */
+export function useRunStatements(runId: string, enabled = true) {
+  const q = useInfiniteQuery<
+    Schemas["StatementRunStatementsDto"],
+    ApiError,
+    InfiniteData<Schemas["StatementRunStatementsDto"]>,
+    readonly unknown[],
+    number
+  >({
+    queryKey: [...runsKey, runId, "statements"],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
+      call(
+        api.GET("/api/v1/finance/statement-runs/{run_id}/statements", {
+          params: { path: { run_id: runId }, query: { page: pageParam } },
+        }),
+      ),
+    getNextPageParam: (last) =>
+      (last.page + 1) * last.page_size < last.total ? last.page + 1 : undefined,
+    retry: 2,
+    enabled,
   });
+  const { hasNextPage, isFetchingNextPage, fetchNextPage, isError } = q;
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && !isError) void fetchNextPage();
+  }, [hasNextPage, isFetchingNextPage, isError, fetchNextPage]);
+  const statements: Statement[] = q.data?.pages.flatMap((p) => p.items as Statement[]) ?? [];
+  const total = q.data?.pages[0]?.total ?? 0;
+  return {
+    statements,
+    total,
+    loading: q.isPending || !!hasNextPage,
+    error: q.error,
+    retry: () => void (q.data ? fetchNextPage() : q.refetch()),
+  };
 }

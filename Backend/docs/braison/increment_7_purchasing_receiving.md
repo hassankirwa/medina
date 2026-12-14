@@ -30,6 +30,7 @@ Procurement keeps suppliers and what each sells, in which pack. A procurement of
 | 7.7 | Type-to-search on suppliers (code or name) and purchase orders (number or supplier), `?q=` as on catalogue lists (no schema change) | done 2026-11-30 |
 | 7.8 | Demo data for the 5 Dec demo (BD-39): `medina dev demo-data` imports the client's list from a local path, gives about 300 commonly sold medicines DEMO packs and prices, and stocks MAIN and BR-A through the procurement flow; procurement screens (frontend) follow | done 2026-11-30 |
 | 7.9 | Procurement screens (frontend F6.4–F6.7, branch `BraisonFrontend`): suppliers, purchase orders with approval by a second person and "record as sent", phone receiving into quarantine, quarantine release and hold; planning, requests, sending, PDF and photos shown as "Soon" | done 2026-12-01 (walked through on the local stack) |
+| 7.10 | Demo data in one command: `medina dev demo-seed` runs `dev seed` and `dev demo-data`, then adds sales and finance demo data (DEMO selling prices, customers, sales orders at every stage, delivery runs, invoices, payments, credit notes, opening invoices, supplier bills, an M-Pesa statement); reads each record before acting, so it runs again and finishes an interrupted run; `--no-catalogue` for machines without the client's list (no schema or API change) | done 2026-12-14 |
 
 ## Gate (core)
 

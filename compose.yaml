@@ -1,0 +1,90 @@
+# Local development only: the whole Medina stack with one command.
+#   docker compose up -d     from medina/, Backend/, Backend/deploy/ or Frontend/
+#                            (Compose looks in the current folder, then each parent folder)
+#   add --build after backend code changes
+# Web app http://localhost:5173 · API http://127.0.0.1:8081 · Keycloak http://localhost:8180
+# All demo data: docker compose run --rm cli medina dev demo-seed   (reads KB/ read-only)
+#   its parts:   ... medina dev seed        (users and settings only)
+#                ... medina dev demo-data   (plus the product list and stock)
+# Postgres and Keycloak come from Backend/deploy/compose.dev.yml, which still works on its own.
+name: medina-dev
+
+include:
+  - Backend/deploy/compose.dev.yml
+
+x-backend: &backend
+  image: medina-backend:dev
+  build:
+    context: Backend
+    dockerfile: deploy/dev.Dockerfile
+  environment:
+    APP_ENV: development
+    DATABASE_URL: postgres://medina:medina_dev_only@postgres:5432/medina_dev
+    DATABASE_MAX_CONNECTIONS: "10"
+    DATABASE_ACQUIRE_TIMEOUT_SECS: "5"
+    API_BIND_ADDR: 0.0.0.0:8080
+    API_REQUEST_TIMEOUT_SECS: "30"
+    # Tokens say they come from localhost:8180 (what the browser sees); inside Docker the
+    # signing keys are fetched from the keycloak service directly.
+    OIDC_ISSUER_URL: http://localhost:8180/realms/medina
+    OIDC_JWKS_URL: http://keycloak:8080/realms/medina/protocol/openid-connect/certs
+    OIDC_AUDIENCE: medina-api
+    OIDC_CLOCK_LEEWAY_SECS: "30"
+    WORKER_POLL_INTERVAL_SECS: "2"
+    WORKER_LEASE_SECS: "60"
+    WORKER_HEARTBEAT_SECS: "20"
+    LOG_FORMAT: pretty
+    # Plain text logs, so `Select-String` / `grep` can search them.
+    NO_COLOR: "1"
+    RUST_LOG: info,sqlx=warn
+
+services:
+  # Applies migrations, then exits; api and worker wait for it. Also runs one-off commands.
+  cli:
+    <<: *backend
+    command: ["medina", "migrate", "run"]
+    working_dir: /work
+    volumes:
+      - ./KB:/KB:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    command: ["medina-api"]
+    ports:
+      - "127.0.0.1:8081:8080"
+    depends_on:
+      cli:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+
+  # Runs queued background jobs (import steps and the like).
+  worker:
+    <<: *backend
+    command: ["medina-worker"]
+    depends_on:
+      cli:
+        condition: service_completed_successfully
+
+  # Vite dev server. node_modules lives in a volume: Linux packages differ from Windows ones.
+  web:
+    image: node:24-bookworm-slim
+    working_dir: /app
+    command: ["sh", "-c", "npm install --no-audit --no-fund && npm run dev -- --host 0.0.0.0"]
+    environment:
+      MEDINA_API_URL: http://api:8080
+      # Windows folders mounted into Docker do not report file changes; poll instead.
+      CHOKIDAR_USEPOLLING: "true"
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./Frontend:/app
+      - medina-web-node-modules:/app/node_modules
+    depends_on:
+      - api
+
+volumes:
+  medina-web-node-modules:

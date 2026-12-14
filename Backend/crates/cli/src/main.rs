@@ -7,6 +7,10 @@ mod agreement_tests;
 mod branch_pricing_tests;
 mod customers_seed;
 mod demo;
+mod demo_finance;
+mod demo_seed;
+#[cfg(test)]
+mod demo_seed_tests;
 mod prototype;
 mod seed;
 #[cfg(test)]
@@ -114,6 +118,18 @@ enum DevAction {
         #[arg(long, default_value = "../KB/pharmacy_catalog_normalized.csv")]
         catalogue: PathBuf,
     },
+    /// Everything in one command: runs `seed` and `demo-data`, then adds sales and finance
+    /// demo data (selling prices, customers, orders at every stage from draft to delivered,
+    /// invoices, payments, supplier bills, a bank statement). Safe to re-run.
+    DemoSeed {
+        /// The product list CSV. Confidential: read from this machine only, never committed.
+        #[arg(long, default_value = "../KB/pharmacy_catalog_normalized.csv")]
+        catalogue: PathBuf,
+        /// Leave the product list out: the sales and finance data then use only the four
+        /// synthetic products of `seed`. For a machine without the confidential file.
+        #[arg(long)]
+        no_catalogue: bool,
+    },
 }
 
 fn operator() -> Actor {
@@ -215,18 +231,35 @@ async fn main() -> anyhow::Result<()> {
             }
             let store = directory().await?;
             seed::run(&store, &operator()).await?;
-            if let DevAction::DemoData { catalogue } = action {
-                let bytes = std::fs::read(&catalogue)
-                    .with_context(|| format!("cannot read {}", catalogue.display()))?;
-                let file_name = catalogue
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .context("the catalogue path names no file")?;
+            let (catalogue, sales) = match action {
+                DevAction::Seed => (None, false),
+                DevAction::DemoData { catalogue } => (Some(catalogue), false),
+                DevAction::DemoSeed {
+                    catalogue,
+                    no_catalogue,
+                } => ((!no_catalogue).then_some(catalogue), true),
+            };
+            if catalogue.is_some() || sales {
                 let Some(org) = store.find_organization(seed::ORG_CODE).await? else {
                     bail!("organization {} not found after seeding", seed::ORG_CODE);
                 };
-                let report = demo::run(&store, &org, file_name, &bytes).await?;
-                println!("{report}");
+                let mut stocked = Vec::new();
+                if let Some(catalogue) = catalogue {
+                    let bytes = std::fs::read(&catalogue)
+                        .with_context(|| format!("cannot read {}", catalogue.display()))?;
+                    let file_name = catalogue
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .context("the catalogue path names no file")?;
+                    let report = demo::run(&store, &org, file_name, &bytes).await?;
+                    println!("{report}");
+                    stocked = report.stocked_at_main;
+                }
+                if sales {
+                    let report = demo_seed::run(&store, &org, &stocked).await?;
+                    println!("{report}");
+                    println!("dev demo-seed complete");
+                }
             }
         }
     }

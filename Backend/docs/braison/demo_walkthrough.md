@@ -1,8 +1,10 @@
 # Demo walkthrough: order → approve → send → receive → release, in the web app
 
-The prototype story is shown in the browser, on `main` as of 7 Dec (`554b7ae`): the procurement
-screens (PR #8) plus Hassan's products, pricing, branch prices and stock transfers (PRs #9–#18).
-Sections 1–6 are the core story; section 7b adds the newer modules if there is time. Each step is
+The prototype story is shown in the browser, on `main` as of 14 Dec: the procurement screens
+(PR #8), Hassan's products, pricing, branch prices and stock transfers (PRs #9–#18), and his
+customers, sales orders, warehouse, delivery and finance modules (PRs #19–#25).
+Sections 1–6 are the core story. If there is time, section 7b adds pricing and transfers, and
+section 7c tours sales and finance on the seeded data. Each step is
 done by the person whose job it is. Terminal checks along the way
 show the same thing in the database and the tests. Commands are PowerShell, run from the repo root
 (`medina/`) unless a step says otherwise.
@@ -13,19 +15,28 @@ show the same thing in the database and the tests. Commands are PowerShell, run 
 | Director                              | `director@medina.test`                    | approves (or returns) the order                          |
 | Receiving clerk                       | `receiving@medina.test`                   | receives the delivery on a phone, posts it to quarantine |
 | Receiving verifier                    | `verifier@medina.test`                    | releases or holds what arrived                           |
-| Finance (optional)                    | `finance@medina.test`                     | sees cost and margin; proposes prices (sections 6b, 7b)  |
-| Heads of branch, warehouse (optional) | `head.main@`, `head.a@`, `warehouse@` | approve, dispatch and receive a transfer (section 7b)    |
+| Finance (optional)                    | `finance@medina.test`                     | sees cost and margin; proposes prices; invoices, payments and bills (sections 6b, 7b, 7c) |
+| Heads of branch, warehouse (optional) | `head.main@`, `head.a@`, `warehouse@` | approve, dispatch and receive a transfer (section 7b); pick, pack and deliver (section 7c) |
+| Sales (optional)                      | `supervisor@`, `agent.a@`               | take orders at the main warehouse and at Branch A (section 7c) |
 
 The password for all of them is `medina-dev-password`. These are local Keycloak test users only.
 `steward@` and `steward2@` no longer exist (PR #17, 7 Dec): `buyer@`, `warehouse@` and heads of
 branch now draft catalogue records, and heads of branch approve them. The full user list is in
 `docs/testing/TESTING_GUIDE.md` section 3.
 
-The data comes from `medina dev demo-data`: the client's real product list, with **demo** packs,
-prices and stock, and demo suppliers named "… (demo)". Stock entered only through orders and
-receiving. Every pack size and price is a demo value; say so if asked. `dev seed` (which
-`demo-data` runs first) also puts pricing settings in force. Selling prices, branch prices and
-transfers are **not** seeded: section 7b creates them live.
+The data comes from one command, `medina dev demo-seed`. It loads, in this order:
+
+1. **Users and settings** (what `dev seed` loads): the dev organization, branches, users,
+   pricing and finance settings, four made-up products and five customers named "… (dev)".
+2. **Products and stock** (what `dev demo-data` loads): the client's real product list, with
+   **demo** packs, prices and stock, and demo suppliers named "… (demo)". Stock entered only
+   through orders and receiving.
+3. **Sales and finance** (new): demo selling prices, five customers named "… (demo)", 22 sales
+   orders left at every stage from draft to delivered, delivery runs, invoices, payments, credit
+   notes, old debt, supplier bills and an M-Pesa statement. Section 7c lists where each shows.
+
+Every pack size, price, customer and document is a demo value; say so if asked. Branch prices
+and transfers are **not** seeded: section 7b creates them live.
 
 ---
 
@@ -77,16 +88,16 @@ on ports 8081 and 5173.
 
 Pick one:
 
-- **A. Keep the data:** top up users and pricing settings (this gives the old steward users
-  their new roles):
+- **A. Keep the data:** top up users and settings, and add whatever demo data is missing (on a
+  database loaded with the older `dev demo-data`, this adds the sales and finance data):
 
   ```powershell
-  docker compose run --rm cli medina dev seed
+  docker compose run --rm cli medina dev demo-seed
   ```
 
   Receipts posted before 6 Dec have **no cost**, so those products show no average cost on the
-  Pricing tab.
-
+  Pricing tab and get no demo selling price. For users and settings only, `dev seed` still
+  works and takes seconds.
 - **B. Fresh demo data (recommended before showing anyone):** wipe and reload. Every demo receipt
   is then costed, and order numbers start clean. **This deletes everything in `medina_dev`.**
   Keycloak users are kept. Stop the API and worker first, then wipe:
@@ -99,21 +110,27 @@ Pick one:
   docker compose exec -T postgres psql -U medina -d postgres -c "DROP DATABASE medina_dev WITH (FORCE)" -c "CREATE DATABASE medina_dev OWNER medina"
   ```
 
-  Then reload: `up` re-applies the migrations to the empty database, and `demo-data` fills it.
+  Then reload: `up` re-applies the migrations to the empty database, and `demo-seed` fills it.
 
   ```powershell
   docker compose up -d
   ```
 
   ```powershell
-  docker compose run --rm cli medina dev demo-data
+  docker compose run --rm cli medina dev demo-seed
   ```
 
-`demo-data` runs `dev seed` first, then reads `KB/pharmacy_catalog_normalized.csv`. That file is
-confidential: it stays on this machine and is never committed. **After `dev seed complete` it
-prints nothing for about 4 minutes** while it submits and approves the product list. It is
-working; don't press `Ctrl+C`. It is finished when it prints `demo SKUs: 300 (…)` and `stock: …`.
-The command is safe to run again; a second run changes nothing.
+`demo-seed` reads `KB/pharmacy_catalog_normalized.csv`. That file is confidential: it stays on
+this machine and is never committed. **After `dev seed complete` it prints nothing for about
+4 minutes** while it submits and approves the product list. It is working; don't press `Ctrl+C`. (On a database that already has the product list, the whole command takes under a minute.)
+It then prints `demo SKUs: 300 (…)` and `stock: …`, then the sales and finance counts
+(`sales orders: 22 (…)`, `invoices: 5 issued, 1 draft, …`), and ends with
+`dev demo-seed complete`. The command is safe to run again; a second run changes nothing, except
+that it holds stock afresh for the two orders waiting for approval (a hold lasts four hours).
+
+On a machine without the client's file, add `--no-catalogue`: the sales and finance data then
+use only the four made-up products. The older `dev seed` and `dev demo-data` still work on their
+own; `demo-seed` runs both.
 
 ### 0.3 Watch for errors (terminal 2)
 
@@ -175,7 +192,7 @@ safe. If the only failure is `docs/api/openapi.json is stale`, see the line-endi
   1. Make one container per person: Buyer, Director, Receiving, Verifier.
   2. Right-click the **+** (new tab) button → choose a container.
   3. Open `http://localhost:5173` and sign in as that person.
-  Tabs are coloured by container, so you can see who is who at a glance.
+     Tabs are coloured by container, so you can see who is who at a glance.
 - **Without the add-on:** keep four sessions side by side, each with its own sign-in: a Chrome
   window, a Chrome incognito window, Edge and Firefox. Chrome profiles also work (profile icon →
   **Add**), but each profile opens in its own window, not a tab. Or sign out and back in between
@@ -415,7 +432,8 @@ this machine after the 7 Dec pull; rehearse it once.
 
 1. As **finance@**: open the product → **Change price** → wholesale and retail per unit → submit.
    Cost and margin show while typing. A price below the minimum is flagged and needs an override
-   reason; a price already in force is refused.
+   reason; a price already in force is refused. The seed gives up to ten products a DEMO price
+   (cost plus 30% and 50%); if this product has one, enter a different price.
 2. As **director@**: **Products → Price lists** → open the request → **Approve**. The price list
    shows it from its effective date. finance@ can't approve their own request.
 3. As **agent.a@** (BR-A): the product shows the selling price, but no cost or margin.
@@ -439,6 +457,70 @@ this machine after the 7 Dec pull; rehearse it once.
 Invoke-MedinaSql "SELECT number, status, updated_at::timestamp(0) FROM transfers ORDER BY number DESC LIMIT 3"
 Invoke-MedinaSql "SELECT l.code AS location, sb.bucket, sb.quantity FROM stock_balances sb JOIN batches b ON b.id = sb.batch_id JOIN locations l ON l.id = sb.location_id WHERE b.lot_number = 'DEMO-LOT-1' AND sb.quantity <> 0 ORDER BY l.code, sb.bucket"
 ```
+
+---
+
+## 7c. Optional: sales and finance, on the seeded data
+
+Nothing here needs to be created live: `dev demo-seed` left a record at every stage. Each row
+says who to sign in as, where to click, and what the seed left there. The working branch is
+**Main Warehouse (dev)** unless the row says Branch A. Every name ends in "(demo)" and every
+order's reference starts with `DEMO`.
+
+**Sales and warehouse**
+
+| Sign in as    | Where                                       | What is there                                                                                                                                         |
+| ------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `supervisor@` | **Sales Orders → Orders**                   | 19 orders at the main warehouse, at every status: draft, awaiting approval, confirmed, picking, packed, dispatched, delivered and cancelled.            |
+| `head.main@`  | **Sales Orders → Awaiting approval**        | One order sold under the list price, with the seller's reason. The head of branch approves or rejects it; the seller cannot.                            |
+| `supervisor@` | **Sales Orders → Backorders**               | One order waiting for stock: Ibusynth is still in quarantine at the main warehouse.                                                                    |
+| `warehouse@`  | **Warehouse → Board**                       | Two orders to pick, one open pick list, and two orders at the packing check, one of them sent back by the head ("One carton is dented").              |
+| `head.main@`  | **Warehouse → Board** → the order to pack   | The packing check. The head packs what `warehouse@` picked; the picker never packs their own work.                                                      |
+| `warehouse@`  | **Dispatch & Delivery → Ready to dispatch** | Two packed orders: one waiting for a run, one already on the planned run.                                                                               |
+| `warehouse@`  | **Dispatch & Delivery → Delivery runs**     | Four runs: two completed (every stop signed for, with a scan kept), one on the road with two stops, one planned.                                        |
+| `agent.a@`    | Branch A: **Sales Orders**, **Telesales**   | Three orders (a draft, one confirmed, one over the customer's credit limit and waiting for `head.a@`), one call that took an order, one callback due the day after loading. |
+
+**Finance** (sign in as `finance@`; `director@` approves)
+
+| Where                                         | What is there                                                                                                                            |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| **Finance → Invoices**                        | Five issued invoices and one draft.                                                                                                      |
+| **Finance → Invoices → Ready to invoice**     | One delivered order (two lines) still waiting for its invoice.                                                                           |
+| **Finance → Invoices → Credit notes**         | One posted (a short delivery) and one waiting for the director (damage, raised by `supervisor@`).                                        |
+| **Finance → Payments**                        | Four receipts: a bank transfer that paid an invoice in full, an M-Pesa payment for half of one, a cheque, and cash taken at the counter. |
+| **Finance → Payments → M-Pesa matching**      | A statement of three lines: one matched to the M-Pesa payment, one from a known customer's phone, one from an unknown phone.             |
+| **Finance → Payments → Cheques**              | The cheque, received and not yet banked.                                                                                                 |
+| **Finance → Payments → Opening invoices**     | One applied file: three old invoices for **Ngong Road Pharmacy (demo)**, approved by the director.                                       |
+| **Finance → Credit control** (Ageing)         | Ngong Road Pharmacy owes the three old invoices; the oldest is 70 days overdue.                                                          |
+| **Finance → Credit control → Collections**    | Its collector (`supervisor@`), a promise to pay 20,000 a week after loading, and a note.                                                 |
+| **Finance → Credit control → Write-offs**     | A request to write off the oldest invoice, with a letter attached, waiting for the director.                                             |
+| **Finance → Statements**                      | Customer statements; one statement run, with Ngong Road's marked as sent by email.                                                       |
+| **Finance → Bills**                           | Three supplier bills: one paid, one posted and unpaid, one with a price difference waiting for the director.                             |
+| **Finance → Bills → Payment runs**            | One run, proposed by finance, approved by the director and paid from the bank.                                                           |
+| **Finance → Month end → Adjustments**         | One manual adjustment (M-Pesa charges) waiting for the director. No month is closed.                                                     |
+
+Two approvals make a good live moment, because a second person has to decide:
+
+1. As **director@**: **Finance → Invoices → Credit notes** → the one waiting for approval →
+   **Approve**. It is posted and the invoice's balance drops.
+2. As **head.main@**: **Sales Orders → Awaiting approval** → the Westlands order → approve it.
+   The order becomes **Confirmed** and joins the warehouse board.
+
+**Check in the terminal: what the seed left, by status:**
+
+```powershell
+Invoke-MedinaSql "SELECT status, count(*) FROM sales_orders GROUP BY status ORDER BY 1"
+Invoke-MedinaSql "SELECT status, count(*) FROM sales_invoices GROUP BY status ORDER BY 1"
+Invoke-MedinaSql "SELECT method, count(*) FROM customer_payments GROUP BY method ORDER BY 1"
+```
+
+Expect 22 orders (7 delivered, 2 dispatched, 2 packed, 3 picking, 3 confirmed, 2 awaiting
+approval, 2 draft, 1 cancelled), invoices `draft 1` and `issued 5`, and one payment per method.
+
+The data and these counts are checked by the command's own tests (section 7). On 14 Dec each
+row above was also confirmed through the API, signed in as the user named, on a database loaded
+with `dev demo-seed`. The screens themselves were not walked through in the browser on this
+data; rehearse this section once before showing it.
 
 ---
 
@@ -490,24 +572,27 @@ docker compose logs --no-color api | Select-String -Pattern "<request_id>" -Cont
 
 ## 9. If something goes wrong
 
-| What you see                                                                             | Likely cause                                                                                   | Fix                                                                                               |
-| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
-| The page says **Loading…** forever, or requests return `502`/`504` in Network | The API container is down or still starting                                                    | `docker compose ps -a`; `docker compose logs api`; `docker compose up -d`                     |
-| `docker compose up` says port `5173` or `8081` is already allocated                    | A local `npm run dev` or `cargo run -p medina-api` is still running                            | `Ctrl+C` it (or `Get-NetTCPConnection -LocalPort 5173 \| Select-Object OwningProcess`), then `up -d` again |
-| `cli` shows `Exited (1)`, and `api`/`worker` don't start                                | A migration failed                                                                             | `docker compose logs cli`                                                                         |
-| A pulled backend change doesn't show                                                     | The image was not rebuilt                                                                      | `docker compose up -d --build`                                                                    |
-| `/health/ready` returns `503` with pending migrations                                | The database is behind                                                                         | `docker compose up -d` (the `cli` service applies them)                                       |
-| Sign-in loops, or `401` on every request                                               | Keycloak down, or opened via `127.0.0.1` instead of `localhost`                            | `docker compose ps -a`; use `http://localhost:5173`                                           |
-| `ACCOUNT_NOT_PROVISIONED`                                                              | The Medina database has no users (fresh database without the seed)                             | `docker compose run --rm cli medina dev demo-data` (or `dev seed`)                            |
-| `dev demo-data` seems stuck after `dev seed complete`                                    | It is submitting and approving about 2,700 records, silently                                   | Wait about 4 minutes; don't `Ctrl+C`                                                             |
-| **No access to Procurement**                                                       | Wrong user for that screen                                                                     | Use the user from the table at the top                                                            |
-| Goods receipts or Quarantine shows nothing                                               | The working branch is Branch A                                                                 | Switch the branch (top bar) to Main Warehouse (dev)                                               |
-| The order form offers no items                                                           | The supplier has no items set up                                                               | Use Demo Pharma Distributors (demo), or add the item on the supplier page first                   |
-| `medina-api.exe` locked when rebuilding with `cargo`                                   | A local API is still running (not the Docker one)                                              | `Ctrl+C` it first                                                                                 |
-| `cargo test` says `DATABASE_URL must be set`                                         | Missing environment variable                                                                   | Set `$env:DATABASE_URL` as in section 7                                                         |
-| `steward@` can't sign in                                                               | The steward role and users were removed (PR #17)                                               | Use `buyer@` to draft and `head.main@` to approve catalogue records                           |
-| The Pricing tab shows no cost, or transfer dispatch says `NO_COST`                     | You lack a pricing role, or the stock came from receipts posted before costing existed (6 Dec) | Sign in as finance@/director@; or reload the data (0.2 B)                                         |
-| After a pull, screens fail or `/health/ready` is `503`                               | New migrations not applied, or the backend image is old                                        | `docker compose up -d --build`, then `docker compose run --rm cli medina dev seed` (0.1, 0.2 A) |
+| What you see                                                                             | Likely cause                                                                                   | Fix                                                                                                             |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| The page says **Loading…** forever, or requests return `502`/`504` in Network | The API container is down or still starting                                                    | `docker compose ps -a`; `docker compose logs api`; `docker compose up -d`                                 |
+| `docker compose up` says port `5173` or `8081` is already allocated                | A local `npm run dev` or `cargo run -p medina-api` is still running                        | `Ctrl+C` it (or `Get-NetTCPConnection -LocalPort 5173 \| Select-Object OwningProcess`), then `up -d` again |
+| `cli` shows `Exited (1)`, and `api`/`worker` don't start                         | A migration failed                                                                             | `docker compose logs cli`                                                                                     |
+| A pulled backend change doesn't show                                                     | The image was not rebuilt                                                                      | `docker compose up -d --build`                                                                                |
+| `/health/ready` returns `503` with pending migrations                                | The database is behind                                                                         | `docker compose up -d` (the `cli` service applies them)                                                     |
+| Sign-in loops, or `401` on every request                                               | Keycloak down, or opened via `127.0.0.1` instead of `localhost`                            | `docker compose ps -a`; use `http://localhost:5173`                                                         |
+| `ACCOUNT_NOT_PROVISIONED`                                                              | The Medina database has no users (fresh database without the seed)                             | `docker compose run --rm cli medina dev demo-seed` (or `dev seed`)                                          |
+| `dev demo-seed` seems stuck after `dev seed complete`                                | It is submitting and approving about 2,700 records, silently                                   | Wait about 4 minutes; don't `Ctrl+C`                                                                          |
+| Sales, warehouse or finance screens are empty                                            | The database was loaded with `dev seed` or `dev demo-data` only                            | `docker compose run --rm cli medina dev demo-seed`                                                          |
+| `dev demo-seed` stops with "… has no sale unit or no cost"                             | The stock came from receipts posted before costing existed (6 Dec)                             | Reload the data (0.2 B)                                                                                         |
+| An order **Awaiting approval** says its stock hold has expired                           | A hold lasts four hours                                                                        | Run `dev demo-seed` again: it holds the stock afresh                                                          |
+| **No access to Procurement**                                                       | Wrong user for that screen                                                                     | Use the user from the table at the top                                                                          |
+| Goods receipts or Quarantine shows nothing                                               | The working branch is Branch A                                                                 | Switch the branch (top bar) to Main Warehouse (dev)                                                             |
+| The order form offers no items                                                           | The supplier has no items set up                                                               | Use Demo Pharma Distributors (demo), or add the item on the supplier page first                                 |
+| `medina-api.exe` locked when rebuilding with `cargo`                                 | A local API is still running (not the Docker one)                                              | `Ctrl+C` it first                                                                                             |
+| `cargo test` says `DATABASE_URL must be set`                                         | Missing environment variable                                                                   | Set `$env:DATABASE_URL` as in section 7                                                                       |
+| `steward@` can't sign in                                                               | The steward role and users were removed (PR #17)                                               | Use `buyer@` to draft and `head.main@` to approve catalogue records                                         |
+| The Pricing tab shows no cost, or transfer dispatch says `NO_COST`                     | You lack a pricing role, or the stock came from receipts posted before costing existed (6 Dec) | Sign in as finance@/director@; or reload the data (0.2 B)                                                       |
+| After a pull, screens fail or `/health/ready` is `503`                               | New migrations not applied, or the backend image is old                                        | `docker compose up -d --build`, then `docker compose run --rm cli medina dev demo-seed` (0.1, 0.2 A)        |
 
 ## Known gaps to mention if asked
 
@@ -519,12 +604,15 @@ docker compose logs --no-color api | Select-String -Pattern "<request_id>" -Cont
 - The demo data includes some controlled painkillers (e.g. tramadol, morphine). Stick to
   paracetamol on screen.
 - All packs, prices and stock are demo values. The client's real export replaces them.
-- Sales, customers and telesales screens are not built yet: their tiles open a "planned" page.
-  Sales is the next module.
+- The seeded customers, selling prices, orders, invoices, payments and bills are demo values
+  too. Selling prices are simply cost plus 30% (wholesale) and 50% (retail).
+- The seed does not load a bounced cheque, a VAT return or a closed month. Orders at Branch A
+  stop before picking, because no dev user is a warehouse operator there.
 
 ## After the demo
 
 - `Ctrl+C` the error watch (terminal 2), then stop the stack with `docker compose down`. The
   data stays. Never add `-v` unless you want to lose the database and Keycloak users.
 - The demo orders stay in `medina_dev`. Reset with 0.2 before the next run if you want clean
-  numbers.
+  numbers. Anything approved or changed in section 7c stays changed: `dev demo-seed` only adds
+  what is missing, it does not put a record back to its seeded stage.

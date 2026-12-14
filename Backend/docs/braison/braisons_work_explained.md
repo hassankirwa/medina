@@ -6,7 +6,7 @@ Every section follows the same pattern. First, what was built and why. Then two 
 - **Where in the code:** the files, functions and migrations that hold it.
 - **How it was tested:** the tests that prove it works, and what they check.
 
-All code lives in the `Backend/` folder of the repository, on the `braison` branch. Plans are in `Backend/docs/braison/`, decisions in `Backend/docs/adr/`, and every work session is logged in `Backend/docs/IMPLEMENTATION_STATUS.md`. One script, `./scripts/check.sh`, checks formatting, runs the Clippy linter, applies the database migrations, runs every test and confirms the API documentation is up to date. The latest run had **447 tests passing**, none failing.
+The backend code lives in the `Backend/` folder of the repository and the screens of Part 8 in `Frontend/`; all of it is on `main`. Plans are in `Backend/docs/braison/`, decisions in `Backend/docs/adr/`, and every work session is logged in `Backend/docs/IMPLEMENTATION_STATUS.md`. One script, `./scripts/check.sh`, checks formatting, runs the Clippy linter, applies the database migrations, runs every test and confirms the API documentation is up to date. The latest run (14 December, the whole repository including Hassan's modules) had **800 tests passing**, none failing.
 
 ## Contents
 1. [Slice 2a: the catalogue core](#part-1-slice-2a-the-catalogue-core) (merged)
@@ -16,9 +16,10 @@ All code lives in the `Backend/` folder of the repository, on the `braison` bran
 5. [Slice 2c, reduced: finding a product](#part-5-slice-2c-reduced-finding-a-product) (done)
 6. [Increment 3, core: the stock ledger](#part-6-increment-3-core-the-stock-ledger) (done)
 7. [Increment 7, core: suppliers, buying and receiving](#part-7-increment-7-core-suppliers-buying-and-receiving) (done)
-8. [The procurement screens](#part-8-the-procurement-screens) (built, not yet committed)
-9. [Key concepts](#key-concepts)
-10. [Where things stand](#where-things-stand)
+8. [The procurement screens](#part-8-the-procurement-screens) (merged)
+9. [One command for all demo data](#part-9-one-command-for-all-demo-data) (done)
+10. [Key concepts](#key-concepts)
+11. [Where things stand](#where-things-stand)
 
 # Part 1: Slice 2a: the catalogue core
 
@@ -526,7 +527,7 @@ This step shows the whole story working end to end, for the prototype demo on 5 
 - stock to sell at the main warehouse and at Branch A, with one box held as damaged;
 - orders in every state: received, partly received and waiting for the verifier, sent and waiting for goods, waiting for the director, and still a draft.
 
-The seed does each step as a named dev user (a steward, a second steward, a buyer, the director, a receiving clerk, a verifier), so the rules and the audit trail work just as they would for real people. Five dev users were added for this (`steward@`, `steward2@`, `buyer@`, `receiving@`, `verifier@medina.test`). Running the seed twice changes nothing: each step has a fixed "do this once" key, so the second run just gets the first run's answers back. None of it comes from the client's files.
+The seed does each step as a named dev user (a steward, a second steward, a buyer, the director, a receiving clerk, a verifier), so the rules and the audit trail work just as they would for real people. Five dev users were added for this (`steward@`, `steward2@`, `buyer@`, `receiving@`, `verifier@medina.test`). The two steward users were removed later (PR #17): buyers, warehouse staff and heads of branch now draft catalogue records, and heads of branch approve them. Running the seed twice changes nothing: each step has a fixed "do this once" key, so the second run just gets the first run's answers back. None of it comes from the client's files.
 
 To act as those users without signing in, the command-line tool uses a new helper that gives a person exactly the permissions of their roles at their branches. Only the command-line tool uses it; the web API still checks every sign-in.
 
@@ -632,6 +633,87 @@ Building this also showed that the existing tests had become slow enough to fail
 > **Where in the code:** `Frontend/src/mocks/procurement.ts` (`procurementHandlers`, `resetProcurement`), the `buyer` and `verifier` personas in `Frontend/src/mocks/personas.ts`, and `configure({ asyncUtilTimeout: 3000 })` in `Frontend/src/test/setup.ts`. A browser test at three screen sizes, `Frontend/e2e/procurement.spec.ts`, is written but has not run yet, because the test browsers are not installed on this machine.
 > **How it was tested:** `npm run check`'s steps (API types match the backend, type checking, linting, formatting and the build) pass, as do 11 procurement tests among 73 web tests. The screens were also clicked through by hand in mock mode at phone and desktop width. They were then walked through against the real API with the demo data (next section).
 
+# Part 9: One command for all demo data
+
+## The big picture
+
+By 14 December `main` held far more than the procurement story: Hassan's customers, sales orders, picking and packing, delivery runs and the finance module were all merged. The two demo commands had not kept up. `medina dev seed` loaded users, settings and four made-up products; `medina dev demo-data` added the client's product list with demo stock. Neither loaded a single sales order, invoice or payment.
+
+A check of the web app against the API on 14 December showed what that meant. Every list screen answered, but on a freshly loaded database the sales, warehouse and finance screens were all empty, and none of their detail screens (an order, a pick list, a delivery run, an invoice, a payment, a supplier bill) could be opened, because there was nothing to open. Filling them by hand means signing in as six different people and repeating dozens of steps, again after every database reset.
+
+So a third command was added, `medina dev demo-seed` (plan step 7.10). It runs the two older commands first and then adds sales and finance demo data, so one command on an empty database gives every screen something to show. The two older commands were left exactly as they were: `dev seed` is still the quick top-up after a pull, and other documents and habits that name them keep working.
+
+Like the older two, it refuses to run unless the database is a development one, and everything it adds is plainly made up. Customers and people end in "(demo)", order references start with "DEMO", and price lists say DEMO in their reason.
+
+> **Where in the code:** the `DemoSeed` command in `crates/cli/src/main.rs`, which calls `seed::run`, then `demo::run`, then `demo_seed::run`. The sales half is `crates/cli/src/demo_seed.rs` and the finance half `crates/cli/src/demo_finance.rs`. The plan step is 7.10 in `docs/braison/increment_7_purchasing_receiving.md`.
+> **How it was tested:** three tests in `crates/cli/src/demo_seed_tests.rs` run the command on an empty database (described below). The full command was also run twice on a throwaway database with the client's real list, and twice more through Docker on a development database that the older `dev demo-data` had loaded. Each time the second run reported the same counts. After that, the lists each dev user reads were read back through the API. The screens were not walked through in a browser.
+
+## What it loads: sales and the warehouse
+
+- **Selling prices.** Without a selling price an order cannot be confirmed, and neither older command set one. Up to ten products get a wholesale and a retail price: the four made-up products, and up to six of the client's that have plenty of stock at the main warehouse. The price is the product's cost plus 30% (wholesale) or 50% (retail). Finance proposes the price list and the director approves it, as on the screen.
+- **Customers.** Five new customers with approved credit limits: three pharmacies and a clinic in Nairobi, and a clinic that buys from Branch A. Finance asks for each limit and the director approves it.
+- **22 sales orders, one or more at every stage.** Each order is taken only as far as its stage and left there:
+
+  | Stage | Orders | How it got there |
+  | --- | --- | --- |
+  | Draft | 2 | written, not confirmed |
+  | Awaiting approval | 2 | one sold under the list price, one over the customer's credit limit |
+  | Confirmed | 3 | waiting to be picked; one waits for stock that is still in quarantine |
+  | Picking | 3 | on an open pick list, picked and waiting for the packing check, or sent back by the head at the check |
+  | Packed | 2 | one waiting for a delivery run, one on a run that is planned |
+  | Dispatched | 2 | on a run that has left the warehouse |
+  | Delivered | 7 | six by delivery run, one collected at the counter |
+  | Cancelled | 1 | confirmed, then cancelled with a reason |
+
+- **Four delivery runs** from the main warehouse: two completed, with every stop signed for and a scan kept as proof of delivery, one on the road and one planned.
+- **A phone call and a callback** at Branch A: the call that took one of the orders, and a callback due the day after the data is loaded.
+
+Each step is taken by the dev user whose job it is, through the same code the screens call, so the rules and the audit trail are real. The supervisor sells at the main warehouse and an agent at Branch A. The warehouse operator picks and the head of the main warehouse packs, because the person who picked an order may not pack it.
+
+> **Where in the code:** `demo_seed.rs`: the lists `CUSTOMERS`, `ORDERS` and `RUNS` say what is made; `pool` chooses the products, `prices` sets the selling prices, `customers` adds customers and limits, `order` takes one order to its `Stage`, `delivery_run` takes one run to its `RunStage`, and `calls` adds the call and the callback. `World` holds the dev users.
+> **How it was tested:** `demo_seed_leaves_every_sales_and_finance_stage_and_runs_again` counts the orders in each status and the runs in each state, checks that there is one call and one callback, that products from the list (not only the four made-up ones) were priced and sold, and that no step was taken by the command-line operator instead of a person.
+
+## What it loads: finance
+
+- **Invoices.** Finance drafts invoices for the first deliveries and issues five of them. One stays a draft, and one later delivery is left waiting to be invoiced, so each invoicing screen has a row.
+- **Payments.** Four, one of each kind: a bank transfer that pays an invoice in full, an M-Pesa payment for half of another, a cheque, and cash taken at the counter for the collected order.
+- **Credit notes.** One for a short delivery, raised by finance and approved by the director, which posts it. One for damage, raised by the sales supervisor and left waiting for the director.
+- **Old debt.** A fifth customer, Ngong Road Pharmacy (demo), takes no orders. It owes three old invoices, brought in the way a real opening balance is: finance uploads a file, the director approves it, finance applies it. The oldest is 70 days overdue. On top of that sit a collector, a promise to pay, a collector's note, a statement run and a request to write off the oldest invoice with a letter attached. The credit rules then put the customer on hold, as they would in real use.
+- **Supplier bills.** Three bills for goods the earlier seed received. One has a small price difference that finance accepts, so the director must approve it; it is then posted and paid through a payment run. One is posted and unpaid. One has a price difference and waits for the director.
+- **An M-Pesa statement** of three lines: one that matches the M-Pesa payment exactly, one from a known customer's phone, and one from an unknown phone.
+- **A manual adjustment** for M-Pesa charges, waiting for the director.
+
+> **Where in the code:** `demo_finance.rs`: `receivables` (invoices, payments through `pay`, credit notes through `credit_note`), then `rest`, which calls `old_debt`, `payables` (with `bill` and `payment_run`), `statement` and `adjustment`, and runs the credit rules last.
+> **How it was tested:** the same test counts invoices, payments by method, credit notes, bills, the payment run, the opening-invoice file, the write-off request, the adjustment and the statement lines by status, and checks that exactly one delivered order has no invoice.
+
+## Running it twice: read first, then act
+
+The older seeds are safe to run again because every step carries a fixed "do this once" key: the second run gets the first run's answer back and nothing is written. That was not enough here, for three reasons that showed up while building it:
+
+- **The stored answer is old.** The answer kept under a key is the record as it was when the step first ran. An order created in the first run has since been confirmed, picked and packed, but its "create" answer still says draft. Acting on that answer would try to confirm an order that is already delivered.
+- **Some steps check before they look up the key.** A price list is refused if it repeats a price already in force, and that check runs before the key is looked up. The first version of the command failed its own second run exactly there. The same is true of a bill for a receipt that is already billed, and a payment whose reference is already used.
+- **Some steps have no key at all:** importing a statement, keeping a delivery scan, attaching evidence.
+
+So every step first reads where its record stands and only takes the steps still missing. A price level that already has a price is left out of the price list, so a price someone set by hand is kept. An order is looked up by its reference before it is created and read before each stage, and a payment is recorded only if no payment carries its reference. This also means a run that was interrupted half-way can simply be started again, and it finishes the job.
+
+One thing does change on a later run, on purpose: an order waiting for approval holds its stock for four hours. If that hold has run out, the command confirms the order again, which holds the stock afresh. If that is refused (the customer was put on hold in the meantime, say) the order is left as it is and the run goes on.
+
+**Reviewed before the pull request.** A second reading of the code looked only for ways a database that people have used could stop a later run. It led to these changes: prices are checked per level, not per product, so a product someone priced at one level still gets the other; an order is found by its reference, because creating one checks the customer before it looks up the key; the order is read again after confirming; holding stock again is no longer allowed to stop the run; and the collector is assigned only the first time, so a later run does not undo a reassignment. The made-up payer names on the M-Pesa statement were also replaced by "DEMO PAYER A" to "C". One finding was tested and did not happen (a rejected order was said to stop later runs); the new test keeps that case covered.
+
+> **Where in the code:** the checks at the top of each step, for example the price lookup in `prices`, the status checks in `order` and `delivery_run` in `demo_seed.rs`, and `pay`, `bill`, `statement` and `adjustment` in `demo_finance.rs`.
+> **How it was tested:** `demo_seed_leaves_every_sales_and_finance_stage_and_runs_again` runs the whole command (the seed, the product list, then the sales and finance data), counts the rows of every table in the database, runs the whole command again and checks that no table gained or lost a row and that every stage is unchanged. `demo_seed_runs_again_after_a_rejection_and_an_expired_hold` covers a database someone has used in between: the head rejects one waiting order and the other's hold is made to run out; the next run still finishes, leaves the rejected order a draft, and holds stock again for the other.
+
+## What it leaves out, and why
+
+- **New customers instead of the earlier seed's.** The four credit customers of `dev seed` carry an uploaded opening balance dated the day they were seeded. Finance does not invoice a delivery made on or before such a date, so orders for them would never reach an invoice. The demo sells to new customers that have no such balance, and uses the older ones only where that does not matter (one order over its limit at Branch A, and the cash walk-in customer).
+- **Branch A stops before picking.** No dev user is a warehouse operator at Branch A, so its three orders stay at draft, awaiting approval and confirmed. Picking, packing and delivery are shown at the main warehouse.
+- **No month is closed.** A closed month refuses new postings, so closing one would make the next run fail. The old invoices are dated up to 100 days back, so on a database where one of those months was closed by hand before the first run, the command stops at that step.
+- **Not loaded:** a bounced cheque and VAT relief on bad debts.
+- **Without the client's file.** The product list is confidential and exists on few machines. With `--no-catalogue` the command skips it and sells only the four made-up products, so anyone can load the sales and finance data.
+
+> **Where in the code:** the notes above `CUSTOMERS` and `ORDERS` in `demo_seed.rs`, the module note of `demo_finance.rs`, and the `no_catalogue` flag of `DemoSeed` in `main.rs`.
+> **How it was tested:** `demo_seed_works_without_the_product_list` runs the command with no product list on an empty database and checks the same stages.
+
 # Key concepts
 
 ### From 2a
@@ -697,6 +779,11 @@ Building this also showed that the existing tests had become slow enough to fail
 - **Showing is not allowing:** a screen hides or greys out what a person's role cannot do, but only to keep the screen clear. The API checks every permission again on every request, so a hidden button is never the thing that keeps someone out.
   > **Code:** `procurementAccess` in `Frontend/src/features/procurement/access.ts` decides what to show; the checks that count are in the backend services (`take_step` in `crates/application/src/purchase_orders.rs`). **Tests:** `drafts an order from the supplier's items and submits it for approval` checks that the buyer gets no Approve button; the backend's own tests cover the refusal.
 
+### Added with the demo seed
+
+- **A replayed answer is a snapshot:** repeating a request with the same key returns the answer saved the first time, even if the record has changed since. That is right for a phone that resends a request a second later. A program that comes back hours later has to read the record as it is now before deciding what to do next.
+  > **Code:** `order` in `crates/cli/src/demo_seed.rs` creates with a key, then reads the order with `sales_orders::get` before each stage. **Tests:** `demo_seed_leaves_every_sales_and_finance_stage_and_runs_again` runs everything twice and compares every table.
+
 # Where things stand
 
 | Slice | State |
@@ -707,6 +794,7 @@ Building this also showed that the existing tests had become slow enough to fail
 | 2d. Import, reduced | Done (R1 to R7): imports through the API, rehearsed on the real file; drafting and batch review run in the background |
 | 3. Stock ledger, core | Done: 3.1 (database tables and rules), 3.2 (posting service), 3.3 (web API), 3.4 (stock in product search) |
 | 7. Suppliers, buying and receiving, core | Done: 7.1 (suppliers and supplier items), 7.2 (purchase orders), 7.3 (goods receipts), 7.4 (quality release), 7.5 (the walkthrough and demo data), merged into `main` ([PR #3](https://github.com/hassankirwa/medina/pull/3)); 7.6 (names on procurement answers, for the screens), 7.7 (search as you type on suppliers and orders), 7.8 (demo data on the client's real medicines, `medina dev demo-data`; procurement screens next) |
-| Procurement screens (frontend F6.4–F6.7) | Built on `BraisonFrontend` (not yet committed): suppliers, purchase orders, phone receiving, quarantine release; 73 web tests pass; walked through on the local stack with the demo data. To do: run the browser tests |
+| Procurement screens (frontend F6.4–F6.7) | Merged into `main` ([PR #8](https://github.com/hassankirwa/medina/pull/8)): suppliers, purchase orders, phone receiving, quarantine release; walked through on the local stack with the demo data. To do: run the browser tests |
+| Demo data in one command (7.10) | Done: `medina dev demo-seed` runs `dev seed` and `dev demo-data`, then adds sales and finance demo data at every stage; safe to run again; `--no-catalogue` for machines without the client's file |
 
-`./scripts/check.sh` passes with 447 tests. The backend for the 5 December prototype is complete: a new medicine can be bought, received, checked and found in stock, `medina dev seed` loads a small synthetic walkthrough, and `medina dev demo-data` loads the client's real medicines with demo packs, prices and stock. The procurement screens for that story are built in the web app.
+`./scripts/check.sh` passes with 800 tests across the whole repository, and `medina dev demo-seed` loads demo data for every module in one command. The backend for the 5 December prototype is complete: a new medicine can be bought, received, checked and found in stock, `medina dev seed` loads a small synthetic walkthrough, and `medina dev demo-data` loads the client's real medicines with demo packs, prices and stock. The procurement screens for that story are built in the web app.

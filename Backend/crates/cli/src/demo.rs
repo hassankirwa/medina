@@ -290,6 +290,9 @@ pub struct Report {
     pub products: BTreeMap<&'static str, usize>,
     pub orders: usize,
     pub receipts: usize,
+    /// The demo SKUs with released stock at the main warehouse, in pick order: what
+    /// `dev demo-seed` may sell.
+    pub stocked_at_main: Vec<SkuId>,
 }
 
 impl fmt::Display for Report {
@@ -888,11 +891,16 @@ pub async fn run(
         });
     }
     stock(&seed, org, &items, &mut report).await?;
+    report.stocked_at_main = items
+        .iter()
+        .filter(|i| matches!(plan(i.index, true), Plan::Stocked { .. }))
+        .map(|i| i.sku)
+        .collect();
     Ok(report)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -992,7 +1000,7 @@ mod tests {
     /// A synthetic product list in the client's column layout: invented names, public ATC
     /// codes. 13 rows the demo stocks, and four it does not (two left in review, a device
     /// and a cream outside the ATC groups).
-    const LIST: &str = "\u{feff}Product / SKU,generic_name (INN),strength_value,strength_unit,dosage_form,who_atc_code,,
+    pub(crate) const LIST: &str = "\u{feff}Product / SKU,generic_name (INN),strength_value,strength_unit,dosage_form,who_atc_code,,
 Synthol 500 Tabs,Synthol,500,MG,Tablet,N02BE01,,
 Synthol 120 Syrup,Synthol,120,MG,Syrup,N02BE01,,
 Brufentest 200 Tabs,Brufentest,200,MG,TABLET,M01AE01,,

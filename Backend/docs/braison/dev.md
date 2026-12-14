@@ -1,20 +1,145 @@
 # Developer notes: how the backend fits together
 
-Docker Desktop must be running.
+## Start everything (Docker)
 
-```bash
-cd Backend
-cargo run -p medina-api                          
-cargo run -p medina-worker
+Docker Desktop must be running. One command starts the whole stack. Run it from `medina/`,
+`Backend/`, `Backend/deploy/` or `Frontend/`: Compose looks in the current folder, then in each
+parent folder, and finds `medina/compose.yaml`.
+
+```powershell
+docker compose up -d
 ```
 
-check health
+| Part     | What it is                                         | Address                                  |
+| -------- | -------------------------------------------------- | ---------------------------------------- |
+| postgres | The database                                       | `localhost:5433`                         |
+| keycloak | The login server                                   | http://localhost:8180 (admin console at `/admin`) |
+| cli      | Applies migrations, then exits (`Exited (0)` is normal) | none                                     |
+| api      | The Rust API                                       | http://127.0.0.1:8081                    |
+| worker   | Runs background jobs (import steps)                | none                                     |
+| web      | The Vite dev server with the React app             | **http://localhost:5173**                |
 
-```bash
-curl localhost:8080/health/live                 # {"status":"ok"}
-curl localhost:8080/health/ready                # 200 ready, 503 when DB is down or migrations are pending
-curl localhost:8080/api-docs/openapi.json
+- **What starts it:** `medina/compose.yaml` takes Postgres and Keycloak from
+  `Backend/deploy/compose.dev.yml` and adds the rest.
+- **How the backend image is built:** `Backend/deploy/dev.Dockerfile`, a debug build with a
+  cache. `Backend/deploy/Dockerfile` is the production one.
+- **Order:** Postgres and Keycloak start first and must report healthy; then `cli` applies the
+  migrations; then the API and worker start; the web app comes last.
+
+| Task                                                   | Command                                                 |
+| ------------------------------------------------------ | ------------------------------------------------------- |
+| Start or update (also applies new migrations)          | `docker compose up -d`                                  |
+| After backend code changes (pull or your own edits)    | `docker compose up -d --build`                          |
+| What is running                                        | `docker compose ps -a`                                  |
+| Stop everything (keeps the data)                       | `docker compose down`                                   |
+| Restart one part                                       | `docker compose restart api`                            |
+| **All demo data in one command** (see below)           | `docker compose run --rm cli medina dev demo-seed`      |
+| Users and settings top-up only                         | `docker compose run --rm cli medina dev seed`           |
+| Products and stock only (client list from `KB/`)       | `docker compose run --rm cli medina dev demo-data`      |
+| Migration state                                        | `docker compose run --rm cli medina migrate status`     |
+
+### Demo data: which command
+
+Three commands, each one including the one before it. All refuse to run unless
+`APP_ENV=development`, and all are safe to run again.
+
+| Command          | What it loads                                                                                                                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dev seed`       | The dev organization, branches, users, settings, four made-up products with stock, five customers "(dev)".                                                                                                     |
+| `dev demo-data`  | `dev seed`, then the client's product list with **demo** packs, prices and stock, through purchase orders and receiving.                                                                                       |
+| `dev demo-seed`  | Both of the above, then **sales and finance**: selling prices, customers "(demo)", 22 sales orders at every stage, delivery runs, invoices, payments, credit notes, old debt, supplier bills, an M-Pesa statement. |
+
+Use `dev demo-seed` on a fresh database: it is the only one that gives the sales, warehouse and
+finance screens something to show. The other two stay for a quick top-up after a pull
+(`dev seed`) or when only products and stock are wanted.
+
+- **No client file on this machine?** Add `--no-catalogue`. The sales and finance data then
+  use only the four made-up products of `dev seed`:
+  `docker compose run --rm cli medina dev demo-seed --no-catalogue`.
+- **Everything it adds is made up** and says so: customers and people end in "(demo)", price
+  lists and orders say DEMO, phone numbers are invented. Selling prices are cost plus 30%
+  (wholesale) and 50% (retail).
+- **Orders waiting for approval hold their stock for four hours.** Run the command again to
+  hold it afresh; nothing else changes on a second run.
+- **Not loaded:** a bounced cheque, a VAT return, and a closed month (closing a month would stop
+  the command from running again).
+
+Things to know:
+
+- **Data is kept** in Docker volumes (`medina-dev_medina-pg`, `medina-dev_medina-keycloak`).
+  `docker compose down -v` deletes them: the database **and** Keycloak users. Don't use `-v`
+  unless you mean it.
+- **Frontend edits** reload in the browser by themselves. **Backend edits** need
+  `up -d --build`; only the changed crates recompile.
+- **Port clashes:** don't also run `cargo run -p medina-api` (port 8081) or a local
+  `npm run dev` (port 5173) while the stack is up.
+- **First `up` on a new machine:** the backend build takes about 10–20 minutes, and the web app
+  installs its packages (about a minute). Later starts take seconds.
+- **`dev demo-seed` and `dev demo-data` print nothing for about 4 minutes** after
+  `dev seed complete`, while they submit and approve the product list. It is working; don't press
+  `Ctrl+C`. `demo-data` is finished when it prints `demo SKUs: …` and `stock: …`; `demo-seed`
+  goes on to print the sales and finance counts and ends with `dev demo-seed complete`.
+
+## Watch for errors (second terminal)
+
+Leave this running in another terminal. It follows the API, worker and web logs and prints only
+problems: errors, warnings, every `4xx`/`5xx` response, and Vite errors. The two lines after each
+hit carry the request's path and `request_id`:
+
+```powershell
+docker compose logs -f --no-color --since 1m api worker web | Select-String -Pattern ' ERROR | WARN |status: [45]\d\d|\[vite\].*error' -Context 0,2
 ```
+
+Or watch everything, unfiltered:
+
+```powershell
+docker compose logs -f api worker
+```
+
+When a screen shows an error, open DevTools → **Network**, click the failed request and copy the
+`request_id` from its response. Then find it in the log:
+
+```powershell
+docker compose logs --no-color api | Select-String -Pattern "<request_id>" -Context 3,0
+```
+
+The logs are plain text because `compose.yaml` sets `NO_COLOR=1`. Without it, colour codes
+break text searches.
+
+## Check health
+
+```powershell
+(Invoke-WebRequest http://127.0.0.1:8081/health/ready -SkipHttpErrorCheck).Content
+```
+
+- `200` with database, schema and identity provider all `ok` means ready.
+- `503` means the database is down, migrations are pending, or Keycloak's keys are not loaded.
+
+`/health/live` only says the process is up. The API description (OpenAPI) is at
+http://127.0.0.1:8081/api-docs/openapi.json.
+
+## Look inside the database
+
+Interactive session (`\q` to quit):
+
+```powershell
+docker compose exec postgres psql -U medina -d medina_dev
+```
+
+Inside it:
+
+- `\dt` lists the tables.
+- `\d skus` shows one table's columns.
+- `\x` switches to one-field-per-line output, handy for wide rows.
+
+One query without entering the session:
+
+```powershell
+docker compose exec -T postgres psql -U medina -d medina_dev -c "select count(*) from skus"
+```
+
+From a GUI tool (DBeaver, pgAdmin, the VS Code PostgreSQL extension), use host `localhost`, port
+`5433`, database `medina_dev`, user `medina`, password `medina_dev_only`.
 
 
 Personal learning notes (Braison). Official rules: [AGENTS.md](../../AGENTS.md); decisions: [adr/](../adr/).
@@ -47,10 +172,11 @@ What someone can do, step by step. Example, approving a SKU: check the permissio
 - **Where it runs:** PostgreSQL 17 in Docker ([deploy/compose.dev.yml](../../deploy/compose.dev.yml)), port 5433: `postgres://medina:medina_dev_only@localhost:5433/medina_dev`.
 - **Schema:** the schema exists only as SQL files in [migrations/](../../migrations).
   - Migrations are **append-only**: a committed one is never edited.
-  - They are applied with `cargo run -p medina-cli -- migrate run`, never when the API starts.
+  - They are applied by the `cli` service on every `docker compose up`, or by hand with
+    `cargo run -p medina-cli -- migrate run`; never when the API starts.
 - **Code:** hand-written SQL via SQLx in `crates/infrastructure/src/postgres/*.rs`, checked at runtime (ADR 0002).
 - **Organization boundary:** composite foreign keys on `(organization_id, id)` stop cross-organization links in the database itself.
-- **Looking at it:** run `docker exec -it medina-dev-postgres-1 psql -U medina -d medina_dev`, then:
+- **Looking at it:** run `docker compose exec postgres psql -U medina -d medina_dev` (see "Look inside the database" above), then:
   - `\dt` lists the tables;
   - `\d <table>` shows one table's columns;
   - `select * from _sqlx_migrations;` shows which migrations have been applied.

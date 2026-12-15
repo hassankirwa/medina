@@ -22,7 +22,7 @@ test("an agent starts a call from the desk, schedules a callback and ends the ca
   page,
 }) => {
   await signIn(page, "/telesales");
-  await expect(page.getByRole("heading", { level: 1, name: "Call desk" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: "My call desk" })).toBeVisible({
     timeout: 15_000,
   });
   const today = main(page).getByRole("list", { name: "Callbacks today" });
@@ -77,7 +77,7 @@ test("an agent starts a call from the desk, schedules a callback and ends the ca
 
   // The call history lists it; filters live in the URL.
   await page
-    .getByRole("navigation", { name: "Telesales sections" })
+    .getByRole("navigation", { name: "Sales sections" })
     .getByRole("link", { name: "Call history" })
     .click();
   await expect(main(page).getByTestId("call-row").first()).toContainText("CALL-00004");
@@ -112,8 +112,8 @@ test("an agent calls back a customer and completes the callback with the next on
 
   // A second call can't start while this one is open.
   await page
-    .getByRole("navigation", { name: "Telesales sections" })
-    .getByRole("link", { name: "Call desk" })
+    .getByRole("navigation", { name: "Sales sections" })
+    .getByRole("link", { name: "My call desk" })
     .click();
   await expect(page.getByRole("status").filter({ hasText: /You are on CALL-/ })).toBeVisible({
     timeout: 15_000,
@@ -121,8 +121,8 @@ test("an agent calls back a customer and completes the callback with the next on
 
   // The callbacks list: open ones, then completed (filter in the URL).
   await page
-    .getByRole("navigation", { name: "Telesales sections" })
-    .getByRole("link", { name: "Callbacks" })
+    .getByRole("navigation", { name: "Sales sections" })
+    .getByRole("link", { name: "Callbacks", exact: true })
     .click();
   await expect(main(page).getByTestId("callback-item").first()).toBeVisible({ timeout: 15_000 });
   await expect(main(page)).toContainText("Confirm the order after their stock count");

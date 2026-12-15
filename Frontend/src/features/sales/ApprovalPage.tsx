@@ -37,7 +37,7 @@ export function ApprovalPage({ id }: { id: string }) {
   const order = useSalesOrder(id);
   return (
     <SalesShell
-      tab="approval"
+      tab="orders"
       crumbs={[
         ...(order.data
           ? [{ label: order.data.reference, to: `/sales/orders/${order.data.id}` }]

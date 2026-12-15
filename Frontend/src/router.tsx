@@ -52,6 +52,7 @@ import { isTransferStatus } from "./features/transfers/labels";
 import type { NewTransferSearch } from "./features/transfers/NewTransferPage";
 import type { TransfersSearch } from "./features/transfers/TransfersPage";
 import * as CustomersLazy from "./features/customers/lazy";
+import { CustomersHostContext } from "./features/customers/host";
 import * as FinanceLazy from "./features/finance/lazy";
 import type { JournalsSearch } from "./features/finance/JournalsPage";
 import { isEntryStatus } from "./features/finance/finance";
@@ -200,6 +201,8 @@ const moduleRoute = createRoute({
     if (["finance", "accounts", "payments"].includes(params.moduleId)) {
       throw redirect({ to: "/finance" });
     }
+    // Telesales and Sales Orders were two modules until 2026-12-15; both are tabs of Sales now.
+    if (params.moduleId === "sales") throw redirect({ to: "/sales" });
     if (params.moduleId === "sales-orders") throw redirect({ to: "/sales/orders" });
     if (params.moduleId === "telesales") throw redirect({ to: "/telesales" });
     // Data Import was a module of its own until 2026-11-27; it is now Products → Import.
@@ -801,17 +804,18 @@ const transfer = createRoute({
 });
 
 // Customers module (sales slice 1, designs S1–S3): filters in the URL; the detail's tab too.
+const customersSearch = (s: Record<string, unknown>): CustomersSearch => ({
+  q: str(s.q),
+  branch: str(s.branch),
+  type: isCustomerType(s.type) ? s.type : undefined,
+  route: str(s.route),
+  status: isCustomerStatus(s.status) ? s.status : undefined,
+  over: s.over === true || s.over === "true" ? true : undefined,
+});
 const customers = createRoute({
   getParentRoute: () => app,
   path: "/customers",
-  validateSearch: (s: Record<string, unknown>): CustomersSearch => ({
-    q: str(s.q),
-    branch: str(s.branch),
-    type: isCustomerType(s.type) ? s.type : undefined,
-    route: str(s.route),
-    status: isCustomerStatus(s.status) ? s.status : undefined,
-    over: s.over === true || s.over === "true" ? true : undefined,
-  }),
+  validateSearch: customersSearch,
   component: function CustomersRoute() {
     return (
       <Loading>
@@ -967,6 +971,41 @@ const amendAgreement = createRoute({
   },
 });
 
+// The Sales module's Customers tab (plan `sales-module-unified`): the same list and detail as
+// the Customers module, in the Sales frame.
+const salesCustomers = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/customers",
+  validateSearch: customersSearch,
+  component: function SalesCustomersRoute() {
+    return (
+      <CustomersHostContext.Provider value="sales">
+        <Loading>
+          <CustomersLazy.CustomersPage {...salesCustomers.useSearch()} />
+        </Loading>
+      </CustomersHostContext.Provider>
+    );
+  },
+});
+const salesCustomer = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/customers/$customerId",
+  validateSearch: (s: Record<string, unknown>): { tab?: CustomerTab } => ({
+    tab: isCustomerTab(s.tab) && s.tab !== "overview" ? s.tab : undefined,
+  }),
+  component: function SalesCustomerRoute() {
+    const { customerId } = salesCustomer.useParams();
+    const { tab } = salesCustomer.useSearch();
+    return (
+      <CustomersHostContext.Provider value="sales">
+        <Loading>
+          <CustomersLazy.CustomerPage key={customerId} id={customerId} tab={tab} />
+        </Loading>
+      </CustomersHostContext.Provider>
+    );
+  },
+});
+
 const customer = createRoute({
   getParentRoute: () => app,
   path: "/customers/$customerId",
@@ -992,6 +1031,19 @@ const editCustomer = createRoute({
     return (
       <Loading>
         <CustomersLazy.EditCustomerPage key={customerId} id={customerId} />
+      </Loading>
+    );
+  },
+});
+
+// The Sales tile lands here: the call desk for an agent, the orders for everyone else.
+const salesHome = createRoute({
+  getParentRoute: () => app,
+  path: "/sales",
+  component: function SalesHomeRoute() {
+    return (
+      <Loading>
+        <SalesLazy.SalesHome />
       </Loading>
     );
   },
@@ -1036,11 +1088,16 @@ const newSalesOrder = createRoute({
 const salesOrder = createRoute({
   getParentRoute: () => app,
   path: "/sales/orders/$orderId",
+  // `cancel`: opened from the Sales orders ⋯ menu's "Cancel order", the reason dialog up.
+  validateSearch: (s: Record<string, unknown>): { cancel?: boolean } => ({
+    cancel: s.cancel === true || s.cancel === "true" ? true : undefined,
+  }),
   component: function SalesOrderRoute() {
     const { orderId } = salesOrder.useParams();
+    const { cancel } = salesOrder.useSearch();
     return (
       <Loading>
-        <SalesLazy.OrderPage key={orderId} id={orderId} />
+        <SalesLazy.OrderPage key={orderId} id={orderId} cancel={cancel} />
       </Loading>
     );
   },
@@ -2079,6 +2136,9 @@ const routeTree = root.addChildren([
     statementRunPrint,
     statementPrint,
     receivablesAgeing,
+    salesHome,
+    salesCustomers,
+    salesCustomer,
     salesOrders,
     newSalesOrder,
     salesOrder,

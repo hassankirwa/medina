@@ -23,7 +23,7 @@ describe("signed-in flow", () => {
 
     expect(await screen.findByRole("heading", { name: "Your workspace" })).toBeVisible();
     const grid = screen.getByRole("list", { name: "Modules" });
-    expect(within(grid).getByRole("link", { name: "Telesales" })).toBeVisible();
+    expect(within(grid).getByRole("link", { name: "Sales" })).toBeVisible();
     expect(within(grid).queryByRole("link", { name: "User Administration" })).toBeNull();
     expect(screen.getByText("Current branch:").parentElement).toHaveTextContent("Mombasa branch");
   });
@@ -37,8 +37,9 @@ describe("signed-in flow", () => {
   });
 
   it("refuses a module outside the user's roles", async () => {
+    // /m/telesales was a module of its own; it redirects to the Sales module's call desk.
     signInAs("admin", "/m/telesales");
-    expect(await screen.findByRole("heading", { name: "No access to Telesales" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "No access to Sales" })).toBeVisible();
   });
 });
 

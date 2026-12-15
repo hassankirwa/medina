@@ -21,31 +21,46 @@ export interface Crumb {
  * `home` (the workspace launcher): a floating frosted bar over the waves, content in a
  * centred column. `module` (every module): the app fills the window: an edge-to-edge bar
  * with the module's `subnav` attached below it, a flat surface, content across the full
- * width, and `.glass` panels flattened (styles.css `.module-frame`).
+ * width, and `.glass` panels flattened (styles.css `.module-frame`). `tone="soft"` (Sales,
+ * unified designs U1–U6): the module frame over the pale blue waves, panels as white rounded
+ * cards (styles.css `.module-soft`).
  */
 export function AppShell({
   crumbs,
   children,
   variant = "module",
   subnav,
+  tone = "flat",
 }: {
   crumbs: Crumb[];
   children: ReactNode;
   variant?: "home" | "module";
   subnav?: ReactNode;
+  tone?: "flat" | "soft";
 }) {
   const me = useCurrentMe();
   const branch = workingBranch(me);
   const parent = crumbs.length > 1 ? crumbs[crumbs.length - 2] : undefined;
   const home = variant === "home";
+  const soft = !home && tone === "soft";
 
   return (
-    <div className={clsx("flex min-h-dvh flex-col", !home && "module-frame bg-surface")}>
-      {home && <WaveBackground />}
+    <div
+      className={clsx(
+        "flex min-h-dvh flex-col",
+        !home && "module-frame",
+        soft ? "module-soft" : !home && "bg-surface",
+      )}
+    >
+      {(home || soft) && <WaveBackground />}
       <header
         className={clsx(
           "sticky top-0 z-30",
-          home ? "px-3 pt-3 sm:px-6 sm:pt-4" : "border-b border-line bg-white/95 backdrop-blur",
+          home
+            ? "px-3 pt-3 sm:px-6 sm:pt-4"
+            : soft
+              ? "border-b border-white/70 bg-white/55 backdrop-blur-xl"
+              : "border-b border-line bg-white/95 backdrop-blur",
         )}
       >
         <div
@@ -124,7 +139,9 @@ export function AppShell({
           "flex w-full flex-col items-center gap-2 text-sm sm:flex-row sm:justify-between",
           home
             ? "px-4 pb-5 sm:px-9"
-            : "border-t border-line bg-white px-3 py-3 text-xs sm:px-6 lg:px-8",
+            : soft
+              ? "px-3 py-3 text-xs sm:px-6 lg:px-8"
+              : "border-t border-line bg-white px-3 py-3 text-xs sm:px-6 lg:px-8",
         )}
       >
         <p>

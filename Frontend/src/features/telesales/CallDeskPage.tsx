@@ -38,7 +38,7 @@ export function CallDeskPage({ customer }: { customer?: string }) {
     <TelesalesShell tab="desk">
       <div className="mx-auto flex max-w-6xl flex-col gap-5">
         <header>
-          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Call desk</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">My call desk</h1>
           <p className="mt-1">
             Calls are recorded here by hand: start one when the phone rings or before you dial.
           </p>

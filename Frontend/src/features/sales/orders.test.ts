@@ -63,7 +63,9 @@ describe("order words", () => {
       from: "2026-12-01",
       to: undefined,
       backordered: undefined,
+      q: undefined,
     });
+    expect(ordersSearch({ q: " coast " }).q).toBe("coast");
   });
 });
 

@@ -184,6 +184,8 @@ export interface OrdersSearch {
   from?: string;
   to?: string;
   backordered?: boolean;
+  /** Text matched on the loaded page: number, customer, reference, creator. */
+  q?: string;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -204,6 +206,7 @@ export function ordersSearch(s: Record<string, unknown>): OrdersSearch {
     from: date(s.from),
     to: date(s.to),
     backordered: flag(s.backordered),
+    q: str(s.q),
   };
 }
 

@@ -43,9 +43,11 @@
   --color-line: #d6e2f5;
 
   --radius-card: 1.25rem;
+  --radius-panel: 1rem; /* a white card in a "soft" module (Sales, designs U1–U6) */
   --radius-control: 0.75rem;
 
   --shadow-card: 0 10px 30px -12px rgb(15 27 61 / 0.18), 0 2px 6px -2px rgb(15 27 61 / 0.06);
+  --shadow-panel: 0 12px 32px -18px rgb(15 27 61 / 0.22), 0 1px 3px rgb(15 27 61 / 0.05);
   --shadow-tile: 0 12px 24px -10px rgb(10 63 168 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.35);
   --shadow-tile-hover:
     0 18px 32px -10px rgb(10 63 168 / 0.65), 0 0 0 5px rgb(255 255 255 / 0.85),
@@ -84,6 +86,19 @@
      Dialogs and sheets render in a portal, outside the frame, and keep the frosted look. */
   .module-frame .glass {
     @apply rounded-lg border-line bg-white shadow-none backdrop-blur-none;
+  }
+
+  /* A "soft" module (Sales, unified designs U1–U6): the pale blue gradient with the swoosh
+     corners shows through, and panels are white rounded cards with a soft shadow. */
+  .module-frame.module-soft {
+    @apply bg-transparent;
+  }
+  .module-frame.module-soft .glass {
+    @apply rounded-panel border-white/80 bg-white/95 shadow-panel;
+  }
+  /* A box inside a soft card: the stepper, a table, the delivery route. */
+  .inset-card {
+    @apply rounded-control border border-line/80 bg-white/70;
   }
 
   .btn {

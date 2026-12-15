@@ -11,6 +11,8 @@ import { useCurrentMe } from "../me/MeContext";
 import { NoAccess } from "../products/ProductsShell";
 import { agreementAccess } from "./agreements";
 import { creditAccess } from "./credit";
+import { SalesShell } from "../sales/SalesShell";
+import { useCustomersHost } from "./host";
 import { customerAccess } from "./labels";
 
 export type CustomersTab = "customers" | "credit" | "agreements" | "import";
@@ -25,6 +27,7 @@ export function CustomersShell({
   children: ReactNode;
 }) {
   const me = useCurrentMe();
+  const host = useCustomersHost();
   const access = customerAccess(me);
   const credit = creditAccess(me);
   const agreements = agreementAccess(me);
@@ -32,6 +35,18 @@ export function CustomersShell({
     { label: "Workspace", to: "/workspace" },
     { label: "Customers", to: "/customers" },
   ];
+  // The Sales module's Customers tab: the same screens in the Sales frame.
+  if (host === "sales") {
+    return (
+      <SalesShell
+        tab="customers"
+        need="customers"
+        crumbs={crumbs ? [{ label: "Customers", to: "/sales/customers" }, ...crumbs] : undefined}
+      >
+        {children}
+      </SalesShell>
+    );
+  }
   const subnav = access.read ? (
     <ModuleNav>
       <nav aria-label="Customers sections" className="min-w-0 shrink-0">

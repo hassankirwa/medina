@@ -11,8 +11,7 @@ const F = { fill: "var(--color-accent-bright)", stroke: "none" };
 
 export const moduleAccents: Record<string, ReactNode> = {
   "my-tasks": <path {...S} d="m9 14 2 2 4-4" />,
-  telesales: <circle {...F} cx="12" cy="22" r="1.6" />,
-  "sales-orders": <path {...S} d="M16 10a4 4 0 0 1-8 0" />,
+  sales: <circle {...F} cx="12" cy="22" r="1.6" />,
   customers: <path {...S} d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />,
   products: <path {...S} d="m8.5 8.5 7 7" />,
   pricing: <circle {...F} cx="7.5" cy="7.5" r="1.6" />,

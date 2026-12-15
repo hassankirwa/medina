@@ -1,31 +1,50 @@
-//! Order detail (design O4): the order's status and steps, each line's quantities (ordered,
-//! reserved, backordered, cancelled) with its frozen price, source and the batches held, the
-//! order's facts and activity. Actions follow the status: a draft is edited and confirmed; an
-//! order waiting for approval has its hold extended or is decided on the approval page; an
-//! order whose hold ran out is confirmed again; open quantities are cancelled with a reason.
-//! Print and WhatsApp share the order (a draft as a quotation at today's prices, BD-57).
+//! Order detail (plan `sales-module-unified` phase 1, designs U5 "Order confirmed" and U6
+//! "Allocated"; replaces O4's layout). Left: the title by status with the order number and the
+//! channel chip, the customer strip, the stepper (Confirmed → Awaiting allocation | Allocated →
+//! Picking → Dispatched → Delivered; a banner instead before confirmation or once cancelled),
+//! the order items and total, and the delivery (source warehouse → customer). "View order"
+//! opens the fulfilment detail: each line's reserved, backordered, cancelled, picked,
+//! dispatched and delivered units, the batches held, and per-line cancel. Right: the status
+//! summary with every action the status allows (edit, review & confirm, approval, extend the
+//! hold, hand over, cancel), source & provenance, and the event history. No discounts (BD-47);
+//! no via-branch delivery.
 
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
 import {
+  ArrowLeft,
+  ArrowRight,
+  Ban,
+  Briefcase,
   Check,
+  CircleCheck,
   Clock,
+  Download,
   FileText,
   HandCoins,
+  Info,
+  MapPin,
   MessageCircle,
+  Package,
   Pencil,
-  Printer,
   ReceiptText,
   ShieldCheck,
+  Truck,
+  UserRound,
+  Users,
+  Warehouse,
+  XCircle,
+  type LucideIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { ApiError } from "../../api/client";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { useIdempotencyKey } from "../../lib/idempotency";
-import { usePlainDocuments } from "./documentStyle";
+import { useCustomer } from "../customers/api";
+import { invoiceAccess } from "../finance/invoices/invoices";
 import { useCurrentMe } from "../me/MeContext";
 import { formatKes } from "../products/priceMath";
-import { Facts, Loading } from "../products/ProductsShell";
+import { Loading } from "../products/ProductsShell";
 import { formatDate } from "../products/stockLabels";
 import { useHandOver } from "../warehouse/api";
 import { WAREHOUSE_ERROR, warehouseAccess } from "../warehouse/warehouse";
@@ -36,6 +55,7 @@ import {
   type OrderLine,
   type SalesOrder,
 } from "./api";
+import { usePlainDocuments } from "./documentStyle";
 import {
   activity,
   holdTime,
@@ -45,18 +65,32 @@ import {
   PRICE_SOURCE_LABEL,
   salesAccess,
   stamp,
-  steps,
   whatsappLink,
   whatsappText,
 } from "./orders";
-import { ChannelLabel, OrderStaleNotice, OrderStatusPill, ReasonDialog } from "./parts";
+import {
+  channelEntry,
+  initials,
+  ORDER_TITLE,
+  orderProgress,
+  reachOf,
+  type Progress,
+  type Tone,
+} from "./orderView";
+import { ChannelChip, OrderStaleNotice, ReasonDialog } from "./parts";
 import { SalesShell } from "./SalesShell";
-import { invoiceAccess } from "../finance/invoices/invoices";
+import { salesTabs } from "./salesTabs";
 
-export function OrderPage({ id }: { id: string }) {
+export function OrderPage({ id, cancel }: { id: string; cancel?: boolean }) {
   const order = useSalesOrder(id);
   return (
-    <SalesShell tab="orders" crumbs={[{ label: order.data?.reference ?? "Order" }]}>
+    <SalesShell
+      tab="orders"
+      crumbs={[
+        { label: "Sales orders", to: "/sales/orders" },
+        { label: order.data?.reference ?? "Order" },
+      ]}
+    >
       {order.isPending ? (
         <Loading />
       ) : order.error ? (
@@ -66,11 +100,11 @@ export function OrderPage({ id }: { id: string }) {
           </h1>
           <ErrorNotice error={order.error} friendly={ORDER_ERROR} />
           <Link to="/sales/orders" className="btn btn-outline">
-            Back to orders
+            Back to Sales orders
           </Link>
         </div>
       ) : (
-        <OrderView order={order.data} onReload={() => void order.refetch()} />
+        <OrderView order={order.data} askCancel={!!cancel} onReload={() => void order.refetch()} />
       )}
     </SalesShell>
   );
@@ -78,8 +112,37 @@ export function OrderPage({ id }: { id: string }) {
 
 type Cancelling = { line: OrderLine | null };
 
-function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => void }) {
+const TONE_BOX: Record<Tone, string> = {
+  success: "bg-success-50 text-success",
+  info: "bg-info-50 text-brand-700",
+  warning: "bg-warning-50 text-warning",
+  danger: "bg-danger-50 text-danger",
+  muted: "bg-line/50 text-ink-muted",
+};
+
+const TITLE_ICON: Record<SalesOrder["status"], { icon: LucideIcon; className: string }> = {
+  draft: { icon: Pencil, className: "bg-line/70 text-ink-muted" },
+  awaiting_approval: { icon: Clock, className: "bg-warning-50 text-warning" },
+  confirmed: { icon: Check, className: "bg-success text-white" },
+  picking: { icon: Package, className: "bg-brand-600 text-white" },
+  packed: { icon: Package, className: "bg-brand-600 text-white" },
+  dispatched: { icon: Truck, className: "bg-brand-600 text-white" },
+  partly_delivered: { icon: Truck, className: "bg-warning text-white" },
+  delivered: { icon: Check, className: "bg-success text-white" },
+  cancelled: { icon: XCircle, className: "bg-danger-50 text-danger" },
+};
+
+function OrderView({
+  order: o,
+  askCancel,
+  onReload,
+}: {
+  order: SalesOrder;
+  askCancel: boolean;
+  onReload: () => void;
+}) {
   const me = useCurrentMe();
+  const navigate = useNavigate();
   const access = salesAccess(me);
   const { plain } = usePlainDocuments(o.customer_id);
   const draft = o.status === "draft";
@@ -90,9 +153,14 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
   const cancel = useCancelOrder(o.id);
   const extendKey = useIdempotencyKey();
   const cancelKey = useIdempotencyKey();
-  const [cancelling, setCancelling] = useState<Cancelling | null>(null);
-  const error: ApiError | null = extend.error ?? null;
   const open = o.lines.some((l) => openUnits(l) > 0);
+  const mayCancel = o.status !== "cancelled" && (draft || open) && mayWrite;
+  // The Sales orders ⋯ menu's "Cancel order" opens this page with the dialog up.
+  const [cancelling, setCancelling] = useState<Cancelling | null>(
+    askCancel && mayCancel ? { line: null } : null,
+  );
+  const [details, setDetails] = useState(false);
+  const error: ApiError | null = extend.error ?? null;
   const toDecide = pending(o);
   const cancelLabel = draft || waiting ? "Cancel order…" : "Cancel remainder…";
   const handOver = useHandOver(o.id);
@@ -112,6 +180,9 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
   const hasNote = o.lines.some(
     (l) => l.packed_quantity + l.in_transit_quantity + l.delivered_quantity > 0,
   );
+  const seesInvoices = invoiceAccess(me).read;
+  const progress = orderProgress(o);
+
   const doHandOver = () =>
     handOver.mutate(
       { expected_version: o.version, key: handOverKey.key() },
@@ -122,8 +193,6 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
         },
       },
     );
-
-  const seesInvoices = invoiceAccess(me).read;
   const doExtend = () =>
     extend.mutate(
       { expected_version: o.version, key: extendKey.key() },
@@ -134,7 +203,12 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
         },
       },
     );
-
+  const closeCancel = () => {
+    cancel.reset();
+    setCancelling(null);
+    if (askCancel)
+      void navigate({ to: "/sales/orders/$orderId", params: { orderId: o.id }, replace: true });
+  };
   const doCancel = (reason: string) =>
     cancel.mutate(
       {
@@ -144,7 +218,7 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
       {
         onSuccess: () => {
           cancelKey.renew();
-          setCancelling(null);
+          closeCancel();
         },
         onError: (e) => {
           if (e.status >= 400 && e.status < 500) cancelKey.renew();
@@ -153,28 +227,120 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
       },
     );
 
+  const title = TITLE_ICON[o.status];
+  const TitleIcon = title.icon;
+  const onCancelLine =
+    !draft && o.status !== "cancelled" && mayWrite
+      ? (line: OrderLine) => setCancelling({ line })
+      : undefined;
+
   return (
-    <div className="mx-auto flex max-w-6xl flex-col gap-5">
-      <header className="glass flex flex-col gap-4 px-5 py-5 sm:px-7">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">{o.reference}</h1>
-              <OrderStatusPill status={o.status} hold={o.hold_expired} />
-            </div>
-            <p className="mt-1">
-              {o.customer_name} · {formatKes(o.total)}
-              {draft && " at today's prices"}
-            </p>
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_25rem]">
+      <section
+        aria-labelledby="order-title"
+        className="glass flex min-w-0 flex-col gap-4 px-4 py-5 sm:px-6"
+      >
+        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line pb-4">
+          <span
+            aria-hidden
+            className={clsx(
+              "grid size-10 shrink-0 place-items-center rounded-full",
+              title.className,
+            )}
+          >
+            <TitleIcon className="size-6" strokeWidth={3} />
+          </span>
+          <h1
+            id="order-title"
+            className="flex flex-wrap items-center gap-x-4 gap-y-2 text-2xl font-extrabold tracking-tight sm:text-3xl"
+          >
+            <span>{ORDER_TITLE[o.status]}</span>{" "}
+            <span className="rounded-control bg-brand-100/80 px-3 py-1 text-lg font-bold text-ink tabular-nums sm:text-xl">
+              {o.reference}
+            </span>
+          </h1>
+          <ChannelChip
+            channel={o.channel}
+            text={channelEntry(o.channel, o.source_reference)}
+            large
+          />
+        </header>
+
+        <CustomerStrip order={o} />
+
+        {progress.steps ? <Stepper steps={progress.steps} /> : <Banner banner={progress.banner!} />}
+
+        {o.hold_expired && !progress.banner && (
+          <p role="status" className="rounded-control bg-warning-50 px-4 py-3 text-sm text-warning">
+            {ORDER_ERROR.HOLD_EXPIRED}
+          </p>
+        )}
+        {handOver.error && <ErrorNotice error={handOver.error} friendly={WAREHOUSE_ERROR} />}
+        {stale && (
+          <OrderStaleNotice onReload={onReload} error={error ?? cancel.error ?? undefined} />
+        )}
+        {error && !stale && <ErrorNotice error={error} friendly={ORDER_ERROR} />}
+
+        <OrderItems order={o} />
+        <Delivery order={o} />
+
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <button
+            type="button"
+            className="btn btn-primary sm:flex-1"
+            aria-expanded={details}
+            aria-controls="order-details"
+            onClick={() => setDetails((d) => !d)}
+          >
+            {details ? "Hide order details" : "View order"}
+          </button>
+          <Link
+            to="/sales/orders/$orderId/print"
+            params={{ orderId: o.id }}
+            className="btn btn-outline sm:flex-1"
+          >
+            <Download aria-hidden className="size-4" /> Download order summary
+          </Link>
+          <Link to="/sales/orders" className="btn btn-outline sm:flex-1">
+            <ArrowLeft aria-hidden className="size-4" /> Back to Sales orders
+          </Link>
+        </div>
+        {details && (
+          <div id="order-details">
+            <Lines order={o} onCancelLine={onCancelLine} />
           </div>
-          <div className="flex flex-wrap gap-2">
+        )}
+      </section>
+
+      <aside aria-label="Order status and history" className="flex min-w-0 flex-col gap-5">
+        <section aria-labelledby="status-heading" className="glass flex flex-col gap-3 px-5 py-5">
+          <h2 id="status-heading" className="text-xl font-bold">
+            Status summary
+          </h2>
+          <p
+            data-testid="status-summary"
+            className={clsx(
+              "flex items-center gap-3 rounded-control px-4 py-3.5 text-base font-bold",
+              TONE_BOX[progress.summary.tone],
+            )}
+          >
+            <Package aria-hidden className="size-6 shrink-0" />
+            {progress.summary.text}
+          </p>
+          {waiting && !o.hold_expired && o.hold_expires_at && (
+            <p className="text-sm">
+              Stock held until{" "}
+              <span className="font-semibold text-ink">{holdTime(o.hold_expires_at)}</span>
+            </p>
+          )}
+          <div className="flex flex-col gap-2">
             {draft && access.create(o.site.id) && (
               <Link
                 to="/sales/orders/$orderId/edit"
                 params={{ orderId: o.id }}
                 className="btn btn-outline"
               >
-                <Pencil aria-hidden className="size-4" /> Edit
+                <Pencil aria-hidden className="size-4" /> Edit draft
               </Link>
             )}
             {((draft && access.create(o.site.id)) || (reconfirm && access.confirm(o.site.id))) && (
@@ -209,15 +375,6 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
                 {extend.isPending ? "Extending…" : "Extend reservation"}
               </button>
             )}
-            {o.status !== "cancelled" && (draft || open) && mayWrite && (
-              <button
-                type="button"
-                className="btn btn-danger-outline"
-                onClick={() => setCancelling({ line: null })}
-              >
-                {cancelLabel}
-              </button>
-            )}
             {mayHandOver && (
               <button
                 type="button"
@@ -229,107 +386,49 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
                 {handOver.isPending ? "Handing over…" : "Hand over at the counter"}
               </button>
             )}
-            {hasNote && (
-              <Link
-                to="/warehouse/orders/$orderId/delivery-note"
-                params={{ orderId: o.id }}
-                className="btn btn-outline"
+            {mayCancel && (
+              <button
+                type="button"
+                className="btn btn-danger-outline"
+                onClick={() => setCancelling({ line: null })}
               >
-                <FileText aria-hidden className="size-4" /> Delivery note
-              </Link>
+                <Ban aria-hidden className="size-4" /> {cancelLabel}
+              </button>
             )}
-            <Link
-              to="/sales/orders/$orderId/print"
-              params={{ orderId: o.id }}
-              className="btn btn-outline"
-            >
-              <Printer aria-hidden className="size-4" /> Print / PDF
-            </Link>
-            {seesInvoices && o.status !== "draft" && (
-              <Link to="/finance/invoices" search={{ q: o.reference }} className="btn btn-outline">
-                <ReceiptText aria-hidden className="size-4" /> Invoices
-              </Link>
-            )}
+          </div>
+          <div className="flex flex-wrap gap-2 border-t border-line pt-3">
             <a
               href={whatsappLink(whatsappText(o, plain))}
               target="_blank"
               rel="noopener noreferrer"
-              className="btn btn-outline"
+              className="btn btn-ghost min-h-10 px-3 text-sm"
             >
               <MessageCircle aria-hidden className="size-4" /> Share on WhatsApp
             </a>
+            {hasNote && (
+              <Link
+                to="/warehouse/orders/$orderId/delivery-note"
+                params={{ orderId: o.id }}
+                className="btn btn-ghost min-h-10 px-3 text-sm"
+              >
+                <FileText aria-hidden className="size-4" /> Delivery note
+              </Link>
+            )}
+            {seesInvoices && !draft && (
+              <Link
+                to="/finance/invoices"
+                search={{ q: o.reference }}
+                className="btn btn-ghost min-h-10 px-3 text-sm"
+              >
+                <ReceiptText aria-hidden className="size-4" /> Invoices
+              </Link>
+            )}
           </div>
-        </div>
-        <Steps order={o} />
-        {handOver.error && <ErrorNotice error={handOver.error} friendly={WAREHOUSE_ERROR} />}
-        {stale && (
-          <OrderStaleNotice onReload={onReload} error={error ?? cancel.error ?? undefined} />
-        )}
-        {error && !stale && <ErrorNotice error={error} friendly={ORDER_ERROR} />}
-        {o.hold_expired && (
-          <p role="status" className="rounded-control bg-warning-50 px-4 py-3 text-sm text-warning">
-            {ORDER_ERROR.HOLD_EXPIRED}
-          </p>
-        )}
-      </header>
-
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="flex min-w-0 flex-col gap-5">
-          <Lines
-            order={o}
-            onCancelLine={
-              !draft && o.status !== "cancelled" && mayWrite
-                ? (line) => setCancelling({ line })
-                : undefined
-            }
-          />
-          <Activity order={o} />
-        </div>
-        <section aria-labelledby="facts-heading" className="glass flex flex-col gap-3 px-5 py-5">
-          <h2 id="facts-heading" className="text-lg font-bold">
-            Order facts
-          </h2>
-          <Facts
-            rows={[
-              [
-                "Customer",
-                <Link key="c" to="/customers/$customerId" params={{ customerId: o.customer_id }}>
-                  {o.customer_name}
-                </Link>,
-              ],
-              [
-                "Channel",
-                <span key="ch">
-                  <ChannelLabel channel={o.channel} />
-                  {o.source_reference ? ` · ${o.source_reference}` : ""}
-                </span>,
-              ],
-              ["Selling branch", o.site.name],
-              [
-                o.fulfilment === "collect" ? "Collect" : "Deliver to",
-                o.fulfilment === "collect"
-                  ? `At ${o.site.name}`
-                  : o.delivery
-                    ? `${o.delivery.label} · ${o.delivery.address}`
-                    : "—",
-              ],
-              [
-                "Requested delivery",
-                o.requested_delivery_on ? formatDate(o.requested_delivery_on) : "—",
-              ],
-              ["Created by", o.created_by_name],
-              ...approvers(o),
-              ...(waiting
-                ? ([["Reserved until", holdTime(o.hold_expires_at)]] as Array<[string, string]>)
-                : []),
-              ...(o.cancel_reason
-                ? ([["Cancelled because", o.cancel_reason]] as Array<[string, string]>)
-                : []),
-              ...(o.note ? ([["Note", o.note]] as Array<[string, string]>) : []),
-            ]}
-          />
         </section>
-      </div>
+
+        <Provenance order={o} />
+        <EventHistory order={o} />
+      </aside>
 
       {cancelling && (
         <ReasonDialog
@@ -349,55 +448,353 @@ function OrderView({ order: o, onReload }: { order: SalesOrder; onReload: () => 
           pending={cancel.isPending}
           error={cancel.error}
           onSubmit={doCancel}
-          onClose={() => {
-            cancel.reset();
-            setCancelling(null);
-          }}
+          onClose={closeCancel}
         />
       )}
     </div>
   );
 }
 
-function approvers(o: SalesOrder): Array<[string, string]> {
-  const names = [
+/** Avatar initials, name, the contact to speak to, and the town (designs U5/U6). */
+function CustomerStrip({ order: o }: { order: SalesOrder }) {
+  const me = useCurrentMe();
+  const customer = useCustomer(o.customer_id);
+  const reach = customer.data ? reachOf(customer.data.contacts) : null;
+  const town =
+    o.delivery?.town ??
+    customer.data?.addresses.find((a) => a.is_default)?.town ??
+    customer.data?.addresses.find((a) => a.town)?.town ??
+    null;
+  const name = salesTabs(me).customers ? (
+    <Link
+      to="/sales/customers/$customerId"
+      params={{ customerId: o.customer_id }}
+      className="hover:text-brand-700"
+    >
+      {o.customer_name}
+    </Link>
+  ) : (
+    o.customer_name
+  );
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+      <span
+        aria-hidden
+        className="grid size-14 shrink-0 place-items-center rounded-full bg-brand-100 text-xl font-extrabold text-brand-700"
+      >
+        {initials(o.customer_name)}
+      </span>
+      <p className="min-w-0 text-xl font-bold text-ink">
+        {name}
+        <span className="block text-xs font-medium text-ink-subtle">{o.customer_code}</span>
+      </p>
+      {reach?.name && (
+        <p className="flex items-center gap-2 border-l border-line pl-5 text-ink">
+          <UserRound aria-hidden className="size-5 text-ink-muted" />
+          <span className="sr-only">Contact:</span> {reach.name}
+        </p>
+      )}
+      {town && (
+        <p className="flex items-center gap-2 border-l border-line pl-5 text-ink">
+          <MapPin aria-hidden className="size-5 text-ink-muted" />
+          <span className="sr-only">Town:</span> {town}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Stepper({ steps }: { steps: NonNullable<Progress["steps"]> }) {
+  return (
+    <ol
+      aria-label="Order progress"
+      className="inset-card grid grid-cols-5 px-2 py-4 text-center text-xs sm:text-sm"
+    >
+      {steps.map((s, i) => (
+        <li
+          key={s.key}
+          aria-current={s.state === "current" ? "step" : undefined}
+          className="relative flex flex-col items-center gap-2"
+        >
+          {i > 0 && (
+            <span
+              aria-hidden
+              className={clsx(
+                "absolute top-3.5 right-1/2 h-0.5 w-full -translate-x-4",
+                s.state === "todo" ? "bg-line" : "bg-success",
+              )}
+            />
+          )}
+          <span
+            aria-hidden
+            className={clsx(
+              "relative z-10 grid size-7 place-items-center rounded-full",
+              s.state === "done" && "bg-success text-white",
+              s.state === "current" && "border-[3px] border-brand-600 bg-white",
+              s.state === "todo" && "border-2 border-line bg-white",
+            )}
+          >
+            {s.state === "done" && <Check className="size-4" strokeWidth={3} />}
+            {s.state === "current" && <span className="size-3 rounded-full bg-brand-600" />}
+          </span>
+          <span
+            className={clsx(
+              "px-1 leading-tight",
+              s.state === "current"
+                ? "font-bold text-brand-700"
+                : s.state === "done"
+                  ? "font-semibold text-ink"
+                  : "text-ink-muted",
+            )}
+          >
+            {s.label}
+            <span className="sr-only">
+              {s.state === "done" ? " (done)" : s.state === "current" ? " (now)" : ""}
+            </span>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Banner({ banner }: { banner: NonNullable<Progress["banner"]> }) {
+  const Icon = banner.tone === "danger" ? XCircle : banner.tone === "warning" ? Clock : Info;
+  return (
+    <div
+      role="status"
+      className={clsx("flex items-start gap-3 rounded-control px-4 py-3", TONE_BOX[banner.tone])}
+    >
+      <Icon aria-hidden className="mt-0.5 size-5 shrink-0" />
+      <p>
+        <span className="block font-bold">{banner.title}</span>
+        <span className="text-sm">{banner.text}</span>
+      </p>
+    </div>
+  );
+}
+
+/** "box of 100" from the line's unit and its base units; "box" when it is the base unit. */
+const pack = (l: OrderLine) => (l.per_unit > 1 ? `${l.unit_code} of ${l.per_unit}` : l.unit_code);
+/** "10 boxes", "1 box", "5 bottles". */
+const plural = (n: number, unit: string) =>
+  n === 1 ? `${n} ${unit}` : `${n} ${unit}${/(x|s|ch|sh)$/.test(unit) ? "es" : "s"}`;
+const money = (v: string | null | undefined) => (v ? formatKes(v).replace(/^KES\s*/, "") : "—");
+
+/** Designs U5/U6 "Order items": #, product, pack, quantity, unit price and line total. */
+function OrderItems({ order: o }: { order: SalesOrder }) {
+  const draft = o.status === "draft";
+  const th = "px-3 py-2.5 font-semibold";
+  return (
+    <section aria-labelledby="items-heading" className="inset-card min-w-0 px-3 pt-3 pb-3 sm:px-4">
+      <h2 id="items-heading" className="px-1 text-xl font-bold">
+        Order items
+      </h2>
+      <div className="relative mt-2 overflow-x-auto rounded-control border border-line bg-white">
+        <table className="w-full min-w-[40rem] border-collapse text-sm">
+          <caption className="sr-only">The order's lines with their prices</caption>
+          <thead className="bg-brand-50/70 text-left text-ink">
+            <tr>
+              <th scope="col" className={clsx(th, "w-10 text-center")}>
+                #
+              </th>
+              <th scope="col" className={th}>
+                Product
+              </th>
+              <th scope="col" className={th}>
+                Pack
+              </th>
+              <th scope="col" className={clsx(th, "text-right")}>
+                Quantity
+              </th>
+              <th scope="col" className={clsx(th, "text-right")}>
+                Unit price (KES)
+              </th>
+              <th scope="col" className={clsx(th, "text-right")}>
+                Line total (KES)
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {o.lines.map((l, i) => {
+              const pl = o.preview?.lines.find((x) => x.line_no === l.line_no);
+              const price = draft ? pl?.unit_price : l.unit_price;
+              const total = draft ? pl?.line_total : l.line_total;
+              const notes = [
+                l.backordered_quantity > 0 && `${l.backordered_quantity} waiting for stock`,
+                l.cancelled_quantity > 0 && `${l.cancelled_quantity} cancelled`,
+              ].filter(Boolean);
+              return (
+                <tr key={l.line_no} data-testid="order-item">
+                  <td className="px-3 py-3 text-center tabular-nums">{i + 1}</td>
+                  <td className="px-3 py-3">
+                    <span className="font-bold text-ink">{l.sku_label}</span>
+                    <span className="block text-xs text-ink-subtle">{l.stock_code}</span>
+                  </td>
+                  <td className="px-3 py-3 whitespace-nowrap">{pack(l)}</td>
+                  <td className="px-3 py-3 text-right whitespace-nowrap tabular-nums">
+                    {plural(l.quantity, l.unit_code)}
+                    {notes.length > 0 && (
+                      <span className="block text-xs font-semibold text-warning">
+                        {notes.join(" · ")}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-3 text-right tabular-nums">{money(price)}</td>
+                  <td className="px-3 py-3 text-right font-semibold text-ink tabular-nums">
+                    {money(total)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <p
+        className="mt-3 flex items-baseline justify-end gap-6 rounded-control bg-brand-50/80 px-4 py-3 text-ink"
+        data-testid="order-total"
+      >
+        <span className="font-semibold">Total</span>
+        <span className="text-2xl font-extrabold tabular-nums">{formatKes(o.total)}</span>
+      </p>
+      {draft && (
+        <p className="mt-2 flex items-center gap-2 px-1 text-sm text-ink-subtle">
+          <Info aria-hidden className="size-4" /> Estimate at today&apos;s prices: prices are frozen
+          when the order is confirmed.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** Straight from the source warehouse to the customer (no via-branch delivery), or collected. */
+function Delivery({ order: o }: { order: SalesOrder }) {
+  const collect = o.fulfilment === "collect";
+  const node = (Icon: LucideIcon, text: ReactNode) => (
+    <span className="flex items-center gap-2 font-medium text-ink">
+      <Icon aria-hidden className="size-5 shrink-0 text-ink-muted" /> {text}
+    </span>
+  );
+  return (
+    <section aria-labelledby="delivery-heading" className="inset-card px-4 py-3">
+      <h2 id="delivery-heading" className="text-xl font-bold">
+        Delivery
+      </h2>
+      <div className="mt-2 flex flex-col gap-3 md:flex-row md:items-stretch">
+        <p className="flex flex-1 flex-wrap items-center gap-x-4 gap-y-2 rounded-control border border-line bg-white px-4 py-3">
+          {node(Warehouse, o.site.name)}
+          <ArrowRight aria-hidden className="size-5 text-ink-muted" />
+          {node(
+            Users,
+            collect
+              ? "Customer collects"
+              : o.delivery
+                ? `Customer · ${o.delivery.label}`
+                : "Customer",
+          )}
+        </p>
+        <p className="flex items-center gap-2 rounded-control border border-line bg-white px-4 py-3">
+          {node(Truck, collect ? `Collect at ${o.site.name}` : "Medina transport")}
+        </p>
+      </div>
+      {(o.delivery?.address || o.requested_delivery_on) && !collect && (
+        <p className="mt-2 text-sm">
+          {o.delivery?.address}
+          {o.delivery?.address && o.requested_delivery_on ? " · " : ""}
+          {o.requested_delivery_on && `Requested for ${formatDate(o.requested_delivery_on)}`}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** Where the order came from and who handled it. Received by, salesperson and attachments
+ *  arrive with the provenance fields (phase 3); only fields the order has are shown. */
+function Provenance({ order: o }: { order: SalesOrder }) {
+  const approvedBy = [
     ...new Set(
       o.exceptions
         .filter((e) => e.status === "approved" && e.decided_by_name)
         .map((e) => e.decided_by_name!),
     ),
   ];
-  return names.length ? [["Approved by", names.join(", ")]] : [];
+  const rows: Array<{ icon: LucideIcon; label: string; value: ReactNode }> = [
+    {
+      icon: o.channel === "whatsapp" ? MessageCircle : FileText,
+      label: o.source_reference ? "Reference" : "Channel",
+      value: o.source_reference ?? channelEntry(o.channel, null),
+    },
+    { icon: UserRound, label: "Created by", value: o.created_by_name },
+    ...(o.confirmed_by_name
+      ? [{ icon: CircleCheck, label: "Confirmed by", value: o.confirmed_by_name }]
+      : []),
+    ...(approvedBy.length
+      ? [{ icon: ShieldCheck, label: "Approved by", value: approvedBy.join(", ") }]
+      : []),
+    { icon: Briefcase, label: "Selling branch", value: o.site.name },
+    ...(o.note ? [{ icon: Info, label: "Note", value: o.note }] : []),
+  ];
+  return (
+    <section aria-labelledby="provenance-heading" className="glass flex flex-col gap-3 px-5 py-5">
+      <h2 id="provenance-heading" className="text-xl font-bold">
+        Source &amp; provenance
+      </h2>
+      <ul className="inset-card divide-y divide-line px-3">
+        <li className="flex items-center gap-3 py-2.5">
+          <ChannelChip channel={o.channel} />
+        </li>
+        {rows.map(({ icon: Icon, label, value }) => (
+          <li key={label} className="flex items-start gap-3 py-2.5">
+            <Icon aria-hidden className="mt-0.5 size-5 shrink-0 text-ink-muted" />
+            <p className="min-w-0 text-ink">
+              <span className="text-ink-muted">{label}</span> {value}
+            </p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
-/** Design O4's tracker: draft to delivered; the warehouse steps have no time on the order. */
-function Steps({ order }: { order: SalesOrder }) {
-  const list = steps(order);
+/** The order's events, oldest first, from what the order records (the audit-log endpoint
+ *  arrives in phase 3). */
+function EventHistory({ order }: { order: SalesOrder }) {
+  const items = [...activity(order)].reverse();
   return (
-    <ol aria-label="Order steps" className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
-      {list.map((s, i) => (
-        <li
-          key={s.label}
-          aria-current={s.current ? "step" : undefined}
-          className={clsx(
-            "flex items-center gap-2",
-            s.current ? "font-bold text-brand-700" : s.done ? "text-ink" : "text-ink-subtle",
-          )}
-        >
-          <span
-            aria-hidden
-            className={clsx(
-              "grid size-6 place-items-center rounded-full text-xs",
-              s.done ? "bg-brand-600 text-white" : "border border-line",
-            )}
-          >
-            {s.done ? <Check className="size-3.5" /> : i + 1}
-          </span>
-          {s.label}
-          {s.at && <span className="text-xs font-normal text-ink-subtle">{stamp(s.at)}</span>}
-        </li>
-      ))}
-    </ol>
+    <section aria-labelledby="events-heading" className="glass flex flex-col gap-3 px-5 py-5">
+      <h2 id="events-heading" className="text-xl font-bold">
+        Event history
+      </h2>
+      <ol className="inset-card flex flex-col px-4 py-2" data-testid="activity">
+        {items.map((a, i) => {
+          const last = i === items.length - 1;
+          return (
+            <li key={i} className="relative flex gap-3 py-2.5">
+              {!last && (
+                <span
+                  aria-hidden
+                  className="absolute top-6 bottom-0 left-[0.4rem] w-0.5 bg-success/40"
+                />
+              )}
+              <span
+                aria-hidden
+                className={clsx(
+                  "relative mt-1.5 size-3.5 shrink-0 rounded-full",
+                  last ? "border-2 border-success bg-white" : "bg-success",
+                )}
+              />
+              <p className="min-w-0 text-sm">
+                <span className="font-semibold text-ink">{a.text}</span>
+                {a.detail && <span className="block text-ink-muted">“{a.detail}”</span>}
+                <time dateTime={a.at} className="block text-ink-subtle tabular-nums">
+                  {stamp(a.at)}
+                </time>
+              </p>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }
 
@@ -413,6 +810,8 @@ function batchText(l: OrderLine): string[] {
   });
 }
 
+/** "View order": each line's quantities through fulfilment, the price source, the batches
+ *  held, and per-line cancel. */
 export function Lines({
   order: o,
   onCancelLine,
@@ -421,59 +820,56 @@ export function Lines({
   onCancelLine?: (line: OrderLine) => void;
 }) {
   const draft = o.status === "draft";
-  // Picked, dispatched and delivered columns once the warehouse has started on the order.
   const fulfilled = o.lines.some(
     (l) => l.picked_quantity + l.in_transit_quantity + l.delivered_quantity > 0,
   );
+  const th = "px-3 py-2 font-semibold";
   return (
-    <section aria-labelledby="lines-heading" className="glass min-w-0 px-5 py-5 sm:px-7">
-      <h2 id="lines-heading" className="text-lg font-bold">
-        Lines
+    <section aria-labelledby="lines-heading" className="inset-card min-w-0 px-3 py-3 sm:px-4">
+      <h2 id="lines-heading" className="px-1 text-lg font-bold">
+        Order details
       </h2>
-      <div className="relative mt-3 overflow-x-auto rounded-control border border-line">
+      <div className="relative mt-2 overflow-x-auto rounded-control border border-line bg-white">
         <table className="w-full min-w-[56rem] border-collapse text-sm">
           <caption className="sr-only">The order's lines and their quantities</caption>
-          <thead className="bg-brand-50/60 text-left text-xs font-semibold text-ink-subtle">
+          <thead className="bg-brand-50/70 text-left text-ink">
             <tr>
-              <th scope="col" className="px-3 py-2">
+              <th scope="col" className={th}>
                 Line
               </th>
-              <th scope="col" className="px-3 py-2">
+              <th scope="col" className={th}>
                 Price · source
               </th>
-              <th scope="col" className="px-3 py-2 text-right">
+              <th scope="col" className={clsx(th, "text-right")}>
                 Ordered
               </th>
-              <th scope="col" className="px-3 py-2 text-right">
+              <th scope="col" className={clsx(th, "text-right")}>
                 Reserved
               </th>
-              <th scope="col" className="px-3 py-2 text-right">
+              <th scope="col" className={clsx(th, "text-right")}>
                 Backordered
               </th>
-              <th scope="col" className="px-3 py-2 text-right">
+              <th scope="col" className={clsx(th, "text-right")}>
                 Cancelled
               </th>
               {fulfilled && (
                 <>
-                  <th scope="col" className="px-3 py-2 text-right">
+                  <th scope="col" className={clsx(th, "text-right")}>
                     Picked
                   </th>
-                  <th scope="col" className="px-3 py-2 text-right">
+                  <th scope="col" className={clsx(th, "text-right")}>
                     Dispatched
                   </th>
-                  <th scope="col" className="px-3 py-2 text-right">
+                  <th scope="col" className={clsx(th, "text-right")}>
                     Delivered
                   </th>
                 </>
               )}
-              <th scope="col" className="px-3 py-2">
+              <th scope="col" className={th}>
                 {fulfilled ? "Batches" : "Batches reserved"}
               </th>
-              <th scope="col" className="px-3 py-2 text-right">
-                Amount
-              </th>
               {onCancelLine && (
-                <th scope="col" className="px-3 py-2">
+                <th scope="col" className={th}>
                   <span className="sr-only">Actions</span>
                 </th>
               )}
@@ -484,7 +880,6 @@ export function Lines({
               const pl = o.preview?.lines.find((x) => x.line_no === l.line_no);
               const price = draft ? pl?.unit_price : l.unit_price;
               const source = draft ? (l.override_price ? "override" : pl?.source) : l.price_source;
-              const total = draft ? pl?.line_total : l.line_total;
               const batches = batchText(l);
               return (
                 <tr key={l.line_no} data-testid="detail-line">
@@ -531,9 +926,6 @@ export function Lines({
                         ))
                       : "—"}
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums">
-                    {total ? formatKes(total) : "—"}
-                  </td>
                   {onCancelLine && (
                     <td className="px-3 py-2.5 text-right">
                       {openUnits(l) > 0 && (
@@ -554,35 +946,11 @@ export function Lines({
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-xs text-ink-subtle">
+      <p className="mt-2 px-1 text-xs text-ink-subtle">
         {draft
           ? "Edit is available in draft only. Prices are today's until the order is confirmed."
           : "A confirmed line is never edited: cancel what is left with a reason and make a new order if needed."}
       </p>
-    </section>
-  );
-}
-
-function Activity({ order }: { order: SalesOrder }) {
-  const items = activity(order);
-  return (
-    <section aria-labelledby="activity-heading" className="glass px-5 py-5 sm:px-7">
-      <h2 id="activity-heading" className="text-lg font-bold">
-        Activity
-      </h2>
-      <ol className="mt-3 flex flex-col gap-3" data-testid="activity">
-        {items.map((a, i) => (
-          <li key={i} className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-3 text-sm">
-            <time dateTime={a.at} className="text-ink-subtle tabular-nums">
-              {stamp(a.at)}
-            </time>
-            <span>
-              {a.text}
-              {a.detail && <span className="block text-ink-subtle">“{a.detail}”</span>}
-            </span>
-          </li>
-        ))}
-      </ol>
     </section>
   );
 }

@@ -108,8 +108,9 @@ test("an agent takes a WhatsApp order, sees what confirming will do, and sends i
   await expect(page).toHaveURL(/\/sales\/orders\/[0-9a-f-]+$/);
   await expect(page.getByRole("heading", { level: 1, name: "SO-00041" })).toBeVisible();
   await expect(main(page).getByText("Awaiting approval").first()).toBeVisible();
-  const detail = main(page).getByTestId("detail-line");
-  await expect(detail).toContainText("KES 280.00");
+  await expect(main(page).getByTestId("order-item")).toContainText("280.00");
+  await main(page).getByRole("button", { name: "View order" }).click();
+  await expect(main(page).getByTestId("detail-line")).toContainText("KES 280.00");
 });
 
 test("a draft is edited and confirmed; a stale edit and a customer on hold are stopped", async ({
@@ -172,12 +173,12 @@ test("a draft is edited and confirmed; a stale edit and a customer on hold are s
   await page.getByRole("button", { name: "Confirm order" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "SO-00040" })).toBeVisible();
   await expect(main(page).getByText("Confirmed").first()).toBeVisible();
-  await expect(main(page).getByTestId("detail-line")).toContainText("KES 290.00");
+  await expect(main(page).getByTestId("order-item")).toContainText("290.00");
 
   // Lakeview Chemists is on hold: a draft is fine, confirming is not.
   await page
-    .getByRole("navigation", { name: "Sales orders sections" })
-    .getByRole("link", { name: "Orders", exact: true })
+    .getByRole("navigation", { name: "Sales sections" })
+    .getByRole("link", { name: "Sales orders" })
     .click();
   await main(page).getByRole("link", { name: "New order" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "New order" })).toBeVisible({

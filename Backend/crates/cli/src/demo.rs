@@ -206,7 +206,9 @@ pub enum Plan {
 }
 
 /// The demo's mix at the main warehouse (`main = true`) and Branch A, by the SKU's place
-/// in the selection: most in stock, some low, some zero, some in quarantine.
+/// in the selection: most in stock, some low, some zero, some in quarantine. Only the main
+/// warehouse buys; Branch A's stock comes from it by transfer, which arrives released, so
+/// Branch A has nothing in quarantine or on order.
 pub fn plan(index: usize, main: bool) -> Plan {
     let n = index as u64;
     if main {
@@ -226,7 +228,6 @@ pub fn plan(index: usize, main: bool) -> Plan {
                 hold: 0,
             },
             2 => Plan::Low,
-            3 => Plan::Quarantine { units: 2 },
             _ => Plan::Nothing,
         }
     }
@@ -271,11 +272,9 @@ pub fn supplier_of(label: &str) -> usize {
     usize::from(Sha256::digest(label.as_bytes())[2]) % SUPPLIERS.len()
 }
 
-/// One site the demo stocks.
+/// Where a receipt is put, and the site whose plan its lots fill.
 struct Site {
     code: &'static str,
-    main: bool,
-    branch: BranchId,
     location: LocationId,
 }
 
@@ -290,6 +289,7 @@ pub struct Report {
     pub products: BTreeMap<&'static str, usize>,
     pub orders: usize,
     pub receipts: usize,
+    pub transfers: usize,
     /// The demo SKUs with released stock at the main warehouse, in pick order: what
     /// `dev demo-seed` may sell.
     pub stocked_at_main: Vec<SkuId>,
@@ -334,8 +334,8 @@ impl fmt::Display for Report {
         )?;
         write!(
             f,
-            "stock: {} purchase orders, {} receipts (MAIN and BR-A)",
-            self.orders, self.receipts
+            "stock: {} purchase orders and {} receipts at MAIN, {} transfer(s) MAIN to BR-A",
+            self.orders, self.receipts, self.transfers
         )
     }
 }
@@ -762,8 +762,24 @@ async fn receive(
     Ok(())
 }
 
+/// What a site's plan has it receive: `(item, purchase units, plan)`.
+fn received<'i>(items: &[&'i Item], main: bool) -> Vec<(&'i Item, u64, Plan)> {
+    items
+        .iter()
+        .filter_map(|item| match plan(item.index, main) {
+            p @ (Plan::Stocked { units, .. } | Plan::Quarantine { units }) => {
+                Some((*item, units, p))
+            }
+            p @ Plan::Low => Some((*item, 1, p)),
+            Plan::OnOrder { .. } | Plan::Nothing => None,
+        })
+        .collect()
+}
+
 /// Suppliers, orders and receipts that give each site its plan, plus one order waiting
-/// for the director and one draft for the procurement screens.
+/// for the director and one draft for the procurement screens. Only the main warehouse
+/// buys: it receives its own plan and, on a second order, Branch A's, which it then sends
+/// to Branch A by one transfer.
 async fn stock(
     seed: &Seed<'_>,
     org: &Organization,
@@ -772,65 +788,65 @@ async fn stock(
 ) -> anyhow::Result<()> {
     let (main, main_wh) = location(seed.store, org, "MAIN", "MAIN.WH").await?;
     let (branch_a, branch_a_store) = location(seed.store, org, "BR-A", "BR-A.STORE").await?;
-    let sites = [
-        Site {
-            code: "MAIN",
-            main: true,
-            branch: main,
-            location: main_wh,
-        },
-        Site {
-            code: "BR-A",
-            main: false,
-            branch: branch_a,
-            location: branch_a_store,
-        },
-    ];
+    // Lots name the site whose plan they fill; both are received at the main warehouse.
+    let for_main = Site {
+        code: "MAIN",
+        location: main_wh,
+    };
+    let for_branch_a = Site {
+        code: "BR-A",
+        location: main_wh,
+    };
+    let mut to_branch_a: Vec<(SkuId, &str, i64)> = Vec::new();
     for (number, (code, ..)) in SUPPLIERS.iter().enumerate() {
         let supplied: Vec<&Item> = items.iter().filter(|i| i.supplier == number).collect();
         if supplied.is_empty() {
             continue;
         }
         let supplier = demo_supplier(seed, number, &supplied).await?;
-        for site in &sites {
-            let planned: Vec<(&Item, Plan)> = supplied
-                .iter()
-                .map(|i| (*i, plan(i.index, site.main)))
-                .collect();
-            let received: Vec<(&Item, u64, Plan)> = planned
-                .iter()
-                .filter_map(|(item, plan)| match *plan {
-                    Plan::Stocked { units, .. } | Plan::Quarantine { units } => {
-                        Some((*item, units, *plan))
-                    }
-                    Plan::Low => Some((*item, 1, *plan)),
-                    Plan::OnOrder { .. } | Plan::Nothing => None,
-                })
-                .collect();
-            if !received.is_empty() {
-                let step = format!("po.{code}.{}.received", site.code);
-                let lines: Vec<(&Item, u64)> = received.iter().map(|(i, u, _)| (*i, *u)).collect();
-                let po =
-                    demo_order(seed, &step, supplier, site.branch, &lines, Stage::Issued).await?;
-                let document = format!("DEMO-INV-{code}-{}", site.code);
-                receive(seed, &step, po, site, &document, &received).await?;
-                report.orders += 1;
-                report.receipts += 1;
+        for (site, main_plan, step, document) in [
+            (
+                &for_main,
+                true,
+                format!("po.{code}.MAIN.received"),
+                format!("DEMO-INV-{code}-MAIN"),
+            ),
+            (
+                &for_branch_a,
+                false,
+                format!("po.{code}.MAIN.for-BR-A"),
+                format!("DEMO-INV-{code}-FOR-BR-A"),
+            ),
+        ] {
+            let received = received(&supplied, main_plan);
+            if received.is_empty() {
+                continue;
             }
-            let on_order: Vec<(&Item, u64)> = planned
-                .iter()
-                .filter_map(|(item, plan)| match plan {
-                    Plan::OnOrder { units } => Some((*item, *units)),
-                    _ => None,
-                })
-                .collect();
-            if !on_order.is_empty() {
-                let step = format!("po.{code}.{}.on-order", site.code);
-                demo_order(seed, &step, supplier, site.branch, &on_order, Stage::Issued).await?;
-                report.orders += 1;
+            let lines: Vec<(&Item, u64)> = received.iter().map(|(i, u, _)| (*i, *u)).collect();
+            let po = demo_order(seed, &step, supplier, main, &lines, Stage::Issued).await?;
+            receive(seed, &step, po, site, &document, &received).await?;
+            report.orders += 1;
+            report.receipts += 1;
+            if !main_plan {
+                for (item, units, _) in &received {
+                    to_branch_a.push((item.sku, item.pack.purchase_unit(), i64::try_from(*units)?));
+                }
             }
         }
-        // Branch A restocking what it has none of: waiting for the director.
+        let on_order: Vec<(&Item, u64)> = supplied
+            .iter()
+            .filter_map(|item| match plan(item.index, true) {
+                Plan::OnOrder { units } => Some((*item, units)),
+                _ => None,
+            })
+            .collect();
+        if !on_order.is_empty() {
+            let step = format!("po.{code}.MAIN.on-order");
+            demo_order(seed, &step, supplier, main, &on_order, Stage::Issued).await?;
+            report.orders += 1;
+        }
+        // Restocking what Branch A has none of, bought by the main warehouse: waiting for
+        // the director.
         let restock: Vec<(&Item, u64)> = supplied
             .iter()
             .filter(|i| plan(i.index, false) == Plan::Nothing)
@@ -838,8 +854,8 @@ async fn stock(
             .map(|i| (*i, 3))
             .collect();
         if !restock.is_empty() {
-            let step = format!("po.{code}.BR-A.awaiting-approval");
-            demo_order(seed, &step, supplier, branch_a, &restock, Stage::Submitted).await?;
+            let step = format!("po.{code}.MAIN.awaiting-approval");
+            demo_order(seed, &step, supplier, main, &restock, Stage::Submitted).await?;
             report.orders += 1;
         }
         // The buyer reordering what runs low at the main warehouse: still a draft.
@@ -854,6 +870,17 @@ async fn stock(
             demo_order(seed, &step, supplier, main, &reorder, Stage::Draft).await?;
             report.orders += 1;
         }
+    }
+    if !to_branch_a.is_empty() {
+        seed.transfer(
+            "transfer.BR-A.stocked",
+            branch_a,
+            branch_a_store,
+            "Branch A stock (demo)",
+            &to_branch_a,
+        )
+        .await?;
+        report.transfers += 1;
     }
     Ok(())
 }
@@ -910,7 +937,6 @@ pub(crate) mod tests {
             let plans = at(main);
             assert!(plans.iter().any(|p| matches!(p, Plan::Stocked { .. })));
             assert!(plans.contains(&Plan::Low));
-            assert!(plans.iter().any(|p| matches!(p, Plan::Quarantine { .. })));
             assert!(
                 plans
                     .iter()
@@ -918,6 +944,19 @@ pub(crate) mod tests {
                 "some zero"
             );
         }
+        // Quarantine and orders are the main warehouse's: a branch is stocked by transfer,
+        // which arrives released.
+        assert!(
+            at(true)
+                .iter()
+                .any(|p| matches!(p, Plan::Quarantine { .. }))
+        );
+        assert!(at(true).iter().any(|p| matches!(p, Plan::OnOrder { .. })));
+        assert!(
+            at(false)
+                .iter()
+                .all(|p| !matches!(p, Plan::Quarantine { .. } | Plan::OnOrder { .. }))
+        );
         assert!(
             at(true)
                 .iter()
@@ -1042,6 +1081,7 @@ Tinavex Cream,Tinavex,1,%,Cream,D01AE15,,
             "purchase_orders",
             "goods_receipts",
             "quality_decisions",
+            "transfers",
             "inventory_postings",
             "audit_events",
         ] {
@@ -1177,22 +1217,45 @@ Tinavex Cream,Tinavex,1,%,Cream,D01AE15,,
             i64::try_from(report.orders).expect("small")
         );
 
-        // Stock entered only by receipts and quality decisions: no opening balances.
+        // Stock entered only by receipts, quality decisions and transfers: no opening
+        // balances.
         assert_eq!(
             count(
                 &pool,
                 "SELECT count(*) FROM inventory_postings
-                 WHERE kind NOT IN ('receipt', 'bucket_move')"
+                 WHERE kind NOT IN ('receipt', 'bucket_move', 'transfer_dispatch',
+                                    'transit_release', 'transfer_receipt')"
             )
             .await,
             0
+        );
+        // Only the main warehouse buys; Branch A's stock came by one received transfer.
+        assert_eq!(
+            count(
+                &pool,
+                "SELECT count(*) FROM purchase_orders p JOIN branches b ON b.id = p.branch_id
+                 WHERE b.kind <> 'main_warehouse'"
+            )
+            .await,
+            0
+        );
+        assert_eq!(report.transfers, 1);
+        assert_eq!(
+            count(
+                &pool,
+                "SELECT count(*) FROM transfers x JOIN branches b ON b.id = x.to_branch_id
+                 WHERE b.code = 'BR-A' AND x.status = 'received' AND x.note = 'Branch A stock (demo)'"
+            )
+            .await,
+            1
         );
         // Each step by the dev user whose job it is, never the operator.
         assert_eq!(
             count(
                 &pool,
                 "SELECT count(*) FROM audit_events
-                 WHERE object_type IN ('purchase_order', 'goods_receipt', 'supplier', 'import_run')
+                 WHERE object_type IN ('purchase_order', 'goods_receipt', 'supplier', 'import_run',
+                                       'transfer')
                    AND actor_type <> 'user'"
             )
             .await,

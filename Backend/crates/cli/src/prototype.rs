@@ -1,10 +1,12 @@
 //! The prototype walkthrough's synthetic data (increment 7.5, ADR 0013): a small catalogue,
 //! two synthetic suppliers, and purchase orders in each state the demo shows, with stock
-//! received, released and held at the main warehouse and Branch A.
+//! received, released and held at the main warehouse, which alone buys from suppliers, and
+//! sent on to Branch A by transfer.
 //!
 //! Every step goes through the use cases as the dev user whose job it is (the buyer drafts
 //! catalogue records and the head of main approves them; the buyer orders and the director
-//! approves; a clerk receives and a verifier releases), so the audit trail and the ledger
+//! approves; a clerk receives and a verifier releases; Branch A's head requests a transfer,
+//! the head of main approves it and the warehouse dispatches it), so the audit trail and the ledger
 //! read as they would in use. All
 //! names are invented and marked; nothing comes from the knowledge-base files.
 //!
@@ -20,19 +22,24 @@ use medina_application::identity::{self, Principal};
 use medina_application::ports::catalogue::CatalogueRecord;
 use medina_application::ports::finance::FinanceStore;
 use medina_application::ports::store::{IdentityStore, Member, Organization, OrganizationStore};
+use medina_application::ports::transfers::{
+    DispatchInput, NewTransferLine, PickInput, ReceiveInput, ReceivedPick,
+};
 use medina_application::procurement::{self, ContactInput, ItemInput, SupplierInput};
 use medina_application::purchase_orders::{self, LineInput, OrderInput, StepInput};
 use medina_application::receiving::{self, QualityInput, ReceiptInput, ReceiptLineInput};
 use medina_application::settings;
+use medina_application::transfers;
 use medina_domain::catalogue::lifecycle::ReviewAction;
 use medina_domain::finance::invoice::InvoicingInput;
 use medina_domain::finance::settings::{
     AccountMappingInput, MappedAccountInput, TaxCodeInput, TaxRateInput, TaxSettingsInput,
 };
+use medina_domain::inventory::transfers::{TransferStatus, TransferStep};
 use medina_domain::procurement::order::OrderAction;
 use medina_domain::settings::{PricingInput, ProposalAction, SettingKey};
 use medina_domain::shared::ids::{
-    BranchId, GoodsReceiptId, LocationId, PurchaseOrderId, SkuId, SupplierId,
+    BranchId, GoodsReceiptId, LocationId, PurchaseOrderId, SkuId, SupplierId, TransferId,
 };
 use medina_infrastructure::postgres::PgDirectory;
 use serde_json::{Value, json};
@@ -49,6 +56,10 @@ const DIRECTOR: &str = "director@medina.test";
 const CLERK: &str = "receiving@medina.test";
 const VERIFIER: &str = "verifier@medina.test";
 const FINANCE: &str = "finance@medina.test";
+/// Requests and receives Branch A's stock (head of Branch A).
+const BRANCH_HEAD: &str = "head.a@medina.test";
+/// Picks and dispatches transfers at the main warehouse.
+const DISPATCHER: &str = "warehouse@medina.test";
 
 /// How far an order is taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -108,6 +119,9 @@ pub(crate) struct Seed<'a> {
     pub(crate) clerk: Principal,
     pub(crate) verifier: Principal,
     pub(crate) finance: Principal,
+    /// The head of Branch A: requests transfers to it and receives them.
+    pub(crate) branch_head: Principal,
+    pub(crate) dispatcher: Principal,
 }
 
 impl<'a> Seed<'a> {
@@ -130,6 +144,8 @@ impl<'a> Seed<'a> {
             clerk: act_as(store, org, &members, CLERK).await?,
             verifier: act_as(store, org, &members, VERIFIER).await?,
             finance: act_as(store, org, &members, FINANCE).await?,
+            branch_head: act_as(store, org, &members, BRANCH_HEAD).await?,
+            dispatcher: act_as(store, org, &members, DISPATCHER).await?,
         })
     }
 
@@ -678,6 +694,150 @@ impl<'a> Seed<'a> {
         .with_context(|| format!("{step}: {outcome} line {line}"))?;
         Ok(())
     }
+
+    /// Stock sent from the main warehouse to Branch A, the way branches are supplied (only
+    /// the main warehouse buys): `(sku, unit, quantity)` lines requested and submitted by
+    /// the head of Branch A, approved by the head of main, picked soonest expiry first and
+    /// dispatched by the warehouse, and received in full at `location`. Each step reads
+    /// where the transfer is first, so a second run finishes what the first did not.
+    pub(crate) async fn transfer(
+        &self,
+        step: &str,
+        to: BranchId,
+        location: LocationId,
+        note: &str,
+        lines: &[(SkuId, &str, i64)],
+    ) -> anyhow::Result<TransferId> {
+        let created = transfers::create(
+            self.store,
+            &self.branch_head,
+            &self
+                .branch_head
+                .command(self.request(), Some(self.key(&format!("{step}.create")))),
+            None,
+            to,
+            Some(note),
+            lines
+                .iter()
+                .map(|(sku, unit, quantity)| NewTransferLine {
+                    sku: *sku,
+                    unit_code: (*unit).into(),
+                    quantity: *quantity,
+                })
+                .collect(),
+        )
+        .await
+        .with_context(|| format!("{step}: create"))?;
+        let id = created.transfer.id;
+        // A replayed create answers as it did then: read where the transfer is now.
+        let mut t = transfers::get(self.store, &self.branch_head, id)
+            .await
+            .with_context(|| format!("{step}: read"))?
+            .transfer;
+        for (status, by, action) in [
+            (
+                TransferStatus::Draft,
+                &self.branch_head,
+                TransferStep::Submit,
+            ),
+            (
+                TransferStatus::Submitted,
+                &self.checker,
+                TransferStep::Approve,
+            ),
+        ] {
+            if t.status == status {
+                t = transfers::step(
+                    self.store,
+                    by,
+                    &by.command(self.request(), Some(self.key(&format!("{step}.{action}")))),
+                    id,
+                    action,
+                    t.version,
+                    None,
+                )
+                .await
+                .with_context(|| format!("{step}: {action}"))?
+                .transfer;
+            }
+        }
+        if t.status == TransferStatus::Approved {
+            let view = transfers::get(self.store, &self.dispatcher, id).await?;
+            let mut picks = Vec::new();
+            for line in &t.lines {
+                let per_unit = (line.base_quantity / line.quantity.max(1)).max(1);
+                let mut wanted = line.quantity;
+                for b in view.stock.iter().filter(|b| b.sku_id == line.sku_id) {
+                    let quantity = ((b.quantity - b.reserved) / per_unit).min(wanted);
+                    if quantity > 0 {
+                        picks.push(PickInput {
+                            line_no: line.line_no,
+                            batch: b.batch.id,
+                            location: b.location_id,
+                            quantity,
+                        });
+                        wanted -= quantity;
+                    }
+                }
+                if wanted > 0 {
+                    anyhow::bail!(
+                        "{step}: the main warehouse is {wanted} {} short for line {}",
+                        line.unit_code,
+                        line.line_no
+                    );
+                }
+            }
+            t = transfers::dispatch(
+                self.store,
+                &self.dispatcher,
+                &self
+                    .dispatcher
+                    .command(self.request(), Some(self.key(&format!("{step}.dispatch")))),
+                id,
+                &DispatchInput {
+                    expected_version: t.version,
+                    picks,
+                },
+            )
+            .await
+            .with_context(|| format!("{step}: dispatch"))?
+            .transfer;
+        }
+        if t.status == TransferStatus::Dispatched {
+            let picks = t
+                .lines
+                .iter()
+                .flat_map(|l| {
+                    l.picks.iter().map(|p| ReceivedPick {
+                        line_no: l.line_no,
+                        pick_no: p.pick_no,
+                        received: p.quantity,
+                        damaged: 0,
+                    })
+                })
+                .collect();
+            t = transfers::receive(
+                self.store,
+                &self.branch_head,
+                &self
+                    .branch_head
+                    .command(self.request(), Some(self.key(&format!("{step}.receive")))),
+                id,
+                &ReceiveInput {
+                    expected_version: t.version,
+                    location: Some(location),
+                    picks,
+                },
+            )
+            .await
+            .with_context(|| format!("{step}: receive"))?
+            .transfer;
+        }
+        if t.status != TransferStatus::Received {
+            anyhow::bail!("{step}: transfer TR-{:05} is {}", t.number, t.status);
+        }
+        Ok(id)
+    }
 }
 
 pub(crate) async fn location(
@@ -814,12 +974,13 @@ pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> 
     .await?;
     seed.decide("po.main-stocked", receipt, 3, 10, None).await?;
 
-    // Stock at Branch A, where the telesales agent sells from.
+    // Stock for Branch A, where the telesales agent sells from: only the main warehouse
+    // buys, so the main warehouse receives it and sends it on by transfer.
     let order = seed
         .order(
-            "po.branch-a-stocked",
+            "po.main-for-branch-a",
             supplies,
-            branch_a,
+            main,
             &[
                 (synthamox, 5, "1250.00"),
                 (ibusynth, 4, "650.00"),
@@ -830,9 +991,9 @@ pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> 
         .await?;
     let receipt = seed
         .receive(
-            "po.branch-a-stocked",
+            "po.main-for-branch-a",
             order,
-            branch_a_store,
+            main_wh,
             "SYN-INV-0002",
             &[
                 (1, 5, "SYN-LOT-A2"),
@@ -842,9 +1003,28 @@ pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> 
         )
         .await?;
     for (line, boxes) in [(1, 5), (2, 4), (3, 2)] {
-        seed.decide("po.branch-a-stocked", receipt, line, boxes, None)
+        seed.decide("po.main-for-branch-a", receipt, line, boxes, None)
             .await?;
     }
+    // Dispatch fixes transfer prices, so the pricing settings come first.
+    seed.pricing_settings().await?;
+    println!("pricing settings: BD-04 defaults proposed by finance@, approved by director@");
+    seed.transfer(
+        "transfer.branch-a-stocked",
+        branch_a,
+        branch_a_store,
+        "Opening stock for Branch A (dev)",
+        &[
+            (synthamox, "box", 5),
+            (ibusynth, "box", 4),
+            (syringe, "box", 2),
+        ],
+    )
+    .await?;
+    println!(
+        "transfer: MAIN to BR-A requested by head.a@, approved by head.main@, dispatched by \
+         warehouse@, received by head.a@"
+    );
 
     // Partly received and still in quarantine: the verifier's queue.
     let order = seed
@@ -885,17 +1065,15 @@ pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> 
     seed.order(
         "po.draft",
         testwell,
-        branch_a,
+        main,
         &[(paratestamol, 6, "470.00")],
         Stage::Draft,
     )
     .await?;
     println!(
-        "purchase orders: 2 received and released, 1 partly received awaiting release, \
-         1 issued, 1 awaiting approval, 1 draft"
+        "purchase orders (all at MAIN): 2 received and released, 1 partly received awaiting \
+         release, 1 issued, 1 awaiting approval, 1 draft"
     );
-    seed.pricing_settings().await?;
-    println!("pricing settings: BD-04 defaults proposed by finance@, approved by director@");
     seed.finance_settings().await?;
     println!(
         "finance settings: sample account mapping, tax codes (S16 default) and invoicing, \
@@ -972,7 +1150,7 @@ mod tests {
             reserved: 0,
         };
 
-        // Branch A's telesales agent finds what was released there, in base units.
+        // Branch A's telesales agent finds what the main warehouse sent, in base units.
         let agent = act_as(&store, &org, &members, "agent.a@medina.test")
             .await
             .expect("agent");
@@ -1073,6 +1251,22 @@ mod tests {
             expected.map(|(s, n)| (s.to_owned(), n)).to_vec(),
             "orders"
         );
+        // Only the main warehouse buys; Branch A's stock came by one transfer.
+        let sites = counts(
+            &pool,
+            "SELECT b.code, count(*) FROM purchase_orders p JOIN branches b ON b.id = p.branch_id
+             GROUP BY 1",
+        )
+        .await;
+        assert_eq!(sites, vec![("MAIN".to_owned(), 6)], "orders by site");
+        let moved = counts(
+            &pool,
+            "SELECT f.code || '>' || t.code || ':' || x.status::text, count(*)
+             FROM transfers x JOIN branches f ON f.id = x.from_branch_id
+             JOIN branches t ON t.id = x.to_branch_id GROUP BY 1",
+        )
+        .await;
+        assert_eq!(moved, vec![("MAIN>BR-A:received".to_owned(), 1)]);
         let decisions = counts(
             &pool,
             "SELECT outcome::text, count(*) FROM quality_decisions GROUP BY 1 ORDER BY 1",
@@ -1140,7 +1334,7 @@ mod tests {
         // Each step was taken by the dev user whose job it is, never the operator.
         let operator_events: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM audit_events
-             WHERE object_type IN ('purchase_order', 'goods_receipt', 'supplier')
+             WHERE object_type IN ('purchase_order', 'goods_receipt', 'supplier', 'transfer')
                AND actor_type <> 'user'",
         )
         .fetch_one(&pool)

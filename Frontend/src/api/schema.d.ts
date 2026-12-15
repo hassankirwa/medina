@@ -3697,6 +3697,48 @@ export interface paths {
     patch: operations["update_purchase_order"];
     trace?: never;
   };
+  "/api/v1/purchase-orders/{order_id}/document": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * An approved order as a document for the supplier: lines and prices, the supplier and the
+     *     contacts to send it to (with WhatsApp links carrying a message), the organization's details
+     *     and where to deliver. Approved, issued, received or closed orders only. Requires
+     *     `procurement.po.read`.
+     */
+    get: operations["purchase_order_document"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/purchase-orders/{order_id}/pdf": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The approved order as a PDF for the supplier, `PO-<number>.pdf`. Same rules as the
+     *     document. Requires `procurement.po.read`.
+     */
+    get: operations["purchase_order_pdf"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/purchase-orders/{order_id}/{step}": {
     parameters: {
       query?: never;
@@ -9152,7 +9194,7 @@ export interface components {
      * @description How the order reached the supplier.
      * @enum {string}
      */
-    IssueMethodDto: "email" | "phone" | "in_person" | "portal" | "other";
+    IssueMethodDto: "email" | "phone" | "whatsapp" | "in_person" | "portal" | "other";
     JournalSummaryDto: {
       credits: string;
       debits: string;
@@ -9747,6 +9789,75 @@ export interface components {
      * @enum {string}
      */
     OrderChannelDto: "phone" | "whatsapp" | "email" | "walk_in" | "other";
+    /** @description Where the goods go: the receiving site, at the organization's address. */
+    OrderDeliverToDto: {
+      address?: string | null;
+      phone?: string | null;
+      /** Format: uuid */
+      site_id: string;
+      site_name: string;
+    };
+    /** @description One line of an order's document. */
+    OrderDocumentLineDto: {
+      /** Format: int32 */
+      line_no: number;
+      /**
+       * @description `quantity` × `unit_price`, KES.
+       * @example 12505.00
+       */
+      line_total?: string | null;
+      /** Format: int64 */
+      quantity: number;
+      sku_label: string;
+      /** @example SKU-000004 */
+      stock_code: string;
+      /** @description The supplier's own code for the item. */
+      supplier_item_code?: string | null;
+      unit_code: string;
+      /**
+       * @description KES per unit, when agreed.
+       * @example 1250.50
+       */
+      unit_price?: string | null;
+    };
+    /** @description The ordering organization as printed on the order. */
+    OrderDocumentOrganizationDto: {
+      /** @description From the approved document details. */
+      address?: string | null;
+      email?: string | null;
+      /** @description The approved document details have a logo (printed on the PDF). */
+      has_logo: boolean;
+      kra_pin?: string | null;
+      name: string;
+      phone?: string | null;
+      /** @description From the approved tax settings. */
+      registered_name?: string | null;
+      website?: string | null;
+    };
+    /** @description A supplier contact the order can be sent to. */
+    OrderDocumentRecipientDto: {
+      email?: string | null;
+      name: string;
+      phone?: string | null;
+      role?: string | null;
+      /**
+       * @description `https://wa.me/<digits>?text=…` with the message, when they have a phone. The PDF is
+       *     attached by hand.
+       */
+      whatsapp_link?: string | null;
+    };
+    /** @description The supplier as printed on the order. */
+    OrderDocumentSupplierDto: {
+      /** @description Suppliers have no address on record yet: always `null` for now. */
+      address?: string | null;
+      code: string;
+      email?: string | null;
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /** @description The supplier's main contact details (their first contact's). */
+      phone?: string | null;
+    };
     OrderExceptionDto: {
       /** @description The caller may decide it now. */
       can_decide: boolean;
@@ -11513,6 +11624,49 @@ export interface components {
     ProposalStepRequest: {
       /** @description Required to reject; optional otherwise. 1-1000 characters. */
       comment?: string | null;
+    };
+    /** @description An approved order as a document for the supplier. */
+    PurchaseOrderDocumentDto: {
+      /** Format: date-time */
+      approved_at?: string | null;
+      approved_by_name?: string | null;
+      deliver_to: components["schemas"]["OrderDeliverToDto"];
+      expected_on?: string | null;
+      /** Format: uuid */
+      id: string;
+      issue_method?: components["schemas"]["IssueMethodDto"] | null;
+      issue_reference?: string | null;
+      /** Format: date-time */
+      issued_at?: string | null;
+      issued_by_name?: string | null;
+      lines: components["schemas"]["OrderDocumentLineDto"][];
+      /** @description The share message the WhatsApp links carry, addressed to the supplier. */
+      message: string;
+      notes?: string | null;
+      /** Format: int64 */
+      number: number;
+      /**
+       * @description As people see it.
+       * @example PO-00012
+       */
+      number_label: string;
+      organization: components["schemas"]["OrderDocumentOrganizationDto"];
+      /** @description `PO-00012.pdf`. */
+      pdf_filename: string;
+      /** @description Supplier contacts with a phone or an email, in order. */
+      recipients: components["schemas"]["OrderDocumentRecipientDto"][];
+      status: components["schemas"]["PurchaseOrderStatusDto"];
+      supplier: components["schemas"]["OrderDocumentSupplierDto"];
+      /**
+       * @description Sum of the priced lines, KES, excluding VAT; `null` when no line has a price.
+       * @example 12505.00
+       */
+      total?: string | null;
+      /**
+       * Format: int32
+       * @description Lines without a price, left out of `total`.
+       */
+      unpriced_lines: number;
     };
     PurchaseOrderDto: {
       /** Format: date-time */
@@ -25294,6 +25448,99 @@ export interface operations {
       };
       /** @description VALIDATION_FAILED or INVALID_UOM */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  purchase_order_document: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PurchaseOrderDocumentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE: a draft, submitted or cancelled order has no document */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  purchase_order_pdf: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The order (.pdf) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/pdf": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE: a draft, submitted or cancelled order has no document */
+      409: {
         headers: {
           [name: string]: unknown;
         };

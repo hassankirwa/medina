@@ -35,6 +35,15 @@ export const ORDER_STATUS_TONE: Record<OrderStatus, string> = {
   closed: "bg-line/60 text-ink-muted",
 };
 
+/** Orders that are a document for the supplier: approved onward, never cancelled. */
+export const DOCUMENTED: OrderStatus[] = [
+  "approved",
+  "issued",
+  "partially_received",
+  "received",
+  "closed",
+];
+
 /** Orders goods can still arrive against. */
 export const RECEIVABLE: OrderStatus[] = ["issued", "partially_received"];
 
@@ -51,6 +60,7 @@ export const RECEIPT_STATUS_TONE: Record<Receipt["status"], string> = {
 export const ISSUE_METHOD_LABEL: Record<IssueMethod, string> = {
   email: "Email",
   phone: "Phone call",
+  whatsapp: "WhatsApp",
   in_person: "In person",
   portal: "Supplier portal",
   other: "Other",

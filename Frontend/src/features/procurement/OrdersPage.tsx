@@ -3,7 +3,18 @@
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
-import { FileText, Inbox, PackageCheck, Pencil, Plus, Search, Send, Trash2 } from "lucide-react";
+import {
+  Download,
+  FileText,
+  Inbox,
+  MessageCircle,
+  PackageCheck,
+  Pencil,
+  Plus,
+  Search,
+  Send,
+  Trash2,
+} from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "../../api/client";
 import { Dialog } from "../../components/Dialog";
@@ -19,7 +30,9 @@ import { Facts, Loading } from "../products/ProductsShell";
 import { useProcurementAccess } from "./access";
 import {
   useCreateOrder,
+  useDownloadOrderPdf,
   useOrder,
+  useOrderDocument,
   useOrders,
   useOrderStep,
   useReceipts,
@@ -27,14 +40,17 @@ import {
   useSupplierItems,
   useSuppliers,
   useUpdateOrder,
+  whatsappRecipients,
   type IssueMethod,
   type Order,
   type OrderFilter,
   type OrderLineBody,
+  type OrderRecipient,
   type OrderStatus,
   type OrderStep,
 } from "./api";
 import {
+  DOCUMENTED,
   ISSUE_METHOD_LABEL,
   ORDER_STATUSES,
   ORDER_STATUS_LABEL,
@@ -714,6 +730,9 @@ function OrderActions({ order }: { order: Order }) {
   const [dialog, setDialog] = useState<StepDialog>(null);
   const isMaker = [order.created_by, order.submitted_by, order.updated_by].includes(me.user_id);
   const atBranch = me.working_branch_id === order.branch_id;
+  const documented = DOCUMENTED.includes(order.status) && access.read;
+  const doc = useOrderDocument(order.id, documented);
+  const pdf = useDownloadOrderPdf();
 
   const take = (s: OrderStep, body: Parameters<typeof step.mutate>[0]["body"] = {}) =>
     step.mutate(
@@ -784,11 +803,35 @@ function OrderActions({ order }: { order: Order }) {
       >
         <Send aria-hidden className="size-4" /> Record as sent
       </button>,
-      <SoonButton key="send" hint="Sending from Medina by email or WhatsApp comes later">
-        Send by email or WhatsApp
-      </SoonButton>,
-      <SoonButton key="pdf" hint="The order as a PDF comes later">
+    );
+  }
+  if (documented) {
+    buttons.push(
+      <Link
+        key="document"
+        to="/procurement/orders/$orderId/document"
+        params={{ orderId: order.id }}
+        className="btn btn-outline gap-2"
+      >
+        <FileText aria-hidden className="size-4" /> View document
+      </Link>,
+      <button
+        key="pdf"
+        type="button"
+        className="btn btn-outline gap-2"
+        disabled={pdf.isPending}
+        onClick={() => pdf.mutate({ id: order.id, number: order.number })}
+      >
+        {pdf.isPending ? (
+          <Spinner className="size-4" />
+        ) : (
+          <Download aria-hidden className="size-4" />
+        )}{" "}
         Download PDF
+      </button>,
+      <WhatsAppButton key="whatsapp" recipients={whatsappRecipients(doc.data)} />,
+      <SoonButton key="email" hint="Email with the PDF attached comes next">
+        Email
       </SoonButton>,
     );
   }
@@ -845,7 +888,13 @@ function OrderActions({ order }: { order: Order }) {
         </p>
       )}
       {buttons.length > 0 && <div className="flex flex-wrap gap-2">{buttons}</div>}
+      {documented && (
+        <p className="text-sm text-ink-muted">
+          WhatsApp opens a chat with the supplier. Download the PDF and attach it in WhatsApp.
+        </p>
+      )}
       {!dialog && <ErrorNotice error={step.error} />}
+      <ErrorNotice error={pdf.error} />
       {dialog === "issue" && (
         <IssueDialog
           pending={step.isPending}
@@ -862,6 +911,70 @@ function OrderActions({ order }: { order: Order }) {
           onClose={() => setDialog(null)}
           onConfirm={(reason) => take(dialog, { reason })}
         />
+      )}
+    </>
+  );
+}
+
+/** Opens WhatsApp with the message to a supplier contact; with several phones, asks which. */
+function WhatsAppButton({ recipients }: { recipients: OrderRecipient[] }) {
+  const [choosing, setChoosing] = useState(false);
+  const [only] = recipients;
+  if (!only?.whatsapp_link)
+    return (
+      <button
+        type="button"
+        disabled
+        title="No supplier contact has a phone number"
+        className="btn btn-outline cursor-not-allowed gap-2 opacity-60"
+      >
+        <MessageCircle aria-hidden className="size-4" /> WhatsApp
+      </button>
+    );
+  if (recipients.length === 1)
+    return (
+      <a
+        href={only.whatsapp_link}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="btn btn-outline gap-2"
+        title={`Message ${only.name} on WhatsApp`}
+      >
+        <MessageCircle aria-hidden className="size-4" /> WhatsApp
+      </a>
+    );
+  return (
+    <>
+      <button type="button" className="btn btn-outline gap-2" onClick={() => setChoosing(true)}>
+        <MessageCircle aria-hidden className="size-4" /> WhatsApp
+      </button>
+      {choosing && (
+        <Dialog
+          open
+          onOpenChange={(o) => !o && setChoosing(false)}
+          title="Send on WhatsApp"
+          description="Choose who to message. Download the PDF and attach it in WhatsApp."
+        >
+          <ul className="flex flex-col gap-2" aria-label="Supplier contacts">
+            {recipients.map((r) => (
+              <li key={`${r.name}-${r.phone}`}>
+                <a
+                  href={r.whatsapp_link ?? undefined}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-outline w-full justify-between gap-2"
+                  onClick={() => setChoosing(false)}
+                >
+                  <span>
+                    {r.name}
+                    {r.role && <span className="text-ink-subtle"> · {r.role}</span>}
+                  </span>
+                  <span className="text-sm text-ink-muted">{r.phone}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Dialog>
       )}
     </>
   );
@@ -961,7 +1074,7 @@ function IssueDialog({
       open
       onOpenChange={(o) => !o && onClose()}
       title="Record as sent"
-      description="Medina does not send the order yet. Send it as you do today, then record how it went."
+      description="Medina does not send the order itself. Send it as you do today (WhatsApp included), then record how it went."
     >
       <form
         className="flex flex-col gap-4"

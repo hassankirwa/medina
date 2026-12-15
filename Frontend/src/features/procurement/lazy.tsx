@@ -12,6 +12,9 @@ export const EditOrderPage = lazy(() =>
   import("./OrdersPage").then((m) => ({ default: m.EditOrderPage })),
 );
 export const OrderPage = lazy(() => import("./OrdersPage").then((m) => ({ default: m.OrderPage })));
+export const OrderDocumentPage = lazy(() =>
+  import("./OrderDocumentPage").then((m) => ({ default: m.OrderDocumentPage })),
+);
 export const SuppliersPage = lazy(() =>
   import("./SuppliersPage").then((m) => ({ default: m.SuppliersPage })),
 );

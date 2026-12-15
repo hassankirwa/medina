@@ -506,6 +506,19 @@ const editOrder = createRoute({
   },
 });
 
+const orderDocument = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/orders/$orderId/document",
+  component: function OrderDocumentRoute() {
+    const { orderId } = orderDocument.useParams();
+    return (
+      <Loading>
+        <Procurement.OrderDocumentPage key={orderId} orderId={orderId} />
+      </Loading>
+    );
+  },
+});
+
 const RECEIPT_STATUSES = ["draft", "posted"] as const;
 const receipts = createRoute({
   getParentRoute: () => app,
@@ -2093,6 +2106,7 @@ const routeTree = root.addChildren([
     newOrder,
     order,
     editOrder,
+    orderDocument,
     receipts,
     newReceipt,
     receipt,

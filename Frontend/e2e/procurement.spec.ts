@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, signInAs } from "./helpers";
 
 test("the Procurement tile opens purchase orders, with coming-later tabs labelled", async ({
@@ -60,4 +60,44 @@ test("a verifier releases a quarantined batch", async ({ page }) => {
   await receipt.getByRole("button", { name: "Release all" }).click();
   await expect(receipt).toHaveCount(0);
   await expectNoHorizontalScroll(page);
+});
+
+/** The director approves PO-00002 (seeded awaiting approval) and stays on its page. */
+async function approveOrder(page: Page) {
+  await signInAs(page, "Grace Wanjiku", "/procurement");
+  await page.getByRole("link", { name: /PO-00002/ }).click();
+  await expect(page.getByRole("heading", { name: "PO-00002", level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByRole("link", { name: "View document" })).toBeVisible();
+}
+
+test("an approved order's document shows the supplier, where to deliver and the total", async ({
+  page,
+}) => {
+  await approveOrder(page);
+  await page.getByRole("link", { name: "View document" }).click();
+  await expect(page).toHaveURL(/\/procurement\/orders\/[^/]+\/document$/);
+  await expect(page.getByRole("heading", { name: "PURCHASE ORDER", level: 1 })).toBeVisible();
+  await expect(page.getByTestId("po-number")).toHaveText("PO-00002");
+  await expect(page.getByTestId("po-supplier")).toContainText("Synthetic Supplies Ltd");
+  await expect(page.getByTestId("po-deliver-to")).toContainText("Nairobi HQ");
+  await expect(page.getByTestId("po-total")).toHaveText("KES 12,500.00");
+  await expect(page.getByRole("table", { name: "Order lines" })).toContainText("SS-AMX-500");
+  await expectNoHorizontalScroll(page);
+});
+
+test("an approved order downloads as PO-<number>.pdf", async ({ page }) => {
+  await approveOrder(page);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download PDF" }).click();
+  expect((await download).suggestedFilename()).toBe("PO-00002.pdf");
+});
+
+test("WhatsApp opens a wa.me chat with the supplier's contact", async ({ page }) => {
+  await approveOrder(page);
+  const whatsapp = page.getByRole("link", { name: "WhatsApp" });
+  await expect(whatsapp).toHaveAttribute("href", /^https:\/\/wa\.me\/254700000000\?text=/);
+  await expect(whatsapp).toHaveAttribute("href", /PO-00002/);
+  await expect(page.getByText("Download the PDF and attach it in WhatsApp")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Email/ })).toBeDisabled();
 });

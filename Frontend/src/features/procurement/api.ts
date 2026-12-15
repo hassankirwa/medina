@@ -2,6 +2,8 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call, type ApiError, type Schemas } from "../../api/client";
+import { fileNameOf, saveFile } from "../products/pricingApi";
+import { orderNumber } from "./labels";
 
 export type Supplier = Schemas["SupplierDto"];
 export type SupplierPage = Schemas["SupplierPage"];
@@ -22,6 +24,8 @@ export type OrderLineBody = Schemas["OrderLineRequest"];
 export type OrderStep = Schemas["OrderStepPath"];
 export type StepBody = Schemas["OrderStepRequest"];
 export type IssueMethod = Schemas["IssueMethodDto"];
+export type OrderDocument = Schemas["PurchaseOrderDocumentDto"];
+export type OrderRecipient = Schemas["OrderDocumentRecipientDto"];
 export type Receipt = Schemas["GoodsReceiptDto"];
 export type ReceiptPage = Schemas["GoodsReceiptPage"];
 export type ReceiptLine = Schemas["ReceiptLineDto"];
@@ -182,6 +186,47 @@ export function useOrder(id: string | null | undefined) {
       ),
     enabled: !!id,
   });
+}
+
+/** An approved order as the supplier's document (approved onward only). */
+export function useOrderDocument(id: string | null | undefined, enabled = true) {
+  return useQuery<OrderDocument, ApiError>({
+    queryKey: [...procurementKey, "order-document", id],
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/purchase-orders/{order_id}/document", {
+          params: { path: { order_id: id as string } },
+        }),
+      ),
+    enabled: !!id && enabled,
+  });
+}
+
+/** Saves the order's PDF as the server names it (`PO-00012.pdf`); resolves to the name. */
+export function useDownloadOrderPdf() {
+  return useMutation<string, ApiError, { id: string; number: number }>({
+    mutationFn: async ({ id, number }) => {
+      let name = `${orderNumber(number)}.pdf`;
+      const blob = await call<Blob>(
+        api
+          .GET("/api/v1/purchase-orders/{order_id}/pdf", {
+            params: { path: { order_id: id } },
+            parseAs: "blob",
+          })
+          .then((r) => {
+            name = fileNameOf(r.response, name);
+            return r as unknown as { data?: Blob; error?: unknown; response: Response };
+          }),
+      );
+      saveFile(blob, name);
+      return name;
+    },
+  });
+}
+
+/** Recipients WhatsApp can open a chat with. */
+export function whatsappRecipients(doc: OrderDocument | undefined): OrderRecipient[] {
+  return (doc?.recipients ?? []).filter((r) => !!r.whatsapp_link);
 }
 
 export function useCreateOrder() {

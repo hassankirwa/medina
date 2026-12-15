@@ -18,6 +18,7 @@ type Receipt = Schemas["GoodsReceiptDto"];
 type ReceiptLine = Schemas["ReceiptLineDto"];
 type Decision = Schemas["QualityDecisionDto"];
 type Location = Schemas["LocationDto"];
+type OrderDocument = Schemas["PurchaseOrderDocumentDto"];
 
 const T0 = "2026-11-25T08:00:00Z";
 const user = (id: string) => `00000000-0000-4000-8000-0000000000${id}`;
@@ -514,6 +515,133 @@ const touch = <T extends { version: number; updated_at: string; updated_by: stri
   x.updated_by = by;
 };
 
+// ---------------------------------------------------------------- documents
+
+const DOCUMENTED: Order["status"][] = [
+  "approved",
+  "issued",
+  "partially_received",
+  "received",
+  "closed",
+];
+const ORG_ADDRESS = "P.O. Box 00100, Nairobi";
+const ORG_PHONE = "+254 700 111 222";
+const poLabel = (n: number) => `PO-${String(n).padStart(5, "0")}`;
+
+/** The order as the supplier's document, as the API builds it. */
+function orderDocument(o: Order, organization: string): OrderDocument {
+  const supplier = db.suppliers.get(o.supplier_id);
+  const number = poLabel(o.number);
+  const expected = o.expected_on ?? "as agreed";
+  const codes = new Map([...db.items.values()].map((i) => [i.id, i.supplier_item_code ?? null]));
+  const priced = o.lines.filter((l) => l.line_total != null);
+  const main = supplier?.contacts[0];
+  const message = (to: string) =>
+    `Dear ${to}, please find purchase order ${number} from ${organization}. Expected delivery ${expected}. The PDF follows.`;
+  return {
+    id: o.id,
+    number: o.number,
+    number_label: number,
+    pdf_filename: `${number}.pdf`,
+    status: o.status,
+    expected_on: o.expected_on ?? null,
+    notes: o.notes ?? null,
+    lines: o.lines.map((l) => ({
+      line_no: l.line_no,
+      stock_code: l.stock_code,
+      sku_label: l.sku_label,
+      supplier_item_code: codes.get(l.supplier_item_id) ?? null,
+      unit_code: l.unit_code,
+      quantity: l.quantity,
+      unit_price: l.unit_price ?? null,
+      line_total: l.line_total ?? null,
+    })),
+    total: priced.length ? priced.reduce((n, l) => n + Number(l.line_total), 0).toFixed(2) : null,
+    unpriced_lines: o.lines.length - priced.length,
+    supplier: {
+      id: o.supplier_id,
+      code: supplier?.code ?? "",
+      name: supplier?.name ?? "",
+      phone: main?.phone ?? null,
+      email: main?.email ?? null,
+      address: null,
+    },
+    recipients: (supplier?.contacts ?? [])
+      .filter((c) => c.phone || c.email)
+      .map((c) => ({
+        name: c.name,
+        role: c.role ?? null,
+        phone: c.phone ?? null,
+        email: c.email ?? null,
+        whatsapp_link: c.phone
+          ? `https://wa.me/${c.phone.replace(/\D/g, "")}?text=${encodeURIComponent(message(c.name))}`
+          : null,
+      })),
+    organization: {
+      name: organization,
+      registered_name: `${organization} Limited`,
+      kra_pin: "P051234567Z",
+      address: ORG_ADDRESS,
+      phone: ORG_PHONE,
+      email: "orders@medina.test",
+      website: null,
+      has_logo: false,
+    },
+    deliver_to: {
+      site_id: o.branch_id,
+      site_name: siteName(o.branch_id).name,
+      address: ORG_ADDRESS,
+      phone: ORG_PHONE,
+    },
+    approved_by_name: o.approved_by_name ?? null,
+    approved_at: o.approved_at ?? null,
+    issue_method: o.issue_method ?? null,
+    issue_reference: o.issue_reference ?? null,
+    issued_by_name: o.issued_by_name ?? null,
+    issued_at: o.issued_at ?? null,
+    message: message(supplier?.name ?? "supplier"),
+  };
+}
+
+/** A tiny valid PDF naming the order. */
+function orderPdf(d: OrderDocument): Blob {
+  const text = `PURCHASE ORDER ${d.number_label}`;
+  const stream = `BT /F1 18 Tf 50 780 Td (${text}) Tj ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let body = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((o, i) => {
+    offsets.push(body.length);
+    body += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  body += offsets.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("");
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new Blob([body], { type: "application/pdf" });
+}
+
+function documentOf(request: Request, id: string): OrderDocument | Response {
+  const me = who(request);
+  if (!me || !can(me, "procurement.po.read"))
+    return err(403, "FORBIDDEN", "You can't see purchase orders.");
+  const o = db.orders.get(id);
+  if (!o) return err(404, "NOT_FOUND", "Order not found.");
+  if (!DOCUMENTED.includes(o.status))
+    return err(
+      409,
+      "INVALID_STATE",
+      `a purchase order that is ${o.status} has no document: only approved orders are sent to suppliers`,
+    );
+  return orderDocument(o, me.organization.name);
+}
+
 // ---------------------------------------------------------------- handlers
 
 export const procurementHandlers = [
@@ -707,6 +835,22 @@ export const procurementHandlers = [
       return x;
     });
     return HttpResponse.json(o, { status: 201 });
+  }),
+
+  http.get("*/api/v1/purchase-orders/:id/document", ({ request, params }) => {
+    const d = documentOf(request, params.id as string);
+    return d instanceof Response ? d : HttpResponse.json(d);
+  }),
+
+  http.get("*/api/v1/purchase-orders/:id/pdf", ({ request, params }) => {
+    const d = documentOf(request, params.id as string);
+    if (d instanceof Response) return d;
+    return new HttpResponse(orderPdf(d), {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="${d.pdf_filename}"`,
+      },
+    });
   }),
 
   http.get("*/api/v1/purchase-orders/:id", ({ request, params }) => {

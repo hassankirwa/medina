@@ -12,6 +12,7 @@ import { customerRecord } from "./customers";
 import { branches } from "./personas";
 import { heldLots, lotPlace, releaseLots } from "./productsModule";
 import {
+  onRunFrom,
   orderPersona,
   personaName,
   salesOrderRecords,
@@ -466,6 +467,9 @@ function toPick(o: StoredOrder): boolean {
     o.lines.some((l) => l.reserved_quantity > 0 && !onOpenList(o, l.line_no))
   );
 }
+
+// A packed order on a planned run keeps its delivery (the sales orders mock asks).
+onRunFrom((orderId) => !!plannedRunOf(orderId));
 
 /** The run a packed order is on (planned), if any. */
 export function plannedRunOf(orderId: string): Run | undefined {

@@ -39,6 +39,7 @@ import { useCustomerSummary, type CustomerHubSummary } from "./hubApi";
 import { StaleNotice } from "./StaleNotice";
 import { CustomerStatusPill } from "./CustomersPage";
 import { CustomersShell } from "./CustomersShell";
+import { customerPaths, useCustomersHost } from "./host";
 import {
   CUSTOMER_ERROR,
   customerAccess,
@@ -53,6 +54,7 @@ import {
 
 export function CustomerPage({ id, tab = "overview" }: { id: string; tab?: CustomerTab }) {
   const customer = useCustomer(id);
+  const paths = customerPaths(useCustomersHost());
   if (customer.isPending) {
     return (
       <CustomersShell tab="customers" crumbs={[{ label: "Customer" }]}>
@@ -68,7 +70,7 @@ export function CustomerPage({ id, tab = "overview" }: { id: string; tab?: Custo
             {customer.error.status === 404 ? "Customer not found" : "Couldn't load this customer"}
           </h1>
           <ErrorNotice error={customer.error} friendly={CUSTOMER_ERROR} />
-          <Link to="/customers" className="btn btn-outline">
+          <Link to={paths.list} className="btn btn-outline">
             Back to customers
           </Link>
         </div>
@@ -183,6 +185,7 @@ function Header({
   onAction: (a: StatusAction) => void;
 }) {
   const me = useCurrentMe();
+  const paths = customerPaths(useCustomersHost());
   const access = customerAccess(me);
   const home = c.home_branch_id ?? null;
 
@@ -263,7 +266,7 @@ function Header({
               <Phone aria-hidden className="size-4" /> Log call
             </Link>
             <Link
-              to="/customers/$customerId"
+              to={paths.detail}
               params={{ customerId: c.id }}
               search={{ tab: "calls" }}
               className="btn btn-ghost px-3"
@@ -383,6 +386,7 @@ function Tabs({
   tabs: CustomerTabDef[];
   summary: CustomerHubSummary | undefined;
 }) {
+  const paths = customerPaths(useCustomersHost());
   return (
     <nav aria-label="Customer sections" className="min-w-0">
       <ul className="flex [scrollbar-width:none] overflow-x-auto border-b border-line">
@@ -392,7 +396,7 @@ function Tabs({
           return (
             <li key={t} className="shrink-0">
               <Link
-                to="/customers/$customerId"
+                to={paths.detail}
                 params={{ customerId: customer.id }}
                 search={{ tab: t === "overview" ? undefined : t }}
                 replace

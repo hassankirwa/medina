@@ -4,7 +4,9 @@ use medina_domain::identity::Permission;
 
 use crate::error::{AppError, AppResult};
 use crate::identity::Principal;
-use crate::ports::search::{CatalogueSearch, SearchResults};
+use medina_domain::catalogue::classification::DosageForm;
+
+use crate::ports::search::{CatalogueSearch, SearchOptions, SearchResults};
 
 /// Results per search when the caller does not say.
 pub const DEFAULT_SEARCH_LIMIT: u32 = 20;
@@ -40,6 +42,41 @@ pub async fn search_products<S: CatalogueSearch>(
     query: Option<&str>,
     limit: Option<u32>,
 ) -> AppResult<SearchResults> {
+    search_products_with(store, principal, query, limit, &SearchOptions::default()).await
+}
+
+/// A strength as typed, in the form the store compares: no spaces, lower case, `µg` as
+/// `mcg`; at most 40 characters.
+pub fn strength_filter(raw: Option<&str>) -> AppResult<Option<String>> {
+    let Some(t) = raw.map(str::trim).filter(|t| !t.is_empty()) else {
+        return Ok(None);
+    };
+    if t.chars().count() > 40 {
+        return Err(AppError::field("strength", "must be at most 40 characters"));
+    }
+    let norm: String = t
+        .to_lowercase()
+        .replace('µ', "mc")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    Ok(Some(norm))
+}
+
+/// [`search_products`] narrowed by dosage form and strength, with alternatives (same active
+/// ingredients at the same strengths) when asked for: order entry's Find medicines.
+pub async fn search_products_with<S: CatalogueSearch>(
+    store: &S,
+    principal: &Principal,
+    query: Option<&str>,
+    limit: Option<u32>,
+    options: &SearchOptions,
+) -> AppResult<SearchResults> {
+    if let Some(form) = options.dosage_form.as_deref()
+        && form.parse::<DosageForm>().is_err()
+    {
+        return Err(AppError::field("dosage_form", "is not a dosage form"));
+    }
     principal.require(Permission::CatalogueRead)?;
     let query = search_query(query)?;
     let limit = limit.unwrap_or(DEFAULT_SEARCH_LIMIT);
@@ -49,8 +86,12 @@ pub async fn search_products<S: CatalogueSearch>(
             format!("must be between 1 and {MAX_SEARCH_LIMIT}"),
         ));
     }
+    let options = SearchOptions {
+        strength: strength_filter(options.strength.as_deref())?,
+        ..options.clone()
+    };
     store
-        .search_products(principal.organization_id(), query, limit)
+        .search_products(principal.organization_id(), query, limit, &options)
         .await
 }
 
@@ -75,6 +116,7 @@ mod tests {
             org: OrganizationId,
             query: &str,
             limit: u32,
+            _options: &SearchOptions,
         ) -> AppResult<SearchResults> {
             *self.asked.lock().expect("lock") = Some((org, query.to_owned(), limit));
             Ok(SearchResults {
@@ -149,5 +191,44 @@ mod tests {
             store.asked.lock().expect("lock").as_ref().map(|a| a.2),
             Some(MAX_SEARCH_LIMIT)
         );
+    }
+
+    #[test]
+    fn strengths_compare_without_spaces_or_case() {
+        assert_eq!(
+            strength_filter(Some(" 500 MG ")).unwrap(),
+            Some("500mg".into())
+        );
+        assert_eq!(
+            strength_filter(Some("250 mg/5 mL")).unwrap(),
+            Some("250mg/5ml".into())
+        );
+        assert_eq!(
+            strength_filter(Some("50 µg")).unwrap(),
+            Some("50mcg".into())
+        );
+        assert_eq!(strength_filter(Some("  ")).unwrap(), None);
+        assert!(strength_filter(Some(&"5".repeat(41))).is_err());
+    }
+
+    #[tokio::test]
+    async fn an_unknown_dosage_form_is_refused() {
+        let store = FakeSearch::default();
+        let reader = with(&[Permission::CatalogueRead]);
+        let options = SearchOptions {
+            dosage_form: Some("teapot".into()),
+            ..SearchOptions::default()
+        };
+        assert!(matches!(
+            search_products_with(&store, &reader, Some("amoxil"), None, &options).await,
+            Err(AppError::Validation(_))
+        ));
+        let options = SearchOptions {
+            dosage_form: Some("tablet".into()),
+            ..SearchOptions::default()
+        };
+        search_products_with(&store, &reader, Some("amoxil"), None, &options)
+            .await
+            .expect("searched");
     }
 }

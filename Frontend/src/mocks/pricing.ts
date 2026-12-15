@@ -600,7 +600,51 @@ function inForce(
           b.effective_from.localeCompare(a.effective_from) ||
           b.approved_at.localeCompare(a.approved_at),
       )[0];
-  return (branch && sellerAt(branch) === "branch" ? latest(branch) : undefined) ?? latest(null);
+  return (
+    (branch && sellerAt(branch) === "branch" ? latest(branch) : undefined) ??
+    latest(null) ??
+    samplePrice(skuId, level, unit, day)
+  );
+}
+
+/** The order-entry sample's organization prices (Panadol, Generic Paracetamol, Piriton): kept
+ *  out of `s.prices`, so the price lists, histories and PCR numbers stay as they were. */
+const SAMPLE_PRICES: Record<string, Array<[Level, string, string]>> = {
+  "MED-00124": [
+    ["wholesale", "box", "320.00"],
+    ["wholesale", "strip", "34.00"],
+    ["retail", "box", "380.00"],
+    ["retail", "strip", "40.00"],
+  ],
+  "MED-00125": [
+    ["wholesale", "box", "180.00"],
+    ["retail", "box", "220.00"],
+  ],
+  "MED-00131": [
+    ["wholesale", "box", "260.00"],
+    ["retail", "box", "310.00"],
+  ],
+};
+
+function samplePrice(skuId: string, level: Level, unit: string, day: string): Price | undefined {
+  const sku = catalogueRecords().get(skuId);
+  if (!sku || sku.entity !== "sku") return undefined;
+  const row = SAMPLE_PRICES[sku.stock_code]?.find(([l, u]) => l === level && u === unit);
+  if (!row || day < "2026-01-01") return undefined;
+  return {
+    id: `4f000000-0000-4000-8000-${sku.stock_code.slice(4).padStart(12, "0")}`,
+    sku_id: skuId,
+    branch_id: null,
+    level,
+    unit_code: unit,
+    base_quantity: saleUnits(skuId).find((u) => u.unit_code === unit)?.base_quantity ?? 1,
+    price: row[2],
+    effective_from: "2026-01-01",
+    price_change_id: "4f000000-0000-4000-8000-000000000000",
+    price_change_number: 0,
+    approved_by: DIRECTOR,
+    approved_at: "2026-01-01T07:00:00Z",
+  };
 }
 
 /** What a site sells the SKU at today, per level and unit (BD-44 resolution). */
@@ -1919,7 +1963,7 @@ const agreementHandlers = [
           source_label: p ? (p.branch_id ? `${site.name} list` : "Organization list") : null,
           agreement_id: null,
           effective_from: p?.effective_from ?? null,
-          price_change_number: p?.price_change_number ?? null,
+          price_change_number: p?.price_change_number || null,
         };
       }),
     } satisfies Schemas["CustomerPricesDto"]);

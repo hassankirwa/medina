@@ -3,6 +3,7 @@
 //! says so.
 
 import { useState } from "react";
+import { CustomerPicker } from "../customers/CustomerPicker";
 import { Dialog } from "../../components/Dialog";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { CheckboxField, Field, inputClass, TextField } from "../../components/Form";
@@ -90,7 +91,8 @@ export function ScheduleCallbackDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  customer: { id: string; name: string };
+  /** Left out on the call desk: the agent finds the customer in the dialog. */
+  customer?: { id: string; name: string };
   siteId: string;
   callId?: string;
   /** A collections callback (finance phase 8.8); sales when left out. */
@@ -102,18 +104,22 @@ export function ScheduleCallbackDialog({
     assignee_id: "",
   });
   const [errors, setErrors] = useState<CallbackErrors>({});
+  const [chosen, setChosen] = useState<{ id: string; name: string } | null>(null);
+  const [customerError, setCustomerError] = useState<string>();
+  const who = customer ?? chosen;
   const create = useCreateCallback();
   const idem = useIdempotencyKey();
   const submit = () => {
     const found = checkCallback(form);
     setErrors(found);
-    if (Object.keys(found).length) return;
+    setCustomerError(who ? undefined : "Choose the customer.");
+    if (Object.keys(found).length || !who) return;
     create.mutate(
       {
         key: idem.key(),
         body: {
           site_id: siteId,
-          customer_id: customer.id,
+          customer_id: who.id,
           due_at: dueAt(form.date, form.time) ?? "",
           reason: form.reason.trim(),
           ...(callId ? { call_id: callId } : {}),
@@ -136,7 +142,7 @@ export function ScheduleCallbackDialog({
       open={open}
       onOpenChange={onOpenChange}
       title="Schedule callback"
-      description={`${customer.name} · assigned to you`}
+      description={`${who?.name ?? "A customer"} · assigned to you`}
     >
       <form
         className="flex flex-col gap-4"
@@ -146,6 +152,21 @@ export function ScheduleCallbackDialog({
         }}
         noValidate
       >
+        {!customer && (
+          <CustomerPicker
+            value={null}
+            error={customerError}
+            onChange={(c) => {
+              setChosen(c ? { id: c.id, name: c.name } : null);
+              if (c) setCustomerError(undefined);
+            }}
+          />
+        )}
+        {!customer && chosen && (
+          <p className="text-sm">
+            Customer: <span className="font-semibold text-ink">{chosen.name}</span>
+          </p>
+        )}
         <WhenFields
           form={form}
           errors={errors}

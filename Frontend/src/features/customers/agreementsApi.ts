@@ -100,16 +100,17 @@ export function useAmendAgreement(id: string) {
   });
 }
 
-/** Each sale unit's price for the customer at the site today, and where it comes from. */
-export function useCustomerPrices(
+/** Each sale unit's price for the customer at the site today, and where it comes from (one
+ *  query shared by every screen and line that asks). */
+export function customerPricesQuery(
   customerId: string,
   skuId: string | null | undefined,
   branchId: string | null | undefined,
 ) {
-  return useQuery<CustomerPrices, ApiError>({
+  return {
     queryKey: [...agreementsKey, "customer-prices", customerId, skuId, branchId],
     queryFn: () =>
-      call(
+      call<CustomerPrices>(
         api.GET("/api/v1/customers/{customer_id}/prices", {
           params: {
             path: { customer_id: customerId },
@@ -117,6 +118,17 @@ export function useCustomerPrices(
           },
         }),
       ),
+    enabled: !!customerId && !!skuId && !!branchId,
+  };
+}
+
+export function useCustomerPrices(
+  customerId: string,
+  skuId: string | null | undefined,
+  branchId: string | null | undefined,
+) {
+  return useQuery<CustomerPrices, ApiError>({
+    ...customerPricesQuery(customerId, skuId, branchId),
     enabled: !!skuId && !!branchId,
     placeholderData: keepPreviousData,
   });

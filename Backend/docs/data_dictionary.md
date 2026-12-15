@@ -978,6 +978,25 @@ The last SO number per organization (SO-00001 onwards).
 | approved_at | timestamptz | When the last exception was approved |
 | cancelled_by, cancelled_at, cancel_reason | | Set exactly when cancelled |
 | version | integer | Bumped on every change; whole-draft PUT and every action send `expected_version` |
+| received_by | uuid | Who received the order (an email, a WhatsApp message); a member of the organization. Migration `20261225000001_sales_order_provenance.sql` |
+| salesperson_id | uuid | The person the sale is credited to: holds `sales.order.create` at the site; the maker when not given. NULL on orders written before the column, read as `created_by` |
+| customer_po | text | The customer's own purchase order number, 1-100 characters |
+| source_subject | text | The email subject, 1-200 characters |
+
+Since `20261225000001_sales_order_provenance.sql` (plan `sales-module-unified`): the guard keeps the provenance columns frozen after the draft like the rest of the header, but lets `fulfilment`, the delivery snapshot and `requested_delivery_on` change while the order is awaiting approval, confirmed, picking or packed and has no pending stop on a delivery run (`change_delivery`, audit `sales.order.delivery_changed`, idempotency scope `sales.orders.change_delivery`).
+
+### sales_order_attachments (append-only)
+Files kept with an order: the customer's PO, a photo of a WhatsApp request. Stored in the database (`content` bytea; no object store yet). Written only by `postgres/sales_orders.rs` under the order's row lock (at most 10 per order, `ATTACHMENT_LIMIT`); never updated or deleted. Audit `sales.order.attachment_added` on the order.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, order_id | uuid | |
+| file_name | text | As picked, folders dropped, 1-200 characters |
+| content_type | text | `application/pdf`, `image/jpeg`, `image/png` or `image/webp`, read from the bytes |
+| size_bytes | integer | 1 to 10 MiB; equals the content's length |
+| sha256 | text | Hex; unique per order (`sales_order_attachments_same_file`: the same file twice is `DUPLICATE_ATTACHMENT`) |
+| content | bytea | The file |
+| uploaded_by, uploaded_at | uuid, timestamptz | |
 
 ### sales_order_lines
 | Column | Type | Meaning |

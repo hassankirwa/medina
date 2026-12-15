@@ -55,12 +55,13 @@ test("the head of branch approves a price override from My Tasks, then works the
     "Price override approved by Daniel Ouma",
   );
   await expect(page.getByTestId("activity")).toContainText("OK: a weekly buyer.");
+  await main(page).getByRole("button", { name: "View order" }).click();
   await expect(main(page).getByTestId("detail-line")).toContainText("SYN-PA-");
   await expect(main(page).getByText("Approved by", { exact: true })).toBeVisible();
 
   // O6: one line can be allocated now, the other still waits.
   await page
-    .getByRole("navigation", { name: "Sales orders sections" })
+    .getByRole("navigation", { name: "Sales sections" })
     .getByRole("link", { name: "Backorders" })
     .click();
   await expect(page.getByRole("heading", { level: 1, name: "Backorders" })).toBeVisible({
@@ -101,9 +102,11 @@ test("the maker can't approve their own order, but can cancel it with a reason",
 }) => {
   await signInAs(page, "Amina Yusuf", "/sales/orders?status=awaiting_approval");
   await page.getByRole("radio", { name: /Nairobi HQ/ }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Awaiting approval" })).toBeVisible({
+  // "Awaiting approval" is a status filter on Sales orders (no longer a tab of its own).
+  await expect(page.getByRole("heading", { level: 1, name: "Sales orders" })).toBeVisible({
     timeout: 15_000,
   });
+  await expect(page.getByRole("combobox", { name: "Status" })).toHaveValue("awaiting_approval");
   await main(page).getByRole("link", { name: "SO-00039" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "SO-00039" })).toBeVisible({
     timeout: 15_000,
@@ -138,7 +141,7 @@ test("a draft prints as a quotation and is shared on WhatsApp; the customer page
   const share = main(page).getByRole("link", { name: "Share on WhatsApp" });
   await expect(share).toHaveAttribute("href", /^https:\/\/wa\.me\/\?text=Quotation%20SO-00040/);
 
-  await main(page).getByRole("link", { name: "Print / PDF" }).click();
+  await main(page).getByRole("link", { name: "Download order summary" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Quotation" })).toBeVisible({
     timeout: 15_000,
   });
@@ -176,5 +179,6 @@ test("a rejection with a comment sends the order back to draft and frees its sto
   await expect(page.getByTestId("activity")).toContainText(
     "Price override rejected by Daniel Ouma",
   );
+  await main(page).getByRole("button", { name: "View order" }).click();
   await expect(main(page).getByTestId("detail-line")).not.toContainText("SYN-PA-");
 });

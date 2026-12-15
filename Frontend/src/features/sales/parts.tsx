@@ -36,6 +36,48 @@ export function ChannelLabel({ channel }: { channel: OrderChannel }) {
   );
 }
 
+const CHANNEL_TONE: Record<OrderChannel, string> = {
+  phone: "bg-brand-50 text-brand-700",
+  whatsapp: "bg-success-50 text-success",
+  email: "bg-info-50 text-brand-700",
+  walk_in: "bg-warning-50 text-warning",
+  other: "bg-line/60 text-ink-muted",
+};
+
+/** The channel as a pill with its icon (unified designs: "WhatsApp · Manual entry"); `text`
+ *  replaces the plain channel name; `large` is the detail header's outlined chip. */
+export function ChannelChip({
+  channel,
+  text,
+  large = false,
+}: {
+  channel: OrderChannel;
+  text?: string;
+  large?: boolean;
+}) {
+  const Icon = CHANNEL_ICON[channel];
+  return (
+    <span
+      className={clsx(
+        "chip shrink-0 whitespace-nowrap",
+        large
+          ? "border border-line bg-white px-3.5 py-1.5 text-sm text-ink"
+          : clsx("px-2.5 py-0.5 text-xs", CHANNEL_TONE[channel]),
+      )}
+    >
+      <Icon
+        aria-hidden
+        className={clsx(
+          large ? "size-5" : "size-3.5",
+          large && channel === "whatsapp" && "text-success",
+          large && channel !== "whatsapp" && "text-brand-600",
+        )}
+      />{" "}
+      {text ?? CHANNEL_LABEL[channel]}
+    </span>
+  );
+}
+
 export function ChannelIcon({ channel, className }: { channel: OrderChannel; className?: string }) {
   const Icon = CHANNEL_ICON[channel];
   return <Icon aria-hidden className={className ?? "size-4"} />;

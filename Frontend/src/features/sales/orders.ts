@@ -184,6 +184,8 @@ export interface OrdersSearch {
   from?: string;
   to?: string;
   backordered?: boolean;
+  /** Text matched on the loaded page: number, customer, reference, creator. */
+  q?: string;
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -204,6 +206,7 @@ export function ordersSearch(s: Record<string, unknown>): OrdersSearch {
     from: date(s.from),
     to: date(s.to),
     backordered: flag(s.backordered),
+    q: str(s.q),
   };
 }
 
@@ -214,6 +217,8 @@ export interface LineForm {
   key: string;
   sku_id: string;
   sku_label: string;
+  /** "tablet": the pack reads "100 tablets per box" (not sent; unknown on a saved line). */
+  base_unit?: string;
   unit_code: string;
   quantity: string;
   /** A price typed by hand (needs approval; product owner 2026-12-08). */
@@ -233,6 +238,14 @@ export interface OrderCustomer {
 export interface OrderForm {
   channel: OrderChannel;
   source_reference: string;
+  /** The email subject the order came with. */
+  source_subject: string;
+  /** The customer's own purchase order number. */
+  customer_po: string;
+  /** Who received the order (a colleague), if not the person entering it. */
+  received_by: string;
+  /** Who the sale is credited to; empty = the person entering it (the API's default). */
+  salesperson_id: string;
   customer: OrderCustomer | null;
   site_id: string;
   fulfilment: Fulfilment;
@@ -243,12 +256,13 @@ export interface OrderForm {
 }
 
 let lineSeq = 0;
-export function newLine(sku: { id: string; label: string }): LineForm {
+export function newLine(sku: { id: string; label: string; baseUnit?: string }): LineForm {
   lineSeq += 1;
   return {
     key: `l${lineSeq}`,
     sku_id: sku.id,
     sku_label: sku.label,
+    ...(sku.baseUnit ? { base_unit: sku.baseUnit } : {}),
     unit_code: "",
     quantity: "1",
     override: false,
@@ -262,6 +276,10 @@ export function emptyForm(siteId: string, channel: OrderChannel = "phone"): Orde
   return {
     channel,
     source_reference: "",
+    source_subject: "",
+    customer_po: "",
+    received_by: "",
+    salesperson_id: "",
     customer: null,
     site_id: siteId,
     fulfilment: channel === "walk_in" ? "collect" : "delivery",
@@ -277,6 +295,10 @@ export function formFromOrder(o: SalesOrder): OrderForm {
   return {
     channel: o.channel,
     source_reference: o.source_reference ?? "",
+    source_subject: o.source_subject ?? "",
+    customer_po: o.customer_po ?? "",
+    received_by: o.received_by ?? "",
+    salesperson_id: o.salesperson_id ?? "",
     customer: { id: o.customer_id, code: o.customer_code, name: o.customer_name, status: "active" },
     site_id: o.site.id,
     fulfilment: o.fulfilment,
@@ -302,6 +324,8 @@ export function formFromOrder(o: SalesOrder): OrderForm {
 
 export interface OrderErrors {
   customer?: string;
+  /** Provenance fields the API refused (salesperson, received by, PO, subject). */
+  provenance?: string;
   site?: string;
   delivery?: string;
   requested?: string;
@@ -326,6 +350,8 @@ export function checkOrder(f: OrderForm, today: string): OrderErrors {
   if (f.requested_delivery_on && f.requested_delivery_on < today)
     e.requested = "The delivery date can't be in the past.";
   if (f.lines.length > 200) e.lines = "An order holds up to 200 lines.";
+  if (f.customer_po.trim().length > 100) e.provenance = "Customer PO: 100 characters at most.";
+  if (f.source_subject.trim().length > 200) e.provenance = "Subject: 200 characters at most.";
   const line: NonNullable<OrderErrors["line"]> = {};
   const seen = new Set<string>();
   for (const l of f.lines) {
@@ -359,6 +385,10 @@ export function orderBody(f: OrderForm, expectedVersion?: number): DraftOrderReq
     delivery_label: f.fulfilment === "delivery" && f.delivery_label ? f.delivery_label : null,
     requested_delivery_on: f.requested_delivery_on || null,
     source_reference: f.source_reference.trim() || null,
+    source_subject: f.source_subject.trim() || null,
+    customer_po: f.customer_po.trim() || null,
+    received_by: f.received_by || null,
+    ...(f.salesperson_id ? { salesperson_id: f.salesperson_id } : {}),
     note: f.note.trim() || null,
     lines: f.lines.map((l) => ({
       sku_id: l.sku_id,
@@ -398,10 +428,19 @@ export function apiOrderErrors(
     else if (field === "site_id") e.site = message;
     else if (field.startsWith("delivery")) e.delivery = message;
     else if (field === "requested_delivery_on") e.requested = message;
+    else if (["salesperson_id", "received_by", "customer_po", "source_subject"].includes(field))
+      e.provenance = `${PROVENANCE_FIELD[field] ?? field}: ${message}`;
     else e.lines = message;
   }
   return e;
 }
+
+const PROVENANCE_FIELD: Record<string, string> = {
+  salesperson_id: "Salesperson",
+  received_by: "Received by",
+  customer_po: "Customer PO",
+  source_subject: "Subject",
+};
 
 // ------------------------------------------------------------------- money
 

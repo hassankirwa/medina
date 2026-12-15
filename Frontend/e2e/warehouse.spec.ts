@@ -95,7 +95,11 @@ test("the head of branch sees the short pick on the order and in My Tasks", asyn
   await expect(page.getByRole("heading", { level: 1, name: "SO-00034" })).toBeVisible({
     timeout: 15_000,
   });
-  // O4: the tracker and the picked and dispatched columns.
+  // U5/U6: the stepper; "View order" shows the picked and dispatched columns.
+  await expect(main(page).getByRole("list", { name: "Order progress" })).toContainText(
+    "Dispatched",
+  );
+  await main(page).getByRole("button", { name: "View order" }).click();
   await expect(main(page).getByText("Picked", { exact: true }).first()).toBeVisible();
   await expect(main(page).getByText("Dispatched", { exact: true }).first()).toBeVisible();
 

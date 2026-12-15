@@ -25,3 +25,4 @@ export const PrintPage = lazy(() => import("./PrintPage").then((m) => ({ default
 export const CustomerOrders = lazy(() =>
   import("./CustomerOrders").then((m) => ({ default: m.CustomerOrders })),
 );
+export const SalesHome = lazy(() => import("./SalesHome").then((m) => ({ default: m.SalesHome })));

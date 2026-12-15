@@ -7,14 +7,15 @@
 //! customer are checked against the credit limit one after the other.
 
 use medina_domain::pricing::PriceLevel;
+use medina_domain::sales::calls::{CallDirection, CallOutcome, CallStatus};
 use medina_domain::sales::orders::{
     ExceptionDecision, ExceptionKind, ExceptionStatus, Fulfilment, OrderChannel, OrderStatus,
     ShortAction,
 };
 use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{
-    BranchId, CustomerId, DeliveryRouteId, OrderExceptionId, OrganizationId, SalesOrderId, SkuId,
-    SkuUomId, UserId,
+    BranchId, CallId, CallbackId, CustomerId, DeliveryRouteId, OrderExceptionId, OrganizationId,
+    SalesOrderAttachmentId, SalesOrderId, SkuId, SkuUomId, UserId,
 };
 use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime};
@@ -124,6 +125,17 @@ pub struct SalesOrder {
     pub site_id: BranchId,
     pub channel: OrderChannel,
     pub source_reference: Option<String>,
+    /// Who received the order (an email, a WhatsApp message).
+    #[serde(default)]
+    pub received_by: Option<UserId>,
+    /// The person the sale is credited to (the maker when none was given).
+    #[serde(default)]
+    pub salesperson_id: Option<UserId>,
+    #[serde(default)]
+    pub customer_po: Option<String>,
+    /// The email subject the order came with.
+    #[serde(default)]
+    pub source_subject: Option<String>,
     pub fulfilment: Fulfilment,
     pub delivery: Option<DeliverySnapshot>,
     pub requested_delivery_on: Option<Date>,
@@ -161,6 +173,11 @@ impl SalesOrder {
         self.makers.contains(&user)
     }
 
+    /// The salesperson; orders written before it was recorded credit their maker.
+    pub fn salesperson(&self) -> UserId {
+        self.salesperson_id.unwrap_or(self.created_by)
+    }
+
     /// Frozen prices × units not cancelled (zero for a draft).
     pub fn total(&self) -> Decimal {
         let mut total = Decimal::ZERO;
@@ -186,6 +203,8 @@ pub struct SalesOrderSummary {
     pub site_id: BranchId,
     pub channel: OrderChannel,
     pub source_reference: Option<String>,
+    pub customer_po: Option<String>,
+    pub salesperson_id: UserId,
     pub status: OrderStatus,
     pub line_count: i64,
     /// Frozen prices × units not cancelled; `None` for a draft.
@@ -218,6 +237,10 @@ pub struct DraftOrder {
     pub site: BranchId,
     pub channel: OrderChannel,
     pub source_reference: Option<String>,
+    pub received_by: Option<UserId>,
+    pub salesperson: UserId,
+    pub customer_po: Option<String>,
+    pub source_subject: Option<String>,
     pub fulfilment: Fulfilment,
     pub delivery: Option<DeliverySnapshot>,
     pub requested_delivery_on: Option<Date>,
@@ -233,6 +256,11 @@ pub struct OrderFilter {
     pub customer: Option<CustomerId>,
     /// Only orders this person wrote ("mine").
     pub created_by: Option<UserId>,
+    /// Only orders credited to this salesperson.
+    pub salesperson: Option<UserId>,
+    /// The order's code (SO-00012 or 12), the customer's code or a part of its name, the
+    /// customer PO or the source reference.
+    pub text: Option<String>,
     /// Created on or after this day (UTC).
     pub from: Option<Date>,
     /// Created on or before this day (UTC).
@@ -343,6 +371,66 @@ pub enum OrderCommand {
     Cancel,
     ExtendHold,
     Allocate,
+    ChangeDelivery,
+}
+
+/// A new delivery for a confirmed order (fulfilment, address snapshot, requested date).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliveryChange {
+    pub expected_version: i32,
+    pub fulfilment: Fulfilment,
+    pub delivery: Option<DeliverySnapshot>,
+    pub requested_delivery_on: Option<Date>,
+}
+
+/// A file kept with an order (its bytes are read only to download it).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrderAttachment {
+    pub id: SalesOrderAttachmentId,
+    pub order_id: SalesOrderId,
+    pub file_name: String,
+    pub content_type: String,
+    pub size_bytes: i32,
+    pub uploaded_by: UserId,
+    #[serde(with = "time::serde::rfc3339")]
+    pub uploaded_at: OffsetDateTime,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewAttachment {
+    pub file_name: String,
+    pub content_type: &'static str,
+    pub sha256: String,
+    pub content: Vec<u8>,
+}
+
+/// A call that took or followed up an order (linked when the call was ended).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderCall {
+    pub id: CallId,
+    pub number: i32,
+    pub direction: CallDirection,
+    pub status: CallStatus,
+    pub outcome: Option<CallOutcome>,
+    pub phone: Option<String>,
+    pub agent_id: UserId,
+    pub started_at: OffsetDateTime,
+    pub callback_id: Option<CallbackId>,
+    /// Why the callback was promised, when the call answered one.
+    pub callback_reason: Option<String>,
+}
+
+/// One entry of an order's audit trail, in the order it was written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderEvent {
+    pub id: uuid::Uuid,
+    pub seq: i64,
+    pub action: String,
+    pub actor_user_id: Option<UserId>,
+    /// The person's display name, or the service's label.
+    pub actor_name: Option<String>,
+    pub reason: Option<String>,
+    pub occurred_at: OffsetDateTime,
 }
 
 pub trait SalesOrderStore: Send + Sync {
@@ -433,6 +521,76 @@ pub trait SalesOrderStore: Send + Sync {
         organization: OrganizationId,
         filter: &BackorderFilter,
     ) -> impl Future<Output = AppResult<Vec<BackorderRow>>> + Send;
+
+    /// Changes a confirmed order's delivery at its version; refused once it waits on a
+    /// delivery run (the database holds the rule too).
+    fn change_delivery(
+        &self,
+        meta: &CommandMeta,
+        id: SalesOrderId,
+        change: &DeliveryChange,
+    ) -> impl Future<Output = AppResult<SalesOrder>> + Send;
+
+    /// Whether the order waits on a delivery run (a pending stop of a planned or dispatched run).
+    fn on_delivery_run(
+        &self,
+        organization: OrganizationId,
+        id: SalesOrderId,
+    ) -> impl Future<Output = AppResult<bool>> + Send;
+
+    /// Keeps a file with the order (at most [`medina_domain::sales::orders::MAX_ATTACHMENTS`],
+    /// counted under the order's lock; the same file twice is `DUPLICATE_ATTACHMENT`). Audited
+    /// on the order.
+    fn add_attachment(
+        &self,
+        meta: &CommandMeta,
+        id: SalesOrderId,
+        file: &NewAttachment,
+    ) -> impl Future<Output = AppResult<OrderAttachment>> + Send;
+
+    /// The order's files, oldest first.
+    fn list_attachments(
+        &self,
+        organization: OrganizationId,
+        id: SalesOrderId,
+    ) -> impl Future<Output = AppResult<Vec<OrderAttachment>>> + Send;
+
+    fn attachment_content(
+        &self,
+        organization: OrganizationId,
+        id: SalesOrderId,
+        attachment: SalesOrderAttachmentId,
+    ) -> impl Future<Output = AppResult<Option<(OrderAttachment, Vec<u8>)>>> + Send;
+
+    /// The calls linked to the order, oldest first.
+    fn order_calls(
+        &self,
+        organization: OrganizationId,
+        id: SalesOrderId,
+    ) -> impl Future<Output = AppResult<Vec<OrderCall>>> + Send;
+
+    /// The order's audit events by `audit_events.seq` (write order), at most `limit`.
+    fn order_events(
+        &self,
+        organization: OrganizationId,
+        id: SalesOrderId,
+        limit: u32,
+    ) -> impl Future<Output = AppResult<Vec<OrderEvent>>> + Send;
+
+    /// Whether `user` is an active member of the organization.
+    fn is_member(
+        &self,
+        organization: OrganizationId,
+        user: UserId,
+    ) -> impl Future<Output = AppResult<bool>> + Send;
+
+    /// Whether `user` is an active member holding `sales.order.create` at `site`.
+    fn may_sell_at(
+        &self,
+        organization: OrganizationId,
+        user: UserId,
+        site: BranchId,
+    ) -> impl Future<Output = AppResult<bool>> + Send;
 
     /// Of `skus`, those whose product is flagged general sale (BD-58).
     fn general_sale_skus(

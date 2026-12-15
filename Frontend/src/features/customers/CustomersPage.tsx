@@ -22,6 +22,7 @@ import {
 } from "./api";
 import { UsedBar } from "./CustomerCredit";
 import { CustomersShell } from "./CustomersShell";
+import { customerPaths, useCustomersHost } from "./host";
 import { kes, overBy, usedOfLimit } from "./credit";
 import {
   CUSTOMER_ERROR,
@@ -52,6 +53,7 @@ export function CustomersPage(search: CustomersSearch) {
   const me = useCurrentMe();
   const access = customerAccess(me);
   const navigate = useNavigate();
+  const paths = customerPaths(useCustomersHost());
   const phone = useIsPhone();
   const [limit, setLimit] = useState(PAGE);
   const list = useCustomers({
@@ -65,7 +67,7 @@ export function CustomersPage(search: CustomersSearch) {
   });
   const go = (next: CustomersSearch) => {
     setLimit(PAGE);
-    void navigate({ to: "/customers", search: { ...search, ...next }, replace: true });
+    void navigate({ to: paths.list, search: { ...search, ...next }, replace: true });
   };
   const items = list.data?.items ?? [];
   const filtered = !!(
@@ -287,6 +289,7 @@ export function CustomerStatusPill({ status }: { status: CustomerStatus }) {
 }
 
 function CustomerTable({ items }: { items: CustomerSummary[] }) {
+  const paths = customerPaths(useCustomersHost());
   const th = "px-3 py-2";
   return (
     <div className="mt-3 overflow-x-auto rounded-control border border-line">
@@ -328,11 +331,7 @@ function CustomerTable({ items }: { items: CustomerSummary[] }) {
             <tr key={c.id} className="hover:bg-brand-50/40">
               <td className="px-3 py-2.5 whitespace-nowrap tabular-nums">{c.code}</td>
               <td className="px-3 py-2.5">
-                <Link
-                  to="/customers/$customerId"
-                  params={{ customerId: c.id }}
-                  className="font-semibold"
-                >
+                <Link to={paths.detail} params={{ customerId: c.id }} className="font-semibold">
                   {c.name}
                 </Link>
                 {c.primary_phone && (
@@ -370,17 +369,14 @@ function CustomerTable({ items }: { items: CustomerSummary[] }) {
 }
 
 function CustomerCards({ items }: { items: CustomerSummary[] }) {
+  const paths = customerPaths(useCustomersHost());
   return (
     <ul aria-label="Customers by name" className="mt-3 divide-y divide-line">
       {items.map((c) => (
         <li key={c.id} className="py-3">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <Link
-                to="/customers/$customerId"
-                params={{ customerId: c.id }}
-                className="font-semibold"
-              >
+              <Link to={paths.detail} params={{ customerId: c.id }} className="font-semibold">
                 {c.name}
               </Link>
               <p className="text-sm text-ink-subtle">

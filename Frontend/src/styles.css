@@ -43,9 +43,11 @@
   --color-line: #d6e2f5;
 
   --radius-card: 1.25rem;
+  --radius-panel: 1rem; /* a white card in a "soft" module (Sales, designs U1–U6) */
   --radius-control: 0.75rem;
 
   --shadow-card: 0 10px 30px -12px rgb(15 27 61 / 0.18), 0 2px 6px -2px rgb(15 27 61 / 0.06);
+  --shadow-panel: 0 12px 32px -18px rgb(15 27 61 / 0.22), 0 1px 3px rgb(15 27 61 / 0.05);
   --shadow-tile: 0 12px 24px -10px rgb(10 63 168 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.35);
   --shadow-tile-hover:
     0 18px 32px -10px rgb(10 63 168 / 0.65), 0 0 0 5px rgb(255 255 255 / 0.85),
@@ -86,6 +88,19 @@
     @apply rounded-lg border-line bg-white shadow-none backdrop-blur-none;
   }
 
+  /* A "soft" module (Sales, unified designs U1–U6): the pale blue gradient with the swoosh
+     corners shows through, and panels are white rounded cards with a soft shadow. */
+  .module-frame.module-soft {
+    @apply bg-transparent;
+  }
+  .module-frame.module-soft .glass {
+    @apply rounded-panel border-white/80 bg-white/95 shadow-panel;
+  }
+  /* A box inside a soft card: the stepper, a table, the delivery route. */
+  .inset-card {
+    @apply rounded-control border border-line/80 bg-white/70;
+  }
+
   .btn {
     @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-control px-5 text-[0.95rem] font-semibold transition select-none disabled:cursor-not-allowed disabled:opacity-60;
   }
@@ -97,6 +112,9 @@
   }
   .btn-ghost {
     @apply text-brand-700 hover:bg-brand-50;
+  }
+  .btn-danger {
+    @apply bg-danger text-white shadow-[0_8px_18px_-8px_rgb(185_28_28/0.6)] hover:brightness-110 active:brightness-95;
   }
   .btn-danger-outline {
     @apply border-[1.5px] border-danger bg-white/80 text-danger hover:bg-danger-50;

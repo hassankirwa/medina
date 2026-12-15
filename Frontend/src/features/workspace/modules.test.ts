@@ -11,14 +11,7 @@ const ids = (personaId: string) => {
 
 describe("visibleModules", () => {
   it("shows a telesales agent the selling modules and collections only", () => {
-    expect(ids("agent")).toEqual([
-      "telesales",
-      "sales-orders",
-      "customers",
-      "products",
-      "inventory",
-      "finance",
-    ]);
+    expect(ids("agent")).toEqual(["sales", "customers", "products", "inventory", "finance"]);
   });
 
   it("shows the administrator (super administrator, organization only) every organization module", () => {
@@ -56,6 +49,24 @@ describe("visibleModules", () => {
     expect(ids("agent")).toContain("finance");
     expect(ids("warehouse")).not.toContain("finance");
     expect(moduleLink("finance")).toEqual({ to: "/finance" });
+  });
+});
+
+describe("the Sales module", () => {
+  it("is one tile for telesales and sales orders, opening /sales", () => {
+    expect(modules.map((m) => m.id)).not.toContain("telesales");
+    expect(modules.map((m) => m.id)).not.toContain("sales-orders");
+    expect(moduleLink("sales")).toEqual({ to: "/sales" });
+    // Either right opens it: a call-desk agent or an order approver.
+    expect(visibleModules(new Set(["sales.callback.manage"])).map((m) => m.id)).toEqual(["sales"]);
+    expect(visibleModules(new Set(["sales.order.approve_exception"])).map((m) => m.id)).toContain(
+      "sales",
+    );
+  });
+
+  it("is found by the old module names", () => {
+    expect(matchModules(modules, "telesales").map((m) => m.id)).toEqual(["sales"]);
+    expect(matchModules(modules, "whatsapp").map((m) => m.id)).toEqual(["sales"]);
   });
 });
 

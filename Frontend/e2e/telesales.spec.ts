@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, signInAs } from "./helpers";
 
-// Telesales (designs T1–T4; plan `sales-orders` step 4.2), in mock mode. Seeded for Amina Yusuf
+// Telesales (designs U1–U3, T2–T4; plans `sales-orders` step 4.2 and `sales-module-unified`
+// phase 2), in mock mode. Seeded for Amina Yusuf
 // at Nairobi HQ: callbacks "Confirm Mtwapa delivery days" (Coast Care, overdue), "Price enquiry
 // follow-up" (Uhuru Clinic, due now), "Account on hold · explain" (Lakeview, later today) and
 // "Stock availability" (Uhuru, next week); calls CALL-00001 to CALL-00003. Every sign-in
@@ -22,12 +23,12 @@ test("an agent starts a call from the desk, schedules a callback and ends the ca
   page,
 }) => {
   await signIn(page, "/telesales");
-  await expect(page.getByRole("heading", { level: 1, name: "Call desk" })).toBeVisible({
+  await expect(page.getByRole("heading", { level: 1, name: "My call desk" })).toBeVisible({
     timeout: 15_000,
   });
-  const today = main(page).getByRole("list", { name: "Callbacks today" });
+  const today = main(page).getByRole("table", { name: /Your open callbacks/ });
   await expect(today.getByTestId("desk-callback").first()).toContainText("Coast Care Pharmacy");
-  await expect(today).toContainText("overdue");
+  await expect(today).toContainText("Overdue");
   await expect(today).toContainText("Price enquiry follow-up");
   await expect(main(page).getByRole("list", { name: "Recent calls" })).toContainText(
     "Coast Care Pharmacy",
@@ -35,6 +36,7 @@ test("an agent starts a call from the desk, schedules a callback and ends the ca
   await expectNoHorizontalScroll(page);
 
   // Start an incoming call with Coast Care.
+  await main(page).getByRole("button", { name: "Start a call" }).click();
   await page.getByRole("combobox", { name: "Customer" }).fill("Coast");
   await page.getByRole("option", { name: /Coast Care Pharmacy/ }).click();
   await page.getByLabel("Phone number (optional)").fill("0711 000 412");
@@ -46,11 +48,13 @@ test("an agent starts a call from the desk, schedules a callback and ends the ca
   await expect(main(page)).toContainText("0711 000 412");
   await expectNoHorizontalScroll(page);
 
-  // An order is taken in the ordinary order form, with the way back to the call.
+  // An order is taken on order entry under the call bar, with the way back to the call.
   await main(page).getByRole("link", { name: "New order in this call" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "On call CALL-00004" })).toBeVisible();
-  await expect(page.getByRole("radio", { name: "Phone" })).toBeChecked();
-  await page.getByRole("link", { name: "Back to the call" }).click();
+  const bar = page.getByRole("region", { name: "Call in progress" });
+  await expect(bar).toContainText("CALL-00004");
+  await expect(page.getByRole("heading", { level: 1, name: "New sales order" })).toBeVisible();
+  await expect(page.getByTestId("entry-chip")).toHaveText("Phone · Incoming call");
+  await bar.getByRole("link", { name: "CALL-00004" }).click();
   await expect(page.getByRole("heading", { level: 1, name: /On call/ })).toBeVisible();
 
   // Schedule a callback from the call.
@@ -77,7 +81,7 @@ test("an agent starts a call from the desk, schedules a callback and ends the ca
 
   // The call history lists it; filters live in the URL.
   await page
-    .getByRole("navigation", { name: "Telesales sections" })
+    .getByRole("navigation", { name: "Sales sections" })
     .getByRole("link", { name: "Call history" })
     .click();
   await expect(main(page).getByTestId("call-row").first()).toContainText("CALL-00004");
@@ -96,6 +100,15 @@ test("an agent calls back a customer and completes the callback with the next on
     .getByTestId("desk-callback")
     .filter({ hasText: "Price enquiry follow-up" });
   await row.getByRole("button", { name: /Call now/ }).click();
+
+  // U3: the callback order opens under the call bar, with the callback's reason.
+  await expect(page.getByRole("heading", { level: 1, name: "Callback order" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(main(page)).toContainText("Reason: Price enquiry follow-up");
+  await expect(main(page)).toContainText("Callback completed when call outcome is saved.");
+  const bar = page.getByRole("region", { name: "Call in progress" });
+  await bar.getByRole("link", { name: /^CALL-/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: /On call · Uhuru Clinic/ })).toBeVisible(
     { timeout: 15_000 },
   );
@@ -112,8 +125,8 @@ test("an agent calls back a customer and completes the callback with the next on
 
   // A second call can't start while this one is open.
   await page
-    .getByRole("navigation", { name: "Telesales sections" })
-    .getByRole("link", { name: "Call desk" })
+    .getByRole("navigation", { name: "Sales sections" })
+    .getByRole("link", { name: "My call desk" })
     .click();
   await expect(page.getByRole("status").filter({ hasText: /You are on CALL-/ })).toBeVisible({
     timeout: 15_000,
@@ -121,8 +134,8 @@ test("an agent calls back a customer and completes the callback with the next on
 
   // The callbacks list: open ones, then completed (filter in the URL).
   await page
-    .getByRole("navigation", { name: "Telesales sections" })
-    .getByRole("link", { name: "Callbacks" })
+    .getByRole("navigation", { name: "Sales sections" })
+    .getByRole("link", { name: "Callbacks", exact: true })
     .click();
   await expect(main(page).getByTestId("callback-item").first()).toBeVisible({ timeout: 15_000 });
   await expect(main(page)).toContainText("Confirm the order after their stock count");

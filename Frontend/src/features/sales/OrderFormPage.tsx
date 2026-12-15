@@ -1,43 +1,76 @@
-//! New order and edit draft (designs O2, walk-in O2w): channel and its reference, customer
-//! (the shared picker), delivery address or collect at the branch, selling branch, requested
-//! delivery date, and the lines: item, sale unit, whole quantity, what to do if short, and a
-//! price typed by hand with its reason (every hand price needs approval). The availability
-//! panel (X2) follows the line in focus. "Save draft" writes the draft; "Review & confirm" saves
-//! it and opens the review (O3). One Idempotency-Key per intent; a stale edit says so.
+//! Order entry (plan `sales-module-unified` phases 2–3, designs U2, U3, U4; O2 before it): one
+//! page for every way an order arrives. Its header follows the mode (orderEntry `entryMode`):
+//! - an incoming call (U2): the green call bar, "New sales order", "Phone · Incoming call", the
+//!   call reference, who created it and the salesperson, and the customer strip with the
+//!   available credit;
+//! - a callback or other outgoing call (U3): the call bar, "Callback order", the callback's
+//!   reason ("Callback completed when call outcome is saved");
+//! - an email or WhatsApp order typed in by hand (U4), and walk-in or other orders: the
+//!   provenance card (customer, subject, reference, customer PO, attachment, received by,
+//!   entered by, salesperson).
+//! The body is the same: "Find medicines" (FindMedicines) and "Current order" (CurrentOrder).
+//! "Save draft" writes the draft and stays (the order number appears); attachments picked
+//! before the first save are uploaded once the draft exists. "Review order" saves and opens the
+//! review (O3). One Idempotency-Key per intent; a stale edit says so. No discounts (BD-47).
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
-import { Plus, Trash2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  FileText,
+  Info,
+  Mail,
+  MessageCircle,
+  Paperclip,
+  Phone,
+  PhoneOutgoing,
+  UserRound,
+  type LucideIcon,
+} from "lucide-react";
+import { useState, type ReactNode } from "react";
+import type { ApiError } from "../../api/client";
 import { ErrorNotice } from "../../components/ErrorNotice";
-import { Field, inputClass, SelectField, TextField } from "../../components/Form";
+import { inputClass } from "../../components/Form";
 import { useIdempotencyKey } from "../../lib/idempotency";
-import { useCustomer } from "../customers/api";
-import { useCustomerPrices } from "../customers/agreementsApi";
-import { CustomerChip } from "../customers/CustomerChip";
+import { useCustomer, type Customer } from "../customers/api";
 import { CustomerPicker } from "../customers/CustomerPicker";
+import { LEVEL_LABEL } from "../customers/labels";
 import { useCurrentMe } from "../me/MeContext";
-import { SkuSearch } from "../procurement/SkuPicker";
-import { useCall } from "../telesales/api";
 import { formatKes } from "../products/priceMath";
 import { Loading, NoAccess } from "../products/ProductsShell";
 import { localToday } from "../products/stockLabels";
+import { useCall, useCallbackRecord, useDesk, type CallRecord } from "../telesales/api";
+import { CallBar } from "../telesales/CallBar";
+import { telesalesAccess } from "../telesales/telesales";
 import {
   useCreateOrder,
+  useMembers,
   useReplaceOrder,
   useSalesOrder,
+  useSalesOrders,
+  useUploadAttachment,
+  useViewAttachment,
   type OrderChannel,
   type SalesOrder,
 } from "./api";
-import { AvailabilityPanel } from "./AvailabilityPanel";
+import { CurrentOrder } from "./CurrentOrder";
+import { FindMedicines, type AddedSku, type PickedProduct } from "./FindMedicines";
+import {
+  attachmentProblem,
+  entryChip,
+  entryMode,
+  entryTitle,
+  people,
+  type EntryMode,
+  type Person,
+} from "./orderEntry";
 import {
   apiOrderErrors,
+  CHANNEL_LABEL,
   CHANNELS,
   checkOrder,
   emptyForm,
   formFromOrder,
   hasErrors,
-  lineAmount,
   newLine,
   ORDER_ERROR,
   orderBody,
@@ -48,40 +81,65 @@ import {
   type OrderErrors,
   type OrderForm,
 } from "./orders";
+import { initials } from "./orderView";
 import { ChannelIcon, OrderStaleNotice } from "./parts";
 import { SalesShell } from "./SalesShell";
 
 export interface NewOrderSearch {
   channel?: OrderChannel;
   customer?: string;
-  /** The telesales call the order is taken in (T2): shown with a way back to it. */
+  /** The call the order is taken in: its bar stays on top (U2, U3). */
   call?: string;
 }
+
+/** What a save leaves for the page it reopens as (the edit page). */
+interface Notice {
+  saved?: boolean;
+  upload?: string[];
+}
+const notices = new Map<string, Notice>();
+const takeNotice = (id?: string): Notice => {
+  if (!id) return {};
+  const n = notices.get(id) ?? {};
+  notices.delete(id);
+  return n;
+};
 
 export function NewOrderPage({ channel, customer, call }: NewOrderSearch) {
   const me = useCurrentMe();
   const access = salesAccess(me);
   const site = access.createSites[0]?.id ?? "";
-  // A new order opened from a customer page starts with that customer.
+  // A new order opened from a customer page or a call starts with that customer.
   const prefill = useCustomer(customer ?? "");
-  const label = channel === "walk_in" ? "Walk-in sale" : "New order";
+  // On a live call the crumb names the page as its title does ("New sales order", "Callback order").
+  const opened = useCall(call ?? "");
+  const live = opened.data?.status === "in_progress" ? opened.data : null;
+  const label = live
+    ? entryTitle(entryMode(channel ?? "phone", live), {
+        channel: channel ?? "phone",
+        callback: Boolean(live.callback_id),
+      })
+    : channel === "walk_in"
+      ? "Walk-in sale"
+      : "New order";
+  const tab = call ? "desk" : "orders";
   if (!access.createSites.length)
     return (
-      <SalesShell crumbs={[{ label }]}>
+      <SalesShell tab={tab} crumbs={[{ label }]}>
         <NoAccess what="new orders" />
       </SalesShell>
     );
   if (customer && prefill.isPending)
     return (
-      <SalesShell crumbs={[{ label }]}>
+      <SalesShell tab={tab} crumbs={[{ label }]}>
         <Loading />
       </SalesShell>
     );
   const c = prefill.data;
   return (
-    <SalesShell crumbs={[{ label }]}>
-      {call && <OnCall callId={call} />}
+    <SalesShell tab={tab} crumbs={[{ label }]}>
       <OrderFormView
+        callId={call}
         initial={{
           ...emptyForm(site, channel),
           customer: c ? { id: c.id, code: c.code, name: c.name, status: c.status } : null,
@@ -91,29 +149,13 @@ export function NewOrderPage({ channel, customer, call }: NewOrderSearch) {
   );
 }
 
-/** The call this order is taken in, with the way back to it (T2). */
-function OnCall({ callId }: { callId: string }) {
-  const call = useCall(callId);
-  if (!call.data || call.data.status !== "in_progress") return null;
-  return (
-    <div
-      role="status"
-      className="glass mx-auto mb-5 flex max-w-6xl flex-wrap items-center justify-between gap-3 border-l-4 border-brand-500 px-5 py-3"
-    >
-      <p className="font-semibold">
-        On call {call.data.reference} with {call.data.customer_name}
-      </p>
-      <Link to="/telesales/calls/$callId" params={{ callId }} className="btn btn-outline">
-        Back to the call
-      </Link>
-    </div>
-  );
-}
-
-export function EditOrderPage({ id }: { id: string }) {
+export function EditOrderPage({ id, call }: { id: string; call?: string }) {
   const order = useSalesOrder(id);
   return (
-    <SalesShell crumbs={[{ label: order.data?.reference ?? "Order" }, { label: "Edit" }]}>
+    <SalesShell
+      tab={call ? "desk" : "orders"}
+      crumbs={[{ label: order.data?.reference ?? "Order" }, { label: "Edit" }]}
+    >
       {order.isPending ? (
         <Loading />
       ) : order.error ? (
@@ -128,7 +170,7 @@ export function EditOrderPage({ id }: { id: string }) {
           <h1 className="text-xl font-bold">This order can&apos;t be edited</h1>
           <p>
             Only a draft is edited. After confirmation, cancel what is left with a reason and make a
-            new order if needed.
+            new order if needed; the delivery can still be changed on the order.
           </p>
           <Link to="/sales/orders/$orderId" params={{ orderId: id }} className="btn btn-outline">
             Back to {order.data.reference}
@@ -139,6 +181,7 @@ export function EditOrderPage({ id }: { id: string }) {
           key={order.data.version}
           initial={formFromOrder(order.data)}
           order={order.data}
+          callId={call}
           onReload={() => void order.refetch()}
         />
       )}
@@ -149,494 +192,643 @@ export function EditOrderPage({ id }: { id: string }) {
 function OrderFormView({
   initial,
   order,
+  callId,
   onReload,
 }: {
   initial: OrderForm;
   order?: SalesOrder;
+  callId?: string;
   onReload?: () => void;
 }) {
   const me = useCurrentMe();
   const access = salesAccess(me);
+  const tele = telesalesAccess(me);
   const navigate = useNavigate();
   const today = localToday();
+  const [notice] = useState(() => takeNotice(order?.id));
   const [form, setForm] = useState<OrderForm>(initial);
   const [errors, setErrors] = useState<OrderErrors>({});
-  const [focus, setFocus] = useState<string | null>(initial.lines[0]?.key ?? null);
-  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<PickedProduct | null>(null);
+  const [openLines, setOpenLines] = useState<Set<string>>(new Set());
+  const [files, setFiles] = useState<File[]>([]);
+  const [fileErrors, setFileErrors] = useState<string[]>(notice.upload ?? []);
   const create = useCreateOrder();
   const replace = useReplaceOrder(order?.id ?? "");
+  const upload = useUploadAttachment();
   const idem = useIdempotencyKey();
-  const saving = create.isPending || replace.isPending;
+  const saving = create.isPending || replace.isPending || upload.isPending;
   const failed = order ? replace.error : create.error;
   const stale = failed?.code === "VERSION_CONFLICT";
   const set = (patch: Partial<OrderForm>) => setForm((f) => ({ ...f, ...patch }));
 
+  // The call: the one the page was opened with, else the agent's call in progress with this
+  // customer (after a save, on the review and back).
+  const opened = useCall(callId ?? "");
+  const desk = useDesk(tele.sites[0]?.id, tele.any && !callId);
+  const deskCall = desk.data?.open_call;
+  const live: CallRecord | null =
+    opened.data ??
+    (deskCall && deskCall.customer_id === form.customer?.id ? deskCall : null) ??
+    null;
+  const call = live?.status === "in_progress" ? live : null;
+  const mode = entryMode(form.channel, call);
+  const callback = useCallbackRecord(call?.callback_id);
+
   const customer = useCustomer(form.customer?.id ?? "");
   const addresses = form.customer ? (customer.data?.addresses ?? []) : [];
-  const walkIn = form.channel === "walk_in";
-  const focused = form.lines.find((l) => l.key === focus) ?? null;
+  const members = useMembers(me.organization_permissions.includes("identity.user.read"));
+  const seen = useSalesOrders({ limit: 100 }, access.read && !call);
+  const team = people(
+    { id: me.user_id, name: me.display_name },
+    members.data,
+    (seen.data?.items ?? []).map((o) => ({ id: o.salesperson_id, name: o.salesperson_name })),
+    [
+      { id: order?.received_by, name: order?.received_by_name },
+      { id: order?.salesperson_id, name: order?.salesperson_name },
+    ],
+  );
+  const nameOf = (id: string) => team.find((p) => p.id === id)?.name;
+  const salesperson = form.salesperson_id
+    ? (nameOf(form.salesperson_id) ?? order?.salesperson_name ?? "—")
+    : me.display_name;
+  const createdBy = order?.created_by_name ?? me.display_name;
 
   const updateLine = (key: string, patch: Partial<LineForm>) =>
     setForm((f) => ({ ...f, lines: f.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) }));
+  const addLine = (sku: AddedSku, unit: string, qty: number) => {
+    setErrors((e) => ({ ...e, lines: undefined }));
+    setForm((f) => {
+      const same = f.lines.find((l) => l.sku_id === sku.id && l.unit_code === unit);
+      if (same)
+        return {
+          ...f,
+          lines: f.lines.map((l) =>
+            l === same ? { ...l, quantity: String((parseQuantity(l.quantity) ?? 0) + qty) } : l,
+          ),
+        };
+      return {
+        ...f,
+        lines: [...f.lines, { ...newLine(sku), unit_code: unit, quantity: String(qty) }],
+      };
+    });
+  };
 
-  const save = (then: "detail" | "review") => {
+  const pickFiles = (list: FileList | null) => {
+    const chosen = [...(list ?? [])];
+    const problems = chosen.map(attachmentProblem).filter((p): p is string => !!p);
+    const good = chosen.filter((f) => !attachmentProblem(f));
+    setFileErrors(problems);
+    if (!good.length) return;
+    if (order)
+      for (const file of good)
+        upload.mutate(
+          { orderId: order.id, file },
+          { onError: (e) => setFileErrors((x) => [...x, `${file.name}: ${e.message}`]) },
+        );
+    else setFiles((f) => [...f, ...good]);
+  };
+
+  const save = (then: "stay" | "review") => {
     const found = checkOrder(form, today);
     if (then === "review" && form.lines.length === 0)
       found.lines = "Add at least one line to review.";
     setErrors(found);
     if (hasErrors(found)) return;
-    const onSuccess = (o: SalesOrder) => {
+    // A call's order carries the call reference ("Phone · Call desk" on the order).
+    const sent =
+      call && !form.source_reference.trim() ? { ...form, source_reference: call.reference } : form;
+    const onSuccess = async (o: SalesOrder) => {
       idem.renew();
-      void navigate(
-        then === "review"
-          ? { to: "/sales/orders/$orderId/review", params: { orderId: o.id } }
-          : { to: "/sales/orders/$orderId", params: { orderId: o.id } },
-      );
+      const upFailed: string[] = [];
+      for (const file of files) {
+        try {
+          await upload.mutateAsync({ orderId: o.id, file });
+        } catch (e) {
+          upFailed.push(`${file.name}: ${(e as ApiError).message}`);
+        }
+      }
+      setFiles([]);
+      if (then === "review" && !upFailed.length)
+        return void navigate({ to: "/sales/orders/$orderId/review", params: { orderId: o.id } });
+      notices.set(o.id, { saved: true, upload: upFailed });
+      void navigate({
+        to: "/sales/orders/$orderId/edit",
+        params: { orderId: o.id },
+        search: call ? { call: call.id } : {},
+        replace: true,
+      });
     };
-    const onError = (err: {
-      status: number;
-      fields: Array<{ field: string; message: string }>;
-    }) => {
+    const onError = (err: ApiError) => {
       if (err.status >= 400 && err.status < 500) idem.renew();
       setErrors(apiOrderErrors(err.fields, form.lines));
     };
     if (order)
       replace.mutate(
-        { body: orderBody(form, order.version), key: idem.key() },
-        { onSuccess, onError },
+        { body: orderBody(sent, order.version), key: idem.key() },
+        { onSuccess: (o) => void onSuccess(o), onError },
       );
-    else create.mutate({ body: orderBody(form), key: idem.key() }, { onSuccess, onError });
+    else
+      create.mutate(
+        { body: orderBody(sent), key: idem.key() },
+        { onSuccess: (o) => void onSuccess(o), onError },
+      );
   };
 
   return (
     <form
-      className="mx-auto flex max-w-6xl flex-col gap-5"
+      className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
         save("review");
       }}
       noValidate
     >
-      <header>
-        <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-          {order ? `Edit ${order.reference}` : walkIn ? "Walk-in sale" : "New order"}
-        </h1>
-        <p className="mt-1">
-          {order
-            ? "A draft: prices and stock are checked again when you review it."
-            : "Saved as a draft until you review and confirm it."}
-        </p>
-      </header>
+      {call && <CallBar call={call} orderId={order?.id} />}
 
+      {mode === "incoming" || mode === "callback" ? (
+        <CallHeader
+          mode={mode}
+          call={call!}
+          reason={callback.data?.reason ?? null}
+          createdBy={createdBy}
+          salesperson={salesperson}
+          customer={customer.data}
+          customerName={form.customer?.name ?? call!.customer_name}
+        />
+      ) : (
+        <ManualHeader
+          mode={mode}
+          form={form}
+          order={order}
+          errors={errors}
+          customer={customer.data}
+          team={team}
+          createdBy={createdBy}
+          pending={files}
+          onChange={set}
+          onPickFiles={pickFiles}
+        />
+      )}
+
+      {notice.saved && order && !stale && (
+        <p
+          role="status"
+          className="rounded-control bg-success-50 px-4 py-2.5 font-semibold text-success"
+        >
+          Draft {order.reference} saved.
+        </p>
+      )}
+      {fileErrors.length > 0 && (
+        <div role="alert" className="rounded-control bg-danger-50 px-4 py-2.5 text-sm text-danger">
+          {fileErrors.map((m) => (
+            <p key={m}>{m}</p>
+          ))}
+        </div>
+      )}
+      {errors.provenance && (
+        <p role="alert" className="rounded-control bg-danger-50 px-4 py-2.5 text-sm text-danger">
+          {errors.provenance}
+        </p>
+      )}
       {stale && onReload && <OrderStaleNotice onReload={onReload} error={failed ?? undefined} />}
       {failed && !stale && !failed.fields.length && (
         <ErrorNotice error={failed} friendly={ORDER_ERROR} />
       )}
+      {form.customer && form.customer.status !== "active" && (
+        <p
+          role="alert"
+          className="rounded-control bg-warning-50 px-4 py-2.5 text-sm font-semibold text-warning"
+        >
+          {form.customer.status === "blocked"
+            ? "This customer is blocked: no new orders."
+            : "This customer is on hold: you can save a draft, but it can't be confirmed."}
+        </p>
+      )}
 
-      <section
-        aria-labelledby="channel-heading"
-        className="glass flex flex-col gap-4 px-5 py-5 sm:px-7"
-      >
-        <h2 id="channel-heading" className="text-lg font-bold">
-          Channel &amp; source
-        </h2>
-        <fieldset className="flex flex-wrap gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(22rem,1fr)]">
+        <FindMedicines
+          customerId={form.customer?.id ?? null}
+          siteId={form.site_id}
+          locations={me.branches.filter((b) => b.branch.active).map((b) => b.branch)}
+          selected={picked}
+          onSelect={setPicked}
+          onAdd={addLine}
+        />
+        <CurrentOrder
+          form={form}
+          order={order}
+          errors={errors}
+          sites={access.createSites}
+          addresses={addresses}
+          today={today}
+          saving={saving}
+          open={openLines}
+          onToggle={(key) =>
+            setOpenLines((s) => {
+              const next = new Set(s);
+              if (next.has(key)) next.delete(key);
+              else next.add(key);
+              return next;
+            })
+          }
+          onLine={updateLine}
+          onRemove={(key) =>
+            setForm((f) => ({ ...f, lines: f.lines.filter((x) => x.key !== key) }))
+          }
+          onFocusLine={(l) => setPicked({ skuId: l.sku_id, label: l.sku_label })}
+          onChange={set}
+          onSaveDraft={() => save("stay")}
+        />
+      </div>
+      {!order && (
+        <p className="text-right text-sm">
+          <Link to="/sales/orders" className="link">
+            Leave without saving
+          </Link>
+        </p>
+      )}
+    </form>
+  );
+}
+
+// ------------------------------------------------------------------- headers
+
+const strip = "glass flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6";
+const sep = "border-l border-line pl-6";
+
+function Chip({ mode, channel }: { mode: EntryMode; channel: OrderChannel }) {
+  const Icon: LucideIcon =
+    mode === "callback"
+      ? PhoneOutgoing
+      : mode === "incoming"
+        ? Phone
+        : channel === "email"
+          ? Mail
+          : channel === "whatsapp"
+            ? MessageCircle
+            : FileText;
+  return (
+    <span
+      className="chip border border-brand-200 bg-brand-100/70 px-4 py-1.5 text-base text-brand-700"
+      data-testid="entry-chip"
+    >
+      <Icon aria-hidden className="size-5" /> {entryChip(mode, channel)}
+    </span>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <p className="text-ink-muted">
+      {label}: <span className="font-semibold text-ink">{value}</span>
+    </p>
+  );
+}
+
+/** U2 / U3: title, chip and the call's facts, then the customer strip. */
+function CallHeader({
+  mode,
+  call,
+  reason,
+  createdBy,
+  salesperson,
+  customer,
+  customerName,
+}: {
+  mode: "incoming" | "callback";
+  call: CallRecord;
+  reason: string | null;
+  createdBy: string;
+  salesperson: string;
+  customer?: Customer;
+  customerName: string;
+}) {
+  const town =
+    customer?.addresses.find((a) => a.is_default)?.town ??
+    customer?.addresses.find((a) => a.town)?.town ??
+    null;
+  const callLink = (
+    <Link
+      to="/telesales/calls/$callId"
+      params={{ callId: call.id }}
+      className="font-bold text-ink hover:text-brand-700"
+    >
+      {call.reference}
+    </Link>
+  );
+  const title = entryTitle(mode, { channel: "phone", callback: !!call.callback_id });
+  return (
+    <>
+      <header className={strip}>
+        <h1 className="text-3xl font-extrabold tracking-tight">{title}</h1>
+        <Chip mode={mode} channel="phone" />
+        {mode === "incoming" ? (
+          <>
+            <p className={sep}>
+              <span className="text-ink-muted">Call reference:</span> {callLink}
+            </p>
+            <div className={sep}>
+              <Fact label="Created by" value={createdBy} />
+            </div>
+            <div className={sep}>
+              <Fact label="Salesperson" value={salesperson} />
+            </div>
+          </>
+        ) : (
+          <>
+            {reason && (
+              <p className="text-ink">
+                <span className="font-semibold">Reason:</span> {reason}
+              </p>
+            )}
+            {call.callback_id && (
+              <p className={clsx(sep, "flex items-center gap-2 text-ink-muted")}>
+                <Info aria-hidden className="size-5" /> Callback completed when call outcome is
+                saved.
+              </p>
+            )}
+          </>
+        )}
+      </header>
+      {mode === "incoming" ? (
+        <div className={strip} data-testid="customer-strip">
+          <span
+            aria-hidden
+            className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-100 font-extrabold text-brand-700"
+          >
+            {initials(customerName)}
+          </span>
+          <p className="text-xl font-bold text-ink">{customerName}</p>
+          <p className={sep}>
+            {[town, customer ? `${LEVEL_LABEL[customer.price_level]} pricing` : null]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          {customer?.credit.available != null && (
+            <p className="ml-auto rounded-control bg-brand-50 px-4 py-1.5">
+              Available credit:{" "}
+              <span className="font-bold text-ink tabular-nums">
+                {formatKes(customer.credit.available)}
+              </span>
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className={clsx(strip, "py-2.5")} data-testid="customer-strip">
+          <p>
+            <span className="text-ink-muted">Call ref ·</span> {callLink}
+          </p>
+          <p className={sep}>
+            <span className="text-ink-muted">Customer:</span>{" "}
+            <span className="font-bold text-ink">{customerName}</span>
+            {town && ` · ${town}`}
+          </p>
+          <div className={sep}>
+            <Fact label="Created by" value={createdBy} />
+          </div>
+          <div className={sep}>
+            <Fact label="Salesperson" value={salesperson} />
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+const small = clsx(inputClass, "min-h-9 py-1 text-sm");
+
+function Row({
+  icon: Icon,
+  label,
+  children,
+}: {
+  icon: LucideIcon;
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className="grid grid-cols-[1.25rem_8.5rem_minmax(0,1fr)] items-center gap-2 text-sm">
+      <Icon aria-hidden className="size-4 text-ink-muted" />
+      <span className="text-ink">{label}:</span>
+      {children}
+    </label>
+  );
+}
+
+/** U4 (and walk-in, other): title, chip, the channel, and the provenance card. */
+function ManualHeader({
+  mode,
+  form,
+  order,
+  errors,
+  customer,
+  team,
+  createdBy,
+  pending,
+  onChange,
+  onPickFiles,
+}: {
+  mode: EntryMode;
+  form: OrderForm;
+  order?: SalesOrder;
+  errors: OrderErrors;
+  customer?: Customer;
+  team: Person[];
+  createdBy: string;
+  pending: File[];
+  onChange: (patch: Partial<OrderForm>) => void;
+  onPickFiles: (files: FileList | null) => void;
+}) {
+  const view = useViewAttachment(order?.id ?? "");
+  const town =
+    customer?.addresses.find((a) => a.is_default)?.town ??
+    customer?.addresses.find((a) => a.town)?.town ??
+    null;
+  const contact = customer?.contacts.find((k) => k.is_primary) ?? customer?.contacts[0];
+  const c = form.channel;
+  const refLabel =
+    c === "email" ? "Email reference" : c === "whatsapp" ? "Message reference" : SOURCE_LABEL[c];
+  const attachments = order?.attachments ?? [];
+  return (
+    <>
+      <header className="flex flex-wrap items-center gap-x-5 gap-y-3 px-1">
+        <h1 className="text-3xl font-extrabold tracking-tight">
+          {entryTitle(mode, { channel: c, reference: order?.reference })}
+        </h1>
+        <Chip mode={mode} channel={c} />
+        <fieldset className="flex flex-wrap gap-1.5 sm:ml-auto">
           <legend className="sr-only">Channel</legend>
-          {CHANNELS.map((c) => (
+          {CHANNELS.map((ch) => (
             <label
-              key={c}
+              key={ch}
               className={clsx(
-                "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-control border px-3 font-semibold",
-                form.channel === c
-                  ? "border-brand-500 bg-brand-50 text-brand-700"
-                  : "border-line bg-white",
+                "inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-sm font-semibold",
+                c === ch ? "border-brand-500 bg-brand-50 text-brand-700" : "border-line bg-white",
               )}
             >
               <input
                 type="radio"
                 name="channel"
                 className="sr-only"
-                checked={form.channel === c}
+                checked={c === ch}
                 onChange={() =>
-                  set({
-                    channel: c,
-                    ...(c === "walk_in" ? { fulfilment: "collect" as const } : {}),
+                  onChange({
+                    channel: ch,
+                    ...(ch === "walk_in" ? { fulfilment: "collect" as const } : {}),
                   })
                 }
               />
-              <ChannelIcon channel={c} />
-              {c === "walk_in"
-                ? "Walk-in"
-                : c === "whatsapp"
-                  ? "WhatsApp"
-                  : c.charAt(0).toUpperCase() + c.slice(1)}
+              <ChannelIcon channel={ch} />
+              {CHANNEL_LABEL[ch]}
             </label>
           ))}
         </fieldset>
-        <TextField
-          label={SOURCE_LABEL[form.channel]}
-          value={form.source_reference}
-          onChange={(v) => set({ source_reference: v })}
-          hint="Recorded on the order; no message or call is linked automatically."
-        />
-      </section>
+      </header>
 
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
-        <div className="flex min-w-0 flex-col gap-5">
-          <section
-            aria-labelledby="customer-heading"
-            className="glass flex flex-col gap-4 px-5 py-5 sm:px-7"
-          >
-            <h2 id="customer-heading" className="text-lg font-bold">
-              Customer &amp; delivery
-            </h2>
-            {form.customer ? (
-              <div className="flex flex-col gap-1.5">
-                <span className="text-sm font-semibold text-ink">Customer</span>
-                <div className="flex min-h-11 flex-wrap items-center gap-3">
-                  <CustomerChip customer={form.customer} link={false} />
-                  <button
-                    type="button"
-                    className="btn btn-ghost px-3"
-                    onClick={() => set({ customer: null, delivery_label: "" })}
-                  >
-                    Change
-                  </button>
-                </div>
+      <section
+        aria-label="Source & provenance"
+        className="glass grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-4 px-4 py-4 sm:px-6 lg:grid-cols-[minmax(14rem,0.9fr)_minmax(0,1.4fr)_minmax(0,1fr)]"
+      >
+        <div className="flex min-w-0 items-start gap-4 lg:border-r lg:border-line lg:pr-6">
+          {form.customer ? (
+            <>
+              <span
+                aria-hidden
+                className="grid size-14 shrink-0 place-items-center rounded-full bg-brand-100 text-xl font-extrabold text-brand-700"
+              >
+                {initials(form.customer.name)}
+              </span>
+              <div className="min-w-0">
+                <p className="text-xl font-bold text-ink">{form.customer.name}</p>
+                <p className="text-ink-muted">
+                  {[contact?.name, town].filter(Boolean).join(" · ") || form.customer.code}
+                </p>
+                <button
+                  type="button"
+                  className="mt-1 text-sm font-semibold text-brand-700"
+                  onClick={() => onChange({ customer: null, delivery_label: "" })}
+                >
+                  Change customer
+                </button>
               </div>
-            ) : (
+            </>
+          ) : (
+            <div className="w-full">
               <CustomerPicker
                 value={null}
                 error={errors.customer}
-                onChange={(c) =>
-                  c &&
-                  set({
-                    customer: { id: c.id, code: c.code, name: c.name, status: c.status },
+                onChange={(cu) =>
+                  cu &&
+                  onChange({
+                    customer: { id: cu.id, code: cu.code, name: cu.name, status: cu.status },
                     delivery_label: "",
                   })
                 }
               />
-            )}
-            {form.customer && form.customer.status !== "active" && (
-              <p
-                role="alert"
-                className="rounded-control bg-warning-50 px-3 py-2 text-sm font-semibold text-warning"
-              >
-                {form.customer.status === "blocked"
-                  ? "This customer is blocked: no new orders."
-                  : "This customer is on hold: you can save a draft, but it can't be confirmed."}
-              </p>
-            )}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <SelectField
-                label="Selling branch"
-                value={form.site_id}
-                error={errors.site}
-                options={access.createSites.map((s) => ({ value: s.id, label: s.name }))}
-                onChange={(v) => set({ site_id: v })}
-                hint="Stock is reserved here; other branches are information only."
-              />
-              {walkIn ? (
-                <p className="self-end text-sm text-ink-subtle">Collect at the branch counter.</p>
-              ) : (
-                <SelectField
-                  label="Deliver to"
-                  value={form.fulfilment === "collect" ? "__collect" : form.delivery_label}
-                  error={errors.delivery}
-                  placeholder={form.customer ? "Default address" : "Choose the customer first"}
-                  options={[
-                    ...addresses.map((a) => ({
-                      value: a.label,
-                      label: `${a.label} · ${a.address}${a.route_code ? ` (${a.route_code})` : ""}`,
-                    })),
-                    { value: "__collect", label: "Collect at branch" },
-                  ]}
-                  onChange={(v) =>
-                    v === "__collect"
-                      ? set({ fulfilment: "collect", delivery_label: "" })
-                      : set({ fulfilment: "delivery", delivery_label: v })
-                  }
-                />
-              )}
-              {!walkIn && (
-                <Field label="Requested delivery" error={errors.requested}>
-                  {(p) => (
-                    <input
-                      {...p}
-                      type="date"
-                      min={today}
-                      className={inputClass}
-                      value={form.requested_delivery_on}
-                      onChange={(e) => set({ requested_delivery_on: e.target.value })}
-                    />
-                  )}
-                </Field>
-              )}
-              <TextField
-                label="Note (optional)"
-                value={form.note}
-                onChange={(v) => set({ note: v })}
-              />
             </div>
-          </section>
-
-          <section
-            aria-labelledby="lines-heading"
-            className="glass flex flex-col gap-4 px-5 py-5 sm:px-7"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 id="lines-heading" className="text-lg font-bold">
-                Lines
-              </h2>
-              {!picking && (
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  disabled={!form.customer}
-                  onClick={() => setPicking(true)}
-                >
-                  <Plus aria-hidden className="size-5" /> Add product
-                </button>
-              )}
-            </div>
-            {!form.customer && (
-              <p className="text-sm text-ink-subtle">
-                Choose the customer first: prices depend on it.
-              </p>
-            )}
-            {picking && (
-              <div className="rounded-control border border-line bg-white/60 p-3">
-                <SkuSearch
-                  onPick={(sku) => {
-                    const l = newLine(sku);
-                    setForm((f) => ({ ...f, lines: [...f.lines, l] }));
-                    setFocus(l.key);
-                    setPicking(false);
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-outline mt-2"
-                  onClick={() => setPicking(false)}
-                >
-                  Cancel
-                </button>
-              </div>
-            )}
-            {errors.lines && (
-              <p role="alert" className="text-sm text-danger">
-                {errors.lines}
-              </p>
-            )}
-            {form.lines.length > 0 && (
-              <ul aria-label="Order lines" className="flex flex-col divide-y divide-line">
-                {form.lines.map((l) => (
-                  <LineRow
-                    key={l.key}
-                    line={l}
-                    customerId={form.customer?.id ?? null}
-                    siteId={form.site_id}
-                    focused={l.key === focus}
-                    error={errors.line?.[l.key]}
-                    onFocus={() => setFocus(l.key)}
-                    onChange={(patch) => updateLine(l.key, patch)}
-                    onRemove={() =>
-                      setForm((f) => ({ ...f, lines: f.lines.filter((x) => x.key !== l.key) }))
-                    }
-                  />
-                ))}
-              </ul>
-            )}
-            <LinesTotal form={form} />
-          </section>
-        </div>
-
-        <div className="lg:sticky lg:top-4 lg:self-start">
-          <AvailabilityPanel
-            customerId={form.customer?.id ?? null}
-            siteId={form.site_id}
-            skuId={focused?.sku_id ?? null}
-            skuLabel={focused?.sku_label}
-            unitCode={focused?.unit_code}
-          />
-        </div>
-      </div>
-
-      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <Link
-          to={order ? "/sales/orders/$orderId" : "/sales/orders"}
-          params={order ? { orderId: order.id } : {}}
-          className="btn btn-ghost"
-        >
-          Cancel
-        </Link>
-        <button
-          type="button"
-          className="btn btn-outline"
-          disabled={saving}
-          onClick={() => save("detail")}
-        >
-          Save draft
-        </button>
-        <button type="submit" className="btn btn-primary" disabled={saving}>
-          {saving ? "Saving…" : "Review & confirm →"}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-function LineRow({
-  line: l,
-  customerId,
-  siteId,
-  focused,
-  error,
-  onFocus,
-  onChange,
-  onRemove,
-}: {
-  line: LineForm;
-  customerId: string | null;
-  siteId: string;
-  focused: boolean;
-  error?: NonNullable<OrderErrors["line"]>[string];
-  onFocus: () => void;
-  onChange: (patch: Partial<LineForm>) => void;
-  onRemove: () => void;
-}) {
-  const prices = useCustomerPrices(customerId ?? "", customerId ? l.sku_id : null, siteId);
-  const units = prices.data?.units ?? [];
-  const unit = units.find((u) => u.unit_code === l.unit_code);
-  const only = units.length === 1 ? units[0]?.unit_code : undefined;
-  useEffect(() => {
-    if (!l.unit_code && only) onChange({ unit_code: only });
-  }, [l.unit_code, only, onChange]);
-  const price = l.override ? l.override_price : (unit?.price ?? null);
-  const qty = parseQuantity(l.quantity);
-  const amount = qty ? lineAmount(price, qty) : null;
-  return (
-    <li
-      className={clsx(
-        "flex flex-col gap-3 py-3",
-        focused && "-mx-2 rounded-control bg-brand-50/40 px-2",
-      )}
-      onFocusCapture={onFocus}
-      data-testid="order-line"
-    >
-      <div className="flex items-start justify-between gap-3">
-        <button
-          type="button"
-          className="min-w-0 text-left font-semibold break-words"
-          onClick={onFocus}
-        >
-          {l.sku_label}
-        </button>
-        <button
-          type="button"
-          className="btn btn-ghost -mt-1 px-2"
-          aria-label={`Remove ${l.sku_label}`}
-          onClick={onRemove}
-        >
-          <Trash2 aria-hidden className="size-5" />
-        </button>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-[10rem_8rem_minmax(0,1fr)_9rem]">
-        <SelectField
-          label={`Unit for ${l.sku_label}`}
-          value={l.unit_code}
-          error={error?.unit}
-          placeholder={prices.isPending ? "Loading…" : "Choose…"}
-          options={units.map((u) => ({ value: u.unit_code, label: u.unit_name }))}
-          onChange={(v) => onChange({ unit_code: v })}
-        />
-        <Field label={`Quantity of ${l.sku_label}`} error={error?.quantity}>
-          {(p) => (
-            <input
-              {...p}
-              inputMode="numeric"
-              className={inputClass}
-              value={l.quantity}
-              onChange={(e) => onChange({ quantity: e.target.value })}
-            />
           )}
-        </Field>
-        <div className="flex flex-col gap-1.5">
-          <span className="text-sm font-semibold text-ink">Price</span>
-          <p className="min-h-11 content-center text-sm">
-            {unit?.price ? (
-              <>
-                <span
-                  className={clsx(
-                    "font-semibold tabular-nums",
-                    l.override && "text-ink-subtle line-through",
-                  )}
-                >
-                  {formatKes(unit.price)}
-                </span>{" "}
-                · {unit.source_label}
-              </>
-            ) : l.unit_code && !prices.isPending ? (
-              <span className="font-semibold text-danger">No price for this customer</span>
-            ) : (
-              "—"
-            )}
-          </p>
         </div>
-        <SelectField
-          label={`If ${l.sku_label} is short`}
-          value={l.if_short}
-          options={[
-            { value: "backorder", label: "Backorder" },
-            { value: "cancel", label: "Cancel the rest" },
-          ]}
-          onChange={(v) => onChange({ if_short: v as LineForm["if_short"] })}
-        />
-      </div>
-      <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
-        <input
-          type="checkbox"
-          className="size-4 accent-brand-600"
-          checked={l.override}
-          onChange={(e) => onChange({ override: e.target.checked })}
-        />
-        Type a price (needs approval)
-      </label>
-      {l.override && (
-        <div className="grid gap-3 sm:grid-cols-[10rem_minmax(0,1fr)]">
-          <Field label={`Price for ${l.sku_label} (KES)`} error={error?.price}>
-            {(p) => (
-              <input
-                {...p}
-                inputMode="decimal"
-                className={inputClass}
-                value={l.override_price}
-                onChange={(e) => onChange({ override_price: e.target.value })}
-              />
-            )}
-          </Field>
-          <TextField
-            label={`Reason for the price of ${l.sku_label}`}
-            value={l.override_reason}
-            error={error?.reason}
-            onChange={(v) => onChange({ override_reason: v })}
-            hint="The approver reads this."
-          />
-        </div>
-      )}
-      <p className="text-right text-sm tabular-nums">
-        Amount <span className="font-bold">{amount ? formatKes(amount) : "—"}</span>
-      </p>
-    </li>
-  );
-}
 
-/** The count; the total is worked out on the review from the server's prices. */
-function LinesTotal({ form }: { form: OrderForm }) {
-  return form.lines.length > 0 ? (
-    <p className="border-t border-line pt-3 text-right text-sm text-ink-subtle">
-      {form.lines.length} {form.lines.length === 1 ? "line" : "lines"} · the review shows the total
-      at today&apos;s prices
-    </p>
-  ) : null;
+        <div className="flex min-w-0 flex-col gap-2 lg:border-r lg:border-line lg:pr-6">
+          {c === "email" && (
+            <Row icon={Mail} label="Email subject">
+              <input
+                className={small}
+                value={form.source_subject}
+                onChange={(e) => onChange({ source_subject: e.target.value })}
+              />
+            </Row>
+          )}
+          <Row icon={FileText} label={refLabel}>
+            <input
+              className={small}
+              value={form.source_reference}
+              onChange={(e) => onChange({ source_reference: e.target.value })}
+            />
+          </Row>
+          <Row icon={FileText} label="Customer PO">
+            <input
+              className={small}
+              value={form.customer_po}
+              onChange={(e) => onChange({ customer_po: e.target.value })}
+            />
+          </Row>
+          <div className="grid grid-cols-[1.25rem_8.5rem_minmax(0,1fr)] items-start gap-2 text-sm">
+            <Paperclip aria-hidden className="mt-1 size-4 text-ink-muted" />
+            <span className="pt-0.5 text-ink">Attachment:</span>
+            <div className="flex min-w-0 flex-col gap-1">
+              {attachments.map((a) => (
+                <p
+                  key={a.id}
+                  className="flex flex-wrap items-center gap-1"
+                  data-testid="attachment"
+                >
+                  <span className="truncate">{a.file_name}</span> ·{" "}
+                  <button
+                    type="button"
+                    className="font-semibold text-brand-700 underline underline-offset-2"
+                    onClick={() => view.mutate(a)}
+                  >
+                    View
+                  </button>
+                </p>
+              ))}
+              {pending.map((f) => (
+                <p key={f.name} className="text-ink-muted" data-testid="attachment-pending">
+                  {f.name} · uploaded when you save
+                </p>
+              ))}
+              <input
+                type="file"
+                aria-label="Attachment"
+                accept=".pdf,.png,.jpg,.jpeg,.webp,application/pdf,image/png,image/jpeg,image/webp"
+                multiple
+                className="max-w-full text-sm file:mr-2 file:rounded-full file:border file:border-line file:bg-white file:px-3 file:py-1 file:font-semibold"
+                onChange={(e) => {
+                  onPickFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <ErrorNotice error={view.error} />
+            </div>
+          </div>
+        </div>
+
+        <div className="flex min-w-0 flex-col gap-2">
+          <Row icon={UserRound} label="Received by">
+            <select
+              className={small}
+              value={form.received_by}
+              onChange={(e) => onChange({ received_by: e.target.value })}
+            >
+              <option value="">—</option>
+              {team.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </Row>
+          <div className="grid grid-cols-[1.25rem_8.5rem_minmax(0,1fr)] items-center gap-2 text-sm">
+            <UserRound aria-hidden className="size-4 text-ink-muted" />
+            <span className="text-ink">Entered by:</span>
+            <span className="font-medium text-ink">{createdBy}</span>
+          </div>
+          <Row icon={UserRound} label="Salesperson">
+            <select
+              className={small}
+              value={form.salesperson_id || team[0]?.id || ""}
+              onChange={(e) => onChange({ salesperson_id: e.target.value })}
+            >
+              {team.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </Row>
+        </div>
+      </section>
+    </>
+  );
 }

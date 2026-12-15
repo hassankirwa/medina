@@ -95,6 +95,41 @@ from transfers, no PO at BR-A.
   (procurement main only; PO email).
 - Blocked by: C.2
 
+### Phase E: Branded documents (logo, brand colour, watermark) and Settings → Documents
+Added 2026-12-15 by the user after seeing the plain PO sample.
+Facts: governed setting `organization_documents` (domain `organization/documents.rs`: address, phone, email, website,
+logo data URL ≤ 500 KB / 2000 px) already exists, edited at Finance → Settings → Document details
+(`DocumentDetailsPage.tsx`), proposed with `finance.manage`, approved by another person with `finance.approve`
+(super_admin holds both; dev admin@ proposes, admin2@ approves). The workspace "Settings" module is a placeholder.
+Invoice PDF uses a fixed teal band; app primary is `#0b4fd1`. Real logo: `Frontend/public/medina-logo.png`
+(404×238, palette PNG: blue wordmark, red R mark).
+
+#### E.1 Setting gains brand colour and watermark (Size: S)
+- `DocumentDetailsInput` gains `brand_color` (`#rrggbb`, default `#0b4fd1`) and `watermark` (bool, default true);
+  serde defaults keep stored values valid; validation; DTOs; data dictionary.
+- Blocked by: C (shared files)
+
+#### E.2 Branded PDFs (Size: M)
+- PO PDF and invoice PDF share one branded header in `pdf_layout`: logo, organization block in the brand colour band
+  (text colour picked for contrast), title and table header in the brand colour, light tint row stripes; a faint
+  (≈6% opacity) centred watermark of the logo on every page when `watermark` is on. Plain invoices unchanged (BD-58).
+- Unit tests: colour operators present, watermark ExtGState/opacity present only when on, plain stays unbranded.
+- Blocked by: E.1
+
+#### E.3 Settings → Documents page (Size: M)
+- Build the workspace Settings module entry with a "Documents" page: logo upload, address, phone, email, website,
+  brand colour picker, watermark switch, live A4 preview of the PO header; governed propose → approve as today.
+  Finance → Settings → Document details links/redirects to it. Visible to holders of finance.manage/approve/read.
+- PO document screen and invoice print page use the logo, brand colour and watermark like the PDFs.
+- Blocked by: E.1
+
+#### E.4 Dev seed (Size: S)
+- `dev seed` proposes and approves `organization_documents` (admin@ proposes, admin2@ approves): Medina logo from
+  `Frontend/public/medina-logo.png` (converted to RGB/RGBA PNG if the decoder needs it; copied into the cli crate),
+  a sample Nairobi address, phone, email, website, brand colour sampled from the logo's blue, watermark on.
+  Idempotent. Reseed the dev DB.
+- Blocked by: E.1
+
 ## Decision log
 | Decision | Chosen option | Why |
 | --- | --- | --- |
@@ -108,6 +143,10 @@ from transfers, no PO at BR-A.
 | Email marks order sent | No; "Record as sent" stays manual | Gate answer |
 | Editable before sending | To, Cc, subject, message; attachment fixed | Gate answer |
 | Template | Fixed in code | Gate answer |
+| Where document details are edited | Settings → Documents (new Settings module page); Finance page links to it; governance unchanged | User 2026-12-15 |
+| Theme colours | One brand colour, tint derived | User 2026-12-15 |
+| Which documents | All branded: PO and invoice PDFs and screens; plain stays plain | User 2026-12-15 |
+| Seed logo | The real Medina logo already in the app, plus a watermark from it | User 2026-12-15 |
 | Send timing | In the request, logged; no queue | Staff see the result at once; volume is small |
 
 ## Not yet specified
@@ -125,3 +164,4 @@ from transfers, no PO at BR-A.
 | B Document, PDF, WhatsApp | done (c53800d, 418bc50): suppliers have no main phone/email, so recipients are the supplier contacts |
 | C Email | not started |
 | D e2e, docs, demo | not started |
+| E Branded documents + Settings → Documents | not started (after C) |

@@ -7,6 +7,7 @@ import {
   Download,
   FileText,
   Inbox,
+  Mail,
   MessageCircle,
   PackageCheck,
   Pencil,
@@ -33,6 +34,7 @@ import {
   useDownloadOrderPdf,
   useOrder,
   useOrderDocument,
+  useOrderEmails,
   useOrders,
   useOrderStep,
   useReceipts,
@@ -43,6 +45,7 @@ import {
   whatsappRecipients,
   type IssueMethod,
   type Order,
+  type OrderEmail,
   type OrderFilter,
   type OrderLineBody,
   type OrderRecipient,
@@ -64,7 +67,7 @@ import {
   qty,
   receiptNumber,
 } from "./labels";
-import { Chip, ProcurementShell, SoonButton } from "./ProcurementShell";
+import { Chip, ProcurementShell } from "./ProcurementShell";
 
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {
   return <Chip tone={ORDER_STATUS_TONE[status]}>{ORDER_STATUS_LABEL[status]}</Chip>;
@@ -555,7 +558,7 @@ function OrderForm({ order }: { order?: Order }) {
 
 // ---------------------------------------------------------------- detail
 
-export function OrderPage({ orderId }: { orderId: string }) {
+export function OrderPage({ orderId, emailed }: { orderId: string; emailed?: string }) {
   const order = useOrder(orderId);
   const branchName = useBranchName();
   const o = order.data;
@@ -570,6 +573,12 @@ export function OrderPage({ orderId }: { orderId: string }) {
       <div className="mx-auto flex max-w-5xl flex-col gap-6">
         {order.isPending && <Loading />}
         <ErrorNotice error={order.error} />
+        {emailed && (
+          <p role="status" className="rounded-control bg-success-50 px-4 py-3 text-sm text-success">
+            <strong>Email sent to {emailed}.</strong>
+            {o?.status === "approved" && " Use Record as sent to mark the order sent."}
+          </p>
+        )}
         {o && (
           <>
             <section className="glass flex flex-col gap-5 p-5 sm:p-7">
@@ -631,6 +640,7 @@ export function OrderPage({ orderId }: { orderId: string }) {
               <OrderActions order={o} />
             </section>
             <OrderLines order={o} />
+            <OrderEmails order={o} />
             <OrderReceipts order={o} />
           </>
         )}
@@ -682,6 +692,51 @@ function OrderLines({ order }: { order: Order }) {
         </table>
       </div>
     </section>
+  );
+}
+
+/** Emails sent with the order's PDF, newest first; failures show the mail server's reason. */
+function OrderEmails({ order }: { order: Order }) {
+  const emails = useOrderEmails(order.id, DOCUMENTED.includes(order.status));
+  if (!emails.data || emails.data.length === 0) return null;
+  return (
+    <section className="glass p-5 sm:p-7" aria-labelledby="order-emails-h">
+      <h2 id="order-emails-h" className="mb-3 text-lg font-bold text-ink">
+        Emails
+      </h2>
+      <ul aria-label="Emails" className="divide-y divide-line">
+        {emails.data.map((e) => (
+          <EmailRow key={e.id} email={e} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function EmailRow({ email: e }: { email: OrderEmail }) {
+  const when = new Date(e.sent_at).toLocaleString("en-KE", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  return (
+    <li className="flex flex-col gap-1 py-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1 font-semibold break-words text-ink">{e.subject}</span>
+        <Chip
+          tone={e.status === "sent" ? "bg-success-50 text-success" : "bg-danger-50 text-danger"}
+        >
+          {e.status === "sent" ? "Sent" : "Failed"}
+        </Chip>
+      </div>
+      <p className="break-words text-ink-muted">
+        To {e.to.join(", ")}
+        {e.cc.length > 0 && ` · Cc ${e.cc.join(", ")}`}
+      </p>
+      <p className="text-xs text-ink-subtle">
+        {when} by {e.sent_by_name} · {e.attachment_filename}
+      </p>
+      {e.error && <p className="text-xs break-words text-danger">{e.error}</p>}
+    </li>
   );
 }
 
@@ -830,10 +885,18 @@ function OrderActions({ order }: { order: Order }) {
         Download PDF
       </button>,
       <WhatsAppButton key="whatsapp" recipients={whatsappRecipients(doc.data)} />,
-      <SoonButton key="email" hint="Email with the PDF attached comes next">
-        Email
-      </SoonButton>,
     );
+    if (access.draft)
+      buttons.push(
+        <Link
+          key="email"
+          to="/procurement/orders/$orderId/email"
+          params={{ orderId: order.id }}
+          className="btn btn-outline gap-2"
+        >
+          <Mail aria-hidden className="size-4" /> Email
+        </Link>,
+      );
   }
   if (RECEIVABLE.includes(s) && access.receive && atBranch) {
     buttons.push(

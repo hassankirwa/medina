@@ -483,11 +483,15 @@ const newOrder = createRoute({
 const order = createRoute({
   getParentRoute: () => app,
   path: "/procurement/orders/$orderId",
+  // `emailed`: the addresses the order was just emailed to, for the notice.
+  validateSearch: (s: Record<string, unknown>): { emailed?: string } =>
+    typeof s.emailed === "string" && s.emailed ? { emailed: s.emailed } : {},
   component: function OrderRoute() {
     const { orderId } = order.useParams();
+    const { emailed } = order.useSearch();
     return (
       <Loading>
-        <Procurement.OrderPage key={orderId} orderId={orderId} />
+        <Procurement.OrderPage key={orderId} orderId={orderId} emailed={emailed} />
       </Loading>
     );
   },
@@ -514,6 +518,19 @@ const orderDocument = createRoute({
     return (
       <Loading>
         <Procurement.OrderDocumentPage key={orderId} orderId={orderId} />
+      </Loading>
+    );
+  },
+});
+
+const orderEmail = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/orders/$orderId/email",
+  component: function OrderEmailRoute() {
+    const { orderId } = orderEmail.useParams();
+    return (
+      <Loading>
+        <Procurement.OrderEmailPage key={orderId} orderId={orderId} />
       </Loading>
     );
   },
@@ -2107,6 +2124,7 @@ const routeTree = root.addChildren([
     order,
     editOrder,
     orderDocument,
+    orderEmail,
     receipts,
     newReceipt,
     receipt,

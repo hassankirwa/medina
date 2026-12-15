@@ -56,7 +56,8 @@ describe("purchase orders", () => {
     expect(whatsapp.getAttribute("href")).toMatch(/^https:\/\/wa\.me\/254700000000\?text=Dear%20/);
     expect(whatsapp.getAttribute("target")).toBe("_blank");
     expect(screen.getByRole("button", { name: "Download PDF" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: /Email/ })).toBeDisabled();
+    // A director approves but does not send: the Email screen is procurement's.
+    expect(screen.queryByRole("link", { name: "Email" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Send by email or WhatsApp/ })).toBeNull();
 
     await userEvent.click(screen.getByRole("link", { name: "View document" }));

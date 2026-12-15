@@ -99,5 +99,53 @@ test("WhatsApp opens a wa.me chat with the supplier's contact", async ({ page })
   await expect(whatsapp).toHaveAttribute("href", /^https:\/\/wa\.me\/254700000000\?text=/);
   await expect(whatsapp).toHaveAttribute("href", /PO-00002/);
   await expect(page.getByText("Download the PDF and attach it in WhatsApp")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Email/ })).toBeDisabled();
+  // A director approves but does not send: no Email for them.
+  await expect(page.getByRole("link", { name: "Email", exact: true })).toHaveCount(0);
+});
+
+/** Procurement opens the Email screen of PO-00003 (seeded issued: approved onward). */
+async function openEmail(page: Page) {
+  await signInAs(page, "Brian Kiptoo", "/procurement");
+  await page.getByRole("link", { name: /PO-00003/ }).click();
+  await expect(page.getByRole("heading", { name: "PO-00003", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Email", exact: true }).click();
+  await expect(page).toHaveURL(/\/procurement\/orders\/[^/]+\/email$/);
+  await expect(
+    page.getByRole("heading", { name: "Email purchase order PO-00003", level: 1 }),
+  ).toBeVisible();
+}
+
+test("an order is emailed with its PDF and shows in the order's emails", async ({ page }) => {
+  await openEmail(page);
+  await expect(page.getByRole("list", { name: "To addresses" })).toContainText(
+    "orders@synthetic-supplies.test",
+  );
+  await expect(page.getByLabel("Subject")).toHaveValue(/^Purchase order PO-00003 from /);
+  await expect(page.getByRole("button", { name: /PO-00003\.pdf/ })).toBeVisible();
+  const message = page.getByLabel("Message");
+  await expect(message).toHaveValue(/^Dear Orders desk,/);
+  await message.fill("Dear Orders desk,\n\nPlease deliver by Friday.\n\nBrian Kiptoo");
+  await expectNoHorizontalScroll(page);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+
+  await expect(page).toHaveURL(/\/procurement\/orders\/[^/]+\?emailed=/);
+  await expect(page.getByRole("status")).toContainText(
+    "Email sent to orders@synthetic-supplies.test",
+  );
+  const emails = page.getByRole("list", { name: "Emails" });
+  await expect(emails).toContainText("Purchase order PO-00003 from");
+  await expect(emails).toContainText("To orders@synthetic-supplies.test");
+  await expect(emails).toContainText("Sent");
+});
+
+test("a wrong address blocks sending until it is removed", async ({ page }) => {
+  await openEmail(page);
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await expect(send).toBeEnabled();
+  await page.getByLabel("Cc", { exact: true }).fill("not-an-address");
+  await page.getByLabel("Cc", { exact: true }).press("Enter");
+  await expect(page.getByText("Not an email address: not-an-address")).toBeVisible();
+  await expect(send).toBeDisabled();
+  await page.getByRole("button", { name: "Remove not-an-address" }).click();
+  await expect(send).toBeEnabled();
 });

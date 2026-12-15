@@ -163,5 +163,16 @@ Invoice PDF uses a fixed teal band; app primary is `#0b4fd1`. Real logo: `Fronte
 | A Main only + seeds | done (473670a, 30c0bbd): BR-A stocked by one MAIN→BR-A transfer; BR-A quarantine plan dropped (transfers arrive available) |
 | B Document, PDF, WhatsApp | done (c53800d, 418bc50): suppliers have no main phone/email, so recipients are the supplier contacts |
 | C Email | done (f015c6c, d01a25f, 08ecd90): lettre 0.11.26, Mailpit evidence 6qr1XCGEadv4N4zgfKBaLl; SMTP timeout 25 s |
-| D e2e, docs, demo | not started |
+| D e2e, docs, demo | done (3e7f821): BD-60, BD-61; full e2e 449 passed |
 | E Branded documents + Settings → Documents | done (4e2ec16, b349d6d, 2d69462, 08b958d, c3589a5): seeded brand #3957a6; invoice title "TAX INVOICE" |
+
+## Execution record (2026-12-15)
+- Shipped: A main warehouse only + seeds (BR-A stocked by transfer); B PO document, PDF, WhatsApp; C email with
+  the PDF attached over SMTP (lettre 0.11.26), Mailpit for development, email log; E branded documents (logo,
+  brand colour, watermark) on PO and invoice PDFs and screens, Settings → Documents, seeded Medina logo; D testing
+  guide (tests N, O), BD-60, BD-61.
+- Deviations: suppliers have no main phone/email, so recipients are supplier contacts; SMTP timeout 25 s (under the
+  API's 30 s); branded invoice titled "TAX INVOICE"; Kenyan local numbers normalised for wa.me (invoices too);
+  BR-A quarantine demo plan dropped (transfers arrive available).
+- Evidence: backend check.sh 836 passed; frontend npm run check 375 passed; Playwright full suite 449 passed;
+  Mailpit message 6qr1XCGEadv4N4zgfKBaLl (PO-00004, PO-00004.pdf attached); branded PO-00003 sample reviewed.

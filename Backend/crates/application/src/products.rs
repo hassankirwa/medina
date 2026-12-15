@@ -9,6 +9,8 @@
 //!   asked for); lot numbers and expiry dates need `inventory.batch.read` too.
 //! - Phase 2: wholesale prices with pricing read, cost, margin and value at cost with
 //!   `pricing.manage` or `pricing.approve` (BD-43), null otherwise.
+//! - Inventory overview (inventory module, 2026-12-15): `inventory.stock.read` only, the same
+//!   stock figures as the catalogue overview plus transfers and ledger activity.
 
 use medina_domain::catalogue::lifecycle::CatalogueStatus;
 use medina_domain::catalogue::profile::{
@@ -26,9 +28,9 @@ use crate::identity::Principal;
 use crate::organization::get_branch;
 use crate::ports::pricing::PriceStore;
 use crate::ports::products::{
-    BatchFilter, BatchKey, BatchStock, BranchStock, Movement, ProductCategory, ProductFilter,
-    ProductPage, ProductProfile, ProductStore, ProductsOverview, ProfileValues, ReadScope,
-    ReorderRule,
+    BatchFilter, BatchKey, BatchStock, BranchStock, InventoryActivity, Movement, ProductCategory,
+    ProductFilter, ProductPage, ProductProfile, ProductStore, ProductsOverview, ProfileValues,
+    ReadScope, ReorderRule, StockOverview,
 };
 use crate::ports::settings::SettingsStore;
 use crate::ports::store::OrganizationStore;
@@ -476,6 +478,54 @@ pub async fn overview<S: ProductStore + OrganizationStore + PriceStore>(
     let scope = priced_scope(store, principal, only).await?;
     let figures = store.overview(principal.organization_id(), &scope).await?;
     Ok((figures, scope.stock))
+}
+
+/// The inventory overview: stock figures and activity over the caller's stock branches.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InventoryOverview {
+    pub stock: StockOverview,
+    pub activity: InventoryActivity,
+    pub stock_branches: Vec<BranchId>,
+}
+
+/// Figures for the inventory module's overview. Needs `inventory.stock.read` (not
+/// `catalogue.read`) at the branch asked for, or covers every branch where the caller holds
+/// it. Batch figures need `inventory.batch.read` (null without it anywhere), value at cost
+/// `pricing.manage` or `pricing.approve` (BD-43).
+pub async fn inventory_overview<S: ProductStore + OrganizationStore>(
+    store: &S,
+    principal: &Principal,
+    only: Option<BranchId>,
+) -> AppResult<InventoryOverview> {
+    let stock = branches_with(store, principal, &[Permission::StockRead], only).await?;
+    // The role without a branch granted reads stock nowhere.
+    if stock.is_empty() {
+        return Err(AppError::Forbidden(format!(
+            "missing permission {} at any branch",
+            Permission::StockRead
+        )));
+    }
+    let batches = stock
+        .iter()
+        .copied()
+        .filter(|b| principal.require_at(Permission::BatchRead, *b).is_ok())
+        .collect();
+    let scope = ReadScope {
+        stock,
+        batches,
+        cost: can_read_cost(principal),
+        ..ReadScope::default()
+    };
+    let figures = store.overview(principal.organization_id(), &scope).await?;
+    let activity = store
+        .inventory_activity(principal.organization_id(), &scope)
+        .await?;
+    Ok(InventoryOverview {
+        // Some whenever a stock branch is in scope.
+        stock: figures.stock.unwrap_or_default(),
+        activity,
+        stock_branches: scope.stock,
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -24,7 +24,8 @@ import {
 import { AdjustError } from "./AdjustError";
 import { useAllRecords, useRecord, type Product, type Sku, type SkuUom } from "./api";
 import { formatQty } from "./labels";
-import { Loading, NoAccess, ProductsShell } from "./ProductsShell";
+import { Loading, NoAccess } from "./ProductsShell";
+import { InventoryShell } from "../inventory/InventoryShell";
 import { AdjustmentRow } from "./RecentAdjustments";
 import {
   ADJUST_TYPES,
@@ -72,34 +73,34 @@ export function StockAdjustPage({
 
   if (allowed.length === 0) {
     return (
-      <ProductsShell tab="adjustments" crumbs={crumbs}>
+      <InventoryShell tab="adjustments" crumbs={crumbs}>
         <NoAccess what="stock adjustments" />
-      </ProductsShell>
+      </InventoryShell>
     );
   }
   if (product.isPending) {
     return (
-      <ProductsShell tab="adjustments" crumbs={crumbs}>
+      <InventoryShell tab="adjustments" crumbs={crumbs}>
         <Loading />
-      </ProductsShell>
+      </InventoryShell>
     );
   }
   if (product.error) {
     return (
-      <ProductsShell tab="adjustments" crumbs={crumbs}>
+      <InventoryShell tab="adjustments" crumbs={crumbs}>
         <ErrorNotice error={product.error} className="mx-auto max-w-xl" />
-      </ProductsShell>
+      </InventoryShell>
     );
   }
   return (
-    <ProductsShell tab="adjustments" crumbs={crumbs}>
+    <InventoryShell tab="adjustments" crumbs={crumbs}>
       <AdjustForm
         product={product.data}
         branchId={pickBranch(allowed, wantedBranch) ?? ""}
         branches={allowed}
         wantedSku={wantedSku}
       />
-    </ProductsShell>
+    </InventoryShell>
   );
 }
 
@@ -185,7 +186,7 @@ function AdjustForm({
   function goTo(search: { branch?: string; sku?: string }) {
     edit(() => setPickedKey(""));
     void navigate({
-      to: "/products/p/$productId/adjust",
+      to: "/inventory/p/$productId/adjust",
       params: { productId: product.id },
       search: { branch: branchId, sku: sku?.id, ...search },
       replace: true,
@@ -676,7 +677,7 @@ function RecentCard({ branchId, branchName }: { branchId: string; branchName: st
         </ul>
       )}
       <Link
-        to="/products/adjustments"
+        to="/inventory/adjustments"
         search={{ branch: branchId }}
         className="link mt-2 inline-block text-sm"
       >

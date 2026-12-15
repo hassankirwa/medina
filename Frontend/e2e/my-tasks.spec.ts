@@ -57,7 +57,7 @@ test("the director's inbox lists what waits across modules and opens it", async 
   await main(page)
     .getByRole("link", { name: /TR-00003/ })
     .click();
-  await expect(page).toHaveURL(/\/products\/transfers\/[0-9a-f-]+$/);
+  await expect(page).toHaveURL(/\/inventory\/transfers\/[0-9a-f-]+$/);
   await expect(page.getByRole("heading", { level: 1, name: /TR-00003/ })).toBeVisible({
     timeout: 15_000,
   });

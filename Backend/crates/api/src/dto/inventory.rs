@@ -7,6 +7,7 @@ use medina_application::ports::inventory::{
     BalanceKey, Batch, LedgerDifference, PostedLine, Posting, PostingLine, PostingSummary,
     StockBalance,
 };
+use medina_application::products::InventoryOverview;
 use medina_domain::catalogue::packaging::UnitCode;
 use medina_domain::inventory::{Expiry, ExpiryPrecision, LotNumber, PostingKind, StockBucket};
 use medina_domain::shared::ids::{BatchId, LocationId, SkuId};
@@ -14,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use time::{Date, OffsetDateTime};
 use utoipa::ToSchema;
 use uuid::Uuid;
+
+use super::products::StockOverviewDto;
 
 /// Physical state of stock. A unit is in exactly one bucket; only `available` stock of an
 /// unexpired batch can be sold.
@@ -315,9 +318,24 @@ pub struct PostingSummaryDto {
     pub reverses_posting_id: Option<Uuid>,
     pub reversed_by_posting_id: Option<Uuid>,
     pub posted_by: Uuid,
+    /// The poster's display name.
+    pub posted_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub posted_at: OffsetDateTime,
     pub line_count: i64,
+    /// Distinct SKUs the posting moved.
+    pub sku_count: i64,
+    /// Up to 3 of them, by stock code; `sku_count` says how many there are in all.
+    pub skus: Vec<PostingSkuDto>,
+}
+
+/// A SKU a posting moved.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PostingSkuDto {
+    pub sku_id: Uuid,
+    #[schema(example = "SKU-000123")]
+    pub stock_code: String,
+    pub label: String,
 }
 
 impl From<PostingSummary> for PostingSummaryDto {
@@ -333,8 +351,19 @@ impl From<PostingSummary> for PostingSummaryDto {
             reverses_posting_id: p.reverses.map(|r| r.as_uuid()),
             reversed_by_posting_id: p.reversed_by.map(|r| r.as_uuid()),
             posted_by: p.posted_by.as_uuid(),
+            posted_by_name: p.posted_by_name,
             posted_at: p.posted_at,
             line_count: p.line_count,
+            sku_count: p.sku_count,
+            skus: p
+                .skus
+                .into_iter()
+                .map(|k| PostingSkuDto {
+                    sku_id: k.id.as_uuid(),
+                    stock_code: k.stock_code.to_string(),
+                    label: k.label,
+                })
+                .collect(),
         }
     }
 }
@@ -635,5 +664,68 @@ mod tests {
                 "lines[2].unit"
             ]
         );
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// Inventory overview (inventory module, 2026-12-15)
+// ---------------------------------------------------------------------------------------
+
+/// Open transfers from or to the branches read (a transfer between two of them counts once
+/// in each of the first two figures, and in both transit figures).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TransferCountsDto {
+    /// Submitted, waiting for the supplying site's decision.
+    pub awaiting_approval: i64,
+    /// Approved, not yet dispatched.
+    pub awaiting_dispatch: i64,
+    /// Dispatched to a branch read, not yet received.
+    pub in_transit_in: i64,
+    /// Dispatched from a branch read, not yet received.
+    pub in_transit_out: i64,
+}
+
+/// Figures for the inventory overview, over `stock_branch_ids`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InventoryOverviewDto {
+    /// The catalogue overview's stock figures over the same branches: products below reorder,
+    /// out of stock or without a SKU; batch counts (null without `inventory.batch.read`
+    /// anywhere); value at cost (null without `pricing.manage` or `pricing.approve`).
+    pub stock: StockOverviewDto,
+    /// SKUs with usable stock (available, sellable location, not expired).
+    pub skus_in_stock: i64,
+    /// SKUs with stock held for open orders.
+    pub skus_reserved: i64,
+    /// Batches with stock in the damaged bucket; null without `inventory.batch.read`
+    /// anywhere.
+    pub damaged_batches: Option<i64>,
+    pub transfers: TransferCountsDto,
+    /// Adjustments posted in the last 30 days.
+    pub adjustments_last_30_days: i64,
+    /// Postings of any kind in the last 7 days.
+    pub postings_last_7_days: i64,
+    /// The branches these figures cover: the one asked for, or every branch where the caller
+    /// reads stock.
+    pub stock_branch_ids: Vec<Uuid>,
+}
+
+impl From<InventoryOverview> for InventoryOverviewDto {
+    fn from(o: InventoryOverview) -> Self {
+        let a = o.activity;
+        Self {
+            stock: o.stock.into(),
+            skus_in_stock: a.skus_in_stock,
+            skus_reserved: a.skus_reserved,
+            damaged_batches: a.damaged_batches,
+            transfers: TransferCountsDto {
+                awaiting_approval: a.transfers.awaiting_approval,
+                awaiting_dispatch: a.transfers.awaiting_dispatch,
+                in_transit_in: a.transfers.in_transit_in,
+                in_transit_out: a.transfers.in_transit_out,
+            },
+            adjustments_last_30_days: a.adjustments_last_30_days,
+            postings_last_7_days: a.postings_last_7_days,
+            stock_branch_ids: o.stock_branches.iter().map(|b| b.as_uuid()).collect(),
+        }
     }
 }

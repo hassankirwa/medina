@@ -7,6 +7,7 @@
 use medina_application::ports::products::{
     BatchKey, BatchStock, BranchStock, BucketQuantities, CategoryRef, Movement, ProductCategory,
     ProductProfile, ProductRow, ProductStockStatus, ProductsOverview, ReorderRule, SkuSummary,
+    StockOverview,
 };
 use medina_application::products::ProfileInput;
 use medina_domain::catalogue::profile::Schedule;
@@ -589,23 +590,29 @@ impl ProductsOverviewDto {
             inactive_products: o.inactive_products,
             prescription_products: o.prescription_products,
             categories_in_use: o.categories_in_use,
-            stock: o.stock.map(|s| StockOverviewDto {
-                below_reorder: s.below_reorder,
-                out_of_stock: s.out_of_stock,
-                without_sku: s.without_sku,
-                expired_batches: s.expired_batches,
-                expiring_within_30_days: s.expiring_within_30_days,
-                expiring_in_31_to_90_days: s.expiring_in_31_to_90_days,
-                quarantine_batches: s.quarantine_batches,
-                value: s.value.map(|v| StockValueDto {
-                    stock_value: money(v.stock_value),
-                    skus_without_cost: v.skus_without_cost,
-                    expired_value: v.expired.map(money),
-                    expiring_within_30_days_value: v.expiring_within_30_days.map(money),
-                    expiring_in_31_to_90_days_value: v.expiring_in_31_to_90_days.map(money),
-                }),
-            }),
+            stock: o.stock.map(Into::into),
             stock_branch_ids: branches.iter().map(BranchId::as_uuid).collect(),
+        }
+    }
+}
+
+impl From<StockOverview> for StockOverviewDto {
+    fn from(s: StockOverview) -> Self {
+        Self {
+            below_reorder: s.below_reorder,
+            out_of_stock: s.out_of_stock,
+            without_sku: s.without_sku,
+            expired_batches: s.expired_batches,
+            expiring_within_30_days: s.expiring_within_30_days,
+            expiring_in_31_to_90_days: s.expiring_in_31_to_90_days,
+            quarantine_batches: s.quarantine_batches,
+            value: s.value.map(|v| StockValueDto {
+                stock_value: money(v.stock_value),
+                skus_without_cost: v.skus_without_cost,
+                expired_value: v.expired.map(money),
+                expiring_within_30_days_value: v.expiring_within_30_days.map(money),
+                expiring_in_31_to_90_days_value: v.expiring_in_31_to_90_days.map(money),
+            }),
         }
     }
 }

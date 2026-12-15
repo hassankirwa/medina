@@ -21,6 +21,7 @@ import {
 import { catalogueRecords, salesSample, salesSampleBrand, sampleStockFrom } from "./catalogue";
 import { branches as BRANCHES, personas } from "./personas";
 import { averageCost, BD04, onHandFrom, pricesOn, pricingHandlers, resetPricing } from "./pricing";
+import { transferCounts } from "./transfers";
 
 type Rec = CatalogueRecord;
 type Product = Extract<Rec, { entity: "product" }>;
@@ -820,6 +821,33 @@ function scope(me: Me, branchId: string | null) {
   return { stock, batch };
 }
 
+/** The stock cards' figures over a read scope (products and inventory overviews). */
+function stockFigures(me: Me, s: { stock: string[]; batch: string[] }) {
+  const approved = records().filter(
+    (r): r is Product => r.entity === "product" && r.status === "approved",
+  );
+  const items = approved.map((p) => listItem(p, s.stock, s.batch, me));
+  const batchesWithStock = db.lots.filter((l) => !l.sample && s.stock.includes(l.branch_id));
+  const distinct = (pred: (l: Lot) => boolean) =>
+    new Set(batchesWithStock.filter(pred).map((l) => l.batch_id)).size;
+  return {
+    below_reorder: items.filter((i) => i.stock_status === "below_reorder").length,
+    out_of_stock: items.filter((i) => i.stock_status === "out_of_stock").length,
+    without_sku: items.filter((i) => i.stock_status === "no_sku").length,
+    expired_batches: distinct((l) => daysLeft(l.expires_on) <= 0),
+    expiring_within_30_days: distinct((l) => {
+      const d = daysLeft(l.expires_on);
+      return d >= 1 && d <= 30;
+    }),
+    expiring_in_31_to_90_days: distinct((l) => {
+      const d = daysLeft(l.expires_on);
+      return d >= 31 && d <= 90;
+    }),
+    quarantine_batches: distinct((l) => l.quarantine > 0),
+    value: readsCost(me) ? stockValue(s.stock, s.batch) : null,
+  };
+}
+
 /** Replay an Idempotency-Key, or remember the answer for it. */
 function idempotent(key: string | null, run: () => { status: number; body: unknown }) {
   if (!key) return err(400, "IDEMPOTENCY_KEY_REQUIRED", "an Idempotency-Key header is required");
@@ -965,10 +993,6 @@ export const productsModuleHandlers = [
       (r): r is Product => r.entity === "product" && !salesSample.has(r.id),
     );
     const approved = products.filter((p) => p.status === "approved");
-    const items = approved.map((p) => listItem(p, s.stock, s.batch, me));
-    const batchesWithStock = db.lots.filter((l) => !l.sample && s.stock.includes(l.branch_id));
-    const distinct = (pred: (l: Lot) => boolean) =>
-      new Set(batchesWithStock.filter(pred).map((l) => l.batch_id)).size;
     const cats = new Set(approved.map((p) => db.profiles.get(p.id)?.category?.id).filter(Boolean));
     return HttpResponse.json({
       active_products: approved.length,
@@ -977,26 +1001,38 @@ export const productsModuleHandlers = [
         .length,
       categories_in_use: cats.size,
       stock_branch_ids: s.stock,
-      stock:
-        s.stock.length === 0
-          ? null
-          : {
-              below_reorder: items.filter((i) => i.stock_status === "below_reorder").length,
-              out_of_stock: items.filter((i) => i.stock_status === "out_of_stock").length,
-              without_sku: items.filter((i) => i.stock_status === "no_sku").length,
-              expired_batches: distinct((l) => daysLeft(l.expires_on) <= 0),
-              expiring_within_30_days: distinct((l) => {
-                const d = daysLeft(l.expires_on);
-                return d >= 1 && d <= 30;
-              }),
-              expiring_in_31_to_90_days: distinct((l) => {
-                const d = daysLeft(l.expires_on);
-                return d >= 31 && d <= 90;
-              }),
-              quarantine_batches: distinct((l) => l.quarantine > 0),
-              value: readsCost(me) ? stockValue(s.stock, s.batch) : null,
-            },
+      stock: s.stock.length === 0 ? null : stockFigures(me, s),
     } satisfies Schemas["ProductsOverviewDto"]);
+  }),
+
+  // Inventory overview (plan `inventory-module`): stock read only, not catalogue read.
+  http.get("*/api/v1/inventory/overview", ({ request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    const branchId = new URL(request.url).searchParams.get("branch_id");
+    const s = scope(me, branchId);
+    if (!s) return err(404, "NOT_FOUND", "no such branch");
+    if (s.stock.length === 0) return err(403, "FORBIDDEN", "inventory.stock.read is required");
+    const approved = records().filter(
+      (r): r is Product => r.entity === "product" && r.status === "approved",
+    );
+    const items = approved.map((p) => listItem(p, s.stock, s.batch, me));
+    const skus = items.flatMap((i) => i.skus);
+    const lots = db.lots.filter((l) => s.batch.includes(l.branch_id));
+    return HttpResponse.json({
+      stock: stockFigures(me, s),
+      skus_in_stock: skus.filter((k) => (k.usable ?? 0) > 0).length,
+      skus_reserved: skus.filter((k) => (k.reserved ?? 0) > 0).length,
+      damaged_batches:
+        s.batch.length === 0
+          ? null
+          : new Set(lots.filter((l) => l.damaged > 0).map((l) => l.batch_id)).size,
+      transfers: transferCounts(s.stock),
+      // The ledger mock keeps its postings apart; these stand in for its activity.
+      adjustments_last_30_days: 2,
+      postings_last_7_days: 6,
+      stock_branch_ids: s.stock,
+    } satisfies Schemas["InventoryOverviewDto"]);
   }),
 
   http.get("*/api/v1/products", async ({ request }) => {

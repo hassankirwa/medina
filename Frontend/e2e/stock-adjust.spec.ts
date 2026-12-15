@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { expectNoHorizontalScroll, signInAs } from "./helpers";
 
 test("a head of branch writes off damaged stock and reverses it", async ({ page }) => {
-  await signInAs(page, "Mary Achieng", "/products/adjustments");
+  await signInAs(page, "Mary Achieng", "/inventory/adjustments");
   await expect(page.getByRole("heading", { name: "Stock adjustments", level: 1 })).toBeVisible();
   await expectNoHorizontalScroll(page);
 
@@ -40,7 +40,7 @@ test("a head of branch writes off damaged stock and reverses it", async ({ page 
 });
 
 test("someone who only reads stock sees adjustments but cannot post", async ({ page }) => {
-  await signInAs(page, "Grace Wanjiku", "/products/adjustments");
+  await signInAs(page, "Grace Wanjiku", "/inventory/adjustments");
   await expect(page.getByRole("heading", { name: "Stock adjustments", level: 1 })).toBeVisible();
   await expect(page.getByLabel("Find a product to adjust")).toHaveCount(0);
   await expectNoHorizontalScroll(page);

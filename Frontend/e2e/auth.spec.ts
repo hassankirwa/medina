@@ -4,8 +4,8 @@ import { expectNoHorizontalScroll, signInAs } from "./helpers";
 test("an unsigned visitor is sent to sign-in and returned to the page they asked for", async ({
   page,
 }) => {
-  await signInAs(page, "Grace Wanjiku", "/m/inventory");
-  await expect(page).toHaveURL(/\/m\/inventory$/);
+  await signInAs(page, "Grace Wanjiku", "/m/planning");
+  await expect(page).toHaveURL(/\/m\/planning$/);
   await expect(page.getByText("Not built yet")).toBeVisible();
 });
 

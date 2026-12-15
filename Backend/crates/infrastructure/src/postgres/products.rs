@@ -9,9 +9,9 @@ use std::collections::HashMap;
 use medina_application::context::CommandMeta;
 use medina_application::ports::products::{
     BatchFilter, BatchKey, BatchStock, BranchStock, BucketQuantities, CategoryRef, ExpiryWindow,
-    Movement, MovementLine, ProductCategory, ProductFilter, ProductPage, ProductProfile,
-    ProductRow, ProductStockStatus, ProductStore, ProductsOverview, ProfileValues, ReadScope,
-    ReorderRule, SkuSummary, StockOverview, StockValue, UnitPrice,
+    InventoryActivity, Movement, MovementLine, ProductCategory, ProductFilter, ProductPage,
+    ProductProfile, ProductRow, ProductStockStatus, ProductStore, ProductsOverview, ProfileValues,
+    ReadScope, ReorderRule, SkuSummary, StockOverview, StockValue, TransferCounts, UnitPrice,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::catalogue::lifecycle::CatalogueStatus;
@@ -396,6 +396,36 @@ SELECT
     (SELECT COALESCE(sum(bd.quantity * c.average_cost), 0) FROM batch_days bd
        JOIN sku_costs c ON c.organization_id = $1 AND c.sku_id = bd.sku_id
       WHERE bd.days_left BETWEEN 31 AND 90)::text AS expiring_in_31_to_90_days_value
+"#;
+
+/// Activity for the inventory overview, over the PRODUCT_STOCK CTEs. Transfers count when
+/// either site is read; in and out by the site read.
+const INVENTORY_ACTIVITY: &str = r#"
+SELECT
+    (SELECT count(DISTINCT sku_id) FROM sku_branch WHERE usable > 0) AS skus_in_stock,
+    (SELECT count(DISTINCT r.sku_id) FROM stock_reserved r
+      WHERE r.organization_id = $1 AND r.branch_id = ANY($2) AND r.reserved > 0)
+        AS skus_reserved,
+    (SELECT count(DISTINCT batch_id) FROM batch_days WHERE bucket = 'damaged')
+        AS damaged_batches,
+    (SELECT count(*) FILTER (WHERE t.status = 'submitted') FROM transfers t
+      WHERE t.organization_id = $1
+        AND (t.from_branch_id = ANY($2) OR t.to_branch_id = ANY($2))) AS awaiting_approval,
+    (SELECT count(*) FILTER (WHERE t.status = 'approved') FROM transfers t
+      WHERE t.organization_id = $1
+        AND (t.from_branch_id = ANY($2) OR t.to_branch_id = ANY($2))) AS awaiting_dispatch,
+    (SELECT count(*) FROM transfers t
+      WHERE t.organization_id = $1 AND t.status = 'dispatched' AND t.to_branch_id = ANY($2))
+        AS in_transit_in,
+    (SELECT count(*) FROM transfers t
+      WHERE t.organization_id = $1 AND t.status = 'dispatched' AND t.from_branch_id = ANY($2))
+        AS in_transit_out,
+    (SELECT count(*) FROM inventory_postings p
+      WHERE p.organization_id = $1 AND p.branch_id = ANY($2) AND p.kind = 'adjustment'
+        AND p.posted_at >= now() - interval '30 days') AS adjustments_last_30_days,
+    (SELECT count(*) FROM inventory_postings p
+      WHERE p.organization_id = $1 AND p.branch_id = ANY($2)
+        AND p.posted_at >= now() - interval '7 days') AS postings_last_7_days
 "#;
 
 fn quantities(row: &PgRow) -> AppResult<BucketQuantities> {
@@ -1027,6 +1057,41 @@ impl ProductStore for PgDirectory {
                     },
                 })
             },
+        })
+    }
+
+    async fn inventory_activity(
+        &self,
+        organization: OrganizationId,
+        scope: &ReadScope,
+    ) -> AppResult<InventoryActivity> {
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "WITH {PRODUCT_STOCK} {INVENTORY_ACTIVITY}"
+        )))
+        .bind(organization.as_uuid())
+        .bind(uuids(&scope.stock))
+        .bind(uuids(&scope.batches))
+        .fetch_one(&self.pool)
+        .await
+        .map_err(db)?;
+        let get = |name: &str| row.try_get::<i64, _>(name).map_err(db);
+        Ok(InventoryActivity {
+            skus_in_stock: get("skus_in_stock")?,
+            skus_reserved: get("skus_reserved")?,
+            // Batch counts are expiry detail (ADR 0012): only over branches with batch read.
+            damaged_batches: if scope.batches.is_empty() {
+                None
+            } else {
+                Some(get("damaged_batches")?)
+            },
+            transfers: TransferCounts {
+                awaiting_approval: get("awaiting_approval")?,
+                awaiting_dispatch: get("awaiting_dispatch")?,
+                in_transit_in: get("in_transit_in")?,
+                in_transit_out: get("in_transit_out")?,
+            },
+            adjustments_last_30_days: get("adjustments_last_30_days")?,
+            postings_last_7_days: get("postings_last_7_days")?,
         })
     }
 

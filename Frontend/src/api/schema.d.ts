@@ -213,8 +213,9 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A site's postings, newest first (by the site's sequence number), without their lines.
-     *     Requires `inventory.stock.read` at the site.
+     * A site's postings, newest first (by the site's sequence number), without their lines but
+     *     with the SKUs they moved (up to 3 named, and the count). Filters combine; `next_before`
+     *     continues the same filtered list. Requires `inventory.stock.read` at the site.
      */
     get: operations["postings"];
     put?: never;
@@ -3084,6 +3085,31 @@ export interface paths {
      *     past the step are counted in `already`.
      */
     post: operations["batch"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/inventory/overview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Figures for the inventory module's overview: the stock figures of the catalogue overview
+     *     (below reorder, out of stock, expiry and quarantine batches, value at cost), SKUs in stock
+     *     and reserved, damaged batches, open transfers in and out, and recent ledger activity.
+     *     Requires `inventory.stock.read` (not `catalogue.read`): at the branch asked for, or
+     *     covering every branch where the caller holds it. Batch figures need
+     *     `inventory.batch.read` (null without it anywhere); value at cost needs `pricing.manage`
+     *     or `pricing.approve` (BD-43).
+     */
+    get: operations["get_inventory_overview"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -8996,6 +9022,47 @@ export interface components {
        */
       name: string;
     };
+    /** @description Figures for the inventory overview, over `stock_branch_ids`. */
+    InventoryOverviewDto: {
+      /**
+       * Format: int64
+       * @description Adjustments posted in the last 30 days.
+       */
+      adjustments_last_30_days: number;
+      /**
+       * Format: int64
+       * @description Batches with stock in the damaged bucket; null without `inventory.batch.read`
+       *     anywhere.
+       */
+      damaged_batches?: number | null;
+      /**
+       * Format: int64
+       * @description Postings of any kind in the last 7 days.
+       */
+      postings_last_7_days: number;
+      /**
+       * Format: int64
+       * @description SKUs with usable stock (available, sellable location, not expired).
+       */
+      skus_in_stock: number;
+      /**
+       * Format: int64
+       * @description SKUs with stock held for open orders.
+       */
+      skus_reserved: number;
+      /**
+       * @description The catalogue overview's stock figures over the same branches: products below reorder,
+       *     out of stock or without a SKU; batch counts (null without `inventory.batch.read`
+       *     anywhere); value at cost (null without `pricing.manage` or `pricing.approve`).
+       */
+      stock: components["schemas"]["StockOverviewDto"];
+      /**
+       * @description The branches these figures cover: the one asked for, or every branch where the caller
+       *     reads stock.
+       */
+      stock_branch_ids: string[];
+      transfers: components["schemas"]["TransferCountsDto"];
+    };
     InviteUserRequest: {
       /** @description Grant every branch, including future ones. Exclusive with `branch_ids`. */
       all_branches?: boolean;
@@ -10579,6 +10646,14 @@ export interface components {
        */
       next_before?: number | null;
     };
+    /** @description A SKU a posting moved. */
+    PostingSkuDto: {
+      label: string;
+      /** Format: uuid */
+      sku_id: string;
+      /** @example SKU-000123 */
+      stock_code: string;
+    };
     PostingSummaryDto: {
       /** Format: uuid */
       branch_id: string;
@@ -10591,6 +10666,8 @@ export interface components {
       posted_at: string;
       /** Format: uuid */
       posted_by: string;
+      /** @description The poster's display name. */
+      posted_by_name: string;
       reason?: string | null;
       /** Format: uuid */
       reversed_by_posting_id?: string | null;
@@ -10598,6 +10675,13 @@ export interface components {
       reverses_posting_id?: string | null;
       /** Format: int64 */
       site_seq: number;
+      /**
+       * Format: int64
+       * @description Distinct SKUs the posting moved.
+       */
+      sku_count: number;
+      /** @description Up to 3 of them, by stock code; `sku_count` says how many there are in all. */
+      skus: components["schemas"]["PostingSkuDto"][];
       /** Format: uuid */
       source_id: string;
       source_type: string;
@@ -14189,6 +14273,32 @@ export interface components {
       route_id?: string | null;
       route_name?: string | null;
     };
+    /**
+     * @description Open transfers from or to the branches read (a transfer between two of them counts once
+     *     in each of the first two figures, and in both transit figures).
+     */
+    TransferCountsDto: {
+      /**
+       * Format: int64
+       * @description Submitted, waiting for the supplying site's decision.
+       */
+      awaiting_approval: number;
+      /**
+       * Format: int64
+       * @description Approved, not yet dispatched.
+       */
+      awaiting_dispatch: number;
+      /**
+       * Format: int64
+       * @description Dispatched to a branch read, not yet received.
+       */
+      in_transit_in: number;
+      /**
+       * Format: int64
+       * @description Dispatched from a branch read, not yet received.
+       */
+      in_transit_out: number;
+    };
     TransferDto: {
       /** @description For a dispatcher of an approved transfer: stock to pick from. */
       available_stock: components["schemas"]["TransferStockDto"][];
@@ -15552,6 +15662,17 @@ export interface operations {
     parameters: {
       query?: {
         kind?: components["schemas"]["PostingKindDto"];
+        /** @description Only postings with an entry for this SKU. */
+        sku_id?: string;
+        /** @description Posted on or after this date (YYYY-MM-DD, the site's local date). */
+        from?: string;
+        /** @description Posted on or before this date (YYYY-MM-DD, the site's local date). */
+        to?: string;
+        /**
+         * @description Only postings of this source document kind, e.g. `goods_receipt`, `stock_adjustment`,
+         *     `transfer`.
+         */
+        source_type?: string;
         /** @description 1-200, default 50. */
         limit?: number;
         /** @description `next_before` from the previous page: postings numbered below it. */
@@ -23707,6 +23828,45 @@ export interface operations {
       };
       /** @description INVALID_STATE (the run is not drafted), STEP_IN_PROGRESS or IDEMPOTENCY_CONFLICT */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_inventory_overview: {
+    parameters: {
+      query?: {
+        /** @description This branch only (default: every branch where the caller reads stock). */
+        branch_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["InventoryOverviewDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description `branch_id` is outside the caller's branches */
+      404: {
         headers: {
           [name: string]: unknown;
         };

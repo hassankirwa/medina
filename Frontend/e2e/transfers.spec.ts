@@ -6,7 +6,7 @@ import { expectNoHorizontalScroll, signInAs } from "./helpers";
 // TR-00004 approved with a line that has no cost.
 
 test("finance sees the transfer values and what each side records", async ({ page }) => {
-  await signInAs(page, "Joyce Otieno", "/products/transfers");
+  await signInAs(page, "Joyce Otieno", "/inventory/transfers");
   await expect(page.getByRole("heading", { level: 1, name: "Stock transfers" })).toBeVisible();
   const list = page.getByRole("table", { name: /Stock transfers/ });
   await expect(list.getByRole("row")).toHaveCount(5);
@@ -34,7 +34,7 @@ test("finance sees the transfer values and what each side records", async ({ pag
 });
 
 test("the warehouse sees no values, and a line without cost blocks dispatch", async ({ page }) => {
-  await signInAs(page, "Peter Mwangi", "/products/transfers");
+  await signInAs(page, "Peter Mwangi", "/inventory/transfers");
   await page
     .getByRole("table", { name: /Stock transfers/ })
     .getByRole("link", { name: "TR-00004" })
@@ -58,7 +58,7 @@ test("the warehouse sees no values, and a line without cost blocks dispatch", as
 test("the branch receives with damaged and short, then requests from a product", async ({
   page,
 }) => {
-  await signInAs(page, "Mary Achieng", "/products/transfers?status=dispatched");
+  await signInAs(page, "Mary Achieng", "/inventory/transfers?status=dispatched");
   await page
     .getByRole("table", { name: /Stock transfers/ })
     .getByRole("link", { name: "TR-00002" })
@@ -97,7 +97,7 @@ test("the branch receives with damaged and short, then requests from a product",
 });
 
 test("the director approves a request and the prices show before dispatch", async ({ page }) => {
-  await signInAs(page, "Grace Wanjiku", "/products/transfers");
+  await signInAs(page, "Grace Wanjiku", "/inventory/transfers");
   await page
     .getByRole("table", { name: /Stock transfers/ })
     .getByRole("link", { name: "TR-00003" })

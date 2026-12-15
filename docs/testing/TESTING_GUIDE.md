@@ -121,6 +121,19 @@ The full permission matrix is generated from the database:
 
 ## 4. What changed recently
 
+### Inventory is its own module (15 Dec)
+
+Stock moved out of Products. **Products** is what we sell (catalogue, prices); **Inventory** is
+how much we hold and where; **Warehouse** stays the floor work (pick, pack, receive).
+
+| Screen | Was | Now |
+|---|---|---|
+| Batches & expiry, Lookup, Stock adjustments, Transfers, Stock take | Products tabs | **Inventory** tabs |
+| Product stock by branch, batches, movements | Product detail tabs | **Inventory → product** (`/inventory/p/:id`); the product page keeps a stock card |
+| Overview, Stock on hand, Movements | — | **New** in Inventory |
+
+Old `/products/...` stock links redirect. Stock take is still a placeholder (its own plan).
+
 ### The catalogue steward role is gone (BD-46, PR #17, 7 Dec)
 
 Medina runs on its own roles, so the separate `catalogue_steward` role was removed and its
@@ -163,14 +176,19 @@ Day-by-day detail: [Backend/docs/IMPLEMENTATION_STATUS.md](../../Backend/docs/IM
 |---|---|
 | Sign-in, sign-out, session expiry, account not set up / suspended | `/sign-in`, `/signed-out`, `/session-expired`, `/account/*` |
 | Workspace: module tiles by role, branch selection | `/workspace`, `/select-branch` |
-| **Products → Browse**: search, product detail, SKUs, stock, batches, history | `/products`, `/products/p/:id`, `/products/batches`, `/products/lookup` |
+| **Products → Browse**: search, product detail (stock card links to Inventory), SKUs, history | `/products`, `/products/p/:id` |
 | **Products → New / edit product** | `/products/new`, `/products/p/:id/edit` |
 | **Products → Catalogue**: record types, draft, submit, edit, retire | `/products/catalogue` |
 | **Products → Review**: approve or return others' submissions | `/products/review` |
 | **Products → Import**: CSV product list, dosage-form mappings | `/products/import` |
-| **Products → Stock adjustments** | `/products/p/:id/adjust`, `/products/adjustments` |
 | **Products → Price lists**: price lists, change requests, pricing settings, import/export | `/products/price-lists`, `/products/price-lists/settings`, `/products/price-lists/import` |
-| **Products → Transfers**: MAIN → branch | `/products/transfers` |
+| **Inventory → Overview**: stock figures, needs attention, transfers, latest movements, ledger check | `/inventory` |
+| **Inventory → Stock on hand**: every product's stock, filters by status, branch, category | `/inventory/stock`, `/inventory/p/:id` |
+| **Inventory → Batches & expiry**, **Lookup** (phone) | `/inventory/batches`, `/inventory/lookup` |
+| **Inventory → Movements**: every posting at a branch, filters, posting detail, reversal | `/inventory/movements` |
+| **Inventory → Adjustments** | `/inventory/p/:id/adjust`, `/inventory/adjustments` |
+| **Inventory → Transfers**: MAIN → branch | `/inventory/transfers` |
+| Old `/products/batches`, `/products/lookup`, `/products/adjustments`, `/products/transfers…` links | Redirect to the Inventory screens |
 | **Procurement**: purchase orders, goods receipts, suppliers, quarantine | `/procurement/...` |
 | Sales, Customers, Telesales, Warehouse, Dispatch, Accounts, Reports, User admin, Audit, Settings, Stocktake | Placeholder "planned" page. **Sales is the next module** |
 
@@ -294,7 +312,8 @@ Use [sample-import.csv](sample-import.csv) (synthetic rows).
 ### I. Stock adjustments (`head.main@`, working branch MAIN)
 
 - [ ] Product → **Adjust stock** → quantity and reason → posted; stock and history update.
-- [ ] Products → **Adjustments** lists it.
+- [ ] Inventory → **Adjustments** lists it; Inventory → **Movements** shows it, and its drawer
+  offers **Reverse**.
 - [ ] As `buyer@` → no Adjust action.
 
 ### J. Pricing settings and price changes
@@ -322,7 +341,7 @@ Use [sample-import.csv](sample-import.csv) (synthetic rows).
 
 ### L. Transfers MAIN → BR-A
 
-1. As **`head.a@`** (working branch BR-A) → Products → **Transfers** → **New** → lines from MAIN
+1. As **`head.a@`** (working branch BR-A) → Inventory → **Transfers** → **New** → lines from MAIN
    → submit. [ ] Status *submitted*, step track shows the route.
 2. As **`head.main@`** or **`director@`** → [ ] **Approve** (or Reject with a reason).
    [ ] `head.a@` cannot approve their own request.
@@ -332,6 +351,20 @@ Use [sample-import.csv](sample-import.csv) (synthetic rows).
    → the shortage shows on the list ("unsettled short" filter).
 5. [ ] As `finance@` → transfer shows value at main cost, internal transfer charge and value
    at transfer price. As `head.a@` → no cost.
+
+### L2. Inventory module (`head.main@`, then `director@`)
+
+1. Workspace → **Inventory** → [ ] the overview opens (not a "planned" page): figure cards,
+   *Needs attention*, *Transfers*, *Latest movements*, *Ledger check* (each branch *Balanced*).
+2. [ ] Click **Below reorder level** → *Stock on hand* opens filtered to that status.
+3. [ ] Stock on hand → click a product → its stock by branch, batches in pick order and movements.
+4. [ ] **Movements** → filter *Kind: Adjustment* and a date range → the URL keeps the filters;
+   open a posting → lines show; an adjustment not yet reversed offers **Reverse** (head only).
+5. [ ] **Products** shows only Products, Price lists, Categories & units (no stock tabs); the
+   product page's *Stock* card links to Inventory.
+6. [ ] Open an old link such as `/products/batches` → lands on `/inventory/batches`.
+7. [ ] At a phone width (375 px): tables turn into cards, nothing scrolls sideways. At 1920 px
+   the tables use the full width.
 
 ### Sales: order entry and the call desk (mock mode: **Amina Yusuf**, Nairobi HQ)
 

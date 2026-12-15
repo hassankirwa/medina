@@ -3,7 +3,8 @@
 //! branch or organization. Modules added beyond the design (My Tasks, Planning,
 //! Quality, Audit Trail) come from the access model and FRONTEND_PLAN Appendix A.
 //! Catalogue import is a tab of Products, not a module (2026-11-27); opening
-//! balances will belong to Inventory. Finance (plan `finance`) holds receivables,
+//! balances will belong to Inventory. Inventory holds the stock screens
+//! that were tabs of Products until 2026-12-15 (plan `inventory-module`). Finance (plan `finance`) holds receivables,
 //! payables and payments; it shows to those who read or keep the books.
 
 import {
@@ -154,11 +155,29 @@ export const modules: ModuleDef[] = [
     id: "inventory",
     label: "Inventory",
     icon: Boxes,
-    description: "Stock by product and location, batches, expiry, counts and adjustments.",
-    permissions: ["inventory.stock.read", "inventory.batch.read"],
-    keywords: ["stock", "batch", "expiry", "count", "quarantine"],
-    arrivesWith: "Increment 3 (stock ledger)",
-    planned: ["Stock overview", "SKU stock detail", "Stock movements", "Expiry watch"],
+    description:
+      "How much we hold and where: stock on hand, batches and expiry, movements, adjustments and transfers.",
+    permissions: [
+      "inventory.stock.read",
+      "inventory.batch.read",
+      "inventory.adjust.post",
+      "transfers.request",
+      "transfers.approve",
+      "transfers.dispatch",
+      "transfers.receive",
+    ],
+    keywords: [
+      "stock",
+      "batch",
+      "expiry",
+      "count",
+      "quarantine",
+      "transfer",
+      "adjustment",
+      "movement",
+    ],
+    arrivesWith: "Built: overview, stock on hand, batches, movements, adjustments and transfers",
+    planned: ["Stock overview", "Stock on hand", "Stock movements", "Stock take"],
   },
   {
     id: "warehouse",
@@ -228,7 +247,7 @@ export const modules: ModuleDef[] = [
     description: "Requests between branches and main, dispatch and receipt at the branch.",
     permissions: ["transfers.approve", "transfers.dispatch"],
     keywords: ["transfer", "requisition", "replenish", "branch"],
-    arrivesWith: "Increment 8 (branch transfers)",
+    arrivesWith: "Built: requests, approval, dispatch and receipt (Inventory → Transfers)",
     planned: ["Transfers list", "Branch requisition", "Transfer receipt"],
   },
   {
@@ -331,6 +350,9 @@ const BUILT = {
   finance: "/finance",
   procurement: "/procurement",
   suppliers: "/procurement/suppliers",
+  inventory: "/inventory",
+  // Transfers live in Inventory; the tile stays for approvers and dispatchers who look for it.
+  "branch-transfers": "/inventory/transfers",
   warehouse: "/warehouse",
   dispatch: "/dispatch",
   quality: "/procurement/quarantine",

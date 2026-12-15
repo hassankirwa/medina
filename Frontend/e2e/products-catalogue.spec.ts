@@ -38,22 +38,20 @@ test("a product shows stock by branch, batches in pick order and its movements",
     .getByRole("link", { name: /Paracetamol/ })
     .click();
   await expect(page.getByRole("heading", { level: 1, name: /Paracetamol/ })).toBeVisible();
+  // The director approves prices; finance proposes them (BD-42).
+  await expect(page.getByRole("link", { name: /Change price/ })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Pricing" })).toContainText("Wholesale (per box)");
+  await expectNoHorizontalScroll(page);
+
+  // Stock by branch, batches and movements live in Inventory (plan `inventory-module`).
+  await page.getByRole("link", { name: "View stock in Inventory →" }).click();
+  await expect(page).toHaveURL(/\/inventory\/p\//);
   await expect(page.getByRole("table", { name: /Stock of .* by branch/ })).toContainText(
     "Below reorder level · top up 450",
   );
   await expect(page.getByRole("table", { name: "Batches in pick order" })).toContainText(
     "1st · FEFO",
   );
-  // The director approves prices; finance proposes them (BD-42).
-  await expect(page.getByRole("link", { name: /Change price/ })).toHaveCount(0);
-  await expect(page.getByRole("region", { name: "Pricing" })).toContainText("Wholesale (per box)");
-  await expectNoHorizontalScroll(page);
-
-  await page
-    .getByRole("navigation", { name: "Product sections" })
-    .getByRole("link", { name: "Movements" })
-    .click();
-  await expect(page).toHaveURL(/tab=movements/);
   await expect(page.getByRole("list", { name: "Movements" })).toContainText("damaged in handling");
   await expectNoHorizontalScroll(page);
 });
@@ -64,6 +62,8 @@ test("a head of branch sets a reorder rule at their branch", async ({ page }) =>
     .getByRole("table", { name: "Products" })
     .getByRole("link", { name: /Amoxicillin/ })
     .click();
+  // Reorder rules live with the stock, in Inventory.
+  await page.getByRole("link", { name: "View stock in Inventory →" }).click();
   await page.getByRole("button", { name: "Set reorder rule at Mombasa branch" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Reorder at (capsule)").fill("10");

@@ -1,5 +1,5 @@
 //! A branch's recent stock adjustments: the summary card on the adjust screen and
-//! the full list at /products/adjustments, with reversal where the user may post.
+//! the full list at /inventory/adjustments, with reversal where the user may post.
 
 import clsx from "clsx";
 import { ChevronDown, Undo2 } from "lucide-react";
@@ -130,7 +130,7 @@ export function AdjustmentRow({
   );
 }
 
-function ReverseForm({ postingId }: { postingId: string }) {
+export function ReverseForm({ postingId }: { postingId: string }) {
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
   const reverse = useReversePosting();

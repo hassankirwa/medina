@@ -1,4 +1,4 @@
-//! One stock transfer (/products/transfers/:id; design screen D): route and step
+//! One stock transfer (/inventory/transfers/:id; design screen D): route and step
 //! track, the lines with their batches, finance's values (value at main cost, the
 //! internal transfer charge, value at transfer price) or a warehouse view without
 //! values, the no-cost block, and the next action for this reader: submit or
@@ -26,7 +26,8 @@ import { useCurrentMe } from "../me/MeContext";
 import { formatExpiry } from "../products/batches";
 import { formatDateTime } from "../products/labels";
 import { formatMoney } from "../products/pricingMath";
-import { Loading, ProductsShell } from "../products/ProductsShell";
+import { Loading } from "../products/ProductsShell";
+import { InventoryShell } from "../inventory/InventoryShell";
 import {
   useDispatchTransfer,
   useReceiveTransfer,
@@ -54,13 +55,13 @@ import {
   type PlannedPick,
 } from "./labels";
 
-const CRUMB = { label: "Transfers", to: "/products/transfers" };
+const CRUMB = { label: "Transfers", to: "/inventory/transfers" };
 
 export function TransferPage({ id }: { id: string }) {
   const t = useTransfer(id);
   const crumbs = [CRUMB, { label: t.data?.reference ?? "Transfer" }];
   return (
-    <ProductsShell tab="transfers" crumbs={crumbs}>
+    <InventoryShell tab="transfers" crumbs={crumbs}>
       {t.isPending ? (
         <Loading />
       ) : t.error ? (
@@ -68,7 +69,7 @@ export function TransferPage({ id }: { id: string }) {
       ) : (
         <TransferView t={t.data} />
       )}
-    </ProductsShell>
+    </InventoryShell>
   );
 }
 
@@ -76,7 +77,7 @@ function TransferView({ t }: { t: Transfer }) {
   const me = useCurrentMe();
   const can = transferActions(t, me);
   return (
-    <div className="mx-auto flex max-w-7xl flex-col gap-5">
+    <div className="flex flex-col gap-5">
       <header className="flex flex-wrap items-center gap-2">
         <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
           Stock transfer {t.reference}
@@ -985,7 +986,7 @@ function History({ t }: { t: Transfer }) {
           ))}
       </ol>
       <p className="mt-3 text-xs text-ink-subtle">
-        <Link to="/products/transfers">All transfers</Link>
+        <Link to="/inventory/transfers">All transfers</Link>
       </p>
     </section>
   );

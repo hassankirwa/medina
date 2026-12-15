@@ -1,14 +1,14 @@
-//! Product detail (design 2): identity and actions, summary cards, stock by
-//! branch with reorder status, batches in pick (FEFO) order, recent movements,
-//! units and packaging, the product's facts from its profile, and its prices and
-//! costs (ProductPricing). Sales and customer agreements keep their place as
-//! honest placeholders.
+//! Product detail (design 2): identity and actions, summary cards, a stock card per
+//! branch linking to Inventory (where stock by branch, batches and movements live, plan
+//! `inventory-module`), units and packaging, the product's facts from its profile, and
+//! its prices and costs (ProductPricing). Customer agreements keep their place as an
+//! honest placeholder.
 
 import { useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { Package, Pencil, SlidersHorizontal, Tag, Truck } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { useCatalogueAccess } from "./access";
 import {
@@ -31,48 +31,34 @@ import {
   SupplierCostsBody,
   WholesaleCard,
 } from "./ProductPricing";
+import { StockCard } from "../inventory/productStock";
+import { Panel } from "./panels";
 import { Loading, PhasePlaceholder, ProductsShell, StatusBadge } from "./ProductsShell";
-import { ReorderRuleDialog } from "./ReorderRuleDialog";
 import {
   skuStockQuery,
   useProductProfile,
-  useSkuMovements,
-  useSkuStock,
   useStockBatches,
   type BatchStock,
-  type BranchStock,
   type ProductProfile,
   type ProductStockStatus,
 } from "./stockApi";
 import {
-  BRANCH_STOCK_TONE,
   EXPIRY_TEXT_TONE,
   PRODUCT_STOCK_LABEL,
   PRODUCT_STOCK_TONE,
   SCHEDULE_LONG,
   SCHEDULE_SHORT,
   SCHEDULE_TONE,
-  batchRowKey,
-  branchStockLabel,
-  daysLeftLabel,
   expiryBand,
-  fefoOrder,
   formatDate,
-  movementTitle,
-  movementTone,
-  pickLabel,
-  signedQty,
-  topUpQuantity,
   productStockStatus,
   type DetailTab,
 } from "./stockLabels";
 
 const TABS: Array<{ tab?: DetailTab; label: string }> = [
   { label: "Overview" },
-  { tab: "stock", label: "Stock & batches" },
   { tab: "pricing", label: "Pricing" },
   { tab: "suppliers", label: "Suppliers" },
-  { tab: "movements", label: "Movements" },
   { tab: "audit", label: "Audit log" },
 ];
 
@@ -162,21 +148,12 @@ function Detail({ product: p, tab }: { product: Product; tab?: DetailTab }) {
             </ul>
           </nav>
 
-          {(tab === undefined || tab === "stock") && (
+          {tab === undefined && (
             <>
-              <StockByBranch skus={approved} pending={skus.isPending} />
-              <Batches
-                productId={p.id}
-                skus={approved}
-                rows={batches.data?.items ?? null}
-                error={batches.error}
-                pending={batches.isPending && batches.fetchStatus !== "idle"}
-                limit={tab === "stock" ? undefined : 6}
-              />
+              <StockCard productId={p.id} skus={approved} pending={skus.isPending} />
+              <UnitsAndPackaging skus={skus.data ?? []} pending={skus.isPending} />
+              <ProductFacts product={p} profile={profile} />
             </>
-          )}
-          {(tab === undefined || tab === "movements") && (
-            <Movements productId={p.id} skus={approved} full={tab === "movements"} />
           )}
           {tab === "pricing" && (
             <Panel title="Pricing" action={<ChangePrice product={p} skus={approved} />}>
@@ -207,8 +184,12 @@ function Detail({ product: p, tab }: { product: Product; tab?: DetailTab }) {
               note="Agreed prices and terms for named customers will show here."
             />
           </Panel>
-          <UnitsAndPackaging skus={skus.data ?? []} pending={skus.isPending} />
-          <ProductFacts product={p} profile={profile} />
+          {tab !== undefined && (
+            <>
+              <UnitsAndPackaging skus={skus.data ?? []} pending={skus.isPending} />
+              <ProductFacts product={p} profile={profile} />
+            </>
+          )}
         </aside>
       </div>
     </div>
@@ -281,7 +262,7 @@ function Header({
       <div className="flex w-full flex-wrap gap-2 sm:w-auto">
         {access.adjust && skus.length > 0 && p.status === "approved" && (
           <Link
-            to="/products/p/$productId/adjust"
+            to="/inventory/p/$productId/adjust"
             params={{ productId: p.id }}
             className="btn btn-outline"
           >
@@ -290,7 +271,7 @@ function Header({
         )}
         {access.transferRequest && skus.length > 0 && p.status === "approved" && (
           <Link
-            to="/products/transfers/new"
+            to="/inventory/transfers/new"
             search={{ sku: skus[0]!.id }}
             className="btn btn-outline"
           >
@@ -437,421 +418,6 @@ function Value({ children, className }: { children: ReactNode; className?: strin
 
 function Note({ children }: { children: ReactNode }) {
   return <p className="text-xs text-ink-subtle">{children}</p>;
-}
-
-function Panel({
-  title,
-  action,
-  children,
-}: {
-  title: string;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section aria-label={title} className="glass min-w-0 px-4 py-4 sm:px-5">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Th({ children, right }: { children: ReactNode; right?: boolean }) {
-  return (
-    <th
-      className={clsx(
-        "border-b border-line px-3 py-2.5 whitespace-nowrap",
-        right ? "text-right" : "text-left",
-      )}
-    >
-      {children}
-    </th>
-  );
-}
-
-function Td({
-  children,
-  right,
-  className,
-}: {
-  children: ReactNode;
-  right?: boolean;
-  className?: string;
-}) {
-  return (
-    <td className={clsx("px-3 py-2.5 whitespace-nowrap", right && "text-right", className)}>
-      {children}
-    </td>
-  );
-}
-
-const tableBox = "overflow-x-auto rounded-control border border-line bg-white/80";
-const thead = "bg-brand-50/70 text-xs font-semibold text-ink-muted";
-
-// ------------------------------------------------------- stock by branch
-
-function StockByBranch({ skus, pending }: { skus: Sku[]; pending: boolean }) {
-  const access = useCatalogueAccess();
-  return (
-    <Panel title="Stock by branch">
-      {!access.stock ? (
-        <p className="text-sm text-ink-subtle">
-          Stock figures need stock access at a branch. Ask your administrator if you need it.
-        </p>
-      ) : pending ? (
-        <Loading />
-      ) : skus.length === 0 ? (
-        <p className="text-sm text-ink-subtle">
-          No approved SKU yet, so nothing can be stocked. A catalogue editor adds one under
-          Catalogue records.
-        </p>
-      ) : (
-        <div className="flex flex-col gap-4">
-          {skus.map((s) => (
-            <SkuStockTable key={s.id} sku={s} titled={skus.length > 1} />
-          ))}
-          <p className="text-xs text-ink-subtle">
-            Sellable is available stock of batches not expired. Reserved stock arrives with sales
-            orders.
-          </p>
-        </div>
-      )}
-    </Panel>
-  );
-}
-
-function SkuStockTable({ sku, titled }: { sku: Sku; titled: boolean }) {
-  const stock = useSkuStock(sku.id);
-  const [editing, setEditing] = useState<BranchStock | null>(null);
-  if (stock.isPending) return <Loading />;
-  if (stock.error) return <ErrorNotice error={stock.error} />;
-  const { branches, total } = stock.data;
-  const anyRuleManager = branches.some((b) => b.can_manage_rule);
-  const updated = new Date(stock.dataUpdatedAt).toISOString();
-  return (
-    <div className="flex flex-col gap-2">
-      <p className="flex flex-wrap items-center gap-x-3 text-sm">
-        {titled && <span className="font-semibold text-ink">{sku.display_label}</span>}
-        <span>
-          In {sku.base_unit} · {sku.stock_code}
-        </span>
-        <span className="text-success">● Read {formatDateTime(updated)}</span>
-      </p>
-      <div className={tableBox}>
-        <table className="w-full min-w-[48rem] border-collapse text-sm">
-          <caption className="sr-only">Stock of {sku.display_label} by branch</caption>
-          <thead className={thead}>
-            <tr>
-              <Th>Branch</Th>
-              <Th right>On hand</Th>
-              <Th right>Not sellable</Th>
-              <Th right>Sellable</Th>
-              <Th right>Reserved</Th>
-              <Th right>Available to sell</Th>
-              <Th right>Reorder at</Th>
-              <Th right>Max</Th>
-              <Th>Status</Th>
-              {anyRuleManager && <Th>Rule</Th>}
-            </tr>
-          </thead>
-          <tbody>
-            {branches.map((b) => {
-              const q = b.quantities;
-              const top = topUpQuantity(b);
-              return (
-                <tr key={b.branch_id} className="border-b border-line/70 last:border-0">
-                  <Td className="font-semibold text-ink">{b.branch_name}</Td>
-                  <Td right>{formatQty(q.on_hand)}</Td>
-                  <Td right>{formatQty(q.on_hand - q.usable)}</Td>
-                  <Td right>{formatQty(q.usable)}</Td>
-                  <Td right>{formatQty(q.reserved)}</Td>
-                  <Td right className="font-bold text-ink">
-                    {formatQty(q.available_to_promise)}
-                  </Td>
-                  <Td right>{b.reorder_rule ? formatQty(b.reorder_rule.reorder_at) : "—"}</Td>
-                  <Td right>{b.reorder_rule ? formatQty(b.reorder_rule.max) : "—"}</Td>
-                  <Td>
-                    <span
-                      className={clsx("chip px-2.5 py-0.5 text-xs", BRANCH_STOCK_TONE[b.status])}
-                    >
-                      {branchStockLabel(b)}
-                      {top != null && ` · top up ${formatQty(top)}`}
-                    </span>
-                  </Td>
-                  {anyRuleManager && (
-                    <Td>
-                      {b.can_manage_rule && (
-                        <button
-                          type="button"
-                          className="link text-sm"
-                          onClick={() => setEditing(b)}
-                          aria-label={`${b.reorder_rule ? "Change" : "Set"} reorder rule at ${b.branch_name}`}
-                        >
-                          {b.reorder_rule ? "Change" : "Set rule"}
-                        </button>
-                      )}
-                    </Td>
-                  )}
-                </tr>
-              );
-            })}
-          </tbody>
-          {branches.length > 1 && (
-            <tfoot className="bg-brand-50/40 font-semibold text-ink">
-              <tr>
-                <Td>All my branches</Td>
-                <Td right>{formatQty(total.on_hand)}</Td>
-                <Td right>{formatQty(total.on_hand - total.usable)}</Td>
-                <Td right>{formatQty(total.usable)}</Td>
-                <Td right>{formatQty(total.reserved)}</Td>
-                <Td right>{formatQty(total.available_to_promise)}</Td>
-                <Td> </Td>
-                <Td> </Td>
-                <Td> </Td>
-                {anyRuleManager && <Td> </Td>}
-              </tr>
-            </tfoot>
-          )}
-        </table>
-      </div>
-      {editing && (
-        <ReorderRuleDialog
-          key={editing.branch_id}
-          open
-          onOpenChange={(o) => !o && setEditing(null)}
-          skuId={sku.id}
-          skuLabel={sku.display_label}
-          baseUnit={sku.base_unit}
-          row={editing}
-        />
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------- batches
-
-function Batches({
-  skus,
-  rows,
-  error,
-  pending,
-  limit,
-}: {
-  productId: string;
-  skus: Sku[];
-  rows: BatchStock[] | null;
-  error: unknown;
-  pending: boolean;
-  limit?: number;
-}) {
-  const access = useCatalogueAccess();
-  const can = access.stock && access.batches;
-  const order = rows ? fefoOrder(rows) : new Map();
-  const shown = rows && limit ? rows.slice(0, limit) : (rows ?? []);
-  return (
-    <Panel
-      title="Batches"
-      action={
-        can && (
-          <Link to="/products/batches" className="link text-sm">
-            All batches &amp; expiry →
-          </Link>
-        )
-      }
-    >
-      {!can ? (
-        <p className="text-sm text-ink-subtle">Batches need stock and batch access at a branch.</p>
-      ) : skus.length === 0 ? (
-        <p className="text-sm text-ink-subtle">No approved SKU, so no batches.</p>
-      ) : error ? (
-        <ErrorNotice error={error} />
-      ) : pending || !rows ? (
-        <Loading />
-      ) : rows.length === 0 ? (
-        <p className="text-sm text-ink-subtle">No batch of this product is in stock.</p>
-      ) : (
-        <>
-          <div className={tableBox}>
-            <table className="w-full min-w-[44rem] border-collapse text-sm">
-              <caption className="sr-only">Batches in pick order</caption>
-              <thead className={thead}>
-                <tr>
-                  <Th>Batch</Th>
-                  {skus.length > 1 && <Th>Pack</Th>}
-                  <Th>Location</Th>
-                  <Th right>Qty</Th>
-                  <Th>Received</Th>
-                  <Th>Expiry</Th>
-                  <Th>Pick order</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((b) => {
-                  const pick = order.get(batchRowKey(b));
-                  const band = expiryBand(b.days_left);
-                  return (
-                    <tr key={batchRowKey(b)} className="border-b border-line/70 last:border-0">
-                      <Td className="font-mono">{b.lot_number}</Td>
-                      {skus.length > 1 && <Td>{b.stock_code}</Td>}
-                      <Td>
-                        {b.branch_name} · <span className="text-ink-subtle">{b.location_code}</span>
-                      </Td>
-                      <Td right>
-                        <span className="font-semibold text-ink">
-                          {formatQty(b.quantities.on_hand)}
-                        </span>{" "}
-                        <span className="text-xs text-ink-subtle">{b.base_unit}</span>
-                        {b.quantities.reserved > 0 && (
-                          <span className="block text-xs text-ink-subtle">
-                            {formatQty(b.quantities.reserved)} reserved
-                          </span>
-                        )}
-                      </Td>
-                      <Td>{b.first_received_at ? formatDate(b.first_received_at) : "—"}</Td>
-                      <Td className={EXPIRY_TEXT_TONE[band]}>
-                        {formatDate(b.expires_on, b.expiry_precision)}
-                        <span className="block text-xs font-normal text-ink-subtle">
-                          {daysLeftLabel(b.days_left)}
-                        </span>
-                      </Td>
-                      <Td>
-                        <span
-                          className={clsx(
-                            "chip px-2.5 py-0.5 text-xs",
-                            pick?.kind === "pick" && pick.rank === 1
-                              ? "bg-brand-100 text-brand-700"
-                              : pick?.kind === "pick"
-                                ? "bg-line/60 text-ink-muted"
-                                : pick?.kind === "expired"
-                                  ? "bg-danger-50 text-danger"
-                                  : "bg-warning-50 text-warning",
-                          )}
-                        >
-                          {pickLabel(pick)}
-                        </span>
-                      </Td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <p className="mt-2 text-xs text-ink-subtle">
-            Pick order is per branch, soonest expiry first.
-            {limit && rows.length > limit ? ` Showing ${limit} of ${rows.length} rows.` : ""}{" "}
-            Supplier per batch is not shown yet.
-          </p>
-        </>
-      )}
-    </Panel>
-  );
-}
-
-// -------------------------------------------------------------- movements
-
-function Movements({ productId, skus, full }: { productId: string; skus: Sku[]; full: boolean }) {
-  const access = useCatalogueAccess();
-  const [skuId, setSkuId] = useState<string | null>(null);
-  const sku = skus.find((s) => s.id === skuId) ?? skus[0];
-  return (
-    <Panel
-      title={full ? "Stock movements" : "Recent stock movements"}
-      action={
-        !full &&
-        access.stock &&
-        sku && (
-          <Link
-            to="/products/p/$productId"
-            params={{ productId }}
-            search={{ tab: "movements" }}
-            className="link text-sm"
-          >
-            All movements →
-          </Link>
-        )
-      }
-    >
-      {!access.stock ? (
-        <p className="text-sm text-ink-subtle">Movements need stock access at a branch.</p>
-      ) : !sku ? (
-        <p className="text-sm text-ink-subtle">No approved SKU, so no movements.</p>
-      ) : (
-        <>
-          {skus.length > 1 && (
-            <label className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-              <span className="font-semibold text-ink">Pack</span>
-              <select
-                className="min-h-10 rounded-control border border-line bg-white px-3 text-ink"
-                value={sku.id}
-                onChange={(e) => setSkuId(e.target.value)}
-              >
-                {skus.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.stock_code} · {s.presentation}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <MovementList key={sku.id} sku={sku} full={full} />
-        </>
-      )}
-    </Panel>
-  );
-}
-
-function MovementList({ sku, full }: { sku: Sku; full: boolean }) {
-  const moves = useSkuMovements(sku.id, true, full ? 25 : 5);
-  if (moves.isPending) return <Loading />;
-  if (moves.error) return <ErrorNotice error={moves.error} />;
-  const items = moves.data.pages.flatMap((p) => p.items);
-  if (items.length === 0)
-    return <p className="text-sm text-ink-subtle">No stock has moved for this pack yet.</p>;
-  return (
-    <>
-      <ul aria-label="Movements" className="divide-y divide-line/70">
-        {items.map((m) => (
-          <li key={m.posting_id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2.5">
-            <span
-              className={clsx(
-                "chip min-w-14 justify-center px-2.5 py-0.5 text-xs",
-                movementTone(m),
-              )}
-            >
-              {signedQty(m.net_quantity)}
-            </span>
-            <div className="min-w-0 flex-[1_1_14rem]">
-              <p className="font-semibold text-ink">{movementTitle(m)}</p>
-              <p className="text-xs">
-                {m.posted_by_name} · {m.branch_code}
-                {m.reverses_posting_id && " · reversal"}
-              </p>
-            </div>
-            <time dateTime={m.posted_at} className="text-sm text-ink-subtle">
-              {formatDateTime(m.posted_at)}
-            </time>
-          </li>
-        ))}
-      </ul>
-      {full && moves.hasNextPage && (
-        <div className="mt-3 flex justify-center">
-          <button
-            type="button"
-            className="btn btn-outline"
-            disabled={moves.isFetchingNextPage}
-            onClick={() => void moves.fetchNextPage()}
-          >
-            Show older movements
-          </button>
-        </div>
-      )}
-      <p className="mt-2 text-xs text-ink-subtle">Quantities in {sku.base_unit}.</p>
-    </>
-  );
 }
 
 // ------------------------------------------------------ units & packaging

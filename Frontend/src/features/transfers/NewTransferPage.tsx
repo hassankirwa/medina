@@ -1,4 +1,4 @@
-//! A new stock transfer request (/products/transfers/new?branch=&sku=&qty=): stock
+//! A new stock transfer request (/inventory/transfers/new?branch=&sku=&qty=): stock
 //! from the main warehouse to one branch, drafted by someone who may request
 //! transfers there. Opened from a product, it starts with that SKU's line.
 
@@ -18,7 +18,8 @@ import {
   type Sku,
   type SkuUom,
 } from "../products/api";
-import { Loading, NoAccess, ProductsShell } from "../products/ProductsShell";
+import { Loading, NoAccess } from "../products/ProductsShell";
+import { InventoryShell } from "../inventory/InventoryShell";
 import { branchesWith, pickBranch } from "../products/stockAdjust";
 import { useCreateTransfer } from "./api";
 import { TRANSFER_ERROR } from "./labels";
@@ -38,7 +39,7 @@ interface DraftLine {
   quantity: string;
 }
 
-const CRUMBS = [{ label: "Transfers", to: "/products/transfers" }, { label: "New transfer" }];
+const CRUMBS = [{ label: "Transfers", to: "/inventory/transfers" }, { label: "New transfer" }];
 
 export function NewTransferPage({ branch: wanted, sku, qty }: NewTransferSearch) {
   const me = useCurrentMe();
@@ -48,13 +49,13 @@ export function NewTransferPage({ branch: wanted, sku, qty }: NewTransferSearch)
 
   if (branches.length === 0) {
     return (
-      <ProductsShell tab="transfers" crumbs={CRUMBS}>
+      <InventoryShell tab="transfers" crumbs={CRUMBS}>
         <NoAccess what="transfer requests" />
-      </ProductsShell>
+      </InventoryShell>
     );
   }
   return (
-    <ProductsShell tab="transfers" crumbs={CRUMBS}>
+    <InventoryShell tab="transfers" crumbs={CRUMBS}>
       <div className="mx-auto flex max-w-4xl flex-col gap-5">
         <header>
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">New stock transfer</h1>
@@ -86,7 +87,7 @@ export function NewTransferPage({ branch: wanted, sku, qty }: NewTransferSearch)
           />
         )}
       </div>
-    </ProductsShell>
+    </InventoryShell>
   );
 }
 
@@ -137,7 +138,7 @@ function TransferForm({
       },
       {
         onSuccess: (t) =>
-          void navigate({ to: "/products/transfers/$transferId", params: { transferId: t.id } }),
+          void navigate({ to: "/inventory/transfers/$transferId", params: { transferId: t.id } }),
         onError: (err) => err.status >= 400 && err.status < 500 && key.renew(),
       },
     );
@@ -244,7 +245,7 @@ function TransferForm({
         <button
           type="button"
           className="btn btn-outline"
-          onClick={() => void navigate({ to: "/products/transfers" })}
+          onClick={() => void navigate({ to: "/inventory/transfers" })}
         >
           Cancel
         </button>

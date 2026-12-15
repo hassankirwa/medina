@@ -16,7 +16,8 @@ const PAGES: Array<{ id: SettingsPage; label: string; to: string }> = [
   { id: "accounts", label: "Account mapping", to: "/finance/settings/accounts" },
   { id: "tax", label: "Tax codes", to: "/finance/settings/tax" },
   { id: "invoicing", label: "Invoicing", to: "/finance/settings/invoicing" },
-  { id: "documents", label: "Document details", to: "/finance/settings/documents" },
+  // Moved to Settings → Documents (plan purchase-order-documents E.3).
+  { id: "documents", label: "Document details", to: "/settings/documents" },
   { id: "credit", label: "Credit control", to: "/finance/settings/credit-control" },
 ];
 

@@ -18,6 +18,9 @@ type Receipt = Schemas["GoodsReceiptDto"];
 type ReceiptLine = Schemas["ReceiptLineDto"];
 type Decision = Schemas["QualityDecisionDto"];
 type Location = Schemas["LocationDto"];
+type OrderDocument = Schemas["PurchaseOrderDocumentDto"];
+type OrderEmail = Schemas["OrderEmailDto"];
+type OrderEmailDraft = Schemas["OrderEmailDraftDto"];
 
 const T0 = "2026-11-25T08:00:00Z";
 const user = (id: string) => `00000000-0000-4000-8000-0000000000${id}`;
@@ -36,6 +39,8 @@ interface Store {
   decisions: Decision[];
   locations: Location[];
   keys: Map<string, object>;
+  /** Emails "sent" with an order's PDF, newest last. */
+  emails: OrderEmail[];
   poNo: number;
   grnNo: number;
 }
@@ -75,6 +80,7 @@ function seed(): Store {
       location(branches.kisumu, "KSM.ST", "Kisumu store"),
     ],
     keys: new Map(),
+    emails: [],
     poNo: 0,
     grnNo: 0,
   };
@@ -100,7 +106,22 @@ function seed(): Store {
     s.suppliers.set(x.id, x);
     return x;
   };
-  const s1 = sup("SUP-SYN1", "Synthetic Supplies Ltd");
+  const s1 = sup("SUP-SYN1", "Synthetic Supplies Ltd", {
+    contacts: [
+      {
+        name: "Orders desk",
+        phone: "+254 700 000 000",
+        email: "orders@synthetic-supplies.test",
+        role: "Orders",
+      },
+      {
+        name: "Accounts",
+        phone: null,
+        email: "accounts@synthetic-supplies.test",
+        role: "Accounts",
+      },
+    ],
+  });
   sup("SUP-SYN2", "Blocked Pharma (synthetic)", {
     blocked: true,
     blocked_reason: "Licence expired",
@@ -514,6 +535,175 @@ const touch = <T extends { version: number; updated_at: string; updated_by: stri
   x.updated_by = by;
 };
 
+// ---------------------------------------------------------------- documents
+
+const DOCUMENTED: Order["status"][] = [
+  "approved",
+  "issued",
+  "partially_received",
+  "received",
+  "closed",
+];
+const ORG_ADDRESS = "P.O. Box 00100, Nairobi";
+const ORG_PHONE = "+254 700 111 222";
+const poLabel = (n: number) => `PO-${String(n).padStart(5, "0")}`;
+
+/** wa.me's number, as the API makes it: Kenyan local numbers (07…) become 2547…. */
+function waNumber(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  const local = !phone.trim().startsWith("+") && /^0[1-9]/.test(digits);
+  return local ? `254${digits.slice(1)}` : digits;
+}
+
+/** The order as the supplier's document, as the API builds it. */
+function orderDocument(o: Order, organization: string): OrderDocument {
+  const supplier = db.suppliers.get(o.supplier_id);
+  const number = poLabel(o.number);
+  const expected = o.expected_on ?? "as agreed";
+  const codes = new Map([...db.items.values()].map((i) => [i.id, i.supplier_item_code ?? null]));
+  const priced = o.lines.filter((l) => l.line_total != null);
+  const main = supplier?.contacts[0];
+  const message = (to: string) =>
+    `Dear ${to}, please find purchase order ${number} from ${organization}. Expected delivery ${expected}. The PDF follows.`;
+  return {
+    id: o.id,
+    number: o.number,
+    number_label: number,
+    pdf_filename: `${number}.pdf`,
+    status: o.status,
+    expected_on: o.expected_on ?? null,
+    notes: o.notes ?? null,
+    lines: o.lines.map((l) => ({
+      line_no: l.line_no,
+      stock_code: l.stock_code,
+      sku_label: l.sku_label,
+      supplier_item_code: codes.get(l.supplier_item_id) ?? null,
+      unit_code: l.unit_code,
+      quantity: l.quantity,
+      unit_price: l.unit_price ?? null,
+      line_total: l.line_total ?? null,
+    })),
+    total: priced.length ? priced.reduce((n, l) => n + Number(l.line_total), 0).toFixed(2) : null,
+    unpriced_lines: o.lines.length - priced.length,
+    supplier: {
+      id: o.supplier_id,
+      code: supplier?.code ?? "",
+      name: supplier?.name ?? "",
+      phone: main?.phone ?? null,
+      email: main?.email ?? null,
+      address: null,
+    },
+    recipients: (supplier?.contacts ?? [])
+      .filter((c) => c.phone || c.email)
+      .map((c) => ({
+        name: c.name,
+        role: c.role ?? null,
+        phone: c.phone ?? null,
+        email: c.email ?? null,
+        whatsapp_link: c.phone
+          ? `https://wa.me/${waNumber(c.phone)}?text=${encodeURIComponent(message(c.name))}`
+          : null,
+      })),
+    organization: {
+      name: organization,
+      registered_name: `${organization} Limited`,
+      kra_pin: "P051234567Z",
+      address: ORG_ADDRESS,
+      phone: ORG_PHONE,
+      email: "orders@medina.test",
+      website: null,
+      has_logo: false,
+    },
+    deliver_to: {
+      site_id: o.branch_id,
+      site_name: siteName(o.branch_id).name,
+      address: ORG_ADDRESS,
+      phone: ORG_PHONE,
+    },
+    approved_by_name: o.approved_by_name ?? null,
+    approved_at: o.approved_at ?? null,
+    issue_method: o.issue_method ?? null,
+    issue_reference: o.issue_reference ?? null,
+    issued_by_name: o.issued_by_name ?? null,
+    issued_at: o.issued_at ?? null,
+    message: message(supplier?.name ?? "supplier"),
+  };
+}
+
+/** A tiny valid PDF naming the order. */
+function orderPdf(d: OrderDocument): Blob {
+  const text = `PURCHASE ORDER ${d.number_label}`;
+  const stream = `BT /F1 18 Tf 50 780 Td (${text}) Tj ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let body = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objects.forEach((o, i) => {
+    offsets.push(body.length);
+    body += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  body += offsets.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("");
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new Blob([body], { type: "application/pdf" });
+}
+
+function documentOf(request: Request, id: string): OrderDocument | Response {
+  const me = who(request);
+  if (!me || !can(me, "procurement.po.read"))
+    return err(403, "FORBIDDEN", "You can't see purchase orders.");
+  const o = db.orders.get(id);
+  if (!o) return err(404, "NOT_FOUND", "Order not found.");
+  if (!DOCUMENTED.includes(o.status))
+    return err(
+      409,
+      "INVALID_STATE",
+      `a purchase order that is ${o.status} has no document: only approved orders are sent to suppliers`,
+    );
+  return orderDocument(o, me.organization.name);
+}
+
+/** The email the API proposes: contacts who take orders, the fixed template, the PDF. */
+function emailDraft(d: OrderDocument, sender: string): OrderEmailDraft {
+  const withEmail = d.recipients.filter((r) => r.email);
+  const ordering = withEmail.filter((r) => /order|purchas|procure/i.test(r.role ?? ""));
+  const to = (ordering.length ? ordering : withEmail.slice(0, 1)).map((r) => r.email as string);
+  const greeting = withEmail.find((r) => r.email === to[0])?.name ?? d.supplier.name;
+  const n = d.lines.length;
+  const lines = n === 1 ? "1 line" : `${n} lines`;
+  const total = d.total
+    ? `${lines}, total KES ${Number(d.total).toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} excl. VAT`
+    : lines;
+  return {
+    order_id: d.id,
+    number_label: d.number_label,
+    to,
+    cc: [],
+    subject: `Purchase order ${d.number_label} from ${d.organization.name}`,
+    body:
+      `Dear ${greeting},\n\nPlease find attached our purchase order ${d.number_label} (${total}).\n` +
+      `Expected delivery: ${d.expected_on ?? "as agreed"}. Deliver to: ${d.deliver_to.site_name}.\n\n` +
+      "Please confirm receipt of this order and the expected delivery date.\n\n" +
+      `Kind regards,\n${sender}\n${d.organization.name}`,
+    suggestions: withEmail.map((r) => ({ name: r.name, role: r.role, email: r.email as string })),
+    attachment: {
+      filename: d.pdf_filename,
+      content_type: "application/pdf",
+      size_bytes: orderPdf(d).size,
+    },
+    from: "Medina <no-reply@medina.test>",
+    enabled: true,
+  };
+}
+
+const EMAIL_RE = /^[^@\s<>,;:"()[\]\\]+@[^@\s<>,;:"()[\]\\]+\.[^@\s<>,;:"()[\]\\]+$/;
+
 // ---------------------------------------------------------------- handlers
 
 export const procurementHandlers = [
@@ -688,6 +878,15 @@ export const procurementHandlers = [
     if (!supplier) return err(404, "NOT_FOUND", "Supplier not found.");
     if (!supplier.can_order)
       return err(409, "INVALID_STATE", "This supplier is blocked or inactive.");
+    // Only the main warehouse buys from suppliers; branches are supplied by transfer.
+    if (Object.values(branches).find((b) => b.id === body.branch_id)?.kind !== "main_warehouse")
+      return err(422, "VALIDATION_FAILED", "Check the fields.", [
+        {
+          field: "branch_id",
+          message:
+            "purchase orders are raised by the main warehouse; branches are supplied by transfer",
+        },
+      ]);
     const lines = linesFrom(body.lines, supplier.id);
     if ("error" in lines) return lines.error;
     const o = once(request, () => {
@@ -698,6 +897,90 @@ export const procurementHandlers = [
       return x;
     });
     return HttpResponse.json(o, { status: 201 });
+  }),
+
+  http.get("*/api/v1/purchase-orders/:id/document", ({ request, params }) => {
+    const d = documentOf(request, params.id as string);
+    return d instanceof Response ? d : HttpResponse.json(d);
+  }),
+
+  http.get("*/api/v1/purchase-orders/:id/pdf", ({ request, params }) => {
+    const d = documentOf(request, params.id as string);
+    if (d instanceof Response) return d;
+    return new HttpResponse(orderPdf(d), {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="${d.pdf_filename}"`,
+      },
+    });
+  }),
+
+  http.get("*/api/v1/purchase-orders/:id/email-draft", ({ request, params }) => {
+    const me = who(request);
+    if (!me || !can(me, "procurement.po.draft"))
+      return err(403, "FORBIDDEN", "You can't email purchase orders.");
+    const d = documentOf(request, params.id as string);
+    return d instanceof Response ? d : HttpResponse.json(emailDraft(d, me.display_name));
+  }),
+
+  http.get("*/api/v1/purchase-orders/:id/emails", ({ request, params }) => {
+    const me = who(request);
+    if (!me || !can(me, "procurement.po.read"))
+      return err(403, "FORBIDDEN", "You can't see purchase orders.");
+    const id = params.id as string;
+    if (!db.orders.has(id)) return err(404, "NOT_FOUND", "Order not found.");
+    const items = db.emails.filter((e) => e.purchase_order_id === id).reverse();
+    return HttpResponse.json({ items });
+  }),
+
+  http.post("*/api/v1/purchase-orders/:id/emails", async ({ request, params }) => {
+    await delay(150);
+    const me = who(request);
+    if (!me || !can(me, "procurement.po.draft"))
+      return err(403, "FORBIDDEN", "You can't email purchase orders.");
+    const body = (await request.json()) as Schemas["SendOrderEmailRequest"];
+    const cc = body.cc ?? [];
+    const fields: Array<{ field: string; message: string }> = [];
+    if (body.to.length < 1 || body.to.length > 10)
+      fields.push({ field: "to", message: "between 1 and 10 addresses" });
+    const seen = new Set<string>();
+    const check = (list: string[], field: string) =>
+      list.forEach((a, i) => {
+        if (!EMAIL_RE.test(a.trim()))
+          fields.push({ field: `${field}[${i}]`, message: `'${a}' is not an email address` });
+        else if (seen.has(a.trim().toLowerCase()))
+          fields.push({ field: `${field}[${i}]`, message: `${a} is already a recipient` });
+        else seen.add(a.trim().toLowerCase());
+      });
+    check(body.to, "to");
+    check(cc, "cc");
+    if (!body.subject.trim())
+      fields.push({ field: "subject", message: "must be 1 to 200 characters" });
+    if (!body.body.trim()) fields.push({ field: "body", message: "must be 1 to 5000 characters" });
+    if (fields.length) return err(422, "VALIDATION_FAILED", "request validation failed", fields);
+    const d = documentOf(request, params.id as string);
+    if (d instanceof Response) return d;
+    const e = once(request, () => {
+      const x: OrderEmail = {
+        id: nextId(),
+        purchase_order_id: d.id,
+        to: body.to.map((a) => a.trim()),
+        cc: cc.map((a) => a.trim()),
+        subject: body.subject.trim(),
+        body: body.body.trim(),
+        attachment_filename: d.pdf_filename,
+        attachment_bytes: orderPdf(d).size,
+        status: "sent",
+        error: null,
+        message_id: `<${nextId()}@medina.test>`,
+        sent_by: me.user_id,
+        sent_by_name: me.display_name,
+        sent_at: new Date().toISOString(),
+      };
+      db.emails.push(x);
+      return x;
+    });
+    return HttpResponse.json(e, { status: 201 });
   }),
 
   http.get("*/api/v1/purchase-orders/:id", ({ request, params }) => {

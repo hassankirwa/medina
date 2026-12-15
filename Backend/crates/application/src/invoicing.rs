@@ -34,6 +34,7 @@ use crate::ports::invoicing::{
     SalesInvoice,
 };
 use crate::ports::settings::SettingsStore;
+use crate::share::{encoded, whatsapp_link};
 use crate::supplier_bills::require_reader;
 
 pub const SALES_JOURNAL: &str = "SAL";
@@ -294,19 +295,6 @@ pub struct InvoiceDocument {
     pub whatsapp_link: Option<String>,
 }
 
-/// Percent-encodes a query value (RFC 3986 unreserved characters kept).
-fn encoded(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for b in text.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(b));
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
-}
-
 /// The share message: a plain customer's carries no Medina name (BD-58).
 fn share_text(doc: &InvoiceDocument) -> (String, String) {
     let i = &doc.invoice;
@@ -370,13 +358,7 @@ pub async fn invoice_document<S: InvoiceStore + SettingsStore>(
                 encoded(&body)
             )
         });
-        doc.whatsapp_link = r.phone.as_ref().map(|p| {
-            format!(
-                "https://wa.me/{}?text={}",
-                p.trim_start_matches('+'),
-                encoded(&body)
-            )
-        });
+        doc.whatsapp_link = r.phone.as_deref().and_then(|p| whatsapp_link(p, &body));
     }
     Ok(doc)
 }

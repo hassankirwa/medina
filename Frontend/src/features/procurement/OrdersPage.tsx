@@ -3,7 +3,19 @@
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
-import { FileText, Inbox, PackageCheck, Pencil, Plus, Search, Send, Trash2 } from "lucide-react";
+import {
+  Download,
+  FileText,
+  Inbox,
+  Mail,
+  MessageCircle,
+  PackageCheck,
+  Pencil,
+  Plus,
+  Search,
+  Send,
+  Trash2,
+} from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ApiError } from "../../api/client";
 import { Dialog } from "../../components/Dialog";
@@ -13,13 +25,16 @@ import { Spinner } from "../../components/Spinner";
 import { StatusScreen } from "../../components/StatusScreen";
 import { fieldErrors } from "../../components/fieldErrors";
 import { useIdempotencyKey } from "../../lib/idempotency";
-import { selectableBranches, workingBranch } from "../me/access";
+import { selectableBranches } from "../me/access";
 import { useCurrentMe } from "../me/MeContext";
 import { Facts, Loading } from "../products/ProductsShell";
 import { useProcurementAccess } from "./access";
 import {
   useCreateOrder,
+  useDownloadOrderPdf,
   useOrder,
+  useOrderDocument,
+  useOrderEmails,
   useOrders,
   useOrderStep,
   useReceipts,
@@ -27,14 +42,18 @@ import {
   useSupplierItems,
   useSuppliers,
   useUpdateOrder,
+  whatsappRecipients,
   type IssueMethod,
   type Order,
+  type OrderEmail,
   type OrderFilter,
   type OrderLineBody,
+  type OrderRecipient,
   type OrderStatus,
   type OrderStep,
 } from "./api";
 import {
+  DOCUMENTED,
   ISSUE_METHOD_LABEL,
   ORDER_STATUSES,
   ORDER_STATUS_LABEL,
@@ -48,7 +67,7 @@ import {
   qty,
   receiptNumber,
 } from "./labels";
-import { Chip, ProcurementShell, SoonButton } from "./ProcurementShell";
+import { Chip, ProcurementShell } from "./ProcurementShell";
 
 export function OrderStatusBadge({ status }: { status: OrderStatus }) {
   return <Chip tone={ORDER_STATUS_TONE[status]}>{ORDER_STATUS_LABEL[status]}</Chip>;
@@ -292,9 +311,9 @@ function OrderForm({ order }: { order?: Order }) {
   const update = useUpdateOrder(order?.id ?? "");
   const idem = useIdempotencyKey();
   const [supplierId, setSupplierId] = useState(order?.supplier_id ?? "");
-  const [branchId, setBranchId] = useState(
-    order?.branch_id ?? workingBranch(me)?.id ?? branches[0]?.id ?? "",
-  );
+  // Only the main warehouse buys from suppliers; branches are supplied by transfer.
+  const mainWarehouse = branches.find((b) => b.kind === "main_warehouse");
+  const branchId = order?.branch_id ?? mainWarehouse?.id ?? "";
   const [expected, setExpected] = useState(order?.expected_on ?? "");
   const [notes, setNotes] = useState(order?.notes ?? "");
   const [lines, setLines] = useState<LineDraft[]>(
@@ -405,13 +424,17 @@ function OrderForm({ order }: { order?: Order }) {
                 rows={[["Deliver to", branches.find((b) => b.id === order.branch_id)?.name ?? "—"]]}
               />
             ) : (
-              <SelectField
-                label="Deliver to"
-                value={branchId}
-                onChange={setBranchId}
-                options={branches.map((b) => ({ value: b.id, label: b.name }))}
-                error={errors.branch_id}
-              />
+              <div>
+                <Facts rows={[["Deliver to", mainWarehouse?.name ?? "—"]]} />
+                <p
+                  className={`mt-2 text-sm ${mainWarehouse && !errors.branch_id ? "text-ink-subtle" : "text-danger"}`}
+                >
+                  {errors.branch_id ??
+                    (mainWarehouse
+                      ? "Only the main warehouse buys from suppliers; branches are supplied by transfer."
+                      : "You have no access to the main warehouse, which raises all purchase orders.")}
+                </p>
+              </div>
             )}
             <Field label="Expected delivery (optional)" error={errors.expected_on}>
               {(p) => (
@@ -520,7 +543,9 @@ function OrderForm({ order }: { order?: Order }) {
             <button
               type="submit"
               className="btn btn-primary gap-2"
-              disabled={mutation.isPending || !supplierId || !lines.some((l) => l.item)}
+              disabled={
+                mutation.isPending || !supplierId || !branchId || !lines.some((l) => l.item)
+              }
             >
               {mutation.isPending && <Spinner className="size-4" />} Save draft
             </button>
@@ -533,7 +558,7 @@ function OrderForm({ order }: { order?: Order }) {
 
 // ---------------------------------------------------------------- detail
 
-export function OrderPage({ orderId }: { orderId: string }) {
+export function OrderPage({ orderId, emailed }: { orderId: string; emailed?: string }) {
   const order = useOrder(orderId);
   const branchName = useBranchName();
   const o = order.data;
@@ -548,6 +573,12 @@ export function OrderPage({ orderId }: { orderId: string }) {
       <div className="mx-auto flex max-w-5xl flex-col gap-6">
         {order.isPending && <Loading />}
         <ErrorNotice error={order.error} />
+        {emailed && (
+          <p role="status" className="rounded-control bg-success-50 px-4 py-3 text-sm text-success">
+            <strong>Email sent to {emailed}.</strong>
+            {o?.status === "approved" && " Use Record as sent to mark the order sent."}
+          </p>
+        )}
         {o && (
           <>
             <section className="glass flex flex-col gap-5 p-5 sm:p-7">
@@ -609,6 +640,7 @@ export function OrderPage({ orderId }: { orderId: string }) {
               <OrderActions order={o} />
             </section>
             <OrderLines order={o} />
+            <OrderEmails order={o} />
             <OrderReceipts order={o} />
           </>
         )}
@@ -663,6 +695,51 @@ function OrderLines({ order }: { order: Order }) {
   );
 }
 
+/** Emails sent with the order's PDF, newest first; failures show the mail server's reason. */
+function OrderEmails({ order }: { order: Order }) {
+  const emails = useOrderEmails(order.id, DOCUMENTED.includes(order.status));
+  if (!emails.data || emails.data.length === 0) return null;
+  return (
+    <section className="glass p-5 sm:p-7" aria-labelledby="order-emails-h">
+      <h2 id="order-emails-h" className="mb-3 text-lg font-bold text-ink">
+        Emails
+      </h2>
+      <ul aria-label="Emails" className="divide-y divide-line">
+        {emails.data.map((e) => (
+          <EmailRow key={e.id} email={e} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function EmailRow({ email: e }: { email: OrderEmail }) {
+  const when = new Date(e.sent_at).toLocaleString("en-KE", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  return (
+    <li className="flex flex-col gap-1 py-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="min-w-0 flex-1 font-semibold break-words text-ink">{e.subject}</span>
+        <Chip
+          tone={e.status === "sent" ? "bg-success-50 text-success" : "bg-danger-50 text-danger"}
+        >
+          {e.status === "sent" ? "Sent" : "Failed"}
+        </Chip>
+      </div>
+      <p className="break-words text-ink-muted">
+        To {e.to.join(", ")}
+        {e.cc.length > 0 && ` · Cc ${e.cc.join(", ")}`}
+      </p>
+      <p className="text-xs text-ink-subtle">
+        {when} by {e.sent_by_name} · {e.attachment_filename}
+      </p>
+      {e.error && <p className="text-xs break-words text-danger">{e.error}</p>}
+    </li>
+  );
+}
+
 function OrderReceipts({ order }: { order: Order }) {
   const receipts = useReceipts(
     { purchase_order_id: order.id, limit: 50 },
@@ -708,6 +785,9 @@ function OrderActions({ order }: { order: Order }) {
   const [dialog, setDialog] = useState<StepDialog>(null);
   const isMaker = [order.created_by, order.submitted_by, order.updated_by].includes(me.user_id);
   const atBranch = me.working_branch_id === order.branch_id;
+  const documented = DOCUMENTED.includes(order.status) && access.read;
+  const doc = useOrderDocument(order.id, documented);
+  const pdf = useDownloadOrderPdf();
 
   const take = (s: OrderStep, body: Parameters<typeof step.mutate>[0]["body"] = {}) =>
     step.mutate(
@@ -778,13 +858,45 @@ function OrderActions({ order }: { order: Order }) {
       >
         <Send aria-hidden className="size-4" /> Record as sent
       </button>,
-      <SoonButton key="send" hint="Sending from Medina by email or WhatsApp comes later">
-        Send by email or WhatsApp
-      </SoonButton>,
-      <SoonButton key="pdf" hint="The order as a PDF comes later">
-        Download PDF
-      </SoonButton>,
     );
+  }
+  if (documented) {
+    buttons.push(
+      <Link
+        key="document"
+        to="/procurement/orders/$orderId/document"
+        params={{ orderId: order.id }}
+        className="btn btn-outline gap-2"
+      >
+        <FileText aria-hidden className="size-4" /> View document
+      </Link>,
+      <button
+        key="pdf"
+        type="button"
+        className="btn btn-outline gap-2"
+        disabled={pdf.isPending}
+        onClick={() => pdf.mutate({ id: order.id, number: order.number })}
+      >
+        {pdf.isPending ? (
+          <Spinner className="size-4" />
+        ) : (
+          <Download aria-hidden className="size-4" />
+        )}{" "}
+        Download PDF
+      </button>,
+      <WhatsAppButton key="whatsapp" recipients={whatsappRecipients(doc.data)} />,
+    );
+    if (access.draft)
+      buttons.push(
+        <Link
+          key="email"
+          to="/procurement/orders/$orderId/email"
+          params={{ orderId: order.id }}
+          className="btn btn-outline gap-2"
+        >
+          <Mail aria-hidden className="size-4" /> Email
+        </Link>,
+      );
   }
   if (RECEIVABLE.includes(s) && access.receive && atBranch) {
     buttons.push(
@@ -839,7 +951,13 @@ function OrderActions({ order }: { order: Order }) {
         </p>
       )}
       {buttons.length > 0 && <div className="flex flex-wrap gap-2">{buttons}</div>}
+      {documented && (
+        <p className="text-sm text-ink-muted">
+          WhatsApp opens a chat with the supplier. Download the PDF and attach it in WhatsApp.
+        </p>
+      )}
       {!dialog && <ErrorNotice error={step.error} />}
+      <ErrorNotice error={pdf.error} />
       {dialog === "issue" && (
         <IssueDialog
           pending={step.isPending}
@@ -856,6 +974,70 @@ function OrderActions({ order }: { order: Order }) {
           onClose={() => setDialog(null)}
           onConfirm={(reason) => take(dialog, { reason })}
         />
+      )}
+    </>
+  );
+}
+
+/** Opens WhatsApp with the message to a supplier contact; with several phones, asks which. */
+function WhatsAppButton({ recipients }: { recipients: OrderRecipient[] }) {
+  const [choosing, setChoosing] = useState(false);
+  const [only] = recipients;
+  if (!only?.whatsapp_link)
+    return (
+      <button
+        type="button"
+        disabled
+        title="No supplier contact has a phone number"
+        className="btn btn-outline cursor-not-allowed gap-2 opacity-60"
+      >
+        <MessageCircle aria-hidden className="size-4" /> WhatsApp
+      </button>
+    );
+  if (recipients.length === 1)
+    return (
+      <a
+        href={only.whatsapp_link}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="btn btn-outline gap-2"
+        title={`Message ${only.name} on WhatsApp`}
+      >
+        <MessageCircle aria-hidden className="size-4" /> WhatsApp
+      </a>
+    );
+  return (
+    <>
+      <button type="button" className="btn btn-outline gap-2" onClick={() => setChoosing(true)}>
+        <MessageCircle aria-hidden className="size-4" /> WhatsApp
+      </button>
+      {choosing && (
+        <Dialog
+          open
+          onOpenChange={(o) => !o && setChoosing(false)}
+          title="Send on WhatsApp"
+          description="Choose who to message. Download the PDF and attach it in WhatsApp."
+        >
+          <ul className="flex flex-col gap-2" aria-label="Supplier contacts">
+            {recipients.map((r) => (
+              <li key={`${r.name}-${r.phone}`}>
+                <a
+                  href={r.whatsapp_link ?? undefined}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-outline w-full justify-between gap-2"
+                  onClick={() => setChoosing(false)}
+                >
+                  <span>
+                    {r.name}
+                    {r.role && <span className="text-ink-subtle"> · {r.role}</span>}
+                  </span>
+                  <span className="text-sm text-ink-muted">{r.phone}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </Dialog>
       )}
     </>
   );
@@ -955,7 +1137,7 @@ function IssueDialog({
       open
       onOpenChange={(o) => !o && onClose()}
       title="Record as sent"
-      description="Medina does not send the order yet. Send it as you do today, then record how it went."
+      description="Medina does not send the order itself. Send it as you do today (WhatsApp included), then record how it went."
     >
       <form
         className="flex flex-col gap-4"

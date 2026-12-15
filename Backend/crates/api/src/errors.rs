@@ -122,6 +122,7 @@ impl ApiError {
                 message,
                 details,
             } => Self::new(S::CONFLICT, code, message, ctx).with_details(details),
+            AppError::Upstream { code, message } => Self::new(S::BAD_GATEWAY, code, message, ctx),
             AppError::Internal(detail) => {
                 tracing::error!(%detail, request_id = ?ctx.request_id, "internal error");
                 Self::new(

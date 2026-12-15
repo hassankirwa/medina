@@ -489,7 +489,7 @@ The last order number used per organization. Taken inside the order's transactio
 | submitted_by/at | | Set on submit, cleared when the approver returns the order |
 | approved_by/at | | Never the drafter or the submitter (`purchase_orders_second_person`); the application also excludes everyone who edited the order |
 | return_comment | text | The approver's reason the last time the order went back to draft |
-| issue_method, issue_reference, issued_by/at | text, text | How the order was sent (`email`, `phone`, `in_person`, `portal`, `other`), an optional note, who recorded it and when. Nothing is sent automatically |
+| issue_method, issue_reference, issued_by/at | text, text | How the order was sent (`email`, `phone`, `whatsapp`, `in_person`, `portal`, `other`), an optional note, who recorded it and when. Nothing is sent automatically |
 | ended_by/at, end_reason | | Who cancelled or closed it and why; present exactly when `cancelled` or `closed` (`purchase_orders_ended`) |
 | version | integer | `expected_version` for draft edits; steps take an `Idempotency-Key` instead |
 
@@ -507,6 +507,21 @@ Rows are never deleted.
 | bonus_quantity | bigint | Free goods received in the line's unit; never counted against `quantity` (BD-37) |
 
 Lines are written only while the order is a draft (trigger `purchase_order_lines_fixed`).
+
+### purchase_order_emails (append-only)
+Migration `20261224000002_purchase_order_emails.sql` (plan purchase-order-documents C.1). Written by `postgres/purchase_order_emails.rs`; audit events `procurement.purchase_order.emailed` and `procurement.purchase_order.email_failed` on the order; idempotency scope `procurement.purchase_order.email` (a failed attempt keeps no idempotency record, so the same request can be retried). One row per attempt to email an approved order to the supplier with its PDF attached; sending never changes the order (staff still record it as sent). Never updated or deleted (`reject_append_only_mutation`).
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id | uuid | v7 |
+| organization_id, purchase_order_id | uuid | The order (FK with the organization) |
+| to_addresses, cc_addresses | text[] | 1-10 To and 0-10 Cc addresses as sent; the application checks each address and that none is in both |
+| subject, body | text | 1-200 and 1-5000 characters (plain text), as edited before sending |
+| attachment_filename, attachment_bytes | text, integer | Always the order's PDF (`PO-00012.pdf`) and its size |
+| status | text | `sent` (the mail server accepted it) or `failed` |
+| error | text | The mail server's reason, at most 500 characters; present exactly when `failed` (`purchase_order_emails_outcome`) |
+| message_id | text | The `Message-ID` it went out with; present exactly when `sent` |
+| sent_by, sent_at | uuid, timestamptz | Who sent it and when; index (organization_id, purchase_order_id, sent_at desc) for the order's log |
 
 ## Goods receipts (increment 7.3)
 Migration `20261127000003_goods_receipts.sql`; decisions in ADR 0013. Written by `postgres/receiving.rs`; audit events `procurement.goods_receipt.created`, `.updated` and `.posted`, and `procurement.purchase_order.received` on the order when a receipt is posted; idempotency scopes `procurement.goods_receipt.create` and `procurement.goods_receipt.post`.
@@ -1287,7 +1302,7 @@ Audit actions: `finance.customer_payment_recorded` (code, method, amount, refere
 
 Migration `20261221000001_sales_invoices.sql`. Account `4090` Sales credits (revenue, for credit notes) is added for every organization now and by the new-organization trigger (`seed_finance_sales_credits`). Governed key `finance_invoicing` (value: `default_tax_code`, `rounding` `per_line` | `per_invoice`, `invoice_timing` `per_delivery` | `per_order_complete`, `etims_enabled`, `products` [`product_id`, `tax_code`] the bulk override); codes must be sales codes of the approved `finance_tax` value, products must exist. `finance_settings::effective_invoicing` refuses without one (`INVOICING_SETTINGS_NOT_APPROVED`).
 
-Governed key `organization_documents` (migration `20261221000004_organization_documents.sql`, plan `finance` phase 7.8): what branded documents print under the organization's name. Value: `registered_address`, `phone`, `email`, `website` (each optional text, blank left off) and `logo` (a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URL of at most 500 KB decoded, checked by its magic bytes; SVG and other types refused), validated by `organization::documents::DocumentDetails`. Drafted with `finance.manage`, decided with `finance.approve`, read in full with `finance.read`; the approved value is read by any signed-in member through `GET /organization/document-details` for the print pages. Used on branded documents only (invoice PDF header: address and contacts; order confirmation, delivery note and invoice print pages: logo too); never on plain ones (BD-58). No value until one is approved: branded documents then show the name only.
+Governed key `organization_documents` (migration `20261221000004_organization_documents.sql`, plan `finance` phase 7.8): what branded documents print under the organization's name. Value: `registered_address`, `phone`, `email`, `website` (each optional text, blank left off) and `logo` (a `data:image/png;base64,…` or `data:image/jpeg;base64,…` URL of at most 500 KB decoded, checked by its magic bytes; SVG and other types refused), `brand_color` (`#rrggbb`, stored lower case; left out or blank reads as `#0b4fd1`, the app's primary; plan purchase-order-documents E.1) and `watermark` (bool, left out reads as `true`: a faint copy of the logo centred behind every page of a branded document, only when there is a logo), validated by `organization::documents::DocumentDetails`. Drafted with `finance.manage`, decided with `finance.approve`, read in full with `finance.read`; the approved value is read by any signed-in member through `GET /organization/document-details` for the print pages. Used on branded documents only (invoice and purchase order PDFs: logo, address, contacts, brand colour and watermark; order confirmation, delivery note, invoice and purchase order screens: the same); never on plain ones (BD-58). Edited at Settings → Documents (`/settings/documents`). No value until one is approved: branded documents then show the name only.
 
 ### sales_invoices
 One invoice of one order: `status` (`draft`, `issued`, `cancelled`, `reversed`), `year` and `number` (`INV-<year>-<number>` from `next_finance_number(org, 'INV', year)`, given on issue), `order_id`, `stop_id` (the delivery stop, when every line came from it; null for a hand-over or a whole order), `customer_id`, `site_id` (the entry's branch), snapshots `customer_code`, `customer_name`, `customer_kra_pin`, `document_style`, `invoice_date` (the latest delivery on it, the tax point), `due_date` (from the payment terms; cash = the invoice date), `rounding`, `net`, `vat`, `gross` (whole cents, gross = net + vat), `entry_id` (its Sales entry, source `sales_invoice`), eTIMS `etims_invoice_no`, `etims_cu_serial`, `etims_qr`, `etims_signed_at` (empty while eTIMS is off), `created_by`/`at`, `issued_by`/`at`, `cancelled_by`/`at`, `cancel_reason`, `reversed_at`, `version`. Checks: numbered, posted and issued together; cancelled with who, when and why; `sales_invoices_fixed` (trigger) allows only draft → issued | cancelled and issued → reversed, keeps the customer, dates and money, and refuses deletes. Unique `sales_invoices_number_once` (organization, year, number) and one invoice per entry.

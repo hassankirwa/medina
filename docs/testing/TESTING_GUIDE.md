@@ -27,7 +27,7 @@ on reload. Personas use the design's sample sites (Nairobi HQ, Mombasa, Kisumu).
 Prerequisites: Docker, [rustup](https://rustup.rs), Node 22.13 or newer.
 
 ```bash
-# 1. Postgres (:5433) + Keycloak (:8180)
+# 1. Postgres (:5433) + Keycloak (:8180) + Mailpit (SMTP :1025, web :8025)
 cd Backend
 cp .env.example .env        # first time only; the binaries read .env themselves
 docker compose -f deploy/compose.dev.yml up -d --wait
@@ -79,6 +79,7 @@ confidential and **not in the repo**, so ask the team for it. Never commit it.
 | Keycloak (sign-in) | http://localhost:8180 | Admin console `/admin`: `admin` / `admin_dev_only` |
 | Postgres | `localhost:5433`, db `medina_dev` | User `medina` / `medina_dev_only` |
 | Worker | no URL | Runs catalogue and price list import steps |
+| Mailpit (catches every email the API sends) | http://localhost:8025 | SMTP on `localhost:1025`; nothing leaves your machine |
 
 ---
 
@@ -154,6 +155,31 @@ work given to existing roles:
 - Decision record: BD-46 in
   [BUSINESS_DECISIONS.md](../../Backend/docs/BUSINESS_DECISIONS.md) (supersedes BD-38).
 
+### Purchase orders: main warehouse only, documents, PDF, email and WhatsApp (15 Dec)
+
+- **Only the main warehouse buys from suppliers** (BD-60). The order form delivers to the
+  main warehouse only; branches are supplied by transfer from it. A new order for any other
+  site is refused ("purchase orders are raised by the main warehouse; branches are supplied
+  by transfer"). Orders made before this stay as they are and can still be received.
+- The seed follows it: every purchase order is at MAIN, and BR-A's stock arrives by a transfer
+  from MAIN (section 6). Reseed an older database to see this.
+- **Purchase order documents** (BD-61), from *approved* onward (approved, issued, partly
+  received, received, closed): **View document** (A4 screen, Print), **Download PDF**
+  (`PO-<number>.pdf`), **WhatsApp** (opens a `wa.me` chat with the supplier contact and a
+  ready message; attach the downloaded PDF by hand) and **Email** (Medina sends the email
+  with the PDF attached). Kenyan local numbers such as `0711 222 333` become `254711222333`
+  in the WhatsApp link.
+- **Sending never changes the order.** Staff still click **Record as sent** (method now
+  includes *WhatsApp*). Each email, sent or failed, is listed under **Emails** on the order.
+- **Settings → Documents** (new): logo, address, phone, email, website, **brand colour** and
+  **watermark**, with a live preview. Proposed by one person (`finance.manage`) and approved by
+  another (`finance.approve`), as before. It replaces Finance → Settings → Document details,
+  which now opens it. Purchase order and invoice PDFs and screens use the logo, colour and
+  watermark; plain invoices (BD-58) stay plain.
+- Full stack: `deploy/compose.dev.yml` now also starts **Mailpit**, and `.env.example` points
+  the API at it (`SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_TLS=none`, `MAIL_FROM`).
+  Copy those lines into an older `.env`, or email stays switched off.
+
 ### Other changes merged since 5 Dec
 
 | PR | What |
@@ -205,18 +231,25 @@ Day-by-day detail: [Backend/docs/IMPLEMENTATION_STATUS.md](../../Backend/docs/IM
   | PO | Status | Supplier | Branch | Good for testing |
   |---|---|---|---|---|
   | 1 | received | SYN-SUP-01 | MAIN | View; close |
-  | 2 | received | SYN-SUP-01 | BR-A | View |
+  | 2 | received | SYN-SUP-01 | MAIN | View; its goods went on to BR-A by transfer |
   | 3 | partly received | SYN-SUP-02 | MAIN | Receive the rest |
   | 4 | issued | SYN-SUP-02 | MAIN | Record a goods receipt |
   | 5 | submitted | SYN-SUP-01 | MAIN | Director approves or returns |
-  | 6 | draft | SYN-SUP-02 | BR-A | Buyer edits and submits |
+  | 6 | draft | SYN-SUP-02 | MAIN | Buyer edits and submits |
 
+  Every order is at MAIN: only the main warehouse buys from suppliers (BD-60). Orders 1–4
+  are approved onward, so they have a document, PDF, Email and WhatsApp (test N).
 - **Stock:** MAIN has Paratestamol 2,900 available + 100 damaged, Synthamox 2,000,
   Syringes 500, and **Ibusynth 3,000 in quarantine** (waiting for release). BR-A has
-  Ibusynth 400, Synthamox 500, Syringes 100. BR-B has none.
+  Ibusynth 400, Synthamox 500, Syringes 100, sent from MAIN by one transfer
+  (requested by `head.a@`, approved by `head.main@`, dispatched by `warehouse@`, received by
+  `head.a@`). BR-B has none.
 - **Cost:** every received line is costed, so each SKU has an average cost.
 - **Pricing settings:** in force (finance proposed, director approved).
-- **Not seeded:** selling prices, branch prices and transfers. Create them in tests J–L below.
+- **Document details** (Settings → Documents): in force, proposed by `admin@` and approved by
+  `admin2@`: the Medina logo, a sample Nairobi address, phone, email, website, brand colour
+  `#3957a6` and the watermark on.
+- **Not seeded:** selling prices and branch prices. Create them in tests J–L below.
 
 ---
 
@@ -282,8 +315,9 @@ Use [sample-import.csv](sample-import.csv) (synthetic rows).
 ### F. Purchase orders
 
 1. As **`buyer@`** (MAIN) → Procurement → **New order** → supplier, lines, quantity, unit
-   price → save draft. [ ] Decimals kept exactly.
-2. [ ] Edit PO **6** (draft, BR-A) → **Submit**.
+   price → save draft. [ ] Decimals kept exactly. [ ] **Deliver to** shows Main Warehouse
+   only, with the note that branches are supplied by transfer; there is no branch to pick.
+2. [ ] Edit PO **6** (draft, MAIN) → **Submit**.
 3. As **`director@`** → PO **5** → [ ] **Approve**; on another submitted order
    [ ] **Return** with a comment → buyer sees it as draft with the comment.
 4. [ ] As `buyer@` → **Issue** the approved order (method + reference) → *issued*.
@@ -375,6 +409,83 @@ Use [sample-import.csv](sample-import.csv) (synthetic rows).
       reload".
 - [ ] Leave a tab open past the session timeout → "session expired"; signing in returns
       you to the same page.
+
+### N. Purchase order documents, PDF, email and WhatsApp
+
+**Mock mode** (`npm run dev:mock`; data resets on reload, so do each step in one go):
+
+1. Persona **Brian Kiptoo** (procurement) → **New order** → [ ] Deliver to is *Nairobi HQ*
+   only, with the "branches are supplied by transfer" note.
+2. Persona **Grace Wanjiku** (director) → Procurement → **PO-00002** → **Approve** →
+   [ ] **View document**, **Download PDF** and **WhatsApp** appear; no **Email** (a director
+   approves, procurement sends).
+   - [ ] **View document** → A4 "PURCHASE ORDER": number, supplier, Deliver to *Nairobi HQ*,
+     lines with supplier codes, total *KES 12,500.00* "excl. VAT".
+   - [ ] **Download PDF** → saves `PO-00002.pdf`.
+   - [ ] **WhatsApp** → opens `https://wa.me/254…?text=…` naming PO-00002; the hint says to
+     download the PDF and attach it in WhatsApp.
+3. Persona **Brian Kiptoo** → **PO-00003** (issued) → **Email** → "Email purchase order
+   PO-00003":
+   - [ ] **To** has the supplier's order address as a chip; **Cc** empty; typing shows the
+     supplier's contacts as suggestions. Add an address with Enter, comma or semicolon;
+     × removes it.
+   - [ ] **Subject** "Purchase order PO-00003 from …"; **Message** starts "Dear Orders desk,"
+     and can be edited.
+   - [ ] Attachment chip **PO-00003.pdf** opens the PDF.
+   - [ ] Type `not-an-address` in Cc → "Not an email address" and **Send** is disabled until
+     you remove it.
+   - [ ] **Send** → back on the order with "Email sent to …"; **Emails** lists it as *Sent*
+     with when, by, To and subject. [ ] The order's status has **not** changed.
+
+**Full stack** (Mailpit running: `docker compose -f deploy/compose.dev.yml up -d mailpit`):
+
+1. Check `Backend/.env` has `SMTP_HOST=localhost`, `SMTP_PORT=1025`, `SMTP_TLS=none` and
+   `MAIL_FROM`, then restart the API. If something else already holds 1025 or 8025, start
+   Mailpit with `MAILPIT_SMTP_PORT=1026 MAILPIT_UI_PORT=8026 docker compose -f
+   deploy/compose.dev.yml up -d mailpit`, set `SMTP_PORT=1026` and use
+   http://localhost:8026 below.
+2. As **`buyer@`** (MAIN) → [ ] PO **5** or **6** (not approved) shows no document, PDF,
+   Email or WhatsApp. New order → [ ] delivers to Main Warehouse only.
+3. Open PO **4** (issued) → [ ] **View document** shows the logo, brand colour band and a
+   faint logo watermark; **Print** keeps the colours. [ ] **Download PDF** → `PO-00004.pdf`
+   looks the same.
+4. [ ] **WhatsApp** → `wa.me` chat with the supplier contact's number (a local `07…` number
+   becomes `2547…`); attach the PDF by hand. With several contacts you pick one.
+5. **Email** → check To, Cc, subject and message → **Send**. [ ] "Email sent to …" on the
+   order; **Emails** lists it. Open **http://localhost:8025** → [ ] the email is there, from
+   `MAIL_FROM`, with **PO-00004.pdf** attached; it opens.
+6. [ ] The order is still *issued*. On an *approved* order, the hint says to use
+   **Record as sent**; do it with method **WhatsApp** or **Email** → *issued*.
+7. Stop Mailpit (`docker compose -f deploy/compose.dev.yml stop mailpit`) and send again →
+   [ ] the screen shows the SMTP error and **Emails** lists a *Failed* row with the reason.
+   Start Mailpit again.
+8. Unset `SMTP_HOST` and restart the API → [ ] the Email screen says email is not set up and
+   **Send** is disabled. Put it back.
+9. [ ] As `director@` → no Email button. As `auditor@` → sees the document and the Emails
+   list, cannot send.
+
+### O. Settings → Documents (logo, brand colour, watermark)
+
+**Mock mode:** persona **Joyce Otieno** (finance) → workspace → **System Settings** →
+Documents. [ ] *In force* shows the address, "Brand colour #0b4fd1 · watermark on" and a
+preview. In **Propose a change** → upload `Frontend/public/medina-logo.png`, pick a colour,
+switch the watermark → [ ] the live preview changes and the contrast note updates.
+Submit. [ ] Persona **Peter Kamau** (auditor) reads but cannot propose. (Approval needs a
+second person; the mock resets on reload, so test approval on the full stack.)
+[ ] `/finance/settings/documents` opens `/settings/documents`.
+
+**Full stack:**
+
+1. As **`admin@`** → Settings → **Documents** → change the brand colour (e.g. `#0b6e4f`),
+   upload a logo (PNG or JPEG, up to 500 KB and 2000 × 2000 px), switch the watermark →
+   **Submit for approval**. [ ] `admin@` cannot approve their own proposal.
+2. As **`admin2@`** (another private window) → Settings → Documents → the pending proposal →
+   [ ] **Approve** → it is in force. (`finance@` proposes and `director@` approves works too.)
+3. [ ] PO **4** document screen and **Download PDF** use the new logo, colour and watermark.
+4. [ ] A branded invoice (Finance → Invoices → open one → Print / Download PDF) uses them too,
+   titled "TAX INVOICE". [ ] A plain customer's invoice has no logo, colour or watermark.
+5. [ ] Watermark off → no faint logo behind the PO and invoice.
+6. [ ] Upload a file over 500 KB or not an image → clear error, nothing proposed.
 
 ---
 

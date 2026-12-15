@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, signInAs } from "./helpers";
 
 test("the Procurement tile opens purchase orders, with coming-later tabs labelled", async ({
@@ -16,6 +16,16 @@ test("the Procurement tile opens purchase orders, with coming-later tabs labelle
   await page.getByRole("link", { name: /PO-00003/ }).click();
   await expect(page.getByRole("table", { name: "Order items" })).toContainText("Amoxicillin");
   await expectNoHorizontalScroll(page);
+});
+
+test("a new order is delivered to the main warehouse only", async ({ page }) => {
+  await signInAs(page, "Brian Kiptoo", "/procurement/orders/new");
+  await expect(page.getByRole("heading", { name: "New purchase order", level: 1 })).toBeVisible();
+  const form = page.locator("form");
+  await expect(form.getByText("Deliver to")).toBeVisible();
+  await expect(form.getByText("Nairobi HQ", { exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Deliver to" })).toHaveCount(0);
+  await expect(page.getByText(/branches are supplied by transfer/)).toBeVisible();
 });
 
 test("a clerk receives an order into quarantine", async ({ page }) => {
@@ -50,4 +60,92 @@ test("a verifier releases a quarantined batch", async ({ page }) => {
   await receipt.getByRole("button", { name: "Release all" }).click();
   await expect(receipt).toHaveCount(0);
   await expectNoHorizontalScroll(page);
+});
+
+/** The director approves PO-00002 (seeded awaiting approval) and stays on its page. */
+async function approveOrder(page: Page) {
+  await signInAs(page, "Grace Wanjiku", "/procurement");
+  await page.getByRole("link", { name: /PO-00002/ }).click();
+  await expect(page.getByRole("heading", { name: "PO-00002", level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByRole("link", { name: "View document" })).toBeVisible();
+}
+
+test("an approved order's document shows the supplier, where to deliver and the total", async ({
+  page,
+}) => {
+  await approveOrder(page);
+  await page.getByRole("link", { name: "View document" }).click();
+  await expect(page).toHaveURL(/\/procurement\/orders\/[^/]+\/document$/);
+  await expect(page.getByRole("heading", { name: "PURCHASE ORDER", level: 1 })).toBeVisible();
+  await expect(page.getByTestId("po-number")).toHaveText("PO-00002");
+  await expect(page.getByTestId("po-supplier")).toContainText("Synthetic Supplies Ltd");
+  await expect(page.getByTestId("po-deliver-to")).toContainText("Nairobi HQ");
+  await expect(page.getByTestId("po-total")).toHaveText("KES 12,500.00");
+  await expect(page.getByRole("table", { name: "Order lines" })).toContainText("SS-AMX-500");
+  await expectNoHorizontalScroll(page);
+});
+
+test("an approved order downloads as PO-<number>.pdf", async ({ page }) => {
+  await approveOrder(page);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download PDF" }).click();
+  expect((await download).suggestedFilename()).toBe("PO-00002.pdf");
+});
+
+test("WhatsApp opens a wa.me chat with the supplier's contact", async ({ page }) => {
+  await approveOrder(page);
+  const whatsapp = page.getByRole("link", { name: "WhatsApp" });
+  await expect(whatsapp).toHaveAttribute("href", /^https:\/\/wa\.me\/254700000000\?text=/);
+  await expect(whatsapp).toHaveAttribute("href", /PO-00002/);
+  await expect(page.getByText("Download the PDF and attach it in WhatsApp")).toBeVisible();
+  // A director approves but does not send: no Email for them.
+  await expect(page.getByRole("link", { name: "Email", exact: true })).toHaveCount(0);
+});
+
+/** Procurement opens the Email screen of PO-00003 (seeded issued: approved onward). */
+async function openEmail(page: Page) {
+  await signInAs(page, "Brian Kiptoo", "/procurement");
+  await page.getByRole("link", { name: /PO-00003/ }).click();
+  await expect(page.getByRole("heading", { name: "PO-00003", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: "Email", exact: true }).click();
+  await expect(page).toHaveURL(/\/procurement\/orders\/[^/]+\/email$/);
+  await expect(
+    page.getByRole("heading", { name: "Email purchase order PO-00003", level: 1 }),
+  ).toBeVisible();
+}
+
+test("an order is emailed with its PDF and shows in the order's emails", async ({ page }) => {
+  await openEmail(page);
+  await expect(page.getByRole("list", { name: "To addresses" })).toContainText(
+    "orders@synthetic-supplies.test",
+  );
+  await expect(page.getByLabel("Subject")).toHaveValue(/^Purchase order PO-00003 from /);
+  await expect(page.getByRole("button", { name: /PO-00003\.pdf/ })).toBeVisible();
+  const message = page.getByLabel("Message");
+  await expect(message).toHaveValue(/^Dear Orders desk,/);
+  await message.fill("Dear Orders desk,\n\nPlease deliver by Friday.\n\nBrian Kiptoo");
+  await expectNoHorizontalScroll(page);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+
+  await expect(page).toHaveURL(/\/procurement\/orders\/[^/]+\?emailed=/);
+  await expect(page.getByRole("status")).toContainText(
+    "Email sent to orders@synthetic-supplies.test",
+  );
+  const emails = page.getByRole("list", { name: "Emails" });
+  await expect(emails).toContainText("Purchase order PO-00003 from");
+  await expect(emails).toContainText("To orders@synthetic-supplies.test");
+  await expect(emails).toContainText("Sent");
+});
+
+test("a wrong address blocks sending until it is removed", async ({ page }) => {
+  await openEmail(page);
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await expect(send).toBeEnabled();
+  await page.getByLabel("Cc", { exact: true }).fill("not-an-address");
+  await page.getByLabel("Cc", { exact: true }).press("Enter");
+  await expect(page.getByText("Not an email address: not-an-address")).toBeVisible();
+  await expect(send).toBeDisabled();
+  await page.getByRole("button", { name: "Remove not-an-address" }).click();
+  await expect(send).toBeEnabled();
 });

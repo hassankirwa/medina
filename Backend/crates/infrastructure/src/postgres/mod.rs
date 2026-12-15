@@ -28,6 +28,7 @@ mod payment_runs;
 mod pricing;
 mod procurement;
 mod products;
+mod purchase_order_emails;
 mod purchase_orders;
 pub mod readiness;
 mod receivables;

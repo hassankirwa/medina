@@ -53,6 +53,7 @@ import type { NewTransferSearch } from "./features/transfers/NewTransferPage";
 import type { TransfersSearch } from "./features/transfers/TransfersPage";
 import * as CustomersLazy from "./features/customers/lazy";
 import * as FinanceLazy from "./features/finance/lazy";
+import * as SettingsLazy from "./features/settings/lazy";
 import type { JournalsSearch } from "./features/finance/JournalsPage";
 import { isEntryStatus } from "./features/finance/finance";
 import type { BillsSearch } from "./features/finance/payables/BillsPage";
@@ -213,6 +214,7 @@ const moduleRoute = createRoute({
     if (params.moduleId === "dispatch") throw redirect({ to: "/dispatch" });
     if (params.moduleId === "inventory") throw redirect({ to: "/inventory" });
     if (params.moduleId === "branch-transfers") throw redirect({ to: "/inventory/transfers" });
+    if (params.moduleId === "settings") throw redirect({ to: "/settings" });
   },
   component: function ModuleRoute() {
     return <ModulePage moduleId={moduleRoute.useParams().moduleId} />;
@@ -483,11 +485,15 @@ const newOrder = createRoute({
 const order = createRoute({
   getParentRoute: () => app,
   path: "/procurement/orders/$orderId",
+  // `emailed`: the addresses the order was just emailed to, for the notice.
+  validateSearch: (s: Record<string, unknown>): { emailed?: string } =>
+    typeof s.emailed === "string" && s.emailed ? { emailed: s.emailed } : {},
   component: function OrderRoute() {
     const { orderId } = order.useParams();
+    const { emailed } = order.useSearch();
     return (
       <Loading>
-        <Procurement.OrderPage key={orderId} orderId={orderId} />
+        <Procurement.OrderPage key={orderId} orderId={orderId} emailed={emailed} />
       </Loading>
     );
   },
@@ -501,6 +507,32 @@ const editOrder = createRoute({
     return (
       <Loading>
         <Procurement.EditOrderPage key={orderId} orderId={orderId} />
+      </Loading>
+    );
+  },
+});
+
+const orderDocument = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/orders/$orderId/document",
+  component: function OrderDocumentRoute() {
+    const { orderId } = orderDocument.useParams();
+    return (
+      <Loading>
+        <Procurement.OrderDocumentPage key={orderId} orderId={orderId} />
+      </Loading>
+    );
+  },
+});
+
+const orderEmail = createRoute({
+  getParentRoute: () => app,
+  path: "/procurement/orders/$orderId/email",
+  component: function OrderEmailRoute() {
+    const { orderId } = orderEmail.useParams();
+    return (
+      <Loading>
+        <Procurement.OrderEmailPage key={orderId} orderId={orderId} />
       </Loading>
     );
   },
@@ -1435,13 +1467,32 @@ const financeInvoicing = createRoute({
   },
 });
 
+// Document details moved to Settings → Documents (plan purchase-order-documents E.3); the old
+// address still opens them.
 const financeDocuments = createRoute({
   getParentRoute: () => app,
   path: "/finance/settings/documents",
-  component: function FinanceDocumentsRoute() {
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/documents" });
+  },
+});
+
+// The workspace Settings module (plan purchase-order-documents E.3): Documents for now.
+const settingsHome = createRoute({
+  getParentRoute: () => app,
+  path: "/settings",
+  beforeLoad: () => {
+    throw redirect({ to: "/settings/documents" });
+  },
+});
+
+const settingsDocuments = createRoute({
+  getParentRoute: () => app,
+  path: "/settings/documents",
+  component: function SettingsDocumentsRoute() {
     return (
       <Loading>
-        <FinanceLazy.DocumentDetailsPage />
+        <SettingsLazy.DocumentsSettingsPage />
       </Loading>
     );
   },
@@ -2093,6 +2144,8 @@ const routeTree = root.addChildren([
     newOrder,
     order,
     editOrder,
+    orderDocument,
+    orderEmail,
     receipts,
     newReceipt,
     receipt,
@@ -2140,6 +2193,8 @@ const routeTree = root.addChildren([
     financeTax,
     financeInvoicing,
     financeDocuments,
+    settingsHome,
+    settingsDocuments,
     financeCreditControl,
     creditProfile,
     collections,

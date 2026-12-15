@@ -8,17 +8,19 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use medina_application::inventory::{self, posting_view};
-use medina_application::ports::inventory::BalanceFilter;
+use medina_application::ports::inventory::{BalanceFilter, PostingFilter};
+use medina_application::products;
 use medina_domain::shared::ids::{BranchId, LocationId, PostingId, SkuId};
 use serde::Deserialize;
-use time::OffsetDateTime;
+use time::{Date, OffsetDateTime};
 use utoipa::IntoParams;
 use uuid::Uuid;
 
 use crate::bootstrap::AppState;
 use crate::dto::inventory::{
-    AdjustmentRequest, BalanceDto, BalancePage, PostingDto, PostingKindDto, PostingPage,
-    ReconciliationDto, ReversalRequest, StockBucketDto, balance_cursor, parse_balance_cursor,
+    AdjustmentRequest, BalanceDto, BalancePage, InventoryOverviewDto, PostingDto, PostingKindDto,
+    PostingPage, ReconciliationDto, ReversalRequest, StockBucketDto, balance_cursor,
+    parse_balance_cursor,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
@@ -91,18 +93,37 @@ pub async fn balances(
     }))
 }
 
+fn day(ctx: &RequestContext, field: &str, raw: Option<&str>) -> Result<Option<Date>, ApiError> {
+    match raw.map(str::trim).filter(|d| !d.is_empty()) {
+        None => Ok(None),
+        Some(d) => medina_application::credit::parse_date(d)
+            .map(Some)
+            .ok_or_else(|| ApiError::validation(ctx, field, "must be a date such as 2027-01-15")),
+    }
+}
+
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct PostingQuery {
     pub kind: Option<PostingKindDto>,
+    /// Only postings with an entry for this SKU.
+    pub sku_id: Option<Uuid>,
+    /// Posted on or after this date (YYYY-MM-DD, the site's local date).
+    pub from: Option<String>,
+    /// Posted on or before this date (YYYY-MM-DD, the site's local date).
+    pub to: Option<String>,
+    /// Only postings of this source document kind, e.g. `goods_receipt`, `stock_adjustment`,
+    /// `transfer`.
+    pub source_type: Option<String>,
     /// 1-200, default 50.
     pub limit: Option<u32>,
     /// `next_before` from the previous page: postings numbered below it.
     pub before: Option<i64>,
 }
 
-/// A site's postings, newest first (by the site's sequence number), without their lines.
-/// Requires `inventory.stock.read` at the site.
+/// A site's postings, newest first (by the site's sequence number), without their lines but
+/// with the SKUs they moved (up to 3 named, and the count). Filters combine; `next_before`
+/// continues the same filtered list. Requires `inventory.stock.read` at the site.
 #[utoipa::path(get, path = "/api/v1/branches/{branch_id}/stock/postings", tag = "stock", security(("bearer" = [])),
     params(("branch_id" = Uuid, Path), PostingQuery),
     responses(
@@ -118,11 +139,23 @@ pub async fn postings(
     ApiPath(branch_id): ApiPath<Uuid>,
     ApiQuery(q): ApiQuery<PostingQuery>,
 ) -> Result<Json<PostingPage>, ApiError> {
+    let filter = PostingFilter {
+        kind: q.kind.map(Into::into),
+        sku: q.sku_id.map(SkuId::from_uuid),
+        from: day(&ctx, "from", q.from.as_deref())?,
+        to: day(&ctx, "to", q.to.as_deref())?,
+        source_type: q
+            .source_type
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned),
+    };
     let page = inventory::list_postings(
         &state.directory,
         &p,
         BranchId::from_uuid(branch_id),
-        q.kind.map(Into::into),
+        &filter,
         q.before,
         q.limit,
     )
@@ -270,4 +303,38 @@ pub async fn reverse(
     .map_err(|e| ctx.err(e))?;
     let view = posting_view(&p, &posting);
     Ok((StatusCode::CREATED, Json(PostingDto::new(posting, view))))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct InventoryOverviewQuery {
+    /// This branch only (default: every branch where the caller reads stock).
+    pub branch_id: Option<Uuid>,
+}
+
+/// Figures for the inventory module's overview: the stock figures of the catalogue overview
+/// (below reorder, out of stock, expiry and quarantine batches, value at cost), SKUs in stock
+/// and reserved, damaged batches, open transfers in and out, and recent ledger activity.
+/// Requires `inventory.stock.read` (not `catalogue.read`): at the branch asked for, or
+/// covering every branch where the caller holds it. Batch figures need
+/// `inventory.batch.read` (null without it anywhere); value at cost needs `pricing.manage`
+/// or `pricing.approve` (BD-43).
+#[utoipa::path(get, path = "/api/v1/inventory/overview", operation_id = "get_inventory_overview", tag = "inventory", security(("bearer" = [])),
+    params(InventoryOverviewQuery),
+    responses(
+        (status = 200, body = InventoryOverviewDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody, description = "`branch_id` is outside the caller's branches"),
+    ))]
+pub async fn inventory_overview(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<InventoryOverviewQuery>,
+) -> Result<Json<InventoryOverviewDto>, ApiError> {
+    let overview =
+        products::inventory_overview(&state.directory, &p, q.branch_id.map(BranchId::from_uuid))
+            .await
+            .map_err(|e| ctx.err(e))?;
+    Ok(Json(overview.into()))
 }

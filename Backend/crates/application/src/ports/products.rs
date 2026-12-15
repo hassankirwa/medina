@@ -265,6 +265,33 @@ pub struct StockOverview {
     pub value: Option<StockValue>,
 }
 
+/// Stock activity over the branches read, for the inventory overview.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct InventoryActivity {
+    /// SKUs with usable stock.
+    pub skus_in_stock: i64,
+    /// SKUs with stock held for open orders.
+    pub skus_reserved: i64,
+    /// Batches with stock in the damaged bucket; `None` without batch scope.
+    pub damaged_batches: Option<i64>,
+    pub transfers: TransferCounts,
+    pub adjustments_last_30_days: i64,
+    pub postings_last_7_days: i64,
+}
+
+/// Open transfers from or to the branches read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TransferCounts {
+    /// Submitted, waiting for the supplying site's decision.
+    pub awaiting_approval: i64,
+    /// Approved, not yet dispatched.
+    pub awaiting_dispatch: i64,
+    /// Dispatched to a branch read.
+    pub in_transit_in: i64,
+    /// Dispatched from a branch read.
+    pub in_transit_out: i64,
+}
+
 /// Stock at weighted-average cost over the branches read, exact (round only to show).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StockValue {
@@ -461,6 +488,13 @@ pub trait ProductStore: Send + Sync {
         organization: OrganizationId,
         scope: &ReadScope,
     ) -> impl Future<Output = AppResult<ProductsOverview>> + Send;
+
+    /// Stock activity over the scope's stock branches (batch figures over its batch branches).
+    fn inventory_activity(
+        &self,
+        organization: OrganizationId,
+        scope: &ReadScope,
+    ) -> impl Future<Output = AppResult<InventoryActivity>> + Send;
 
     /// Batch stock at `branches`, ordered by expiry, batch and location, after `after`; at
     /// most `limit` rows.

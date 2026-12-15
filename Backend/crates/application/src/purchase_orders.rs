@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use medina_domain::catalogue::packaging::{DiscreteQuantity, UnitCode};
 use medina_domain::identity::Permission;
+use medina_domain::organization::BranchKind;
 use medina_domain::procurement::ProcurementError;
 use medina_domain::procurement::order::{
     IssueMethod, MAX_LINES, OrderAction, PurchaseOrderStatus, issue_reference, notes, reason,
@@ -24,6 +25,23 @@ use crate::ports::procurement::{
     Issue, NewOrderLine, NewPurchaseOrder, OrderChanges, OrderFilter, OrderStep, PurchaseOrder,
     PurchaseOrderStore,
 };
+use crate::ports::store::{Branch, OrganizationStore};
+
+/// Only the main warehouse buys from suppliers; branches are supplied by transfer (user
+/// 2026-12-15). Applies to new orders only: existing branch orders are received as before.
+pub const MAIN_WAREHOUSE_ONLY: &str =
+    "purchase orders are raised by the main warehouse; branches are supplied by transfer";
+
+/// Checks the receiving site of a new order.
+pub fn receiving_site(site: Option<&Branch>) -> AppResult<()> {
+    match site {
+        None => Err(AppError::NotFound("branch")),
+        Some(b) if b.kind != BranchKind::MainWarehouse => {
+            Err(AppError::field("branch_id", MAIN_WAREHOUSE_ONLY))
+        }
+        Some(_) => Ok(()),
+    }
+}
 
 /// A line as typed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -306,7 +324,7 @@ pub fn line_quantity_error(
     }
 }
 
-pub async fn create_order<S: PurchaseOrderStore>(
+pub async fn create_order<S: PurchaseOrderStore + OrganizationStore>(
     store: &S,
     principal: &Principal,
     request_id: Option<String>,
@@ -315,6 +333,12 @@ pub async fn create_order<S: PurchaseOrderStore>(
 ) -> AppResult<PurchaseOrder> {
     principal.require(Permission::PurchaseOrderDraft)?;
     let new = new_order(input)?;
+    receiving_site(
+        store
+            .get_branch(principal.organization_id(), input.branch_id)
+            .await?
+            .as_ref(),
+    )?;
     store
         .create_order(&principal.command(request_id, Some(idempotency)), &new)
         .await
@@ -592,5 +616,30 @@ mod tests {
             decide_step(&order, &makers, checker, OrderAction::Issue),
             Err(AppError::InvalidState(_))
         ));
+    }
+
+    #[test]
+    fn only_the_main_warehouse_buys() {
+        let now = OffsetDateTime::now_utc();
+        let site = |kind| Branch {
+            id: BranchId::new(),
+            code: "X".into(),
+            name: "X".into(),
+            kind,
+            timezone: "Africa/Nairobi".into(),
+            active: true,
+            version: 1,
+            created_at: now,
+            updated_at: now,
+        };
+        assert_eq!(
+            receiving_site(Some(&site(BranchKind::MainWarehouse))),
+            Ok(())
+        );
+        assert_eq!(
+            fields(receiving_site(Some(&site(BranchKind::Branch)))),
+            ["branch_id"]
+        );
+        assert_eq!(receiving_site(None), Err(AppError::NotFound("branch")));
     }
 }

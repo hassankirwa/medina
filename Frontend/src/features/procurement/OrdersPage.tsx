@@ -13,7 +13,7 @@ import { Spinner } from "../../components/Spinner";
 import { StatusScreen } from "../../components/StatusScreen";
 import { fieldErrors } from "../../components/fieldErrors";
 import { useIdempotencyKey } from "../../lib/idempotency";
-import { selectableBranches, workingBranch } from "../me/access";
+import { selectableBranches } from "../me/access";
 import { useCurrentMe } from "../me/MeContext";
 import { Facts, Loading } from "../products/ProductsShell";
 import { useProcurementAccess } from "./access";
@@ -292,9 +292,9 @@ function OrderForm({ order }: { order?: Order }) {
   const update = useUpdateOrder(order?.id ?? "");
   const idem = useIdempotencyKey();
   const [supplierId, setSupplierId] = useState(order?.supplier_id ?? "");
-  const [branchId, setBranchId] = useState(
-    order?.branch_id ?? workingBranch(me)?.id ?? branches[0]?.id ?? "",
-  );
+  // Only the main warehouse buys from suppliers; branches are supplied by transfer.
+  const mainWarehouse = branches.find((b) => b.kind === "main_warehouse");
+  const branchId = order?.branch_id ?? mainWarehouse?.id ?? "";
   const [expected, setExpected] = useState(order?.expected_on ?? "");
   const [notes, setNotes] = useState(order?.notes ?? "");
   const [lines, setLines] = useState<LineDraft[]>(
@@ -405,13 +405,17 @@ function OrderForm({ order }: { order?: Order }) {
                 rows={[["Deliver to", branches.find((b) => b.id === order.branch_id)?.name ?? "—"]]}
               />
             ) : (
-              <SelectField
-                label="Deliver to"
-                value={branchId}
-                onChange={setBranchId}
-                options={branches.map((b) => ({ value: b.id, label: b.name }))}
-                error={errors.branch_id}
-              />
+              <div>
+                <Facts rows={[["Deliver to", mainWarehouse?.name ?? "—"]]} />
+                <p
+                  className={`mt-2 text-sm ${mainWarehouse && !errors.branch_id ? "text-ink-subtle" : "text-danger"}`}
+                >
+                  {errors.branch_id ??
+                    (mainWarehouse
+                      ? "Only the main warehouse buys from suppliers; branches are supplied by transfer."
+                      : "You have no access to the main warehouse, which raises all purchase orders.")}
+                </p>
+              </div>
             )}
             <Field label="Expected delivery (optional)" error={errors.expected_on}>
               {(p) => (
@@ -520,7 +524,9 @@ function OrderForm({ order }: { order?: Order }) {
             <button
               type="submit"
               className="btn btn-primary gap-2"
-              disabled={mutation.isPending || !supplierId || !lines.some((l) => l.item)}
+              disabled={
+                mutation.isPending || !supplierId || !branchId || !lines.some((l) => l.item)
+              }
             >
               {mutation.isPending && <Spinner className="size-4" />} Save draft
             </button>

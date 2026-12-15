@@ -31,7 +31,6 @@ struct Desk {
     /// A second finance_officer.
     finance2: TestUser,
     main_store: Uuid,
-    branch_store: Uuid,
     /// Counted in capsules, bought by the box of 100 or the pack of 7.
     sku: Uuid,
     supplier: Value,
@@ -108,7 +107,6 @@ impl Desk {
                 .user("finance2@example.test", &["finance_officer"], &[])
                 .await,
             main_store: location(&w, w.main.id.as_uuid(), "MAIN.STORE").await,
-            branch_store: location(&w, w.br_a.id.as_uuid(), "BR-A.STORE").await,
             sku,
             supplier: Value::Null,
             w,
@@ -620,15 +618,15 @@ async fn a_receipt_without_a_price_waits_for_one(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn receipts_of_one_sku_at_two_sites_take_turns(pool: PgPool) {
+async fn two_receipts_of_one_sku_take_turns(pool: PgPool) {
     let d = Desk::new(pool).await;
-    // 1 box at 1,000.00 to MAIN and 3 boxes at 1,400.00 to Branch A: in either order the
-    // average ends at (1,000 + 4,200) / 400 = 13.
+    // Only the main warehouse buys: 1 box at 1,000.00 and 3 boxes at 1,400.00, received at
+    // the same time; in either order the average ends at (1,000 + 4,200) / 400 = 13.
     let main_order = d
         .issued_order(d.w.main.id.as_uuid(), &[("box", 1, Some("1000.00"))])
         .await;
-    let branch_order = d
-        .issued_order(d.w.br_a.id.as_uuid(), &[("box", 3, Some("1400.00"))])
+    let second_order = d
+        .issued_order(d.w.main.id.as_uuid(), &[("box", 3, Some("1400.00"))])
         .await;
     let a = d
         .draft(
@@ -641,8 +639,8 @@ async fn receipts_of_one_sku_at_two_sites_take_turns(pool: PgPool) {
         .await;
     let b = d
         .draft(
-            &branch_order,
-            d.branch_store,
+            &second_order,
+            d.main_store,
             "SYN-INV-B",
             &[(1, 3, 0, "SYN-T-2", None)],
             json!([]),

@@ -255,6 +255,28 @@ async fn an_order_is_approved_by_a_second_person_and_issued(pool: PgPool) {
             "NOT_FOUND",
         ),
     ];
+    // Only the main warehouse buys from suppliers; a branch is supplied by transfer.
+    let (status, refused) = d
+        .post(
+            &d.buyer,
+            ORDERS,
+            json!({"supplier_id": id(&supplier), "branch_id": d.w.br_a.id.as_uuid(),
+                   "lines": [{"sku_id": sku, "unit_code": "box", "quantity": 1}]}),
+        )
+        .await;
+    assert_eq!(
+        (status, fields(&refused)),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            vec!["branch_id".to_owned()]
+        ),
+        "{refused}"
+    );
+    assert_eq!(
+        refused["details"]["fields"][0]["message"],
+        "purchase orders are raised by the main warehouse; branches are supplied by transfer",
+        "{refused}"
+    );
     for (body, want, want_code) in cases {
         let (status, refused) = d.post(&d.buyer, ORDERS, body.clone()).await;
         assert_eq!(

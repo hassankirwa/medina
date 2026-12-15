@@ -688,6 +688,15 @@ export const procurementHandlers = [
     if (!supplier) return err(404, "NOT_FOUND", "Supplier not found.");
     if (!supplier.can_order)
       return err(409, "INVALID_STATE", "This supplier is blocked or inactive.");
+    // Only the main warehouse buys from suppliers; branches are supplied by transfer.
+    if (Object.values(branches).find((b) => b.id === body.branch_id)?.kind !== "main_warehouse")
+      return err(422, "VALIDATION_FAILED", "Check the fields.", [
+        {
+          field: "branch_id",
+          message:
+            "purchase orders are raised by the main warehouse; branches are supplied by transfer",
+        },
+      ]);
     const lines = linesFrom(body.lines, supplier.id);
     if ("error" in lines) return lines.error;
     const o = once(request, () => {

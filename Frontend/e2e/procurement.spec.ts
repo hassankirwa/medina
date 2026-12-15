@@ -18,6 +18,16 @@ test("the Procurement tile opens purchase orders, with coming-later tabs labelle
   await expectNoHorizontalScroll(page);
 });
 
+test("a new order is delivered to the main warehouse only", async ({ page }) => {
+  await signInAs(page, "Brian Kiptoo", "/procurement/orders/new");
+  await expect(page.getByRole("heading", { name: "New purchase order", level: 1 })).toBeVisible();
+  const form = page.locator("form");
+  await expect(form.getByText("Deliver to")).toBeVisible();
+  await expect(form.getByText("Nairobi HQ", { exact: true })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Deliver to" })).toHaveCount(0);
+  await expect(page.getByText(/branches are supplied by transfer/)).toBeVisible();
+});
+
 test("a clerk receives an order into quarantine", async ({ page }) => {
   await signInAs(page, "Peter Mwangi", "/procurement/receipts");
   const expected = page.getByRole("list", { name: "Orders to receive" });

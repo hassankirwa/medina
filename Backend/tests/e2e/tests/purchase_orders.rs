@@ -3,6 +3,8 @@
 //!
 //! Suppliers and prices here are made up ("Synthetic Supplies").
 
+use std::sync::Arc;
+
 use axum::http::StatusCode;
 use medina_e2e::*;
 use serde_json::{Value, json};
@@ -1094,5 +1096,222 @@ async fn an_approved_order_has_a_document_a_pdf_and_whatsapp_links(pool: PgPool)
     assert_eq!(
         (status, &doc["issue_method"], &doc["status"]),
         (StatusCode::OK, &json!("whatsapp"), &json!("issued"))
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_approved_order_is_emailed_with_its_pdf_and_the_attempts_are_kept(pool: PgPool) {
+    let mut d = Desk::new(pool).await;
+    let mailer = Arc::new(CaptureMailer::default());
+    d.w.app = app_with_mailer(d.w.pool.clone(), mailer.clone());
+    let cat = Catalogue::new(&d.w).await;
+    let (sku, _) = cat.boxed_sku("Synthamox").await;
+    let (status, supplier) = d
+        .post(
+            &d.buyer,
+            "/api/v1/suppliers",
+            json!({"code": "SYN-SUP-08", "name": "Synthetic Supplies Eight", "synthetic": true,
+            "contacts": [
+                {"name": "Accounts", "role": "accounts", "email": "accounts@synthetic.example"},
+                {"name": "Orders Desk", "role": "orders", "phone": "0711 222 333",
+                 "email": "orders@synthetic.example"},
+            ]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{supplier}");
+    let (status, item) = d
+        .post(
+            &d.buyer,
+            &format!("/api/v1/suppliers/{}/items", id(&supplier)),
+            json!({"sku_id": sku, "unit_code": "box"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{item}");
+    let (status, order) = d
+        .post(
+            &d.buyer,
+            ORDERS,
+            json!({"supplier_id": id(&supplier), "branch_id": d.w.main.id.as_uuid(),
+                   "lines": [{"sku_id": sku, "unit_code": "box", "quantity": 2,
+                              "unit_price": "1000"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{order}");
+    let draft_path = format!("{}/email-draft", path(&order));
+    let emails = format!("{}/emails", path(&order));
+    let send = json!({"to": ["orders@synthetic.example"], "cc": ["accounts@synthetic.example"],
+                      "subject": "Purchase order PO-00001", "body": "Dear Orders Desk, attached."});
+
+    // Only an approved order goes to a supplier.
+    let (status, refused) = d.post(&d.buyer, &emails, send.clone()).await;
+    assert_eq!(
+        (status, code(&refused)),
+        (StatusCode::CONFLICT, "INVALID_STATE"),
+        "{refused}"
+    );
+    d.step(&d.buyer, &order, "submit", json!({})).await;
+    d.step(&d.director, &order, "approve", json!({})).await;
+
+    let (status, draft) = d.get(&d.buyer, &draft_path).await;
+    assert_eq!(status, StatusCode::OK, "{draft}");
+    assert_eq!(draft["to"], json!(["orders@synthetic.example"]), "{draft}");
+    assert_eq!(
+        draft["subject"],
+        json!(format!("Purchase order PO-00001 from {}", d.w.org.name))
+    );
+    let body = draft["body"].as_str().expect("body");
+    assert!(body.starts_with("Dear Orders Desk,\n\nPlease find attached our purchase order PO-00001 (1 line, total KES 2,000.00 excl. VAT)."), "{body}");
+    assert_eq!(
+        (
+            &draft["attachment"]["filename"],
+            &draft["attachment"]["content_type"],
+            &draft["enabled"]
+        ),
+        (
+            &json!("PO-00001.pdf"),
+            &json!("application/pdf"),
+            &json!(true)
+        )
+    );
+    assert!(
+        draft["attachment"]["size_bytes"]
+            .as_u64()
+            .is_some_and(|n| n > 500),
+        "{draft}"
+    );
+    assert_eq!(draft["suggestions"].as_array().map(Vec::len), Some(2));
+    assert_eq!(draft["from"], json!("Medina Test <no-reply@medina.test>"));
+
+    // Reading the order is not enough to send it.
+    let (status, _) = d.get(&d.clerk, &draft_path).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = d.post(&d.clerk, &emails, send.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Every address is checked before anything is sent.
+    let (status, refused) = d
+        .post(&d.buyer, &emails, json!({"to": ["not-an-address"], "cc": ["orders@synthetic.example", "ORDERS@synthetic.example"], "subject": " ", "body": "x"}))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(fields(&refused), ["to[0]", "cc[1]", "subject"]);
+    assert!(mailer.sent().is_empty());
+
+    // Sent with the PDF attached; a retry under the same key sends nothing more.
+    let key = Uuid::new_v4().to_string();
+    let (status, sent) = d.post_key(&d.buyer, &emails, &key, send.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{sent}");
+    assert_eq!(
+        (
+            &sent["status"],
+            &sent["error"],
+            &sent["attachment_filename"],
+            &sent["to"],
+            &sent["cc"]
+        ),
+        (
+            &json!("sent"),
+            &Value::Null,
+            &json!("PO-00001.pdf"),
+            &json!(["orders@synthetic.example"]),
+            &json!(["accounts@synthetic.example"])
+        )
+    );
+    assert!(
+        sent["message_id"].is_string() && sent["sent_by_name"].is_string(),
+        "{sent}"
+    );
+    let (status, again) = d.post_key(&d.buyer, &emails, &key, send.clone()).await;
+    assert_eq!((status, &again["id"]), (StatusCode::CREATED, &sent["id"]));
+    let out = mailer.sent();
+    let [one] = out.as_slice() else {
+        panic!("one email sent, got {}", out.len())
+    };
+    assert_eq!(
+        (one.subject.as_str(), one.from.as_str()),
+        (
+            "Purchase order PO-00001",
+            "Medina Test <no-reply@medina.test>"
+        )
+    );
+    let [pdf] = one.attachments.as_slice() else {
+        panic!("one attachment")
+    };
+    assert_eq!(
+        (pdf.filename.as_str(), pdf.content_type.as_str()),
+        ("PO-00001.pdf", "application/pdf")
+    );
+    assert!(pdf.bytes.starts_with(b"%PDF"));
+    assert_eq!(sent["attachment_bytes"], json!(pdf.bytes.len()));
+
+    // Emailing does not mark the order sent.
+    let (_, still) = d.get(&d.buyer, &path(&order)).await;
+    assert_eq!(still["status"], json!("approved"));
+
+    // A refusal by the mail server is kept with its reason and returned as 502.
+    mailer.fail_with("550 5.1.1 mailbox unavailable");
+    let (status, failed) = d.post(&d.buyer, &emails, send.clone()).await;
+    assert_eq!(
+        (status, code(&failed)),
+        (StatusCode::BAD_GATEWAY, "EMAIL_FAILED"),
+        "{failed}"
+    );
+    assert!(
+        failed["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("550 5.1.1 mailbox unavailable")),
+        "{failed}"
+    );
+
+    // The log, newest first, readable by whoever reads the order.
+    let (status, log) = d.get(&d.clerk, &emails).await;
+    assert_eq!(status, StatusCode::OK, "{log}");
+    let statuses: Vec<&Value> = log["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|e| &e["status"])
+        .collect();
+    assert_eq!(statuses, [&json!("failed"), &json!("sent")]);
+    assert_eq!(
+        log["items"][0]["error"],
+        json!("550 5.1.1 mailbox unavailable")
+    );
+    assert_eq!(log["items"][0]["message_id"], Value::Null);
+    let (status, _) = d.get(&d.seller, &emails).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    let audited: Vec<String> = sqlx::query_scalar(
+        "SELECT action FROM audit_events WHERE object_id = $1 AND action LIKE '%email%' ORDER BY seq",
+    )
+    .bind(Uuid::parse_str(id(&order)).expect("uuid"))
+    .fetch_all(&d.w.pool)
+    .await
+    .expect("audit");
+    assert_eq!(
+        audited,
+        [
+            "procurement.purchase_order.emailed",
+            "procurement.purchase_order.email_failed"
+        ]
+    );
+
+    // The log is never changed.
+    let changed = sqlx::query("UPDATE purchase_order_emails SET subject = 'x'")
+        .execute(&d.w.pool)
+        .await;
+    assert!(changed.is_err(), "append-only");
+
+    // Without a mail server, the draft says so and nothing is sent.
+    d.w.app = app(d.w.pool.clone());
+    let (status, draft) = d.get(&d.buyer, &draft_path).await;
+    assert_eq!(
+        (status, &draft["enabled"], &draft["from"]),
+        (StatusCode::OK, &json!(false), &Value::Null)
+    );
+    let (status, refused) = d.post(&d.buyer, &emails, send).await;
+    assert_eq!(
+        (status, code(&refused)),
+        (StatusCode::CONFLICT, "EMAIL_NOT_SET_UP"),
+        "{refused}"
     );
 }

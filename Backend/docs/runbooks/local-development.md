@@ -34,6 +34,7 @@
     -d username=admin@medina.test -d password=medina-dev-password | jq -r .access_token)
   curl -s localhost:8080/api/v1/me -H "Authorization: Bearer $TOKEN" | jq
   ```
+- **Email (Mailpit):** `compose.dev.yml` runs Mailpit, which catches every email the API sends (purchase orders emailed with their PDF); nothing leaves the machine. Start it with `docker compose -f deploy/compose.dev.yml up -d mailpit`; read the emails at http://localhost:8025 (or `curl -s localhost:8025/api/v1/messages`). If another Mailpit already holds 1025/8025, start this one with `MAILPIT_SMTP_PORT=1026 MAILPIT_UI_PORT=8026` and set `SMTP_PORT=1026`. The API sends through `SMTP_HOST`/`SMTP_PORT` (`.env`: `localhost`/`1025`, `SMTP_TLS=none`, `MAIL_FROM`); with `SMTP_HOST` unset, email is disabled and the Email screen says so. Outside `APP_ENV=development`, `SMTP_TLS` (`starttls` or `tls`) and `MAIL_FROM` are required and plain SMTP is refused; `SMTP_USERNAME` and `SMTP_PASSWORD` go together and the password is never logged.
 - **`401 UNAUTHENTICATED` with a fresh token:** check `OIDC_ISSUER_URL` matches the token's `iss` exactly (`http://localhost:8180/realms/medina`). Keycloak fixes it with `KC_HOSTNAME`.
 - **`403 ACCOUNT_NOT_PROVISIONED`:** the Keycloak user has no Medina invitation, or their Keycloak email is not verified or does not match the invited email.
 - **`/health/ready` reports `identity_provider: signing keys unavailable`:** Keycloak is down or `OIDC_JWKS_URL` is wrong. Every authenticated request fails closed until keys load.

@@ -851,6 +851,7 @@ pub fn step_error(error: &AppError) -> Option<StepError> {
         AppError::InvalidValue { code, .. }
         | AppError::Duplicate { code, .. }
         | AppError::Precondition { code, .. }
+        | AppError::Upstream { code, .. }
         | AppError::NeedsConfirmation { code, .. } => code,
         AppError::VersionConflict => "VERSION_CONFLICT",
         AppError::IdempotencyConflict => "IDEMPOTENCY_CONFLICT",

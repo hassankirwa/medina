@@ -16747,6 +16747,224 @@
         ]
       }
     },
+    "/api/v1/purchase-orders/{order_id}/email-draft": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "The email Medina proposes for an approved order: To from the supplier's contacts, the\nsubject and message from the fixed template, and the order's PDF as the attachment.\n`enabled` is `false` when email is not set up. Requires `procurement.po.draft`.",
+        "operationId": "purchase_order_email_draft",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEmailDraftDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE: a draft, submitted or cancelled order is not sent to suppliers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/purchase-orders/{order_id}/emails": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "The order's emails, sent and failed, newest first. Requires `procurement.po.read`.",
+        "operationId": "list_purchase_order_emails",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEmailList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Emails an approved order to the supplier with its PDF attached, now, and records the\nattempt. Does not change the order: record it as sent with the `issue` step. Requires\n`procurement.po.draft` and an `Idempotency-Key`; a retried request returns the recorded\nemail without sending again. A failure is recorded and returned as 502 with the mail\nserver's reason; the same key may then be retried.",
+        "operationId": "send_purchase_order_email",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendOrderEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEmailDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (not approved onward), EMAIL_NOT_SET_UP or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED naming each field: to, to[i], cc, cc[i], subject, body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "EMAIL_FAILED: the mail server could not be reached, refused the email or timed out; the attempt is recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/purchase-orders/{order_id}/pdf": {
       "get": {
         "tags": [
@@ -31780,6 +31998,52 @@
           "same_kra_pin"
         ]
       },
+      "EmailAttachmentDto": {
+        "type": "object",
+        "description": "The file sent with the email: always the order's PDF.",
+        "required": [
+          "filename",
+          "content_type",
+          "size_bytes"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "example": "application/pdf"
+          },
+          "filename": {
+            "type": "string",
+            "example": "PO-00012.pdf"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "EmailSuggestionDto": {
+        "type": "object",
+        "description": "A supplier contact with an email.",
+        "required": [
+          "name",
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "EndCallRequest": {
         "type": "object",
         "required": [
@@ -36332,6 +36596,178 @@
             "description": "The supplier's main contact details (their first contact's)."
           }
         }
+      },
+      "OrderEmailDraftDto": {
+        "type": "object",
+        "description": "The email Medina proposes for an order, to edit before sending.",
+        "required": [
+          "order_id",
+          "number_label",
+          "to",
+          "cc",
+          "subject",
+          "body",
+          "suggestions",
+          "attachment",
+          "enabled"
+        ],
+        "properties": {
+          "attachment": {
+            "$ref": "#/components/schemas/EmailAttachmentDto"
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain text, from the fixed template."
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Email is set up on this Medina; when `false`, sending is refused."
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sender emails go out as; `null` when email is not set up.",
+            "example": "Medina <no-reply@medina.test>"
+          },
+          "number_label": {
+            "type": "string",
+            "example": "PO-00012"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subject": {
+            "type": "string",
+            "example": "Purchase order PO-00012 from Medina"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmailSuggestionDto"
+            },
+            "description": "Every supplier contact with an email."
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The supplier contacts who take orders, else the first contact with an email."
+          }
+        }
+      },
+      "OrderEmailDto": {
+        "type": "object",
+        "description": "One attempt to email the order.",
+        "required": [
+          "id",
+          "purchase_order_id",
+          "to",
+          "cc",
+          "subject",
+          "body",
+          "attachment_filename",
+          "attachment_bytes",
+          "status",
+          "sent_by",
+          "sent_by_name",
+          "sent_at"
+        ],
+        "properties": {
+          "attachment_bytes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "attachment_filename": {
+            "type": "string",
+            "example": "PO-00012.pdf"
+          },
+          "body": {
+            "type": "string"
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed (the mail server's reason); `null` when sent."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "message_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `Message-ID` it went out with; `null` when it failed."
+          },
+          "purchase_order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sent_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sent_by_name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderEmailStatusDto"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "OrderEmailList": {
+        "type": "object",
+        "description": "An order's emails, newest first.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderEmailDto"
+            }
+          }
+        }
+      },
+      "OrderEmailStatusDto": {
+        "type": "string",
+        "enum": [
+          "sent",
+          "failed"
+        ]
       },
       "OrderExceptionDto": {
         "type": "object",
@@ -44300,6 +44736,43 @@
             "description": "What did not match."
           }
         }
+      },
+      "SendOrderEmailRequest": {
+        "type": "object",
+        "description": "The email to send. The order's PDF is attached by the server.",
+        "required": [
+          "to",
+          "subject",
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "Plain text, 1-5000 characters."
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "0-10 addresses, none also in `to`."
+          },
+          "subject": {
+            "type": "string",
+            "description": "1-200 characters, one line."
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "1-10 addresses.",
+            "example": [
+              "orders@supplier.example"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "SentViaDto": {
         "type": "string",

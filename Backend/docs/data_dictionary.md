@@ -508,6 +508,21 @@ Rows are never deleted.
 
 Lines are written only while the order is a draft (trigger `purchase_order_lines_fixed`).
 
+### purchase_order_emails (append-only)
+Migration `20261224000002_purchase_order_emails.sql` (plan purchase-order-documents C.1). Written by `postgres/purchase_order_emails.rs`; audit events `procurement.purchase_order.emailed` and `procurement.purchase_order.email_failed` on the order; idempotency scope `procurement.purchase_order.email` (a failed attempt keeps no idempotency record, so the same request can be retried). One row per attempt to email an approved order to the supplier with its PDF attached; sending never changes the order (staff still record it as sent). Never updated or deleted (`reject_append_only_mutation`).
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id | uuid | v7 |
+| organization_id, purchase_order_id | uuid | The order (FK with the organization) |
+| to_addresses, cc_addresses | text[] | 1-10 To and 0-10 Cc addresses as sent; the application checks each address and that none is in both |
+| subject, body | text | 1-200 and 1-5000 characters (plain text), as edited before sending |
+| attachment_filename, attachment_bytes | text, integer | Always the order's PDF (`PO-00012.pdf`) and its size |
+| status | text | `sent` (the mail server accepted it) or `failed` |
+| error | text | The mail server's reason, at most 500 characters; present exactly when `failed` (`purchase_order_emails_outcome`) |
+| message_id | text | The `Message-ID` it went out with; present exactly when `sent` |
+| sent_by, sent_at | uuid, timestamptz | Who sent it and when; index (organization_id, purchase_order_id, sent_at desc) for the order's log |
+
 ## Goods receipts (increment 7.3)
 Migration `20261127000003_goods_receipts.sql`; decisions in ADR 0013. Written by `postgres/receiving.rs`; audit events `procurement.goods_receipt.created`, `.updated` and `.posted`, and `procurement.purchase_order.received` on the order when a receipt is posted; idempotency scopes `procurement.goods_receipt.create` and `procurement.goods_receipt.post`.
 

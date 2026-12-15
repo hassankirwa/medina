@@ -267,6 +267,129 @@ impl LogConfig {
     }
 }
 
+/// How the SMTP connection is secured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmtpTls {
+    /// Plain text: development only (Mailpit).
+    None,
+    /// Upgraded with STARTTLS, usually port 587.
+    StartTls,
+    /// TLS from the first byte, usually port 465.
+    Tls,
+}
+
+impl SmtpTls {
+    pub fn default_port(self) -> u16 {
+        match self {
+            SmtpTls::None => 1025,
+            SmtpTls::StartTls => 587,
+            SmtpTls::Tls => 465,
+        }
+    }
+}
+
+/// The SMTP server Medina sends email through (plan purchase-order-documents C.1).
+#[derive(Clone)]
+pub struct SmtpConfig {
+    pub host: String,
+    pub port: u16,
+    pub tls: SmtpTls,
+    pub username: Option<String>,
+    /// Secret: never printed.
+    pub password: Option<String>,
+    /// `Medina <no-reply@medina.test>`.
+    pub from: String,
+}
+
+impl std::fmt::Debug for SmtpConfig {
+    // Never print the password.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SmtpConfig")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("tls", &self.tls)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .field("from", &self.from)
+            .finish()
+    }
+}
+
+/// Outgoing email; `smtp` is `None` (email disabled) when `SMTP_HOST` is unset.
+#[derive(Debug, Clone)]
+pub struct MailConfig {
+    pub smtp: Option<SmtpConfig>,
+}
+
+/// The development sender when `MAIL_FROM` is unset.
+pub const DEV_MAIL_FROM: &str = "Medina <no-reply@medina.test>";
+
+impl MailConfig {
+    pub fn from_env(env: AppEnv) -> Result<Self, ConfigError> {
+        Self::from_lookup(&env_lookup, env)
+    }
+
+    /// Outside development the TLS mode and the sender must be set, and plain SMTP is refused.
+    pub fn from_lookup(get: Lookup<'_>, env: AppEnv) -> Result<Self, ConfigError> {
+        let Some(host) = get("SMTP_HOST").map(|h| h.trim().to_owned()) else {
+            return Ok(Self { smtp: None });
+        };
+        let tls = match (get("SMTP_TLS").as_deref().map(str::trim), env) {
+            (None, AppEnv::Development) | (Some("none"), AppEnv::Development) => SmtpTls::None,
+            (None, AppEnv::Production) => return Err(ConfigError::Missing("SMTP_TLS")),
+            (Some("none"), AppEnv::Production) => {
+                return Err(ConfigError::Invalid {
+                    name: "SMTP_TLS",
+                    reason: "plain SMTP is refused outside APP_ENV=development".into(),
+                });
+            }
+            (Some("starttls"), _) => SmtpTls::StartTls,
+            (Some("tls"), _) => SmtpTls::Tls,
+            (Some(other), _) => {
+                return Err(ConfigError::Invalid {
+                    name: "SMTP_TLS",
+                    reason: format!("expected 'none', 'starttls' or 'tls', got '{other}'"),
+                });
+            }
+        };
+        let port: u16 = parsed(get, "SMTP_PORT", tls.default_port())?;
+        if port == 0 {
+            return Err(ConfigError::Invalid {
+                name: "SMTP_PORT",
+                reason: "must be greater than zero".into(),
+            });
+        }
+        let username = get("SMTP_USERNAME").map(|u| u.trim().to_owned());
+        let password = get("SMTP_PASSWORD");
+        match (&username, &password) {
+            (Some(_), None) => return Err(ConfigError::Missing("SMTP_PASSWORD")),
+            (None, Some(_)) => return Err(ConfigError::Missing("SMTP_USERNAME")),
+            _ => {}
+        }
+        let from = match (get("MAIL_FROM"), env) {
+            (Some(from), _) => from.trim().to_owned(),
+            (None, AppEnv::Development) => DEV_MAIL_FROM.to_owned(),
+            (None, AppEnv::Production) => return Err(ConfigError::Missing("MAIL_FROM")),
+        };
+        if !from.contains('@') {
+            return Err(ConfigError::Invalid {
+                name: "MAIL_FROM",
+                reason: "must be an address such as 'Medina <no-reply@example.com>'".into(),
+            });
+        }
+        Ok(Self {
+            smtp: Some(SmtpConfig {
+                host,
+                port,
+                tls,
+                username,
+                password,
+                from,
+            }),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -377,5 +500,91 @@ mod tests {
     #[test]
     fn unknown_log_format_is_rejected() {
         assert!(LogConfig::from_lookup(&lookup(&[("LOG_FORMAT", "xml")])).is_err());
+    }
+
+    #[test]
+    fn email_is_disabled_without_a_host() {
+        let cfg = MailConfig::from_lookup(&lookup(&[]), AppEnv::Production).unwrap();
+        assert!(cfg.smtp.is_none());
+    }
+
+    #[test]
+    fn development_defaults_to_mailpit() {
+        let cfg =
+            MailConfig::from_lookup(&lookup(&[("SMTP_HOST", "localhost")]), AppEnv::Development)
+                .unwrap()
+                .smtp
+                .unwrap();
+        assert_eq!(
+            (cfg.tls, cfg.port, cfg.from.as_str()),
+            (SmtpTls::None, 1025, DEV_MAIL_FROM)
+        );
+    }
+
+    #[test]
+    fn production_needs_tls_and_a_sender() {
+        let host = ("SMTP_HOST", "smtp.example.test");
+        let err = MailConfig::from_lookup(&lookup(&[host]), AppEnv::Production).unwrap_err();
+        assert!(matches!(err, ConfigError::Missing("SMTP_TLS")));
+        let err =
+            MailConfig::from_lookup(&lookup(&[host, ("SMTP_TLS", "none")]), AppEnv::Production)
+                .unwrap_err();
+        assert!(matches!(
+            err,
+            ConfigError::Invalid {
+                name: "SMTP_TLS",
+                ..
+            }
+        ));
+        let err = MailConfig::from_lookup(
+            &lookup(&[host, ("SMTP_TLS", "starttls")]),
+            AppEnv::Production,
+        )
+        .unwrap_err();
+        assert!(matches!(err, ConfigError::Missing("MAIL_FROM")));
+        let cfg = MailConfig::from_lookup(
+            &lookup(&[
+                host,
+                ("SMTP_TLS", "tls"),
+                ("MAIL_FROM", "Medina <po@example.test>"),
+            ]),
+            AppEnv::Production,
+        )
+        .unwrap()
+        .smtp
+        .unwrap();
+        assert_eq!((cfg.tls, cfg.port), (SmtpTls::Tls, 465));
+    }
+
+    #[test]
+    fn smtp_credentials_come_in_pairs_and_the_password_is_never_printed() {
+        let base = [("SMTP_HOST", "smtp.example.test"), ("SMTP_TLS", "starttls")];
+        let err = MailConfig::from_lookup(
+            &lookup(&[base[0], base[1], ("SMTP_USERNAME", "medina")]),
+            AppEnv::Development,
+        )
+        .unwrap_err();
+        assert!(matches!(err, ConfigError::Missing("SMTP_PASSWORD")));
+        let cfg = MailConfig::from_lookup(
+            &lookup(&[
+                base[0],
+                base[1],
+                ("SMTP_USERNAME", "medina"),
+                ("SMTP_PASSWORD", "hunter2-secret"),
+                ("SMTP_PORT", "2525"),
+            ]),
+            AppEnv::Development,
+        )
+        .unwrap();
+        let smtp = cfg.smtp.as_ref().unwrap();
+        assert_eq!((smtp.port, smtp.tls), (2525, SmtpTls::StartTls));
+        assert!(!format!("{cfg:?}").contains("hunter2"));
+        assert!(
+            MailConfig::from_lookup(
+                &lookup(&[base[0], ("SMTP_TLS", "ssl")]),
+                AppEnv::Development
+            )
+            .is_err()
+        );
     }
 }

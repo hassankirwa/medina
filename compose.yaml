@@ -3,10 +3,11 @@
 #                            (Compose looks in the current folder, then each parent folder)
 #   add --build after backend code changes
 # Web app http://localhost:5173 · API http://127.0.0.1:8081 · Keycloak http://localhost:8180
+# Mailpit (every email the API sends) http://localhost:8025
 # All demo data: docker compose run --rm cli medina dev demo-seed   (reads KB/ read-only)
 #   its parts:   ... medina dev seed        (users and settings only)
 #                ... medina dev demo-data   (plus the product list and stock)
-# Postgres and Keycloak come from Backend/deploy/compose.dev.yml, which still works on its own.
+# Postgres, Keycloak and Mailpit come from Backend/deploy/compose.dev.yml, which still works on its own.
 name: medina-dev
 
 include:
@@ -33,6 +34,11 @@ x-backend: &backend
     WORKER_POLL_INTERVAL_SECS: "2"
     WORKER_LEASE_SECS: "60"
     WORKER_HEARTBEAT_SECS: "20"
+    # Outgoing email goes to Mailpit (plain SMTP: development only).
+    SMTP_HOST: mailpit
+    SMTP_PORT: "1025"
+    SMTP_TLS: none
+    MAIL_FROM: "Medina <no-reply@medina.test>"
     LOG_FORMAT: pretty
     # Plain text logs, so `Select-String` / `grep` can search them.
     NO_COLOR: "1"

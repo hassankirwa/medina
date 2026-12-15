@@ -6,6 +6,7 @@
 //! Access tokens are signed with a test-only RSA key (`tests/fixtures/jwt`) and checked by
 //! the production verifier. There is no authentication bypass in test builds.
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
@@ -19,6 +20,9 @@ use medina_application::identity::members::{self, AccessInput};
 use medina_application::imports::ImportStepHandler;
 use medina_application::jobs::{JobRunner, RunnerConfig, TickOutcome};
 use medina_application::organization;
+use medina_application::ports::mail::{
+    DisabledMailer, MailError, Mailer, OutgoingEmail, SendFuture, SentEmail,
+};
 use medina_application::ports::store::{Branch, Organization, OrganizationStore};
 use medina_domain::organization::{BranchKind, Code};
 use medina_domain::shared::ids::{BranchId, UserId};
@@ -59,15 +63,64 @@ pub fn app(pool: PgPool) -> Router {
 }
 
 /// The app with another request timeout (the rehearsal uses the production default).
+/// Email is disabled.
 pub fn app_with_timeout(pool: PgPool, request_timeout: Duration) -> Router {
+    build(pool, request_timeout, Arc::new(DisabledMailer))
+}
+
+/// The app sending email through `mailer` (a [`CaptureMailer`] in tests).
+pub fn app_with_mailer(pool: PgPool, mailer: Arc<dyn Mailer>) -> Router {
+    build(pool, Duration::from_secs(10), mailer)
+}
+
+fn build(pool: PgPool, request_timeout: Duration, mailer: Arc<dyn Mailer>) -> Router {
     router(
         AppState {
             readiness: PgReadiness::new(pool.clone()),
             verifier: verifier(),
             directory: PgDirectory::new(pool),
+            mailer,
         },
         request_timeout,
     )
+}
+
+/// Keeps every email instead of sending it; fails each send with a reason once told to.
+#[derive(Default)]
+pub struct CaptureMailer {
+    sent: Mutex<Vec<OutgoingEmail>>,
+    failure: Mutex<Option<String>>,
+}
+
+impl CaptureMailer {
+    /// What was sent so far.
+    pub fn sent(&self) -> Vec<OutgoingEmail> {
+        self.sent.lock().expect("lock").clone()
+    }
+
+    /// From now on, every send fails as the mail server would, with `reason`.
+    pub fn fail_with(&self, reason: &str) {
+        *self.failure.lock().expect("lock") = Some(reason.to_owned());
+    }
+}
+
+impl Mailer for CaptureMailer {
+    fn sender(&self) -> Option<String> {
+        Some("Medina Test <no-reply@medina.test>".into())
+    }
+
+    fn send<'a>(&'a self, email: &'a OutgoingEmail) -> SendFuture<'a> {
+        Box::pin(async move {
+            if let Some(reason) = self.failure.lock().expect("lock").clone() {
+                return Err(MailError::Failed(reason));
+            }
+            let mut sent = self.sent.lock().expect("lock");
+            sent.push(email.clone());
+            Ok(SentEmail {
+                message_id: format!("<{}@medina.test>", sent.len()),
+            })
+        })
+    }
 }
 
 pub fn now() -> i64 {

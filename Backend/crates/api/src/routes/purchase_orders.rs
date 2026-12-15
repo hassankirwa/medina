@@ -10,6 +10,7 @@ use medina_application::identity::Principal;
 use medina_application::names;
 use medina_application::ports::procurement::{OrderFilter, PurchaseOrder};
 use medina_application::purchase_order_documents;
+use medina_application::purchase_order_emails::{self, EmailInput};
 use medina_application::purchase_orders::{self, OrderEdit, OrderInput, StepInput};
 use medina_domain::procurement::order::OrderAction;
 use medina_domain::shared::ids::{BranchId, PurchaseOrderId, SupplierId};
@@ -18,6 +19,9 @@ use utoipa::IntoParams;
 use uuid::Uuid;
 
 use crate::bootstrap::AppState;
+use crate::dto::purchase_order_emails::{
+    OrderEmailDraftDto, OrderEmailDto, OrderEmailList, SendOrderEmailRequest,
+};
 use crate::dto::purchase_orders::{
     OrderStepPath, OrderStepRequest, PurchaseOrderDocumentDto, PurchaseOrderDto, PurchaseOrderPage,
     PurchaseOrderPatch, PurchaseOrderRequest, PurchaseOrderStatusDto,
@@ -289,4 +293,114 @@ pub async fn pdf(
         ],
         bytes,
     ))
+}
+
+/// The email Medina proposes for an approved order: To from the supplier's contacts, the
+/// subject and message from the fixed template, and the order's PDF as the attachment.
+/// `enabled` is `false` when email is not set up. Requires `procurement.po.draft`.
+#[utoipa::path(get, path = "/api/v1/purchase-orders/{order_id}/email-draft", operation_id = "purchase_order_email_draft", tag = "procurement", security(("bearer" = [])),
+    params(("order_id" = Uuid, Path)),
+    responses(
+        (status = 200, body = OrderEmailDraftDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE: a draft, submitted or cancelled order is not sent to suppliers"),
+    ))]
+pub async fn email_draft(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<OrderEmailDraftDto>, ApiError> {
+    let draft = purchase_order_emails::email_draft(
+        &state.directory,
+        state.mailer.as_ref(),
+        &p,
+        PurchaseOrderId::from_uuid(id),
+        purchase_order_pdf::render,
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(draft.into()))
+}
+
+/// Emails an approved order to the supplier with its PDF attached, now, and records the
+/// attempt. Does not change the order: record it as sent with the `issue` step. Requires
+/// `procurement.po.draft` and an `Idempotency-Key`; a retried request returns the recorded
+/// email without sending again. A failure is recorded and returned as 502 with the mail
+/// server's reason; the same key may then be retried.
+#[utoipa::path(post, path = "/api/v1/purchase-orders/{order_id}/emails", operation_id = "send_purchase_order_email", tag = "procurement", security(("bearer" = [])),
+    params(("order_id" = Uuid, Path), ("Idempotency-Key" = String, Header)),
+    request_body = SendOrderEmailRequest,
+    responses(
+        (status = 201, body = OrderEmailDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE (not approved onward), EMAIL_NOT_SET_UP or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED naming each field: to, to[i], cc, cc[i], subject, body"),
+        (status = 502, body = ErrorBody, description = "EMAIL_FAILED: the mail server could not be reached, refused the email or timed out; the attempt is recorded"),
+    ))]
+pub async fn send_email(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<SendOrderEmailRequest>,
+) -> Result<(StatusCode, Json<OrderEmailDto>), ApiError> {
+    let key = idempotency_key(
+        &headers,
+        &ctx,
+        "procurement.purchase_order.email",
+        &id.to_string(),
+        &req,
+    )?;
+    let email = purchase_order_emails::send_email(
+        &state.directory,
+        state.mailer.as_ref(),
+        &p,
+        ctx.request_id.clone(),
+        key,
+        PurchaseOrderId::from_uuid(id),
+        &EmailInput::from(&req),
+        purchase_order_pdf::render,
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    let names = names::for_users(&state.directory, &p, [email.sent_by])
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(OrderEmailDto::named(email, &names)),
+    ))
+}
+
+/// The order's emails, sent and failed, newest first. Requires `procurement.po.read`.
+#[utoipa::path(get, path = "/api/v1/purchase-orders/{order_id}/emails", operation_id = "list_purchase_order_emails", tag = "procurement", security(("bearer" = [])),
+    params(("order_id" = Uuid, Path)),
+    responses(
+        (status = 200, body = OrderEmailList),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+    ))]
+pub async fn emails(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<OrderEmailList>, ApiError> {
+    let emails =
+        purchase_order_emails::list_emails(&state.directory, &p, PurchaseOrderId::from_uuid(id))
+            .await
+            .map_err(|e| ctx.err(e))?;
+    let names = names::for_users(&state.directory, &p, emails.iter().map(|e| e.sent_by))
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(OrderEmailList {
+        items: emails
+            .into_iter()
+            .map(|e| OrderEmailDto::named(e, &names))
+            .collect(),
+    }))
 }

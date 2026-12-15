@@ -34,7 +34,7 @@ use crate::ports::invoicing::{
     SalesInvoice,
 };
 use crate::ports::settings::SettingsStore;
-use crate::share::encoded;
+use crate::share::{encoded, whatsapp_link};
 use crate::supplier_bills::require_reader;
 
 pub const SALES_JOURNAL: &str = "SAL";
@@ -358,13 +358,7 @@ pub async fn invoice_document<S: InvoiceStore + SettingsStore>(
                 encoded(&body)
             )
         });
-        doc.whatsapp_link = r.phone.as_ref().map(|p| {
-            format!(
-                "https://wa.me/{}?text={}",
-                p.trim_start_matches('+'),
-                encoded(&body)
-            )
-        });
+        doc.whatsapp_link = r.phone.as_deref().and_then(|p| whatsapp_link(p, &body));
     }
     Ok(doc)
 }

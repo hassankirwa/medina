@@ -408,7 +408,7 @@ mod tests {
             doc.recipients[2]
                 .whatsapp_link
                 .as_deref()
-                .is_some_and(|l| l.starts_with("https://wa.me/0711222333?text=Dear%20Sam%2C"))
+                .is_some_and(|l| l.starts_with("https://wa.me/254711222333?text=Dear%20Sam%2C"))
         );
     }
 

@@ -90,6 +90,13 @@ pub struct SearchHitDto {
     pub route: Option<String>,
     #[schema(schema_with = release_type_schema)]
     pub release_type: Option<String>,
+    /// The active ingredients' strengths as printed, in ingredient name order (`500 mg`,
+    /// `500 mg + 125 mg`, `250 mg/5 mL`); null for devices and other goods.
+    #[schema(example = "500 mg")]
+    pub strength: Option<String>,
+    /// Set on an alternative (asked for with `alternatives=true`): the matched product with
+    /// the same active ingredients at the same strengths. Null on a match ("exact brand").
+    pub alternative_of: Option<Uuid>,
     /// Approved SKUs by stock code. Empty until one is added: products imported from a
     /// list have none yet.
     pub skus: Vec<SearchSkuDto>,
@@ -165,6 +172,8 @@ impl SearchHitDto {
             dosage_form: h.dosage_form,
             route: h.route,
             release_type: h.release_type,
+            strength: h.strength,
+            alternative_of: h.alternative_of.map(|p| p.as_uuid()),
             skus,
             tier: match h.tier {
                 MatchTier::AtcCode => MatchTierDto::AtcCode,

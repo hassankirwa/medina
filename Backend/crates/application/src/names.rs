@@ -152,7 +152,10 @@ pub async fn for_sales_orders<S: NameStore>(
 ) -> AppResult<Names> {
     let mut request = NameRequest::default();
     for o in orders {
-        request.users.extend([o.created_by, o.updated_by]);
+        request
+            .users
+            .extend([o.created_by, o.updated_by, o.salesperson()]);
+        request.users.extend(o.received_by);
         request
             .users
             .extend([o.confirmed_by, o.cancelled_by].into_iter().flatten());
@@ -162,6 +165,34 @@ pub async fn for_sales_orders<S: NameStore>(
         }
         request.skus.extend(o.lines.iter().map(|l| l.sku_id));
     }
+    fetch(store, principal, &request).await
+}
+
+/// The people and SKUs of one order as its reader sees it: the order's own, its files'
+/// uploaders and its calls' agents.
+pub async fn for_order_view<S: NameStore>(
+    store: &S,
+    principal: &Principal,
+    view: &crate::sales_orders::OrderView,
+) -> AppResult<Names> {
+    let mut request = NameRequest::default();
+    let o = &view.order;
+    request
+        .users
+        .extend([o.created_by, o.updated_by, o.salesperson()]);
+    request.users.extend(o.received_by);
+    request
+        .users
+        .extend([o.confirmed_by, o.cancelled_by].into_iter().flatten());
+    for e in &o.exceptions {
+        request.users.insert(e.requested_by);
+        request.users.extend(e.decided_by);
+    }
+    request
+        .users
+        .extend(view.attachments.iter().map(|a| a.uploaded_by));
+    request.users.extend(view.calls.iter().map(|c| c.agent_id));
+    request.skus.extend(o.lines.iter().map(|l| l.sku_id));
     fetch(store, principal, &request).await
 }
 

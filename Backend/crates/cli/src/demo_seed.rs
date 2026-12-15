@@ -352,6 +352,16 @@ struct OrderSpec {
     /// 1: delivered before invoices are drafted. 2: after, so one delivery waits for its
     /// invoice and the rest fill the warehouse and order screens.
     wave: u8,
+    /// Where an email or WhatsApp order came from (received by the head of the main
+    /// warehouse, credited to the seller).
+    provenance: Option<Provenance>,
+}
+
+/// An emailed or WhatsApp order's own details (synthetic).
+#[derive(Clone, Copy)]
+struct Provenance {
+    subject: Option<&'static str>,
+    customer_po: Option<&'static str>,
 }
 
 const fn order(
@@ -371,6 +381,7 @@ const fn order(
         stage,
         twist: Twist::None,
         wave,
+        provenance: None,
     }
 }
 
@@ -486,6 +497,10 @@ const ORDERS: &[OrderSpec] = &[
     ),
     OrderSpec {
         channel: OrderChannel::Whatsapp,
+        provenance: Some(Provenance {
+            subject: None,
+            customer_po: Some("EL-PO-0412 (demo)"),
+        }),
         ..order(
             "e-confirmed",
             "eastleigh",
@@ -513,6 +528,10 @@ const ORDERS: &[OrderSpec] = &[
     },
     OrderSpec {
         channel: OrderChannel::Email,
+        provenance: Some(Provenance {
+            subject: Some("Stock order request (demo)"),
+            customer_po: Some("PO-2026-084 (demo)"),
+        }),
         ..order(
             "e-draft",
             "eastleigh",
@@ -1043,6 +1062,13 @@ impl World<'_> {
             site,
             channel: spec.channel,
             source_reference: Some(reference.clone()),
+            received_by: spec.provenance.map(|_| self.head_main.user_id),
+            salesperson: None,
+            customer_po: spec
+                .provenance
+                .and_then(|p| p.customer_po)
+                .map(str::to_owned),
+            source_subject: spec.provenance.and_then(|p| p.subject).map(str::to_owned),
             fulfilment: spec.fulfilment,
             delivery_label: None,
             requested_delivery_on: None,

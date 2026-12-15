@@ -14,9 +14,10 @@ use medina_application::ports::reservations::{
     ReservationSource, ReserveLine, ReserveRequest, SALES_ORDER_SOURCE,
 };
 use medina_application::ports::sales_orders::{
-    BackorderFilter, BackorderRow, CancelInput, ConfirmPlan, DeliverySnapshot, DraftLine,
-    DraftOrder, ExceptionDecisionInput, OrderCommand, OrderException, OrderFilter, OrderLine,
-    ReservedBatch, SalesOrder, SalesOrderStore, SalesOrderSummary,
+    BackorderFilter, BackorderRow, CancelInput, ConfirmPlan, DeliveryChange, DeliverySnapshot,
+    DraftLine, DraftOrder, ExceptionDecisionInput, NewAttachment, OrderAttachment, OrderCall,
+    OrderCommand, OrderEvent, OrderException, OrderFilter, OrderLine, ReservedBatch, SalesOrder,
+    SalesOrderStore, SalesOrderSummary,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::finance::bill::cents;
@@ -27,8 +28,8 @@ use medina_domain::sales::orders::{
 };
 use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{
-    BranchId, CustomerId, DeliveryRouteId, OrderExceptionId, OrganizationId, SalesOrderId, SkuId,
-    UserId,
+    BranchId, CallId, CallbackId, CustomerId, DeliveryRouteId, OrderExceptionId, OrganizationId,
+    SalesOrderAttachmentId, SalesOrderId, SkuId, UserId,
 };
 use serde_json::json;
 use sqlx::postgres::PgRow;
@@ -47,7 +48,8 @@ const ORDER_COLUMNS: &str = "id, number, customer_id, site_id, channel::text AS 
      delivery_town, delivery_route_id, requested_delivery_on, note, status::text AS status, \
      makers, created_by, created_at, updated_by, updated_at, confirmed_by, confirmed_at, \
      customer_code, customer_name, price_level::text AS price_level, hold_expires_at, \
-     approved_at, cancelled_by, cancelled_at, cancel_reason, version, \
+     approved_at, cancelled_by, cancelled_at, cancel_reason, version, received_by, \
+     salesperson_id, customer_po, source_subject, \
      (hold_expires_at IS NOT NULL AND hold_expires_at <= clock_timestamp()) AS hold_over";
 
 const LINE_COLUMNS: &str = "line_no, sku_id, unit_code, per_unit, quantity, \
@@ -131,6 +133,10 @@ fn order_row(row: &PgRow) -> AppResult<SalesOrder> {
         site_id: BranchId::from_uuid(row.try_get("site_id").map_err(db)?),
         channel: stored(&channel)?,
         source_reference: row.try_get("source_reference").map_err(db)?,
+        received_by: user("received_by")?,
+        salesperson_id: user("salesperson_id")?,
+        customer_po: row.try_get("customer_po").map_err(db)?,
+        source_subject: row.try_get("source_subject").map_err(db)?,
         fulfilment: stored(&fulfilment)?,
         delivery,
         requested_delivery_on: row.try_get("requested_delivery_on").map_err(db)?,
@@ -311,6 +317,9 @@ fn audit_view(o: &SalesOrder) -> serde_json::Value {
         "customer_id": o.customer_id,
         "site_id": o.site_id,
         "channel": o.channel.as_str(),
+        "salesperson_id": o.salesperson(),
+        "received_by": o.received_by,
+        "customer_po": o.customer_po,
         "fulfilment": o.fulfilment.as_str(),
         "version": o.version,
         "total": o.total().to_string(),
@@ -352,6 +361,65 @@ fn source(id: SalesOrderId) -> ReservationSource {
         kind: SALES_ORDER_SOURCE.into(),
         id: id.as_uuid(),
     }
+}
+
+const ATTACHMENT_COLUMNS: &str =
+    "id, order_id, file_name, content_type, size_bytes, uploaded_by, uploaded_at";
+
+fn attachment_row(row: &PgRow) -> AppResult<OrderAttachment> {
+    Ok(OrderAttachment {
+        id: SalesOrderAttachmentId::from_uuid(row.try_get("id").map_err(db)?),
+        order_id: SalesOrderId::from_uuid(row.try_get("order_id").map_err(db)?),
+        file_name: row.try_get("file_name").map_err(db)?,
+        content_type: row.try_get("content_type").map_err(db)?,
+        size_bytes: row.try_get("size_bytes").map_err(db)?,
+        uploaded_by: UserId::from_uuid(row.try_get("uploaded_by").map_err(db)?),
+        uploaded_at: row.try_get("uploaded_at").map_err(db)?,
+    })
+}
+
+fn delivery_json(o: &SalesOrder) -> serde_json::Value {
+    json!({
+        "fulfilment": o.fulfilment.as_str(),
+        "delivery_label": o.delivery.as_ref().map(|d| d.label.clone()),
+        "delivery_address": o.delivery.as_ref().map(|d| d.address.clone()),
+        "delivery_town": o.delivery.as_ref().and_then(|d| d.town.clone()),
+        "requested_delivery_on": o.requested_delivery_on.map(|d| d.to_string()),
+    })
+}
+
+/// Whether the order waits on a pending stop of a delivery run.
+async fn on_run(conn: &mut PgConnection, id: SalesOrderId) -> AppResult<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM delivery_run_stops
+                        WHERE order_id = $1 AND status = 'pending')",
+    )
+    .bind(id.as_uuid())
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(db)
+}
+
+/// A run planned at the same moment: the database guard refuses the change.
+fn delivery_error(e: sqlx::Error, number: i32) -> AppError {
+    let guarded = e
+        .as_database_error()
+        .is_some_and(|d| d.message().contains("delivery changes only before"));
+    if guarded {
+        AppError::InvalidState(format!(
+            "{} is on a delivery run: its delivery no longer changes",
+            order_code(number)
+        ))
+    } else {
+        order_error(e)
+    }
+}
+
+/// Search text with LIKE's wildcards taken literally.
+fn like_text(raw: &str) -> String {
+    raw.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
 }
 
 fn not_status(o: &SalesOrder, doing: &str) -> AppError {
@@ -557,6 +625,7 @@ impl SalesOrderStore for PgDirectory {
             OrderCommand::Cancel => "sales.orders.cancel",
             OrderCommand::ExtendHold => "sales.orders.extend_hold",
             OrderCommand::Allocate => "sales.orders.allocate",
+            OrderCommand::ChangeDelivery => "sales.orders.change_delivery",
         };
         let mut conn = self.pool.acquire().await.map_err(db)?;
         peek(&mut conn, meta, scope).await
@@ -585,10 +654,11 @@ impl SalesOrderStore for PgDirectory {
         sqlx::query(
             "INSERT INTO sales_orders (id, organization_id, number, customer_id, site_id, channel,
                  source_reference, fulfilment, delivery_label, delivery_address, delivery_town,
-                 delivery_route_id, requested_delivery_on, note, makers, created_by, updated_by)
+                 delivery_route_id, requested_delivery_on, note, makers, created_by, updated_by,
+                 received_by, salesperson_id, customer_po, source_subject)
              VALUES ($1, $2, $3, $4, $5, $6::sales_order_channel, $7,
                      $8::sales_order_fulfilment, $9, $10, $11, $12, $13, $14, ARRAY[$15::uuid],
-                     $15, $15)",
+                     $15, $15, $16, $17, $18, $19)",
         )
         .bind(id.as_uuid())
         .bind(org.as_uuid())
@@ -605,6 +675,10 @@ impl SalesOrderStore for PgDirectory {
         .bind(draft.requested_delivery_on)
         .bind(draft.note.as_deref())
         .bind(user.as_uuid())
+        .bind(draft.received_by.map(|u| u.as_uuid()))
+        .bind(draft.salesperson.as_uuid())
+        .bind(draft.customer_po.as_deref())
+        .bind(draft.source_subject.as_deref())
         .execute(&mut *tx)
         .await
         .map_err(order_error)?;
@@ -652,6 +726,7 @@ impl SalesOrderStore for PgDirectory {
                  delivery_label = $7, delivery_address = $8, delivery_town = $9,
                  delivery_route_id = $10, requested_delivery_on = $11, note = $12,
                  makers = CASE WHEN $13 = ANY(makers) THEN makers ELSE array_append(makers, $13) END,
+                 received_by = $14, salesperson_id = $15, customer_po = $16, source_subject = $17,
                  updated_by = $13, updated_at = now(), version = version + 1
              WHERE organization_id = $1 AND id = $2",
         )
@@ -668,6 +743,10 @@ impl SalesOrderStore for PgDirectory {
         .bind(draft.requested_delivery_on)
         .bind(draft.note.as_deref())
         .bind(user.as_uuid())
+        .bind(draft.received_by.map(|u| u.as_uuid()))
+        .bind(draft.salesperson.as_uuid())
+        .bind(draft.customer_po.as_deref())
+        .bind(draft.source_subject.as_deref())
         .execute(&mut *tx)
         .await
         .map_err(order_error)?;
@@ -1493,6 +1572,7 @@ impl SalesOrderStore for PgDirectory {
             "SELECT o.id, o.number, o.customer_id, COALESCE(o.customer_code, c.code) AS customer_code,
                     COALESCE(o.customer_name, c.name) AS customer_name, o.site_id,
                     o.channel::text AS channel, o.source_reference, o.status::text AS status,
+                    o.customer_po, COALESCE(o.salesperson_id, o.created_by) AS salesperson_id,
                     o.created_by, o.created_at, o.requested_delivery_on, o.hold_expires_at,
                     (SELECT count(*) FROM sales_order_lines l WHERE l.order_id = o.id) AS line_count,
                     (SELECT count(*) FROM sales_order_lines l
@@ -1517,6 +1597,13 @@ impl SalesOrderStore for PgDirectory {
                                       WHERE l.order_id = o.id AND l.backordered_quantity > 0))
                AND ($10::uuid[] IS NULL OR o.site_id = ANY($10))
                AND ($11::integer IS NULL OR o.number < $11)
+               AND ($13::uuid IS NULL OR COALESCE(o.salesperson_id, o.created_by) = $13)
+               AND ($14::text IS NULL
+                    OR o.number::text = regexp_replace(upper($14), '^SO-0*', '')
+                    OR COALESCE(o.customer_code, c.code) ILIKE $14
+                    OR COALESCE(o.customer_name, c.name) ILIKE '%' || $14 || '%'
+                    OR o.customer_po ILIKE '%' || $14 || '%'
+                    OR o.source_reference ILIKE '%' || $14 || '%')
              ORDER BY o.number DESC
              LIMIT $12",
         )
@@ -1532,6 +1619,8 @@ impl SalesOrderStore for PgDirectory {
         .bind(visible)
         .bind(filter.before)
         .bind(i64::from(filter.limit))
+        .bind(filter.salesperson.map(|u| u.as_uuid()))
+        .bind(filter.text.as_deref().map(like_text))
         .fetch_all(&self.pool)
         .await
         .map_err(db)?;
@@ -1548,6 +1637,8 @@ impl SalesOrderStore for PgDirectory {
                     site_id: BranchId::from_uuid(r.try_get("site_id").map_err(db)?),
                     channel: stored(&channel)?,
                     source_reference: r.try_get("source_reference").map_err(db)?,
+                    customer_po: r.try_get("customer_po").map_err(db)?,
+                    salesperson_id: UserId::from_uuid(r.try_get("salesperson_id").map_err(db)?),
                     status: stored(&status)?,
                     line_count: r.try_get("line_count").map_err(db)?,
                     total: opt_decimal(r, "total")?,
@@ -1634,6 +1725,310 @@ impl SalesOrderStore for PgDirectory {
                 })
             })
             .collect()
+    }
+
+    async fn change_delivery(
+        &self,
+        meta: &CommandMeta,
+        id: SalesOrderId,
+        change: &DeliveryChange,
+    ) -> AppResult<SalesOrder> {
+        const SCOPE: &str = "sales.orders.change_delivery";
+        let user = actor(meta)?;
+        let org = meta.organization_id;
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        if let Claim::Replay(o) = claim(&mut tx, meta, SCOPE).await? {
+            return Ok(o);
+        }
+        let (before, _) = locked(&mut tx, org, id, change.expected_version).await?;
+        let running = on_run(&mut tx, id).await?;
+        if !rules::delivery_changeable(before.status, running) {
+            return Err(not_status(
+                &before,
+                if running {
+                    "given another delivery: it is on a delivery run"
+                } else {
+                    "given another delivery"
+                },
+            ));
+        }
+        let d = change.delivery.as_ref();
+        sqlx::query(
+            "UPDATE sales_orders SET fulfilment = $3::sales_order_fulfilment,
+                 delivery_label = $4, delivery_address = $5, delivery_town = $6,
+                 delivery_route_id = $7, requested_delivery_on = $8,
+                 updated_by = $9, updated_at = now(), version = version + 1
+             WHERE organization_id = $1 AND id = $2",
+        )
+        .bind(org.as_uuid())
+        .bind(id.as_uuid())
+        .bind(change.fulfilment.as_str())
+        .bind(d.map(|d| d.label.clone()))
+        .bind(d.map(|d| d.address.clone()))
+        .bind(d.and_then(|d| d.town.clone()))
+        .bind(d.and_then(|d| d.route_id).map(|r| r.as_uuid()))
+        .bind(change.requested_delivery_on)
+        .bind(user.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| delivery_error(e, before.number))?;
+        let after = reload(&mut tx, org, id).await?;
+        audit_order(
+            &mut tx,
+            meta,
+            "sales.order.delivery_changed",
+            id,
+            None,
+            json!({"before": delivery_json(&before), "after": delivery_json(&after)}),
+        )
+        .await?;
+        complete(&mut tx, meta, SCOPE, &after).await?;
+        tx.commit().await.map_err(db)?;
+        Ok(after)
+    }
+
+    async fn on_delivery_run(
+        &self,
+        _organization: OrganizationId,
+        id: SalesOrderId,
+    ) -> AppResult<bool> {
+        let mut conn = self.pool.acquire().await.map_err(db)?;
+        on_run(&mut conn, id).await
+    }
+
+    async fn add_attachment(
+        &self,
+        meta: &CommandMeta,
+        id: SalesOrderId,
+        file: &NewAttachment,
+    ) -> AppResult<OrderAttachment> {
+        let user = actor(meta)?;
+        let org = meta.organization_id;
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        let order = load_order(&mut tx, org, id, true)
+            .await?
+            .map(|(o, _)| o)
+            .ok_or(AppError::NotFound("sales order"))?;
+        if order.status == OrderStatus::Cancelled {
+            return Err(not_status(&order, "given more files"));
+        }
+        let count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM sales_order_attachments WHERE order_id = $1")
+                .bind(id.as_uuid())
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(db)?;
+        if count >= rules::MAX_ATTACHMENTS as i64 {
+            return Err(AppError::Precondition {
+                code: "ATTACHMENT_LIMIT",
+                message: format!(
+                    "{} already keeps {} files, the most an order keeps",
+                    order_code(order.number),
+                    rules::MAX_ATTACHMENTS
+                ),
+            });
+        }
+        let attachment = SalesOrderAttachmentId::new();
+        let size = i32::try_from(file.content.len())
+            .map_err(|_| AppError::field("file", "the file is over 10 MiB"))?;
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "INSERT INTO sales_order_attachments (id, organization_id, order_id, file_name,
+                 content_type, size_bytes, sha256, content, uploaded_by)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             RETURNING {ATTACHMENT_COLUMNS}"
+        )))
+        .bind(attachment.as_uuid())
+        .bind(org.as_uuid())
+        .bind(id.as_uuid())
+        .bind(&file.file_name)
+        .bind(file.content_type)
+        .bind(size)
+        .bind(&file.sha256)
+        .bind(&file.content)
+        .bind(user.as_uuid())
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| match constraint(&e) {
+            Some((_, name)) if name == "sales_order_attachments_same_file" => {
+                AppError::Precondition {
+                    code: "DUPLICATE_ATTACHMENT",
+                    message: format!("{} already keeps this file", order_code(order.number)),
+                }
+            }
+            _ => db(e),
+        })?;
+        let a = attachment_row(&row)?;
+        audit_order(
+            &mut tx,
+            meta,
+            "sales.order.attachment_added",
+            id,
+            None,
+            json!({"attachment_id": a.id, "file_name": a.file_name,
+                   "content_type": a.content_type, "size_bytes": a.size_bytes,
+                   "sha256": file.sha256}),
+        )
+        .await?;
+        tx.commit().await.map_err(db)?;
+        Ok(a)
+    }
+
+    async fn list_attachments(
+        &self,
+        organization: OrganizationId,
+        id: SalesOrderId,
+    ) -> AppResult<Vec<OrderAttachment>> {
+        sqlx::query(AssertSqlSafe(format!(
+            "SELECT {ATTACHMENT_COLUMNS} FROM sales_order_attachments
+             WHERE organization_id = $1 AND order_id = $2 ORDER BY uploaded_at, id"
+        )))
+        .bind(organization.as_uuid())
+        .bind(id.as_uuid())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?
+        .iter()
+        .map(attachment_row)
+        .collect()
+    }
+
+    async fn attachment_content(
+        &self,
+        organization: OrganizationId,
+        id: SalesOrderId,
+        attachment: SalesOrderAttachmentId,
+    ) -> AppResult<Option<(OrderAttachment, Vec<u8>)>> {
+        let row = sqlx::query(AssertSqlSafe(format!(
+            "SELECT {ATTACHMENT_COLUMNS}, content FROM sales_order_attachments
+             WHERE organization_id = $1 AND order_id = $2 AND id = $3"
+        )))
+        .bind(organization.as_uuid())
+        .bind(id.as_uuid())
+        .bind(attachment.as_uuid())
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db)?;
+        row.map(|r| Ok((attachment_row(&r)?, r.try_get("content").map_err(db)?)))
+            .transpose()
+    }
+
+    async fn order_calls(
+        &self,
+        organization: OrganizationId,
+        id: SalesOrderId,
+    ) -> AppResult<Vec<OrderCall>> {
+        let rows = sqlx::query(
+            "SELECT k.id, k.number, k.direction::text AS direction, k.status::text AS status,
+                    k.outcome::text AS outcome, k.phone, k.agent_id, k.started_at, k.callback_id,
+                    cb.reason AS callback_reason
+             FROM sales_calls k
+             LEFT JOIN sales_callbacks cb ON cb.id = k.callback_id
+             WHERE k.organization_id = $1 AND k.order_id = $2
+             ORDER BY k.number",
+        )
+        .bind(organization.as_uuid())
+        .bind(id.as_uuid())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?;
+        rows.iter()
+            .map(|r| {
+                let direction: String = r.try_get("direction").map_err(db)?;
+                let status: String = r.try_get("status").map_err(db)?;
+                let outcome: Option<String> = r.try_get("outcome").map_err(db)?;
+                Ok(OrderCall {
+                    id: CallId::from_uuid(r.try_get("id").map_err(db)?),
+                    number: r.try_get("number").map_err(db)?,
+                    direction: stored(&direction)?,
+                    status: stored(&status)?,
+                    outcome: outcome.as_deref().map(stored).transpose()?,
+                    phone: r.try_get("phone").map_err(db)?,
+                    agent_id: UserId::from_uuid(r.try_get("agent_id").map_err(db)?),
+                    started_at: r.try_get("started_at").map_err(db)?,
+                    callback_id: r
+                        .try_get::<Option<Uuid>, _>("callback_id")
+                        .map_err(db)?
+                        .map(CallbackId::from_uuid),
+                    callback_reason: r.try_get("callback_reason").map_err(db)?,
+                })
+            })
+            .collect()
+    }
+
+    async fn order_events(
+        &self,
+        organization: OrganizationId,
+        id: SalesOrderId,
+        limit: u32,
+    ) -> AppResult<Vec<OrderEvent>> {
+        let rows = sqlx::query(
+            "SELECT e.id, e.seq, e.action, e.actor_user_id, e.reason, e.occurred_at,
+                    COALESCE(u.display_name, e.actor_label) AS actor_name
+             FROM audit_events e
+             LEFT JOIN users u ON u.id = e.actor_user_id
+             WHERE e.organization_id = $1 AND e.object_type = 'sales_order' AND e.object_id = $2
+             ORDER BY e.seq
+             LIMIT $3",
+        )
+        .bind(organization.as_uuid())
+        .bind(id.as_uuid())
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?;
+        rows.iter()
+            .map(|r| {
+                Ok(OrderEvent {
+                    id: r.try_get("id").map_err(db)?,
+                    seq: r.try_get("seq").map_err(db)?,
+                    action: r.try_get("action").map_err(db)?,
+                    actor_user_id: r
+                        .try_get::<Option<Uuid>, _>("actor_user_id")
+                        .map_err(db)?
+                        .map(UserId::from_uuid),
+                    actor_name: r.try_get("actor_name").map_err(db)?,
+                    reason: r.try_get("reason").map_err(db)?,
+                    occurred_at: r.try_get("occurred_at").map_err(db)?,
+                })
+            })
+            .collect()
+    }
+
+    async fn is_member(&self, organization: OrganizationId, user: UserId) -> AppResult<bool> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM memberships
+                            WHERE organization_id = $1 AND user_id = $2 AND status = 'active')",
+        )
+        .bind(organization.as_uuid())
+        .bind(user.as_uuid())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(db)
+    }
+
+    async fn may_sell_at(
+        &self,
+        organization: OrganizationId,
+        user: UserId,
+        site: BranchId,
+    ) -> AppResult<bool> {
+        sqlx::query_scalar(
+            "SELECT EXISTS (
+                 SELECT 1 FROM memberships m
+                 JOIN membership_roles r ON r.membership_id = m.id
+                 JOIN role_permissions rp ON rp.role_code = r.role_code
+                 WHERE m.organization_id = $1 AND m.user_id = $2 AND m.status = 'active'
+                   AND rp.permission_code = 'sales.order.create'
+                   AND (m.all_branches OR EXISTS (
+                        SELECT 1 FROM branch_grants g
+                        WHERE g.membership_id = m.id AND g.branch_id = $3)))",
+        )
+        .bind(organization.as_uuid())
+        .bind(user.as_uuid())
+        .bind(site.as_uuid())
+        .fetch_one(&self.pool)
+        .await
+        .map_err(db)
     }
 
     async fn general_sale_skus(

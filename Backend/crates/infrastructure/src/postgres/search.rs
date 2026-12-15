@@ -7,15 +7,15 @@
 use std::collections::HashMap;
 
 use medina_application::ports::search::{
-    CatalogueSearch, MatchTier, MatchedOn, SearchHit, SearchResults, SkuHit,
+    CatalogueSearch, MatchTier, MatchedOn, SearchHit, SearchOptions, SearchResults, SkuHit,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::catalogue::atc::AtcCode;
 use medina_domain::catalogue::classification::ProductKind;
 use medina_domain::catalogue::naming::StockCode;
 use medina_domain::shared::ids::{OrganizationId, ProductId, SkuId};
-use sqlx::Row;
 use sqlx::postgres::PgRow;
+use sqlx::{AssertSqlSafe, Row};
 use uuid::Uuid;
 
 use super::PgDirectory;
@@ -34,7 +34,7 @@ SELECT p.id, p.product_kind::text AS product_kind, p.display_label, p.original_l
        p.atc_code, mf.name AS manufacturer_name, b.name AS brand_name,
        g.names AS generic_names, f.dosage_form::text AS dosage_form,
        f.route::text AS route, f.release_type::text AS release_type,
-       m.tier, m.matched_on
+       st.label AS strength, st.ikey, m.tier, m.matched_on
 FROM products p
 CROSS JOIN q
 LEFT JOIN manufacturers mf ON mf.id = p.manufacturer_id
@@ -47,6 +47,7 @@ CROSS JOIN LATERAL (
     JOIN ingredients i ON i.id = fi.ingredient_id
     WHERE fi.formulation_id = p.formulation_id
 ) g
+CROSS JOIN LATERAL (STRENGTH) st
 CROSS JOIN LATERAL (
     SELECT v.tier, v.matched_on
     FROM (VALUES
@@ -72,9 +73,72 @@ CROSS JOIN LATERAL (
     LIMIT 1
 ) m
 WHERE p.organization_id = $1 AND p.status = 'approved' AND q.txt <> ''
+  AND ($4::text IS NULL OR f.dosage_form::text = $4)
+  AND ($5::text IS NULL OR st.key = $5 OR $5 = ANY (st.parts))
 ORDER BY m.tier, p.display_label, p.id
 LIMIT $3
 "#;
+
+/// Each product's strengths (`label` as printed, `key` and `parts` without spaces in lower
+/// case for the filter) and `ikey`, its ingredients with their strengths: alternatives share
+/// it. NULL for a product without a formulation.
+const STRENGTH: &str = r#"
+    SELECT string_agg(x.disp, ' + ' ORDER BY x.name, x.ingredient_id) AS label,
+           string_agg(x.norm, '+' ORDER BY x.name, x.ingredient_id) AS key,
+           coalesce(array_agg(x.norm), '{}') AS parts,
+           string_agg(x.ingredient_id::text || ':' || x.norm, ',' ORDER BY x.ingredient_id) AS ikey
+    FROM (
+        SELECT y.name, y.ingredient_id, y.disp, lower(replace(y.disp, ' ', '')) AS norm
+        FROM (
+            SELECT i.name, fi.ingredient_id,
+                   CASE WHEN fi.unit = 'percent' THEN trim_scale(fi.amount)::text || '%'
+                        ELSE trim_scale(fi.amount)::text || ' '
+                             || CASE fi.unit WHEN 'ml' THEN 'mL' WHEN 'iu' THEN 'IU'
+                                             ELSE fi.unit::text END
+                   END
+                   || CASE WHEN fi.per_unit IS NULL THEN ''
+                           WHEN fi.per_amount = 1
+                               THEN '/' || CASE fi.per_unit WHEN 'ml' THEN 'mL'
+                                                            ELSE fi.per_unit::text END
+                           ELSE '/' || trim_scale(fi.per_amount)::text || ' '
+                                || CASE fi.per_unit WHEN 'ml' THEN 'mL' ELSE fi.per_unit::text END
+                      END AS disp
+            FROM formulation_ingredients fi
+            JOIN ingredients i ON i.id = fi.ingredient_id
+            WHERE fi.formulation_id = p.formulation_id
+        ) y
+    ) x
+"#;
+
+/// Other approved products with the same ingredients and strengths as the matches.
+const ALTERNATIVES: &str = r#"
+SELECT p.id, p.product_kind::text AS product_kind, p.display_label, p.original_label,
+       p.atc_code, mf.name AS manufacturer_name, b.name AS brand_name,
+       g.names AS generic_names, f.dosage_form::text AS dosage_form,
+       f.route::text AS route, f.release_type::text AS release_type,
+       st.label AS strength, st.ikey, 3 AS tier, 'generic' AS matched_on
+FROM products p
+LEFT JOIN manufacturers mf ON mf.id = p.manufacturer_id
+LEFT JOIN brands b ON b.id = p.brand_id
+LEFT JOIN formulations f ON f.id = p.formulation_id
+CROSS JOIN LATERAL (
+    SELECT coalesce(array_agg(i.name ORDER BY i.name), '{}') AS names
+    FROM formulation_ingredients fi
+    JOIN ingredients i ON i.id = fi.ingredient_id
+    WHERE fi.formulation_id = p.formulation_id
+) g
+CROSS JOIN LATERAL (STRENGTH) st
+WHERE p.organization_id = $1 AND p.status = 'approved'
+  AND st.ikey = ANY ($2) AND NOT (p.id = ANY ($3))
+  AND ($4::text IS NULL OR f.dosage_form::text = $4)
+  AND ($5::text IS NULL OR st.key = $5 OR $5 = ANY (st.parts))
+ORDER BY p.display_label, p.id
+LIMIT $6
+"#;
+
+fn with_strength(sql: &str) -> String {
+    sql.replace("(STRENGTH)", &format!("({STRENGTH})"))
+}
 
 const PAGE_SKUS: &str = "SELECT product_id, id, stock_code, display_label, base_unit \
      FROM skus \
@@ -128,6 +192,8 @@ fn hit(row: &PgRow) -> AppResult<SearchHit> {
         dosage_form: row.try_get("dosage_form").map_err(db)?,
         route: row.try_get("route").map_err(db)?,
         release_type: row.try_get("release_type").map_err(db)?,
+        strength: row.try_get("strength").map_err(db)?,
+        alternative_of: None,
         skus: Vec::new(),
         tier: tier(row.try_get("tier").map_err(db)?)?,
         matched_on: matched_on(&matched)?,
@@ -140,21 +206,53 @@ impl CatalogueSearch for PgDirectory {
         organization: OrganizationId,
         query: &str,
         limit: u32,
+        options: &SearchOptions,
     ) -> AppResult<SearchResults> {
         let org = organization.as_uuid();
-        let rows = sqlx::query(PRODUCT_SEARCH)
+        let rows = sqlx::query(AssertSqlSafe(with_strength(PRODUCT_SEARCH)))
             .bind(org)
             .bind(query)
             .bind(i64::from(limit) + 1)
+            .bind(options.dosage_form.as_deref())
+            .bind(options.strength.as_deref())
             .fetch_all(&self.pool)
             .await
             .map_err(db)?;
         let truncated = rows.len() > limit as usize;
-        let mut items = rows
-            .iter()
-            .take(limit as usize)
-            .map(hit)
-            .collect::<AppResult<Vec<_>>>()?;
+        let mut keys: Vec<(String, ProductId)> = Vec::new();
+        let mut items = Vec::with_capacity(rows.len());
+        for row in rows.iter().take(limit as usize) {
+            let h = hit(row)?;
+            if let Some(k) = row.try_get::<Option<String>, _>("ikey").map_err(db)?
+                && !keys.iter().any(|(seen, _)| *seen == k)
+            {
+                keys.push((k, h.product_id));
+            }
+            items.push(h);
+        }
+        if options.alternatives && !keys.is_empty() {
+            let matched: Vec<Uuid> = items.iter().map(|h| h.product_id.as_uuid()).collect();
+            let wanted: Vec<&str> = keys.iter().map(|(k, _)| k.as_str()).collect();
+            for row in sqlx::query(AssertSqlSafe(with_strength(ALTERNATIVES)))
+                .bind(org)
+                .bind(&wanted)
+                .bind(&matched)
+                .bind(options.dosage_form.as_deref())
+                .bind(options.strength.as_deref())
+                .bind(i64::from(limit))
+                .fetch_all(&self.pool)
+                .await
+                .map_err(db)?
+            {
+                let key: Option<String> = row.try_get("ikey").map_err(db)?;
+                let mut h = hit(&row)?;
+                h.alternative_of = keys
+                    .iter()
+                    .find(|(k, _)| Some(k) == key.as_ref())
+                    .map(|(_, p)| *p);
+                items.push(h);
+            }
+        }
 
         let ids: Vec<Uuid> = items.iter().map(|h| h.product_id.as_uuid()).collect();
         let mut skus: HashMap<Uuid, Vec<SkuHit>> = HashMap::new();

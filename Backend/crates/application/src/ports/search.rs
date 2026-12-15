@@ -68,6 +68,14 @@ pub struct SearchHit {
     pub dosage_form: Option<String>,
     pub route: Option<String>,
     pub release_type: Option<String>,
+    /// The active ingredients' strengths as printed, in ingredient name order: `500 mg`,
+    /// `500 mg + 125 mg`, `250 mg/5 mL`; `None` for devices and other goods.
+    #[serde(default)]
+    pub strength: Option<String>,
+    /// Set on an alternative: the matched product with the same active ingredients at the
+    /// same strengths (a different brand or maker). `None` on a match.
+    #[serde(default)]
+    pub alternative_of: Option<ProductId>,
     /// Approved SKUs, by stock code. A product imported from a list has none until
     /// someone adds one.
     pub skus: Vec<SkuHit>,
@@ -82,13 +90,28 @@ pub struct SearchResults {
     pub truncated: bool,
 }
 
+/// Narrowing and widening a search (order entry: Form, Strength, alternatives).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SearchOptions {
+    /// Only this dosage form (`tablet`, `syrup` …, as stored).
+    pub dosage_form: Option<String>,
+    /// Only this strength, compared without spaces or case (`500mg` is `500 mg`); a product
+    /// of several ingredients matches its whole strength or any one ingredient's.
+    pub strength: Option<String>,
+    /// Also list, after the matches, the other approved products with the same active
+    /// ingredients at the same strengths (at most `limit` more).
+    pub alternatives: bool,
+}
+
 pub trait CatalogueSearch: Send + Sync {
     /// Approved products of the organization matching `query` (as typed; the store puts
-    /// it in search form), best tier first, then by label. At most `limit`.
+    /// it in search form), best tier first, then by label. At most `limit`, then the
+    /// alternatives when asked for.
     fn search_products(
         &self,
         organization: OrganizationId,
         query: &str,
         limit: u32,
+        options: &SearchOptions,
     ) -> impl Future<Output = AppResult<SearchResults>> + Send;
 }

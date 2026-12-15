@@ -1330,3 +1330,163 @@ async fn only_a_head_of_branch_overrides_the_packing_check_even_in_the_database(
         .await;
     assert_eq!(s, StatusCode::OK, "{body}");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_confirmed_orders_delivery_changes_until_it_is_on_a_run(pool: PgPool) {
+    let f = Floor::new(pool).await;
+    f.receive("LOT-1", 10).await;
+    let o = f.order("order-a", 2, "delivery").await;
+    assert_eq!(o["can_change_delivery"], true, "{o}");
+    let path = format!("{ORDERS}/{}/delivery", id(&o));
+    fn change_at<'a>(path: &str, who: &'a TestUser, key: &str, body: Value) -> Call<'a> {
+        Call::post(path)
+            .token(&who.token)
+            .idempotency(key)
+            .json(body)
+    }
+
+    // The director reads every order but changes none; the warehouse does not read orders
+    // through the sales screens.
+    let (s, body) = change_at(
+        &path,
+        &f.director,
+        "dir",
+        json!({"expected_version": version(&o), "fulfilment": "collect"}),
+    )
+    .send(&f.w.app)
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{body}");
+    // An address the customer does not have, and a stale version.
+    let (s, body) = change_at(
+        &path,
+        &f.seller,
+        "bad-label",
+        json!({"expected_version": version(&o), "fulfilment": "delivery",
+               "delivery_label": "Clinic"}),
+    )
+    .send(&f.w.app)
+    .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (s, body) = change_at(
+        &path,
+        &f.seller,
+        "stale",
+        json!({"expected_version": version(&o) + 5, "fulfilment": "collect"}),
+    )
+    .send(&f.w.app)
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+
+    // Confirmed: collect, then back to the shop with a date.
+    let (s, collect) = change_at(
+        &path,
+        &f.seller,
+        "collect",
+        json!({"expected_version": version(&o), "fulfilment": "collect"}),
+    )
+    .send(&f.w.app)
+    .await;
+    assert_eq!(s, StatusCode::OK, "{collect}");
+    assert_eq!(collect["fulfilment"], "collect");
+    assert_eq!(collect["delivery"], Value::Null);
+    assert_eq!(collect["version"], version(&o) + 1);
+    let today = f.today().await;
+    let (s, back) = change_at(
+        &path,
+        &f.seller,
+        "deliver",
+        json!({"expected_version": version(&collect), "fulfilment": "delivery",
+               "delivery_label": "shop", "requested_delivery_on": today}),
+    )
+    .send(&f.w.app)
+    .await;
+    assert_eq!(s, StatusCode::OK, "{back}");
+    assert_eq!(back["delivery"]["label"], "Shop");
+    assert_eq!(back["requested_delivery_on"], json!(today));
+    // A retry with the same key returns the same order.
+    let (s, again) = change_at(
+        &path,
+        &f.seller,
+        "deliver",
+        json!({"expected_version": version(&collect), "fulfilment": "delivery",
+               "delivery_label": "shop", "requested_delivery_on": today}),
+    )
+    .send(&f.w.app)
+    .await;
+    assert_eq!((s, &again["version"]), (StatusCode::OK, &back["version"]));
+
+    // Picked and packed: still changes until a run takes it.
+    f.pick(&f.picker, "list-1", &[&o]).await;
+    let (s, body) = f.pack(&f.packer, "pack-1", &o, None).await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    let packed = f.order_now(&o).await;
+    assert_eq!(packed["status"], "packed");
+    assert_eq!(packed["can_change_delivery"], true);
+    let (s, body) = change_at(
+        &path,
+        &f.seller,
+        "packed",
+        json!({"expected_version": version(&packed), "fulfilment": "delivery",
+               "delivery_label": "Shop"}),
+    )
+    .send(&f.w.app)
+    .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(body["requested_delivery_on"], Value::Null);
+
+    // On a planned run it no longer changes, in the use case and in the database.
+    let (s, run) = f.run("run-1", &[&o]).await;
+    assert_eq!(s, StatusCode::CREATED, "{run}");
+    let planned = f.order_now(&o).await;
+    assert_eq!(planned["can_change_delivery"], false);
+    let (s, body) = change_at(
+        &path,
+        &f.seller,
+        "on-run",
+        json!({"expected_version": version(&planned), "fulfilment": "collect"}),
+    )
+    .send(&f.w.app)
+    .await;
+    assert_eq!(
+        (s, body["code"].as_str()),
+        (StatusCode::CONFLICT, Some("INVALID_STATE")),
+        "{body}"
+    );
+    let refused = sqlx::query("UPDATE sales_orders SET requested_delivery_on = NULL, delivery_town = 'Elsewhere' WHERE id = $1")
+        .bind(Uuid::parse_str(&id(&o)).expect("uuid"))
+        .execute(&f.w.pool)
+        .await;
+    assert!(refused.is_err(), "the database guards it too");
+
+    // A draft is edited, not changed here.
+    let (s, draft) = f
+        .post(
+            &f.seller,
+            ORDERS,
+            "draft-1",
+            json!({"customer_id": f.customer, "site_id": f.w.main.id, "channel": "phone",
+                   "fulfilment": "delivery",
+                   "lines": [{"sku_id": f.sku, "unit_code": "box", "quantity": 1}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{draft}");
+    let (s, body) = Call::post(format!("{ORDERS}/{}/delivery", id(&draft)))
+        .token(&f.seller.token)
+        .idempotency("draft-change")
+        .json(json!({"expected_version": version(&draft), "fulfilment": "collect"}))
+        .send(&f.w.app)
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+
+    // The history shows each change.
+    let events = f
+        .get(&f.seller, &format!("{ORDERS}/{}/events", id(&o)))
+        .await;
+    let changed = events["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .filter(|e| e["action"] == "sales.order.delivery_changed")
+        .count();
+    assert_eq!(changed, 3);
+}

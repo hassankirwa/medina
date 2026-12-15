@@ -458,6 +458,8 @@ export interface paths {
      *     how it matched; nothing fuzzy is returned. With `branch_id`, each SKU carries its stock
      *     there: `available` (sellable now: available bucket, batch not expired at the branch's
      *     date) and `on_hand` (every bucket), and each product the sum of its SKUs' `available`.
+     *     Order entry narrows by `dosage_form` and `strength`, keeps `available_only` products and
+     *     asks for `alternatives` (same active ingredients and strengths, another product).
      */
     get: operations["search"];
     put?: never;
@@ -3778,6 +3780,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/sales-orders/{order_id}/attachments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Keeps a file with an order (the customer's PO, a photo of the WhatsApp request): the body
+     *     is the file, PDF, PNG, JPEG or WebP read from its bytes, up to 10 MiB; at most 10 per
+     *     order; the same file twice is refused. Requires `sales.order.create` or
+     *     `sales.order.confirm` at the site; any order but a cancelled one. Audited
+     *     (`sales.order.attachment_added`).
+     */
+    post: operations["upload_sales_order_attachment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}/attachments/{attachment_id}/content": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Downloads a file kept with an order. Readers of the order. */
+    get: operations["download_sales_order_attachment"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/sales-orders/{order_id}/cancel": {
     parameters: {
       query?: never;
@@ -3816,6 +3858,50 @@ export interface paths {
      *     key returns the same order.
      */
     post: operations["confirm_sales_order"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}/delivery": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Changes how a confirmed order reaches the customer: delivered straight from the selling
+     *     site to one of the customer's addresses, or collected there, and the requested date. Allowed
+     *     while the order is awaiting approval, confirmed, picking or packed, until it is put on a
+     *     delivery run. Requires `sales.order.create` or `sales.order.confirm` at the site,
+     *     `expected_version` and an `Idempotency-Key`. Audited (`sales.order.delivery_changed`).
+     */
+    post: operations["change_sales_order_delivery"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}/events": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The order's history from the audit log, oldest first (write order): created, edited,
+     *     confirmed, exceptions decided, delivery changed, files attached, cancelled … with who did
+     *     it. Readers of the order; at most 500 events.
+     */
+    get: operations["list_sales_order_events"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -6466,6 +6552,22 @@ export interface components {
       expected_version: number;
       reason: string;
     };
+    /**
+     * @description A confirmed order's new delivery: straight from the selling site to one of the customer's
+     *     addresses, or collected there.
+     */
+    ChangeDeliveryRequest: {
+      /**
+       * @description For delivery: the label of one of the customer's addresses; default its default
+       *     address. Leave out to collect.
+       */
+      delivery_label?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+      fulfilment: components["schemas"]["FulfilmentDto"];
+      /** @description YYYY-MM-DD; leave out for none. */
+      requested_delivery_on?: string | null;
+    };
     CheckItemDto: {
       /** @description A failing blocking item stops the close. */
       blocking: boolean;
@@ -8003,6 +8105,11 @@ export interface components {
       channel: components["schemas"]["OrderChannelDto"];
       /** Format: uuid */
       customer_id: string;
+      /**
+       * @description The customer's own purchase order number (up to 100 characters).
+       * @example PO-2026-084
+       */
+      customer_po?: string | null;
       /** @description The label of one of the customer's addresses; default its default address. */
       delivery_label?: string | null;
       /**
@@ -8014,15 +8121,28 @@ export interface components {
       /** @description Up to 200; may be empty while drafting. */
       lines?: components["schemas"]["DraftLineRequest"][];
       note?: string | null;
+      /**
+       * Format: uuid
+       * @description Who received the order (a member of the organization).
+       */
+      received_by?: string | null;
       /** @description YYYY-MM-DD. */
       requested_delivery_on?: string | null;
+      /**
+       * Format: uuid
+       * @description Who the sale is credited to: someone holding `sales.order.create` at the site;
+       *     default the caller.
+       */
+      salesperson_id?: string | null;
       /**
        * Format: uuid
        * @description The selling site (an active branch or the main warehouse).
        */
       site_id: string;
-      /** @description The caller's phone, the email subject, the WhatsApp message … */
+      /** @description The message reference (EMAIL-01862, WA-02418), the caller's phone … */
       source_reference?: string | null;
+      /** @description The email subject the order came with (up to 200 characters). */
+      source_subject?: string | null;
     };
     /** @description Takes the shape the path's collection names: an     `IngredientRequest` for `ingredients`, a `ManufacturerRequest` for `manufacturers`, and so     on. Some shapes overlap (a bare `name` fits three), hence `anyOf`. */
     DraftRequest:
@@ -9675,11 +9795,76 @@ export interface components {
         [key: string]: string;
       };
     };
+    /** @description A file kept with an order (download it from `.../attachments/{id}/content`). */
+    OrderAttachmentDto: {
+      /** @description `application/pdf`, `image/png`, `image/jpeg` or `image/webp`, read from the bytes. */
+      content_type: string;
+      file_name: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: int32 */
+      size_bytes: number;
+      /** Format: date-time */
+      uploaded_at: string;
+      /** Format: uuid */
+      uploaded_by: string;
+      uploaded_by_name: string;
+    };
+    /** @description A call that took or followed up the order (linked when the call was ended with it). */
+    OrderCallDto: {
+      /** Format: uuid */
+      agent_id: string;
+      agent_name: string;
+      /**
+       * Format: uuid
+       * @description The callback the call answered (a callback order).
+       */
+      callback_id?: string | null;
+      /** @description Why the callback was promised. */
+      callback_reason?: string | null;
+      direction: components["schemas"]["CallDirectionDto"];
+      /** Format: uuid */
+      id: string;
+      outcome?: components["schemas"]["CallOutcomeDto"] | null;
+      phone?: string | null;
+      /** @description CALL-00001. */
+      reference: string;
+      /** Format: date-time */
+      started_at: string;
+      status: components["schemas"]["CallStatusDto"];
+    };
     /**
      * @description How the order came in (recorded by hand).
      * @enum {string}
      */
     OrderChannelDto: "phone" | "whatsapp" | "email" | "walk_in" | "other";
+    /** @description One entry of an order's history, in the order it was written. */
+    OrderEventDto: {
+      /**
+       * @description `sales.order.created`, `sales.order.confirmed`, `sales.order.delivery_changed`,
+       *     `sales.order.attachment_added` …
+       * @example sales.order.confirmed
+       */
+      action: string;
+      /** @description The person's name, or the service's label (the worker). */
+      actor_name?: string | null;
+      /** Format: uuid */
+      actor_user_id?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      occurred_at: string;
+      reason?: string | null;
+      /**
+       * Format: int64
+       * @description Write order (`audit_events.seq`).
+       */
+      seq: number;
+    };
+    OrderEventList: {
+      /** @description Oldest first. */
+      items: components["schemas"]["OrderEventDto"][];
+    };
     OrderExceptionDto: {
       /** @description The caller may decide it now. */
       can_decide: boolean;
@@ -12492,6 +12677,17 @@ export interface components {
     SalesOrderDto: {
       /** Format: date-time */
       approved_at?: string | null;
+      /** @description Files kept with the order, oldest first. */
+      attachments?: components["schemas"]["OrderAttachmentDto"][];
+      /** @description The calls linked to the order (taken in a call or a callback), oldest first. */
+      calls?: components["schemas"]["OrderCallDto"][];
+      /** @description The caller may attach a file now. */
+      can_attach?: boolean | null;
+      /**
+       * @description The caller may change the delivery now (`POST .../delivery`): rights at the site, and
+       *     the order is awaiting approval, confirmed, picking or packed and not on a delivery run.
+       */
+      can_change_delivery?: boolean | null;
       cancel_reason?: string | null;
       /** Format: date-time */
       cancelled_at?: string | null;
@@ -12509,6 +12705,7 @@ export interface components {
       /** Format: uuid */
       customer_id: string;
       customer_name: string;
+      customer_po?: string | null;
       delivery?: components["schemas"]["DeliveryDto"] | null;
       exceptions: components["schemas"]["OrderExceptionDto"][];
       fulfilment: components["schemas"]["FulfilmentDto"];
@@ -12524,11 +12721,21 @@ export interface components {
       number: number;
       preview?: components["schemas"]["OrderPreviewDto"] | null;
       price_level?: string | null;
+      /** Format: uuid */
+      received_by?: string | null;
+      received_by_name?: string | null;
       /** @example SO-00001 */
       reference: string;
       requested_delivery_on?: string | null;
+      /**
+       * Format: uuid
+       * @description The person the sale is credited to (the maker on older orders).
+       */
+      salesperson_id?: string | null;
+      salesperson_name?: string | null;
       site: components["schemas"]["SiteDto"];
       source_reference?: string | null;
+      source_subject?: string | null;
       status: components["schemas"]["OrderStatusDto"];
       /** @description Frozen prices × units not cancelled; for a draft, at today's prices. */
       total: string;
@@ -12557,6 +12764,7 @@ export interface components {
       /** Format: uuid */
       customer_id: string;
       customer_name: string;
+      customer_po?: string | null;
       /** Format: date-time */
       hold_expires_at?: string | null;
       /** Format: uuid */
@@ -12569,6 +12777,12 @@ export interface components {
       pending_exceptions: number;
       reference: string;
       requested_delivery_on?: string | null;
+      /**
+       * Format: uuid
+       * @description The person the sale is credited to.
+       */
+      salesperson_id?: string | null;
+      salesperson_name?: string | null;
       /** Format: uuid */
       site_id: string;
       site_name: string;
@@ -12583,6 +12797,12 @@ export interface components {
      */
     ScheduleDto: "otc" | "rx";
     SearchHitDto: {
+      /**
+       * Format: uuid
+       * @description Set on an alternative (asked for with `alternatives=true`): the matched product with
+       *     the same active ingredients at the same strengths. Null on a match ("exact brand").
+       */
+      alternative_of?: string | null;
       /** @example J01CA04 */
       atc_code?: string | null;
       /**
@@ -12666,6 +12886,12 @@ export interface components {
        *     list have none yet.
        */
       skus: components["schemas"]["SearchSkuDto"][];
+      /**
+       * @description The active ingredients' strengths as printed, in ingredient name order (`500 mg`,
+       *     `500 mg + 125 mg`, `250 mg/5 mL`); null for devices and other goods.
+       * @example 500 mg
+       */
+      strength?: string | null;
       tier: components["schemas"]["MatchTierDto"];
     };
     /**
@@ -16121,6 +16347,23 @@ export interface operations {
          *     caller's working branch.
          */
         branch_id?: string;
+        /** @description Only this dosage form (`tablet`, `syrup` …). */
+        dosage_form?: string;
+        /**
+         * @description Only this strength, compared without spaces or case (`500mg` finds `500 mg`); a
+         *     product of several ingredients matches its whole strength or one ingredient's.
+         */
+        strength?: string;
+        /**
+         * @description `true` (needs `branch_id`): only products with something available to promise at the
+         *     branch. Applied to the page found, so a page may hold fewer than `limit`.
+         */
+        available_only?: boolean;
+        /**
+         * @description `true`: after the matches, the other approved products with the same active
+         *     ingredients at the same strengths, each with `alternative_of` set (at most `limit`).
+         */
+        alternatives?: boolean;
       };
       header?: never;
       path?: never;
@@ -16154,7 +16397,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description VALIDATION_FAILED: `q` too short or long, or `limit` out of range */
+      /** @description VALIDATION_FAILED: `q` too short or long, `limit` out of range, `dosage_form` unknown, `strength` over 40 characters, or `available_only` without `branch_id` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -25242,6 +25485,13 @@ export interface operations {
         customer_id?: string;
         /** @description `true`: only orders the caller wrote. */
         mine?: boolean;
+        /** @description Only orders credited to this salesperson. */
+        salesperson_id?: string;
+        /**
+         * @description The order's code (`SO-00012`), the customer's code or part of its name, the customer
+         *     PO or the source reference (up to 100 characters).
+         */
+        q?: string;
         /** @description Created on or after (YYYY-MM-DD, UTC). */
         from?: string;
         /** @description Created on or before (YYYY-MM-DD, UTC). */
@@ -25498,6 +25748,116 @@ export interface operations {
       };
     };
   };
+  upload_sales_order_attachment: {
+    parameters: {
+      query: {
+        /** @description The file's name as picked (folders are dropped). */
+        file_name: string;
+      };
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/octet-stream": number[];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrderAttachmentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description ATTACHMENT_LIMIT (10 files), DUPLICATE_ATTACHMENT or INVALID_STATE (cancelled) */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description Over 10 MiB */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `file` (empty, or not PDF, PNG, JPEG or WebP), `file_name` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  download_sales_order_attachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+        attachment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The file, as `application/pdf`, `image/png`, `image/jpeg` or `image/webp` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/octet-stream": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   cancel_sales_order: {
     parameters: {
       query?: never;
@@ -25611,6 +25971,104 @@ export interface operations {
       };
       /** @description VALIDATION_FAILED (credit_reason: over the limit; licence_reason: licence expired) */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  change_sales_order_delivery: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ChangeDeliveryRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SalesOrderDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (a draft, on a delivery run, dispatched, delivered or cancelled), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED (delivery_label, requested_delivery_on) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_sales_order_events: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrderEventList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
         headers: {
           [name: string]: unknown;
         };

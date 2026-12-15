@@ -4,19 +4,24 @@
 use medina_application::ports::names::Names;
 use medina_application::ports::pricing::PriceSource;
 use medina_application::ports::sales_orders::{
-    BackorderRow, OrderException, OrderLine, SalesOrderSummary,
+    BackorderRow, OrderAttachment, OrderCall, OrderEvent, OrderException, OrderLine,
+    SalesOrderSummary,
 };
 use medina_application::ports::store::Branch;
 use medina_application::sales_orders::{
-    Assessment, CreditAssessment, DraftInput, DraftLineInput, LineAssessment, OrderView,
+    Assessment, CreditAssessment, DeliveryInput, DraftInput, DraftLineInput, LineAssessment,
+    OrderView,
 };
+use medina_domain::sales::calls::call_code;
 use medina_domain::sales::customers::{CustomerStatus, LicenceStatus};
 use medina_domain::sales::orders::{
     ExceptionDecision, ExceptionKind, ExceptionStatus, Fulfilment, OrderChannel, OrderStatus,
     ShortAction, order_code,
 };
 use medina_domain::shared::amount::Decimal;
-use medina_domain::shared::ids::{BranchId, CustomerId, SkuId};
+use medina_domain::shared::ids::{BranchId, CustomerId, SkuId, UserId};
+
+use super::telesales::{CallDirectionDto, CallOutcomeDto, CallStatusDto};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
@@ -103,8 +108,18 @@ pub struct DraftOrderRequest {
     /// The selling site (an active branch or the main warehouse).
     pub site_id: Uuid,
     pub channel: OrderChannelDto,
-    /// The caller's phone, the email subject, the WhatsApp message …
+    /// The message reference (EMAIL-01862, WA-02418), the caller's phone …
     pub source_reference: Option<String>,
+    /// Who received the order (a member of the organization).
+    pub received_by: Option<Uuid>,
+    /// Who the sale is credited to: someone holding `sales.order.create` at the site;
+    /// default the caller.
+    pub salesperson_id: Option<Uuid>,
+    /// The customer's own purchase order number (up to 100 characters).
+    #[schema(example = "PO-2026-084")]
+    pub customer_po: Option<String>,
+    /// The email subject the order came with (up to 200 characters).
+    pub source_subject: Option<String>,
     pub fulfilment: FulfilmentDto,
     /// The label of one of the customer's addresses; default its default address.
     pub delivery_label: Option<String>,
@@ -136,6 +151,10 @@ impl DraftOrderRequest {
             site: BranchId::from_uuid(r.site_id),
             channel: r.channel.into(),
             source_reference: r.source_reference.clone(),
+            received_by: r.received_by.map(UserId::from_uuid),
+            salesperson: r.salesperson_id.map(UserId::from_uuid),
+            customer_po: r.customer_po.clone(),
+            source_subject: r.source_subject.clone(),
             fulfilment: r.fulfilment.into(),
             delivery_label: r.delivery_label.clone(),
             requested_delivery_on,
@@ -191,6 +210,144 @@ pub struct AllocateRequest {
     pub expected_version: i32,
     /// Units to reserve; default all backordered. What is free in whole units is reserved.
     pub quantity: Option<i64>,
+}
+
+/// A confirmed order's new delivery: straight from the selling site to one of the customer's
+/// addresses, or collected there.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ChangeDeliveryRequest {
+    pub expected_version: i32,
+    pub fulfilment: FulfilmentDto,
+    /// For delivery: the label of one of the customer's addresses; default its default
+    /// address. Leave out to collect.
+    pub delivery_label: Option<String>,
+    /// YYYY-MM-DD; leave out for none.
+    pub requested_delivery_on: Option<String>,
+}
+
+impl ChangeDeliveryRequest {
+    /// `None` when `requested_delivery_on` is not a date.
+    pub fn input(&self) -> Option<DeliveryInput> {
+        let requested_delivery_on = match self
+            .requested_delivery_on
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+        {
+            None => None,
+            Some(raw) => Some(medina_application::credit::parse_date(raw)?),
+        };
+        Some(DeliveryInput {
+            expected_version: self.expected_version,
+            fulfilment: self.fulfilment.into(),
+            delivery_label: self.delivery_label.clone(),
+            requested_delivery_on,
+        })
+    }
+}
+
+/// A file kept with an order (download it from `.../attachments/{id}/content`).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OrderAttachmentDto {
+    pub id: Uuid,
+    pub file_name: String,
+    /// `application/pdf`, `image/png`, `image/jpeg` or `image/webp`, read from the bytes.
+    pub content_type: String,
+    pub size_bytes: i32,
+    pub uploaded_by: Uuid,
+    pub uploaded_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub uploaded_at: OffsetDateTime,
+}
+
+impl OrderAttachmentDto {
+    pub fn named(a: &OrderAttachment, names: &Names) -> Self {
+        Self {
+            id: a.id.as_uuid(),
+            file_name: a.file_name.clone(),
+            content_type: a.content_type.clone(),
+            size_bytes: a.size_bytes,
+            uploaded_by: a.uploaded_by.as_uuid(),
+            uploaded_by_name: names.user(a.uploaded_by),
+            uploaded_at: a.uploaded_at,
+        }
+    }
+}
+
+/// A call that took or followed up the order (linked when the call was ended with it).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OrderCallDto {
+    pub id: Uuid,
+    /// CALL-00001.
+    pub reference: String,
+    pub direction: CallDirectionDto,
+    pub status: CallStatusDto,
+    pub outcome: Option<CallOutcomeDto>,
+    pub phone: Option<String>,
+    pub agent_id: Uuid,
+    pub agent_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub started_at: OffsetDateTime,
+    /// The callback the call answered (a callback order).
+    pub callback_id: Option<Uuid>,
+    /// Why the callback was promised.
+    pub callback_reason: Option<String>,
+}
+
+impl OrderCallDto {
+    fn named(c: &OrderCall, names: &Names) -> Self {
+        Self {
+            id: c.id.as_uuid(),
+            reference: call_code(c.number),
+            direction: c.direction.into(),
+            status: c.status.into(),
+            outcome: c.outcome.map(Into::into),
+            phone: c.phone.clone(),
+            agent_id: c.agent_id.as_uuid(),
+            agent_name: names.user(c.agent_id),
+            started_at: c.started_at,
+            callback_id: c.callback_id.map(|b| b.as_uuid()),
+            callback_reason: c.callback_reason.clone(),
+        }
+    }
+}
+
+/// One entry of an order's history, in the order it was written.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OrderEventDto {
+    pub id: Uuid,
+    /// Write order (`audit_events.seq`).
+    pub seq: i64,
+    /// `sales.order.created`, `sales.order.confirmed`, `sales.order.delivery_changed`,
+    /// `sales.order.attachment_added` …
+    #[schema(example = "sales.order.confirmed")]
+    pub action: String,
+    pub actor_user_id: Option<Uuid>,
+    /// The person's name, or the service's label (the worker).
+    pub actor_name: Option<String>,
+    pub reason: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub occurred_at: OffsetDateTime,
+}
+
+impl From<OrderEvent> for OrderEventDto {
+    fn from(e: OrderEvent) -> Self {
+        Self {
+            id: e.id,
+            seq: e.seq,
+            action: e.action,
+            actor_user_id: e.actor_user_id.map(|u| u.as_uuid()),
+            actor_name: e.actor_name,
+            reason: e.reason,
+            occurred_at: e.occurred_at,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OrderEventList {
+    /// Oldest first.
+    pub items: Vec<OrderEventDto>,
 }
 
 #[derive(Debug, Serialize, ToSchema)]
@@ -500,6 +657,13 @@ pub struct SalesOrderDto {
     pub site: SiteDto,
     pub channel: OrderChannelDto,
     pub source_reference: Option<String>,
+    pub received_by: Option<Uuid>,
+    pub received_by_name: Option<String>,
+    /// The person the sale is credited to (the maker on older orders).
+    pub salesperson_id: Option<Uuid>,
+    pub salesperson_name: Option<String>,
+    pub customer_po: Option<String>,
+    pub source_subject: Option<String>,
     pub fulfilment: FulfilmentDto,
     pub delivery: Option<DeliveryDto>,
     pub requested_delivery_on: Option<String>,
@@ -533,6 +697,17 @@ pub struct SalesOrderDto {
     /// What confirming would do now (a draft, or an order whose hold ran out), for those who
     /// write or confirm orders at the site.
     pub preview: Option<OrderPreviewDto>,
+    /// Files kept with the order, oldest first.
+    #[schema(required = false)]
+    pub attachments: Vec<OrderAttachmentDto>,
+    /// The calls linked to the order (taken in a call or a callback), oldest first.
+    #[schema(required = false)]
+    pub calls: Vec<OrderCallDto>,
+    /// The caller may change the delivery now (`POST .../delivery`): rights at the site, and
+    /// the order is awaiting approval, confirmed, picking or packed and not on a delivery run.
+    pub can_change_delivery: Option<bool>,
+    /// The caller may attach a file now.
+    pub can_attach: Option<bool>,
 }
 
 impl SalesOrderDto {
@@ -549,6 +724,12 @@ impl SalesOrderDto {
             site: (&v.site).into(),
             channel: o.channel.into(),
             source_reference: o.source_reference.clone(),
+            received_by: o.received_by.map(|u| u.as_uuid()),
+            received_by_name: names.user_opt(o.received_by),
+            salesperson_id: Some(o.salesperson().as_uuid()),
+            salesperson_name: Some(names.user(o.salesperson())),
+            customer_po: o.customer_po.clone(),
+            source_subject: o.source_subject.clone(),
             fulfilment: o.fulfilment.into(),
             delivery: o.delivery.as_ref().map(|d| DeliveryDto {
                 label: d.label.clone(),
@@ -585,6 +766,18 @@ impl SalesOrderDto {
                 .map(|e| OrderExceptionDto::named(e, names, v.decidable.contains(&e.id)))
                 .collect(),
             preview: v.preview.as_ref().map(Into::into),
+            attachments: v
+                .attachments
+                .iter()
+                .map(|a| OrderAttachmentDto::named(a, names))
+                .collect(),
+            calls: v
+                .calls
+                .iter()
+                .map(|c| OrderCallDto::named(c, names))
+                .collect(),
+            can_change_delivery: Some(v.can_change_delivery),
+            can_attach: Some(v.can_attach),
         }
     }
 }
@@ -602,6 +795,10 @@ pub struct SalesOrderSummaryDto {
     pub site_name: String,
     pub channel: OrderChannelDto,
     pub source_reference: Option<String>,
+    pub customer_po: Option<String>,
+    /// The person the sale is credited to.
+    pub salesperson_id: Option<Uuid>,
+    pub salesperson_name: Option<String>,
     pub line_count: i64,
     /// Null for a draft.
     pub total: Option<String>,
@@ -633,6 +830,9 @@ impl SalesOrderSummaryDto {
                 .unwrap_or_default(),
             channel: s.channel.into(),
             source_reference: s.source_reference,
+            customer_po: s.customer_po,
+            salesperson_id: Some(s.salesperson_id.as_uuid()),
+            salesperson_name: Some(names.user(s.salesperson_id)),
             line_count: s.line_count,
             total: s.total.map(money),
             backordered_lines: s.backordered_lines,
@@ -661,6 +861,11 @@ pub struct SalesOrderQuery {
     pub customer_id: Option<Uuid>,
     /// `true`: only orders the caller wrote.
     pub mine: Option<bool>,
+    /// Only orders credited to this salesperson.
+    pub salesperson_id: Option<Uuid>,
+    /// The order's code (`SO-00012`), the customer's code or part of its name, the customer
+    /// PO or the source reference (up to 100 characters).
+    pub q: Option<String>,
     /// Created on or after (YYYY-MM-DD, UTC).
     pub from: Option<String>,
     /// Created on or before (YYYY-MM-DD, UTC).

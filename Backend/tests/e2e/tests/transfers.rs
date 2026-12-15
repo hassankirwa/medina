@@ -1032,3 +1032,41 @@ async fn the_inventory_overview_needs_stock_read_and_hides_batches_and_cost(pool
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_frozen_stock_count_holds_the_dispatch_until_lifted(pool: PgPool) {
+    let s = Shop::new(pool).await;
+    s.stock(2).await;
+    s.approve_settings().await;
+    s.set_cost("2.48").await;
+    let t = s.approved(2).await;
+
+    // A frozen count of the shelf (ADR 0018) refuses the dispatch.
+    let (status, count) = s
+        .post(
+            &s.manager,
+            "/api/v1/stock-counts",
+            json!({"site_id": s.w.main.id, "location_ids": [s.main_store]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{count}");
+    assert_eq!(count["frozen"], true);
+    let (status, body) = s.dispatch(&t, 2).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(code(&body), "STOCK_FROZEN");
+    assert!(body["message"].as_str().unwrap().contains("SC-"), "{body}");
+    assert_eq!(s.tablets(s.w.main.id, false, "available").await, 200);
+
+    // Lifted with a reason: the same dispatch goes through.
+    let (status, lifted) = s
+        .post(
+            &s.manager,
+            &format!("/api/v1/stock-counts/{}/lift-freeze", id(&count)),
+            json!({"expected_version": count["version"], "reason": "Truck waiting"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{lifted}");
+    let (status, body) = s.dispatch(&t, 2).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(s.tablets(s.w.main.id, true, "available").await, 200);
+}

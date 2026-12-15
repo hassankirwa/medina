@@ -126,6 +126,10 @@ Out of this plan (gate Q1). Own plan later: count sessions, blind counts, recoun
 | Width (Q2) | Edge to edge on wide screens, cards on phones | User 2026-12-15 |
 | Product detail stock (Q3) | Move to `/inventory/p/$id`; product detail keeps a stock card + link | One home for stock; user 2026-12-15 |
 | Design (Q4) | Build from existing Medina patterns, no design brief | User 2026-12-15 |
+| Posting summary fields (build) | `skus` (≤3), `sku_count`, `posted_by_name`; no `net_quantity` | A sum across different products' base units means nothing; the feed needs who posted |
+| Movements filter (build) | By pack (`sku`), picked through catalogue search | The API filters by SKU; a product can have several packs |
+| Branch Transfers tile (build) | Opens Inventory → Transfers, no longer "not built" | Same confusion the user reported: transfers were built but the tile said otherwise |
+| Product detail `?tab=stock|movements` (build) | Redirect to `/inventory/p/$id` | Old links keep working |
 
 ## Not yet specified
 - Stock take: its own plan, after this one.
@@ -137,7 +141,7 @@ Out of this plan (gate Q1). Own plan later: count sessions, blind counts, recoun
 ## Progress
 | Phase | Status |
 | --- | --- |
-| 1 Backend | not started |
-| 2 Move | not started |
-| 3 Screens | not started |
+| 1 Backend | done: overview endpoint, postings filters and fields; check.sh green (800 tests) |
+| 2 Move | done: shell, routes, redirects, mocks, unit and e2e tests, testing guide |
+| 3 Screens | done: overview, stock on hand, movements, product stock; widths reviewed at 375/768/1280/1920 |
 | 4 Stock take | separate plan |

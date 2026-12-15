@@ -6,8 +6,11 @@
 //! opens the fulfilment detail: each line's reserved, backordered, cancelled, picked,
 //! dispatched and delivered units, the batches held, and per-line cancel. Right: the status
 //! summary with every action the status allows (edit, review & confirm, approval, extend the
-//! hold, hand over, cancel), source & provenance, and the event history. No discounts (BD-47);
-//! no via-branch delivery.
+//! hold, edit the delivery address until the order is on a delivery run, hand over, cancel),
+//! source & provenance (reference, subject, customer PO, received by, salesperson, the files
+//! kept with the order and its calls), and the event history from the audit log. The agent's
+//! call in progress with this customer stays on top (OpenCallBar). No discounts (BD-47); no
+//! via-branch delivery.
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
@@ -26,7 +29,9 @@ import {
   MapPin,
   MessageCircle,
   Package,
+  Paperclip,
   Pencil,
+  Phone,
   ReceiptText,
   ShieldCheck,
   Truck,
@@ -38,24 +43,33 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import type { ApiError } from "../../api/client";
+import { Dialog } from "../../components/Dialog";
 import { ErrorNotice } from "../../components/ErrorNotice";
+import { Field, inputClass } from "../../components/Form";
 import { useIdempotencyKey } from "../../lib/idempotency";
 import { useCustomer } from "../customers/api";
 import { invoiceAccess } from "../finance/invoices/invoices";
 import { useCurrentMe } from "../me/MeContext";
 import { formatKes } from "../products/priceMath";
 import { Loading } from "../products/ProductsShell";
-import { formatDate } from "../products/stockLabels";
+import { formatDate, localToday } from "../products/stockLabels";
+import { OpenCallBar } from "../telesales/CallBar";
+import { CallDirectionIcon, OutcomeLabel } from "../telesales/parts";
+import { formatTime } from "../telesales/telesales";
 import { useHandOver } from "../warehouse/api";
 import { WAREHOUSE_ERROR, warehouseAccess } from "../warehouse/warehouse";
 import {
   useCancelOrder,
+  useChangeDelivery,
   useExtendHold,
+  useOrderEvents,
   useSalesOrder,
+  useViewAttachment,
   type OrderLine,
   type SalesOrder,
 } from "./api";
 import { usePlainDocuments } from "./documentStyle";
+import { eventItems, mayChangeDelivery } from "./orderEntry";
 import {
   activity,
   holdTime,
@@ -81,7 +95,15 @@ import { ChannelChip, OrderStaleNotice, ReasonDialog } from "./parts";
 import { SalesShell } from "./SalesShell";
 import { salesTabs } from "./salesTabs";
 
-export function OrderPage({ id, cancel }: { id: string; cancel?: boolean }) {
+export function OrderPage({
+  id,
+  cancel,
+  delivery,
+}: {
+  id: string;
+  cancel?: boolean;
+  delivery?: boolean;
+}) {
   const order = useSalesOrder(id);
   return (
     <SalesShell
@@ -104,7 +126,12 @@ export function OrderPage({ id, cancel }: { id: string; cancel?: boolean }) {
           </Link>
         </div>
       ) : (
-        <OrderView order={order.data} askCancel={!!cancel} onReload={() => void order.refetch()} />
+        <OrderView
+          order={order.data}
+          askCancel={!!cancel}
+          askDelivery={!!delivery}
+          onReload={() => void order.refetch()}
+        />
       )}
     </SalesShell>
   );
@@ -135,10 +162,12 @@ const TITLE_ICON: Record<SalesOrder["status"], { icon: LucideIcon; className: st
 function OrderView({
   order: o,
   askCancel,
+  askDelivery,
   onReload,
 }: {
   order: SalesOrder;
   askCancel: boolean;
+  askDelivery: boolean;
   onReload: () => void;
 }) {
   const me = useCurrentMe();
@@ -160,6 +189,14 @@ function OrderView({
     askCancel && mayCancel ? { line: null } : null,
   );
   const [details, setDetails] = useState(false);
+  const mayDeliver = mayChangeDelivery(o);
+  // The Sales orders ⋯ menu's "Edit delivery address" opens this page with the dialog up.
+  const [delivering, setDelivering] = useState(askDelivery && mayDeliver);
+  const closeDelivery = () => {
+    setDelivering(false);
+    if (askDelivery)
+      void navigate({ to: "/sales/orders/$orderId", params: { orderId: o.id }, replace: true });
+  };
   const error: ApiError | null = extend.error ?? null;
   const toDecide = pending(o);
   const cancelLabel = draft || waiting ? "Cancel order…" : "Cancel remainder…";
@@ -235,223 +272,367 @@ function OrderView({
       : undefined;
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_25rem]">
-      <section
-        aria-labelledby="order-title"
-        className="glass flex min-w-0 flex-col gap-4 px-4 py-5 sm:px-6"
-      >
-        <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line pb-4">
-          <span
-            aria-hidden
-            className={clsx(
-              "grid size-10 shrink-0 place-items-center rounded-full",
-              title.className,
-            )}
-          >
-            <TitleIcon className="size-6" strokeWidth={3} />
-          </span>
-          <h1
-            id="order-title"
-            className="flex flex-wrap items-center gap-x-4 gap-y-2 text-2xl font-extrabold tracking-tight sm:text-3xl"
-          >
-            <span>{ORDER_TITLE[o.status]}</span>{" "}
-            <span className="rounded-control bg-brand-100/80 px-3 py-1 text-lg font-bold text-ink tabular-nums sm:text-xl">
-              {o.reference}
+    <div className="flex flex-col gap-4">
+      <OpenCallBar customerId={o.customer_id} orderId={o.id} />
+      {askDelivery && !mayDeliver && (
+        <p role="status" className="rounded-control bg-warning-50 px-4 py-3 text-sm text-warning">
+          The delivery can&apos;t be changed now: the order is on a delivery run, delivered or
+          cancelled.
+        </p>
+      )}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] xl:grid-cols-[minmax(0,1fr)_25rem]">
+        <section
+          aria-labelledby="order-title"
+          className="glass flex min-w-0 flex-col gap-4 px-4 py-5 sm:px-6"
+        >
+          <header className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line pb-4">
+            <span
+              aria-hidden
+              className={clsx(
+                "grid size-10 shrink-0 place-items-center rounded-full",
+                title.className,
+              )}
+            >
+              <TitleIcon className="size-6" strokeWidth={3} />
             </span>
-          </h1>
-          <ChannelChip
-            channel={o.channel}
-            text={channelEntry(o.channel, o.source_reference)}
-            large
-          />
-        </header>
+            <h1
+              id="order-title"
+              className="flex flex-wrap items-center gap-x-4 gap-y-2 text-2xl font-extrabold tracking-tight sm:text-3xl"
+            >
+              <span>{ORDER_TITLE[o.status]}</span>{" "}
+              <span className="rounded-control bg-brand-100/80 px-3 py-1 text-lg font-bold text-ink tabular-nums sm:text-xl">
+                {o.reference}
+              </span>
+            </h1>
+            <ChannelChip
+              channel={o.channel}
+              text={channelEntry(o.channel, o.source_reference)}
+              large
+            />
+          </header>
 
-        <CustomerStrip order={o} />
+          <CustomerStrip order={o} />
 
-        {progress.steps ? <Stepper steps={progress.steps} /> : <Banner banner={progress.banner!} />}
+          {progress.steps ? (
+            <Stepper steps={progress.steps} />
+          ) : (
+            <Banner banner={progress.banner!} />
+          )}
 
-        {o.hold_expired && !progress.banner && (
-          <p role="status" className="rounded-control bg-warning-50 px-4 py-3 text-sm text-warning">
-            {ORDER_ERROR.HOLD_EXPIRED}
-          </p>
-        )}
-        {handOver.error && <ErrorNotice error={handOver.error} friendly={WAREHOUSE_ERROR} />}
-        {stale && (
-          <OrderStaleNotice onReload={onReload} error={error ?? cancel.error ?? undefined} />
-        )}
-        {error && !stale && <ErrorNotice error={error} friendly={ORDER_ERROR} />}
-
-        <OrderItems order={o} />
-        <Delivery order={o} />
-
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <button
-            type="button"
-            className="btn btn-primary sm:flex-1"
-            aria-expanded={details}
-            aria-controls="order-details"
-            onClick={() => setDetails((d) => !d)}
-          >
-            {details ? "Hide order details" : "View order"}
-          </button>
-          <Link
-            to="/sales/orders/$orderId/print"
-            params={{ orderId: o.id }}
-            className="btn btn-outline sm:flex-1"
-          >
-            <Download aria-hidden className="size-4" /> Download order summary
-          </Link>
-          <Link to="/sales/orders" className="btn btn-outline sm:flex-1">
-            <ArrowLeft aria-hidden className="size-4" /> Back to Sales orders
-          </Link>
-        </div>
-        {details && (
-          <div id="order-details">
-            <Lines order={o} onCancelLine={onCancelLine} />
-          </div>
-        )}
-      </section>
-
-      <aside aria-label="Order status and history" className="flex min-w-0 flex-col gap-5">
-        <section aria-labelledby="status-heading" className="glass flex flex-col gap-3 px-5 py-5">
-          <h2 id="status-heading" className="text-xl font-bold">
-            Status summary
-          </h2>
-          <p
-            data-testid="status-summary"
-            className={clsx(
-              "flex items-center gap-3 rounded-control px-4 py-3.5 text-base font-bold",
-              TONE_BOX[progress.summary.tone],
-            )}
-          >
-            <Package aria-hidden className="size-6 shrink-0" />
-            {progress.summary.text}
-          </p>
-          {waiting && !o.hold_expired && o.hold_expires_at && (
-            <p className="text-sm">
-              Stock held until{" "}
-              <span className="font-semibold text-ink">{holdTime(o.hold_expires_at)}</span>
+          {o.hold_expired && !progress.banner && (
+            <p
+              role="status"
+              className="rounded-control bg-warning-50 px-4 py-3 text-sm text-warning"
+            >
+              {ORDER_ERROR.HOLD_EXPIRED}
             </p>
           )}
-          <div className="flex flex-col gap-2">
-            {draft && access.create(o.site.id) && (
-              <Link
-                to="/sales/orders/$orderId/edit"
-                params={{ orderId: o.id }}
-                className="btn btn-outline"
-              >
-                <Pencil aria-hidden className="size-4" /> Edit draft
-              </Link>
-            )}
-            {((draft && access.create(o.site.id)) || (reconfirm && access.confirm(o.site.id))) && (
-              <Link
-                to="/sales/orders/$orderId/review"
-                params={{ orderId: o.id }}
-                className="btn btn-primary"
-              >
-                {reconfirm ? "Confirm again" : "Review & confirm"}
-              </Link>
-            )}
-            {waiting && toDecide.length > 0 && !o.hold_expired && (
-              <Link
-                to="/sales/orders/$orderId/approval"
-                params={{ orderId: o.id }}
-                className={clsx(
-                  "btn",
-                  toDecide.some((e) => e.can_decide) ? "btn-primary" : "btn-outline",
-                )}
-              >
-                <ShieldCheck aria-hidden className="size-4" /> Approval
-              </Link>
-            )}
-            {waiting && !o.hold_expired && access.confirm(o.site.id) && (
-              <button
-                type="button"
-                className="btn btn-outline"
-                onClick={doExtend}
-                disabled={extend.isPending}
-              >
-                <Clock aria-hidden className="size-4" />
-                {extend.isPending ? "Extending…" : "Extend reservation"}
-              </button>
-            )}
-            {mayHandOver && (
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={doHandOver}
-                disabled={handOver.isPending}
-              >
-                <HandCoins aria-hidden className="size-4" />
-                {handOver.isPending ? "Handing over…" : "Hand over at the counter"}
-              </button>
-            )}
-            {mayCancel && (
-              <button
-                type="button"
-                className="btn btn-danger-outline"
-                onClick={() => setCancelling({ line: null })}
-              >
-                <Ban aria-hidden className="size-4" /> {cancelLabel}
-              </button>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-            <a
-              href={whatsappLink(whatsappText(o, plain))}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-ghost min-h-10 px-3 text-sm"
+          {handOver.error && <ErrorNotice error={handOver.error} friendly={WAREHOUSE_ERROR} />}
+          {stale && (
+            <OrderStaleNotice onReload={onReload} error={error ?? cancel.error ?? undefined} />
+          )}
+          {error && !stale && <ErrorNotice error={error} friendly={ORDER_ERROR} />}
+
+          <OrderItems order={o} />
+          <Delivery order={o} onEdit={mayDeliver ? () => setDelivering(true) : undefined} />
+
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <button
+              type="button"
+              className="btn btn-primary sm:flex-1"
+              aria-expanded={details}
+              aria-controls="order-details"
+              onClick={() => setDetails((d) => !d)}
             >
-              <MessageCircle aria-hidden className="size-4" /> Share on WhatsApp
-            </a>
-            {hasNote && (
-              <Link
-                to="/warehouse/orders/$orderId/delivery-note"
-                params={{ orderId: o.id }}
-                className="btn btn-ghost min-h-10 px-3 text-sm"
-              >
-                <FileText aria-hidden className="size-4" /> Delivery note
-              </Link>
-            )}
-            {seesInvoices && !draft && (
-              <Link
-                to="/finance/invoices"
-                search={{ q: o.reference }}
-                className="btn btn-ghost min-h-10 px-3 text-sm"
-              >
-                <ReceiptText aria-hidden className="size-4" /> Invoices
-              </Link>
-            )}
+              {details ? "Hide order details" : "View order"}
+            </button>
+            <Link
+              to="/sales/orders/$orderId/print"
+              params={{ orderId: o.id }}
+              className="btn btn-outline sm:flex-1"
+            >
+              <Download aria-hidden className="size-4" /> Download order summary
+            </Link>
+            <Link to="/sales/orders" className="btn btn-outline sm:flex-1">
+              <ArrowLeft aria-hidden className="size-4" /> Back to Sales orders
+            </Link>
           </div>
+          {details && (
+            <div id="order-details">
+              <Lines order={o} onCancelLine={onCancelLine} />
+            </div>
+          )}
         </section>
 
-        <Provenance order={o} />
-        <EventHistory order={o} />
-      </aside>
+        <aside aria-label="Order status and history" className="flex min-w-0 flex-col gap-5">
+          <section aria-labelledby="status-heading" className="glass flex flex-col gap-3 px-5 py-5">
+            <h2 id="status-heading" className="text-xl font-bold">
+              Status summary
+            </h2>
+            <p
+              data-testid="status-summary"
+              className={clsx(
+                "flex items-center gap-3 rounded-control px-4 py-3.5 text-base font-bold",
+                TONE_BOX[progress.summary.tone],
+              )}
+            >
+              <Package aria-hidden className="size-6 shrink-0" />
+              {progress.summary.text}
+            </p>
+            {waiting && !o.hold_expired && o.hold_expires_at && (
+              <p className="text-sm">
+                Stock held until{" "}
+                <span className="font-semibold text-ink">{holdTime(o.hold_expires_at)}</span>
+              </p>
+            )}
+            <div className="flex flex-col gap-2">
+              {draft && access.create(o.site.id) && (
+                <Link
+                  to="/sales/orders/$orderId/edit"
+                  params={{ orderId: o.id }}
+                  className="btn btn-outline"
+                >
+                  <Pencil aria-hidden className="size-4" /> Edit draft
+                </Link>
+              )}
+              {((draft && access.create(o.site.id)) ||
+                (reconfirm && access.confirm(o.site.id))) && (
+                <Link
+                  to="/sales/orders/$orderId/review"
+                  params={{ orderId: o.id }}
+                  className="btn btn-primary"
+                >
+                  {reconfirm ? "Confirm again" : "Review & confirm"}
+                </Link>
+              )}
+              {waiting && toDecide.length > 0 && !o.hold_expired && (
+                <Link
+                  to="/sales/orders/$orderId/approval"
+                  params={{ orderId: o.id }}
+                  className={clsx(
+                    "btn",
+                    toDecide.some((e) => e.can_decide) ? "btn-primary" : "btn-outline",
+                  )}
+                >
+                  <ShieldCheck aria-hidden className="size-4" /> Approval
+                </Link>
+              )}
+              {waiting && !o.hold_expired && access.confirm(o.site.id) && (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={doExtend}
+                  disabled={extend.isPending}
+                >
+                  <Clock aria-hidden className="size-4" />
+                  {extend.isPending ? "Extending…" : "Extend reservation"}
+                </button>
+              )}
+              {mayDeliver && !draft && (
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setDelivering(true)}
+                >
+                  <MapPin aria-hidden className="size-4" /> Edit delivery address
+                </button>
+              )}
+              {mayHandOver && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={doHandOver}
+                  disabled={handOver.isPending}
+                >
+                  <HandCoins aria-hidden className="size-4" />
+                  {handOver.isPending ? "Handing over…" : "Hand over at the counter"}
+                </button>
+              )}
+              {mayCancel && (
+                <button
+                  type="button"
+                  className="btn btn-danger-outline"
+                  onClick={() => setCancelling({ line: null })}
+                >
+                  <Ban aria-hidden className="size-4" /> {cancelLabel}
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+              <a
+                href={whatsappLink(whatsappText(o, plain))}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-ghost min-h-10 px-3 text-sm"
+              >
+                <MessageCircle aria-hidden className="size-4" /> Share on WhatsApp
+              </a>
+              {hasNote && (
+                <Link
+                  to="/warehouse/orders/$orderId/delivery-note"
+                  params={{ orderId: o.id }}
+                  className="btn btn-ghost min-h-10 px-3 text-sm"
+                >
+                  <FileText aria-hidden className="size-4" /> Delivery note
+                </Link>
+              )}
+              {seesInvoices && !draft && (
+                <Link
+                  to="/finance/invoices"
+                  search={{ q: o.reference }}
+                  className="btn btn-ghost min-h-10 px-3 text-sm"
+                >
+                  <ReceiptText aria-hidden className="size-4" /> Invoices
+                </Link>
+              )}
+            </div>
+          </section>
 
-      {cancelling && (
-        <ReasonDialog
-          title={
-            cancelling.line
-              ? `Cancel what is left of line ${cancelling.line.line_no}`
-              : `${cancelLabel.replace("…", "")} ${o.reference}`
-          }
-          description={
-            cancelling.line
-              ? `${cancelling.line.sku_label}: ${openUnits(cancelling.line)} ${cancelling.line.unit_code} still open. Reserved stock goes back on the shelf.`
-              : draft
-                ? "The draft is kept, marked cancelled."
-                : "Reserved stock goes back on the shelf and waiting lines stop waiting."
-          }
-          action={cancelling.line ? "Cancel the line" : "Cancel the order"}
-          pending={cancel.isPending}
-          error={cancel.error}
-          onSubmit={doCancel}
-          onClose={closeCancel}
-        />
-      )}
+          <Provenance order={o} />
+          <EventHistory order={o} />
+        </aside>
+
+        {cancelling && (
+          <ReasonDialog
+            title={
+              cancelling.line
+                ? `Cancel what is left of line ${cancelling.line.line_no}`
+                : `${cancelLabel.replace("…", "")} ${o.reference}`
+            }
+            description={
+              cancelling.line
+                ? `${cancelling.line.sku_label}: ${openUnits(cancelling.line)} ${cancelling.line.unit_code} still open. Reserved stock goes back on the shelf.`
+                : draft
+                  ? "The draft is kept, marked cancelled."
+                  : "Reserved stock goes back on the shelf and waiting lines stop waiting."
+            }
+            action={cancelling.line ? "Cancel the line" : "Cancel the order"}
+            pending={cancel.isPending}
+            error={cancel.error}
+            onSubmit={doCancel}
+            onClose={closeCancel}
+          />
+        )}
+        {delivering && <DeliveryDialog order={o} onClose={closeDelivery} onReload={onReload} />}
+      </div>
     </div>
+  );
+}
+
+/** Edit delivery address: one of the customer's addresses or collect at the source warehouse,
+ *  and the requested date (until the order is on a delivery run). */
+function DeliveryDialog({
+  order: o,
+  onClose,
+  onReload,
+}: {
+  order: SalesOrder;
+  onClose: () => void;
+  onReload: () => void;
+}) {
+  const customer = useCustomer(o.customer_id);
+  const addresses = customer.data?.addresses ?? [];
+  const change = useChangeDelivery(o.id);
+  const idem = useIdempotencyKey();
+  const [choice, setChoice] = useState(
+    o.fulfilment === "collect" ? "__collect" : (o.delivery?.label ?? ""),
+  );
+  const [date, setDate] = useState(o.requested_delivery_on ?? "");
+  const [error, setError] = useState<string>();
+  const stale = change.error?.code === "VERSION_CONFLICT";
+  const submit = () => {
+    if (!choice) return setError("Choose an address or collect.");
+    setError(undefined);
+    const collect = choice === "__collect";
+    change.mutate(
+      {
+        key: idem.key(),
+        body: {
+          expected_version: o.version,
+          fulfilment: collect ? "collect" : "delivery",
+          delivery_label: collect ? null : choice,
+          requested_delivery_on: collect ? null : date || null,
+        },
+      },
+      {
+        onSuccess: () => {
+          idem.renew();
+          onClose();
+        },
+        onError: (e) => {
+          if (e.status >= 400 && e.status < 500) idem.renew();
+        },
+      },
+    );
+  };
+  return (
+    <Dialog
+      open
+      onOpenChange={(v) => !v && onClose()}
+      title="Edit delivery address"
+      description={`${o.reference} · ${o.customer_name}`}
+    >
+      <form
+        className="flex flex-col gap-4"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <Field label="Deliver to" error={error}>
+          {(p) => (
+            <select
+              {...p}
+              className={inputClass}
+              value={choice}
+              onChange={(e) => setChoice(e.target.value)}
+            >
+              <option value="">{customer.isPending ? "Loading…" : "Choose…"}</option>
+              {addresses.map((a) => (
+                <option key={a.label} value={a.label}>
+                  {a.label} · {a.address}
+                </option>
+              ))}
+              <option value="__collect">Collect at {o.site.name}</option>
+            </select>
+          )}
+        </Field>
+        {choice !== "__collect" && (
+          <Field label="Requested delivery (optional)">
+            {(p) => (
+              <input
+                {...p}
+                type="date"
+                min={localToday()}
+                className={inputClass}
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            )}
+          </Field>
+        )}
+        {stale ? (
+          <OrderStaleNotice
+            onReload={() => {
+              onReload();
+              onClose();
+            }}
+            error={change.error ?? undefined}
+          />
+        ) : (
+          <ErrorNotice error={change.error} friendly={ORDER_ERROR} />
+        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Close
+          </button>
+          <button type="submit" className="btn btn-primary" disabled={change.isPending}>
+            {change.isPending ? "Saving…" : "Save delivery"}
+          </button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
@@ -668,7 +849,7 @@ function OrderItems({ order: o }: { order: SalesOrder }) {
 }
 
 /** Straight from the source warehouse to the customer (no via-branch delivery), or collected. */
-function Delivery({ order: o }: { order: SalesOrder }) {
+function Delivery({ order: o, onEdit }: { order: SalesOrder; onEdit?: () => void }) {
   const collect = o.fulfilment === "collect";
   const node = (Icon: LucideIcon, text: ReactNode) => (
     <span className="flex items-center gap-2 font-medium text-ink">
@@ -677,9 +858,16 @@ function Delivery({ order: o }: { order: SalesOrder }) {
   );
   return (
     <section aria-labelledby="delivery-heading" className="inset-card px-4 py-3">
-      <h2 id="delivery-heading" className="text-xl font-bold">
-        Delivery
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id="delivery-heading" className="text-xl font-bold">
+          Delivery
+        </h2>
+        {onEdit && o.status !== "draft" && (
+          <button type="button" className="btn btn-ghost min-h-9 px-3 text-sm" onClick={onEdit}>
+            <Pencil aria-hidden className="size-4" /> Change
+          </button>
+        )}
+      </div>
       <div className="mt-2 flex flex-col gap-3 md:flex-row md:items-stretch">
         <p className="flex flex-1 flex-wrap items-center gap-x-4 gap-y-2 rounded-control border border-line bg-white px-4 py-3">
           {node(Warehouse, o.site.name)}
@@ -708,9 +896,11 @@ function Delivery({ order: o }: { order: SalesOrder }) {
   );
 }
 
-/** Where the order came from and who handled it. Received by, salesperson and attachments
- *  arrive with the provenance fields (phase 3); only fields the order has are shown. */
+/** Where the order came from and who handled it: the reference, email subject, customer PO,
+ *  who received it, entered it and is credited with it, who confirmed and approved it, the
+ *  files kept with it and its calls. Only fields the order has are shown. */
 function Provenance({ order: o }: { order: SalesOrder }) {
+  const view = useViewAttachment(o.id);
   const approvedBy = [
     ...new Set(
       o.exceptions
@@ -718,28 +908,48 @@ function Provenance({ order: o }: { order: SalesOrder }) {
         .map((e) => e.decided_by_name!),
     ),
   ];
+  const opt = (on: unknown, row: { icon: LucideIcon; label: string; value: ReactNode }) =>
+    on ? [row] : [];
   const rows: Array<{ icon: LucideIcon; label: string; value: ReactNode }> = [
     {
       icon: o.channel === "whatsapp" ? MessageCircle : FileText,
       label: o.source_reference ? "Reference" : "Channel",
       value: o.source_reference ?? channelEntry(o.channel, null),
     },
-    { icon: UserRound, label: "Created by", value: o.created_by_name },
-    ...(o.confirmed_by_name
-      ? [{ icon: CircleCheck, label: "Confirmed by", value: o.confirmed_by_name }]
-      : []),
-    ...(approvedBy.length
-      ? [{ icon: ShieldCheck, label: "Approved by", value: approvedBy.join(", ") }]
-      : []),
-    { icon: Briefcase, label: "Selling branch", value: o.site.name },
-    ...(o.note ? [{ icon: Info, label: "Note", value: o.note }] : []),
+    ...opt(o.source_subject, { icon: FileText, label: "Subject", value: o.source_subject }),
+    ...opt(o.customer_po, { icon: FileText, label: "Customer PO", value: o.customer_po }),
+    ...opt(o.received_by_name, {
+      icon: UserRound,
+      label: "Received by",
+      value: o.received_by_name,
+    }),
+    { icon: UserRound, label: "Entered by", value: o.created_by_name },
+    ...opt(o.salesperson_name, {
+      icon: Briefcase,
+      label: "Salesperson",
+      value: o.salesperson_name,
+    }),
+    ...opt(o.confirmed_by_name, {
+      icon: CircleCheck,
+      label: "Confirmed by",
+      value: o.confirmed_by_name,
+    }),
+    ...opt(approvedBy.length, {
+      icon: ShieldCheck,
+      label: "Approved by",
+      value: approvedBy.join(", "),
+    }),
+    { icon: Warehouse, label: "Source warehouse", value: o.site.name },
+    ...opt(o.note, { icon: Info, label: "Note", value: o.note }),
   ];
+  const files = o.attachments ?? [];
+  const calls = o.calls ?? [];
   return (
     <section aria-labelledby="provenance-heading" className="glass flex flex-col gap-3 px-5 py-5">
       <h2 id="provenance-heading" className="text-xl font-bold">
         Source &amp; provenance
       </h2>
-      <ul className="inset-card divide-y divide-line px-3">
+      <ul className="inset-card divide-y divide-line px-3" data-testid="provenance">
         <li className="flex items-center gap-3 py-2.5">
           <ChannelChip channel={o.channel} />
         </li>
@@ -751,15 +961,60 @@ function Provenance({ order: o }: { order: SalesOrder }) {
             </p>
           </li>
         ))}
+        {files.map((a) => (
+          <li key={a.id} className="flex items-start gap-3 py-2.5" data-testid="attachment">
+            <Paperclip aria-hidden className="mt-0.5 size-5 shrink-0 text-ink-muted" />
+            <p className="min-w-0 text-ink">
+              <span className="text-ink-muted">Attachment</span>{" "}
+              <span className="break-all">{a.file_name}</span> ·{" "}
+              <button
+                type="button"
+                className="font-semibold text-brand-700 underline underline-offset-2"
+                aria-label={`View ${a.file_name}`}
+                onClick={() => view.mutate(a)}
+              >
+                View
+              </button>
+            </p>
+          </li>
+        ))}
+        {calls.map((c) => (
+          <li key={c.id} className="flex items-start gap-3 py-2.5" data-testid="order-call">
+            <Phone aria-hidden className="mt-0.5 size-5 shrink-0 text-ink-muted" />
+            <div className="min-w-0 text-ink">
+              <p className="flex flex-wrap items-center gap-2">
+                <span className="text-ink-muted">Call</span>
+                <Link
+                  to="/telesales/calls/$callId"
+                  params={{ callId: c.id }}
+                  className="font-semibold hover:text-brand-700"
+                >
+                  {c.reference}
+                </Link>
+                <CallDirectionIcon direction={c.direction} />
+                {c.outcome && <OutcomeLabel outcome={c.outcome} />}
+              </p>
+              <p className="text-sm text-ink-muted">
+                {c.agent_name} · {formatDate(c.started_at)} {formatTime(c.started_at)}
+                {c.callback_reason && ` · Callback: ${c.callback_reason}`}
+              </p>
+            </div>
+          </li>
+        ))}
       </ul>
+      <ErrorNotice error={view.error} />
     </section>
   );
 }
 
-/** The order's events, oldest first, from what the order records (the audit-log endpoint
- *  arrives in phase 3). */
+/** The order's history from the audit log, oldest first; what the order records while it
+ *  loads or if the log can't be read. */
 function EventHistory({ order }: { order: SalesOrder }) {
-  const items = [...activity(order)].reverse();
+  const events = useOrderEvents(order.id, order.version);
+  const items =
+    events.data && events.data.length
+      ? eventItems(events.data, order.exceptions)
+      : [...activity(order)].reverse();
   return (
     <section aria-labelledby="events-heading" className="glass flex flex-col gap-3 px-5 py-5">
       <h2 id="events-heading" className="text-xl font-bold">

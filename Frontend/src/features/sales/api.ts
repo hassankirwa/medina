@@ -24,6 +24,10 @@ export type ExceptionKind = Schemas["ExceptionKindDto"];
 export type DraftOrderRequest = Schemas["DraftOrderRequest"];
 export type DraftLineRequest = Schemas["DraftLineRequest"];
 export type Backorder = Schemas["BackorderDto"];
+export type OrderAttachment = Schemas["OrderAttachmentDto"];
+export type OrderCall = Schemas["OrderCallDto"];
+export type OrderEvent = Schemas["OrderEventDto"];
+export type ChangeDeliveryRequest = Schemas["ChangeDeliveryRequest"];
 
 export const ordersKey = ["sales-orders"] as const;
 
@@ -36,6 +40,9 @@ export interface OrderFilter {
   from?: string;
   to?: string;
   backordered?: boolean;
+  salesperson_id?: string;
+  /** Order code, customer code or name, customer PO or source reference (the API matches). */
+  q?: string;
   limit?: number;
 }
 
@@ -55,6 +62,8 @@ export function useSalesOrders(filter: OrderFilter, enabled = true) {
               ...(filter.from ? { from: filter.from } : {}),
               ...(filter.to ? { to: filter.to } : {}),
               ...(filter.backordered ? { backordered: true } : {}),
+              ...(filter.salesperson_id ? { salesperson_id: filter.salesperson_id } : {}),
+              ...(filter.q ? { q: filter.q } : {}),
               limit: filter.limit ?? 50,
             },
           },
@@ -226,5 +235,140 @@ export function useCancelLine() {
         }),
       ),
     onSuccess: saved,
+  });
+}
+
+/** The order's history from the audit log, oldest first (read again whenever the order's
+ *  version moves, so any change made from the page shows). */
+export function useOrderEvents(id: string, version?: number) {
+  return useQuery<OrderEvent[], ApiError>({
+    queryKey: [...ordersKey, "events", id, version],
+    queryFn: async () =>
+      (
+        await call(
+          api.GET("/api/v1/sales-orders/{order_id}/events", {
+            params: { path: { order_id: id } },
+          }),
+        )
+      ).items,
+    enabled: !!id,
+  });
+}
+
+/** A confirmed order's delivery: one of the customer's addresses, or collect. */
+export function useChangeDelivery(id: string) {
+  const saved = useSaved();
+  const qc = useQueryClient();
+  return useMutation<SalesOrder, ApiError, { body: ChangeDeliveryRequest; key: string }>({
+    mutationFn: ({ body, key }) =>
+      call(
+        api.POST("/api/v1/sales-orders/{order_id}/delivery", {
+          params: { path: { order_id: id }, header: { "Idempotency-Key": key } },
+          body,
+        }),
+      ),
+    onSuccess: (o) => {
+      saved(o);
+      void qc.invalidateQueries({ queryKey: [...ordersKey, "events", o.id] });
+    },
+  });
+}
+
+/** Keeps a file with the order (the customer's PO, a photo of the request): the body is the
+ *  file's bytes. */
+export function useUploadAttachment() {
+  const qc = useQueryClient();
+  return useMutation<OrderAttachment, ApiError, { orderId: string; file: File }>({
+    mutationFn: ({ orderId, file }) =>
+      call(
+        api.POST("/api/v1/sales-orders/{order_id}/attachments", {
+          params: { path: { order_id: orderId }, query: { file_name: file.name } },
+          body: file as unknown as number[],
+          bodySerializer: (b: unknown) => b as BodyInit,
+          headers: { "Content-Type": "application/octet-stream" },
+        }),
+      ),
+    onSuccess: (_, { orderId }) => {
+      void qc.invalidateQueries({ queryKey: [...ordersKey, "one", orderId] });
+      void qc.invalidateQueries({ queryKey: [...ordersKey, "events", orderId] });
+    },
+  });
+}
+
+/** Opens a file kept with an order in a new tab (fetched with the session, then shown). */
+export function useViewAttachment(orderId: string) {
+  return useMutation<string, ApiError, OrderAttachment>({
+    mutationFn: async (a) => {
+      // The tab opens on the click, so the browser doesn't block it as a pop-up.
+      const tab = window.open("", "_blank");
+      const blob = await call<Blob>(
+        api
+          .GET("/api/v1/sales-orders/{order_id}/attachments/{attachment_id}/content", {
+            params: { path: { order_id: orderId, attachment_id: a.id } },
+            parseAs: "blob",
+          })
+          .then((r) => r as unknown as { data?: Blob; error?: unknown; response: Response }),
+      ).catch((e: unknown) => {
+        tab?.close();
+        throw e;
+      });
+      const url = URL.createObjectURL(new Blob([blob], { type: a.content_type }));
+      if (tab) tab.location.href = url;
+      else window.open(url, "_blank");
+      return url;
+    },
+  });
+}
+
+export type SearchHit = Schemas["SearchHitDto"];
+export type DosageForm = NonNullable<SearchHit["dosage_form"]>;
+
+export interface MedicineFilter {
+  q: string;
+  /** The location whose stock is shown (and `available_only` checks). */
+  branchId: string;
+  form?: DosageForm;
+  strength?: string;
+  availableOnly?: boolean;
+}
+
+/** Order entry's "Find medicines": matches first, then alternatives (same active ingredients
+ *  at the same strengths), with stock at the location. Two letters or digits at least. */
+export function useMedicineSearch(f: MedicineFilter) {
+  const q = f.q.trim();
+  return useQuery<Schemas["SearchResultsDto"], ApiError>({
+    queryKey: ["search", "order-entry", { ...f, q }],
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/catalogue/search", {
+          params: {
+            query: {
+              q,
+              limit: 20,
+              alternatives: true,
+              ...(f.branchId ? { branch_id: f.branchId } : {}),
+              ...(f.form ? { dosage_form: f.form } : {}),
+              ...(f.strength ? { strength: f.strength } : {}),
+              ...(f.availableOnly && f.branchId ? { available_only: true } : {}),
+            },
+          },
+        }),
+      ),
+    enabled: (q.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= 2,
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** The organization's members, for "Received by" and "Salesperson" (needs
+ *  `identity.user.read`; otherwise the screens offer the salespeople seen on orders). */
+export function useMembers(enabled: boolean) {
+  return useQuery<Array<{ id: string; name: string }>, ApiError>({
+    queryKey: ["members", "for-orders"],
+    queryFn: async () =>
+      (await call(api.GET("/api/v1/users", { params: { query: { limit: 200 } } }))).items
+        .filter((m) => m.membership_status === "active")
+        .map((m) => ({ id: m.user_id, name: m.display_name })),
+    enabled,
+    staleTime: 5 * 60_000,
   });
 }

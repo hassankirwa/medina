@@ -16,8 +16,9 @@ export type CallbackStatus = Schemas["CallbackStatusDto"];
 
 export const telesalesKey = ["telesales"] as const;
 
-export function useDesk(siteId?: string) {
+export function useDesk(siteId?: string, enabled = true) {
   return useQuery<Desk, ApiError>({
+    enabled,
     queryKey: [...telesalesKey, "desk", siteId ?? "first"],
     queryFn: () =>
       call(
@@ -112,6 +113,7 @@ export function useStartCall() {
 
 export function useEndCall(id: string) {
   const saved = useSaved();
+  const qc = useQueryClient();
   return useMutation<CallRecord, ApiError, { body: Schemas["EndCallRequest"]; key: string }>({
     mutationFn: ({ body, key }) =>
       call(
@@ -120,7 +122,12 @@ export function useEndCall(id: string) {
           body,
         }),
       ),
-    onSuccess: saved,
+    onSuccess: (_, { body }) => {
+      saved();
+      // The order taken in the call lists it.
+      if (body.order_id)
+        void qc.invalidateQueries({ queryKey: ["sales-orders", "one", body.order_id] });
+    },
   });
 }
 
@@ -188,5 +195,14 @@ export function useCancelCallback(id: string) {
         }),
       ),
     onSuccess: saved,
+  });
+}
+
+export function useCallbackRecord(id: string | null | undefined) {
+  return useQuery<Callback, ApiError>({
+    queryKey: [...telesalesKey, "callback", id],
+    queryFn: () =>
+      call(api.GET("/api/v1/callbacks/{callback_id}", { params: { path: { callback_id: id! } } })),
+    enabled: !!id,
   });
 }

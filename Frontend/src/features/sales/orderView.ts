@@ -6,12 +6,13 @@
 import type { Schemas } from "../../api/client";
 import { formatKes } from "../products/priceMath";
 import type { OrderChannel, OrderStatus, SalesOrder, SalesOrderSummary } from "./api";
+import { mayChangeDelivery } from "./orderEntry";
 import { CHANNEL_LABEL } from "./orders";
 
 // ------------------------------------------------------------------- row actions
 
 export type RowAction =
-  "view" | "call" | "email" | "whatsapp" | "edit" | "review" | "summary" | "cancel";
+  "view" | "call" | "email" | "whatsapp" | "edit" | "review" | "delivery" | "summary" | "cancel";
 
 export const ROW_ACTION_LABEL: Record<RowAction, string> = {
   view: "View order",
@@ -20,6 +21,7 @@ export const ROW_ACTION_LABEL: Record<RowAction, string> = {
   whatsapp: "WhatsApp customer",
   edit: "Edit draft",
   review: "Review & confirm",
+  delivery: "Edit delivery address",
   summary: "Download order summary",
   cancel: "Cancel order",
 };
@@ -88,6 +90,8 @@ export function rowActions(
   if (reach?.phone) out.push("whatsapp");
   if (draft && rights.create) out.push("edit", "review");
   if (holdRanOut(o, now) && rights.confirm) out.push("review");
+  // Until it is on a delivery run: the detail page checks that and says so.
+  if (!holdRanOut(o, now) && mayChangeDelivery({ status: o.status }, rights)) out.push("delivery");
   out.push("summary");
   const mayWrite = draft ? rights.create : rights.confirm;
   if (o.status !== "cancelled" && mayHaveOpen(o) && mayWrite) out.push("cancel");

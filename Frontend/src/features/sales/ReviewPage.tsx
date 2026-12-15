@@ -24,6 +24,7 @@ import {
   salesAccess,
 } from "./orders";
 import { ChannelLabel, OrderStaleNotice, OrderStatusPill } from "./parts";
+import { OpenCallBar } from "../telesales/CallBar";
 import { SalesShell } from "./SalesShell";
 import { useCurrentMe } from "../me/MeContext";
 
@@ -135,6 +136,7 @@ function Review({ order: o, onReload }: { order: SalesOrder; onReload: () => voi
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-5">
+      <OpenCallBar customerId={o.customer_id} orderId={o.id} />
       <header className="flex flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">

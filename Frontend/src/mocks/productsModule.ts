@@ -18,7 +18,7 @@ import {
   sumDecimals,
   timesQuantity,
 } from "../features/products/priceMath";
-import { catalogueRecords } from "./catalogue";
+import { catalogueRecords, salesSample, salesSampleBrand, sampleStockFrom } from "./catalogue";
 import { branches as BRANCHES, personas } from "./personas";
 import { averageCost, BD04, onHandFrom, pricesOn, pricingHandlers, resetPricing } from "./pricing";
 
@@ -85,6 +85,8 @@ interface Lot {
   expired: number;
   /** Of `available`, held by reservations for orders (ADR 0015). */
   reserved: number;
+  /** The order-entry sample's stock: left out of the products, overview and batch lists. */
+  sample?: boolean;
 }
 
 interface Store {
@@ -120,6 +122,17 @@ const QA_LOC = {
 };
 
 let db: Store = seed();
+
+// The search shows the sample SKUs' real stock at the branch searched for.
+sampleStockFrom((skuId, branchId) => {
+  const q = quantities(db.lots.filter((l) => l.sku_id === skuId && l.branch_id === branchId));
+  return {
+    available: q.available,
+    on_hand: q.on_hand,
+    reserved: q.reserved,
+    available_to_promise: q.available_to_promise,
+  };
+});
 
 // Pricing values stock at cost from the batches held here.
 onHandFrom((skuId) => quantities(db.lots.filter((l) => l.sku_id === skuId)).on_hand);
@@ -239,6 +252,9 @@ function seed(): Store {
     baseUnit: string;
     presentation: string;
     units: Array<[string, number]>;
+    /** The product's own label (a brand), instead of the formulation's. */
+    label?: string;
+    presentationLabel?: string;
   }) => {
     // New ingredients stay out of the ingredient list, so catalogue counts other mocks and
     // tests rely on are unchanged; the formulation carries the name.
@@ -272,7 +288,7 @@ function seed(): Store {
       name: null,
       original_label: null,
       atc_code: o.atc,
-      display_label: label,
+      display_label: o.label ?? label,
       ...review(o.status ?? "approved"),
     } as Rec) as Product;
     const s = add({
@@ -283,7 +299,7 @@ function seed(): Store {
       base_unit: o.baseUnit,
       presentation: o.presentation,
       contents: null,
-      display_label: `${label}, ${o.presentation}`,
+      display_label: `${o.label ?? label}, ${o.presentationLabel ?? o.presentation}`,
       ...review(o.status ?? "approved"),
     } as Rec) as Sku;
     for (const [unit, n] of o.units)
@@ -545,6 +561,76 @@ function seed(): Store {
       ],
     });
   }
+  // The order-entry sample (plan `sales-module-unified`, designs U2–U4): a brand, a generic of
+  // the same paracetamol 500 mg, and Piriton, stocked at Nairobi HQ and Mombasa. Seeded last so
+  // every older id and movement number stays; kept out of the lists other tests count.
+  salesSample.clear();
+  salesSampleBrand.clear();
+  const before = new Set(records.keys());
+  const panadol = medicine({
+    ingredient: "Paracetamol (synthetic)",
+    ingredientId: para?.id,
+    amount: "500",
+    unit: "mg",
+    form: "tablet",
+    route: "oral",
+    atc: "N02BE01",
+    stockCode: "MED-00124",
+    baseUnit: "tablet",
+    presentation: "box of 100",
+    presentationLabel: "100 tablets / box",
+    label: "Panadol 500 mg",
+    units: [
+      ["box", 100],
+      ["strip", 10],
+    ],
+  });
+  const generic = medicine({
+    ingredient: "Paracetamol (synthetic)",
+    ingredientId: para?.id,
+    amount: "500",
+    unit: "mg",
+    form: "tablet",
+    route: "oral",
+    atc: "N02BE01",
+    stockCode: "MED-00125",
+    baseUnit: "tablet",
+    presentation: "box of 100",
+    presentationLabel: "100 tablets / box",
+    label: "Generic Paracetamol 500 mg",
+    units: [["box", 100]],
+  });
+  const piriton = medicine({
+    ingredient: "Chlorphenamine (synthetic)",
+    amount: "4",
+    unit: "mg",
+    form: "tablet",
+    route: "oral",
+    atc: "R06AB04",
+    stockCode: "MED-00131",
+    baseUnit: "tablet",
+    presentation: "box of 100",
+    presentationLabel: "100 tablets / box",
+    label: "Piriton 4 mg",
+    units: [["box", 100]],
+  });
+  for (const k of records.keys()) if (!before.has(k)) salesSample.add(k);
+  salesSampleBrand.set(panadol.p.id, "Panadol");
+  salesSampleBrand.set(piriton.p.id, "Piriton");
+  const sampleLots = lots.length;
+  lot(panadol.s, BRANCHES.main, "SYN-PN-2502", addDays(t, 400), {
+    available: 24000,
+    reserved: 2000,
+  });
+  lot(panadol.s, BRANCHES.mombasa, "SYN-PN-2502", addDays(t, 400), {
+    available: 2000,
+    reserved: 200,
+  });
+  lot(generic.s, BRANCHES.main, "SYN-GP-2503", addDays(t, 380), { available: 22000 });
+  lot(piriton.s, BRANCHES.main, "SYN-PR-2501", addDays(t, 300), { available: 8000 });
+  lot(piriton.s, BRANCHES.mombasa, "SYN-PR-2501", addDays(t, 300), { available: 1000 });
+  for (const l of lots.slice(sampleLots)) l.sample = true;
+
   movements.sort((a, b) => b.posted_at.localeCompare(a.posted_at));
 
   return { categories, profiles, lots, rules, movements, keys: new Map() };
@@ -800,7 +886,7 @@ function lotValue(l: Lot): string | null {
 }
 
 function stockValue(stockBranches: string[], batchBranches: string[]) {
-  const held = db.lots.filter((l) => stockBranches.includes(l.branch_id));
+  const held = db.lots.filter((l) => !l.sample && stockBranches.includes(l.branch_id));
   const valued = (pred: (l: Lot) => boolean) =>
     roundDecimal(
       sumDecimals(
@@ -875,10 +961,12 @@ export const productsModuleHandlers = [
     if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
     const s = scope(me, new URL(request.url).searchParams.get("branch_id"));
     if (!s) return err(404, "NOT_FOUND", "no such branch");
-    const products = records().filter((r): r is Product => r.entity === "product");
+    const products = records().filter(
+      (r): r is Product => r.entity === "product" && !salesSample.has(r.id),
+    );
     const approved = products.filter((p) => p.status === "approved");
     const items = approved.map((p) => listItem(p, s.stock, s.batch, me));
-    const batchesWithStock = db.lots.filter((l) => s.stock.includes(l.branch_id));
+    const batchesWithStock = db.lots.filter((l) => !l.sample && s.stock.includes(l.branch_id));
     const distinct = (pred: (l: Lot) => boolean) =>
       new Set(batchesWithStock.filter(pred).map((l) => l.batch_id)).size;
     const cats = new Set(approved.map((p) => db.profiles.get(p.id)?.category?.id).filter(Boolean));
@@ -933,7 +1021,10 @@ export const productsModuleHandlers = [
         .replace(/[^\p{L}\p{N}-]+/gu, " ")
         .trim()}`;
     let items = records()
-      .filter((r): r is Product => r.entity === "product" && r.status === status)
+      .filter(
+        (r): r is Product =>
+          r.entity === "product" && r.status === status && !salesSample.has(r.id),
+      )
       .filter(() => catalogueEditor || status === "approved")
       .map((p) => listItem(p, s.stock.length ? s.stock : null, s.batch, me));
     if (q)
@@ -1182,7 +1273,7 @@ export const productsModuleHandlers = [
     const bucket = (["available", "quarantine", "damaged", "expired"] as const).find(
       (b) => b === sp.get("bucket"),
     );
-    let rows = db.lots.filter((l) => s.batch.includes(l.branch_id));
+    let rows = db.lots.filter((l) => !l.sample && s.batch.includes(l.branch_id));
     if (sku) rows = rows.filter((l) => l.sku_id === sku);
     if (product)
       rows = rows.filter(

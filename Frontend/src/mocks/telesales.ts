@@ -118,6 +118,13 @@ function state(): State {
     cb(87, -5 * MIN, "Price enquiry follow-up"),
     cb(131, 3 * 60 * MIN, "Account on hold · explain"),
     cb(87, 7 * 86_400_000, "Stock availability"),
+    // The rest of the day's list (design U1): the call desk's sample.
+    cb(156, 40 * MIN, "Follow up order"),
+    cb(118, 70 * MIN, "Quotation follow-up"),
+    cb(87, 2 * 60 * MIN, "Order status"),
+    cb(156, 4 * 60 * MIN, "Order confirmation"),
+    cb(118, 5 * 60 * MIN, "Reorder"),
+    cb(87, 26 * 60 * MIN, "Price enquiry"),
   );
   // "Later today" must stay today: near midnight it becomes upcoming, which the desk shows too.
   const call = (
@@ -159,6 +166,29 @@ function state(): State {
     call(118, -30 * MIN, "inbound", "information", 70),
   );
   return s;
+}
+
+/** The calls linked to an order (ended with it), oldest first, for the sales orders mock. */
+export function callsForOrder(orderId: string): Schemas["OrderCallDto"][] {
+  const s = state();
+  return s.calls
+    .filter((c) => c.order_id === orderId)
+    .sort((a, b) => a.started_at.localeCompare(b.started_at))
+    .map((c) => ({
+      id: c.id,
+      reference: c.reference,
+      direction: c.direction,
+      status: c.status,
+      outcome: c.outcome ?? null,
+      phone: c.phone ?? null,
+      agent_id: c.agent_id,
+      agent_name: c.agent_name,
+      started_at: c.started_at,
+      callback_id: c.callback_id ?? null,
+      callback_reason: c.callback_id
+        ? (s.callbacks.find((b) => b.id === c.callback_id)?.reason ?? null)
+        : null,
+    }));
 }
 
 const numberOf = (c: CallDto) => Number(c.reference.slice(5));

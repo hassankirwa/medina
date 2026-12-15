@@ -1088,16 +1088,18 @@ const newSalesOrder = createRoute({
 const salesOrder = createRoute({
   getParentRoute: () => app,
   path: "/sales/orders/$orderId",
-  // `cancel`: opened from the Sales orders ⋯ menu's "Cancel order", the reason dialog up.
-  validateSearch: (s: Record<string, unknown>): { cancel?: boolean } => ({
+  // `cancel` / `delivery`: opened from the Sales orders ⋯ menu's "Cancel order" or "Edit
+  // delivery address", that dialog up.
+  validateSearch: (s: Record<string, unknown>): { cancel?: boolean; delivery?: boolean } => ({
     cancel: s.cancel === true || s.cancel === "true" ? true : undefined,
+    delivery: s.delivery === true || s.delivery === "true" ? true : undefined,
   }),
   component: function SalesOrderRoute() {
     const { orderId } = salesOrder.useParams();
-    const { cancel } = salesOrder.useSearch();
+    const { cancel, delivery } = salesOrder.useSearch();
     return (
       <Loading>
-        <SalesLazy.OrderPage key={orderId} id={orderId} cancel={cancel} />
+        <SalesLazy.OrderPage key={orderId} id={orderId} cancel={cancel} delivery={delivery} />
       </Loading>
     );
   },
@@ -1105,11 +1107,14 @@ const salesOrder = createRoute({
 const editSalesOrder = createRoute({
   getParentRoute: () => app,
   path: "/sales/orders/$orderId/edit",
+  // `call`: the call the order is taken in (its bar stays on top).
+  validateSearch: (s: Record<string, unknown>): { call?: string } => ({ call: str(s.call) }),
   component: function EditSalesOrderRoute() {
     const { orderId } = editSalesOrder.useParams();
+    const { call } = editSalesOrder.useSearch();
     return (
       <Loading>
-        <SalesLazy.EditOrderPage key={orderId} id={orderId} />
+        <SalesLazy.EditOrderPage key={orderId} id={orderId} call={call} />
       </Loading>
     );
   },
@@ -1255,14 +1260,20 @@ const deliveryRun = createRoute({
 const telesalesDesk = createRoute({
   getParentRoute: () => app,
   path: "/telesales",
-  validateSearch: (s: Record<string, unknown>): { customer?: string } => ({
+  // `customer` (and `order`): "Call customer" on an order opens the desk ready to call them.
+  validateSearch: (s: Record<string, unknown>): { customer?: string; order?: string } => ({
     customer: str(s.customer),
+    order: str(s.order),
   }),
   component: function TelesalesDeskRoute() {
-    const { customer } = telesalesDesk.useSearch();
+    const { customer, order } = telesalesDesk.useSearch();
     return (
       <Loading>
-        <TelesalesLazy.CallDeskPage key={customer ?? ""} customer={customer} />
+        <TelesalesLazy.CallDeskPage
+          key={`${customer ?? ""}:${order ?? ""}`}
+          customer={customer}
+          order={order}
+        />
       </Loading>
     );
   },

@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, signInAs } from "./helpers";
 
-// Sales orders (designs O1, O2, O3, X2; plan `sales-orders` step 3.1), in mock mode. Seeded:
+// Sales orders (designs O1, U4 order entry, O3; plan `sales-orders` step 3.1 and
+// `sales-module-unified` phase 2), in mock mode. Seeded:
 // SO-00036 cancelled and SO-00037 confirmed (Uhuru Clinic, Nairobi HQ); SO-00038 confirmed with
 // 2 boxes of metronidazole backordered and SO-00039 waiting for approval of a hand-typed price
 // (Coast Care Pharmacy, Nairobi HQ, by Amina Yusuf); SO-00040 a draft for Coast Care at
@@ -16,22 +17,12 @@ const main = (page: Page) => page.getByRole("main");
 const orders = (page: Page, isMobile: boolean) =>
   main(page).getByTestId(isMobile ? "order-card" : "order-row");
 
-async function addParacetamol(page: Page, unit: string, qty: string) {
-  await page.getByRole("button", { name: "Add product" }).click();
-  await page.getByPlaceholder("Name, brand or stock code").fill("Paracetamol");
-  await page
-    .getByRole("list", { name: "Matching stock items" })
-    .getByRole("button")
-    .first()
-    .click();
-  await page
-    .getByLabel(/^Unit for Paracetamol/)
-    .last()
-    .selectOption(unit);
-  await page
-    .getByLabel(/^Quantity of Paracetamol/)
-    .last()
-    .fill(qty);
+/** "Find medicines": search, set the quantity on the row and add it to the order. */
+async function addMedicine(page: Page, query: string, name: RegExp, qty: string) {
+  await page.getByLabel("Search medicines").fill(query);
+  const row = page.getByTestId("medicine-row").filter({ hasText: name }).first();
+  await row.getByRole("textbox", { name: /^Quantity to add/ }).fill(qty);
+  await row.getByRole("button", { name: /^Add / }).click();
 }
 
 test("an agent takes a WhatsApp order, sees what confirming will do, and sends it for approval", async ({
@@ -61,30 +52,41 @@ test("an agent takes a WhatsApp order, sees what confirming will do, and sends i
   await expect(page.getByRole("heading", { level: 1, name: "New order" })).toBeVisible({
     timeout: 15_000,
   });
-  await page.getByRole("button", { name: /Review & confirm/ }).click();
+  await page.getByRole("button", { name: "Review order" }).click();
   await expect(page.getByText("Choose the customer.")).toBeVisible();
 
-  await page.getByText("WhatsApp", { exact: true }).click();
-  await page.getByLabel("WhatsApp number or message reference").fill("WA-02419");
+  // U4: a WhatsApp order typed in by hand.
+  await page.getByRole("group", { name: "Channel" }).getByText("WhatsApp").click();
+  await expect(page.getByRole("heading", { level: 1, name: "WhatsApp order" })).toBeVisible();
+  await expect(page.getByTestId("entry-chip")).toHaveText("WhatsApp · Manual entry");
+  await page.getByLabel("Message reference").fill("WA-02419");
   await page.getByRole("combobox", { name: "Customer" }).fill("Coast");
   await page.getByRole("option", { name: /Coast Care Pharmacy/ }).click();
-  await page.getByLabel("Selling branch").selectOption({ label: "Mombasa branch" });
-  await addParacetamol(page, "box", "3");
+  await page.getByLabel("Source warehouse").selectOption({ label: "Mombasa branch" });
+  await addMedicine(page, "Paracetamol", /Paracetamol \(synthetic\)/, "3");
+  await expect(page.getByTestId("order-line")).toHaveCount(1);
 
-  // X2: what Mombasa can sell now, in the line's unit.
-  const panel = page.getByTestId("availability-panel");
-  await expect(panel).toContainText("This customer pays");
-  await expect(panel.getByTestId("x2-available")).toHaveText("1 box");
-  await expect(panel).toContainText("Can't be reserved from here.");
-
-  await page.getByLabel("Type a price (needs approval)").check();
-  await page.getByLabel(/^Price for Paracetamol/).fill("280.00");
-  await page.getByRole("button", { name: /Review & confirm/ }).click();
-  await expect(page.getByText(/Say why this price/)).toBeVisible();
+  // The chosen product's stock, in the order unit: Mombasa can sell one box now.
   await page
+    .getByTestId("medicine-row")
+    .filter({ hasText: /Paracetamol \(synthetic\)/ })
+    .getByRole("radio")
+    .check();
+  await expect(page.getByTestId("selected-footer")).toContainText("Mombasa available: 1 box");
+  await expect(page.getByTestId("stock-table")).toContainText("Mombasa branch");
+
+  const entry = page.getByTestId("order-line");
+  await entry.getByRole("button", { name: "Options" }).click();
+  await entry.getByLabel("Type a price (needs approval)").check();
+  await entry.getByLabel(/^Price for Paracetamol/).fill("280.00");
+  await page.getByRole("button", { name: "Review order" }).click();
+  await expect(page.getByText(/Say why this price/)).toBeVisible();
+  await entry
     .getByLabel(/^Reason for the price of Paracetamol/)
     .fill("Matching a Nyali competitor; buys weekly.");
-  await page.getByRole("button", { name: /Review & confirm/ }).click();
+  await expect(page.getByTestId("entry-total")).toContainText("KES 840.00");
+  await expectNoHorizontalScroll(page);
+  await page.getByRole("button", { name: "Review order" }).click();
 
   // O3: the line check, credit and what will happen.
   await expect(page).toHaveURL(/\/sales\/orders\/[0-9a-f-]+\/review$/);
@@ -129,7 +131,7 @@ test("a draft is edited and confirmed; a stale edit and a customer on hold are s
   await expect(main(page).getByTestId("review-line")).toContainText("Partly · 1 of 2");
   await expect(main(page).getByTestId("review-line")).toContainText("Branch list");
   await main(page).getByRole("link", { name: "← Back to edit" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Edit SO-00040" })).toBeVisible();
+  await expect(page.getByTestId("order-code")).toHaveText("SO-00040");
 
   // Someone else saves the draft first: this edit is stale.
   await page.evaluate(async () => {
@@ -164,7 +166,7 @@ test("a draft is edited and confirmed; a stale edit and a customer on hold are s
   await page.getByRole("button", { name: "Reload" }).click();
   await expect(page.getByLabel("Note (optional)")).toHaveValue("Changed by a colleague");
   await page.getByLabel(/^Quantity of Paracetamol/).fill("1");
-  await page.getByRole("button", { name: /Review & confirm/ }).click();
+  await page.getByRole("button", { name: "Review order" }).click();
 
   await expect(main(page).getByTestId("review-line")).toContainText("Fully reserved");
   await expect(page.getByTestId("what-happens")).toContainText(
@@ -187,9 +189,9 @@ test("a draft is edited and confirmed; a stale edit and a customer on hold are s
   await page.getByRole("combobox", { name: "Customer" }).fill("Lakeview");
   await page.getByRole("option", { name: /Lakeview Chemists/ }).click();
   await expect(page.getByText(/on hold: you can save a draft/)).toBeVisible();
-  await page.getByLabel("Selling branch").selectOption({ label: "Nairobi HQ" });
-  await addParacetamol(page, "box", "1");
-  await page.getByRole("button", { name: /Review & confirm/ }).click();
+  await page.getByLabel("Source warehouse").selectOption({ label: "Nairobi HQ" });
+  await addMedicine(page, "Paracetamol", /Paracetamol \(synthetic\)/, "1");
+  await page.getByRole("button", { name: "Review order" }).click();
   await expect(
     main(page)
       .getByText(/customer is on hold/)

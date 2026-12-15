@@ -207,6 +207,20 @@ export function catalogueRecords(): Map<string, Rec> {
   return db.records;
 }
 
+/** The order-entry sample (Panadol, Generic Paracetamol, Piriton: plan `sales-module-unified`):
+ *  the products-module mock adds them; they show in search, stock and customer prices only, so
+ *  the catalogue, products, pricing and procurement lists other tests count stay as they were. */
+export const salesSample = new Set<string>();
+/** The sample products' brand names, by product id. */
+export const salesSampleBrand = new Map<string, string>();
+
+type SkuStock = Schemas["SkuStockDto"];
+let sampleStock: (skuId: string, branchId: string) => SkuStock | null = () => null;
+/** The products-module mock gives the sample SKUs' real stock (from its lots) to the search. */
+export function sampleStockFrom(fn: (skuId: string, branchId: string) => SkuStock | null): void {
+  sampleStock = fn;
+}
+
 /** Approved SKUs with their approved units, for the procurement mock. */
 export function approvedSkuUnits(): Array<{
   sku: Extract<Rec, { entity: "sku" }>;
@@ -215,7 +229,8 @@ export function approvedSkuUnits(): Array<{
   const all = [...db.records.values()];
   return all
     .filter(
-      (r): r is Extract<Rec, { entity: "sku" }> => r.entity === "sku" && r.status === "approved",
+      (r): r is Extract<Rec, { entity: "sku" }> =>
+        r.entity === "sku" && r.status === "approved" && !salesSample.has(r.id),
     )
     .map((sku) => ({
       sku,
@@ -489,50 +504,146 @@ export const catalogueHandlers = [
     const me = who(request);
     if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
     const url = new URL(request.url);
-    const q = (url.searchParams.get("q") ?? "").toLowerCase();
-    const branch = url.searchParams.get("branch_id");
-    const products = [...db.records.values()].filter(
-      (r): r is Extract<Rec, { entity: "product" }> =>
-        r.entity === "product" &&
-        r.status === "approved" &&
-        r.display_label.toLowerCase().includes(q),
+    const sp = url.searchParams;
+    const q = (sp.get("q") ?? "").toLowerCase();
+    const branch = sp.get("branch_id");
+    const form = sp.get("dosage_form");
+    const strength = sp.get("strength");
+    const availableOnly = sp.get("available_only") === "true";
+    const alternatives = sp.get("alternatives") === "true";
+    if (availableOnly && !branch)
+      return err(422, "VALIDATION_FAILED", "request validation failed", [
+        { field: "available_only", message: "needs branch_id" },
+      ]);
+    if (strength && strength.length > 40)
+      return err(422, "VALIDATION_FAILED", "request validation failed", [
+        { field: "strength", message: "40 characters at most" },
+      ]);
+    type Product = Extract<Rec, { entity: "product" }>;
+    type Formulation = Extract<Rec, { entity: "formulation" }>;
+    const formulation = (p: Product): Formulation | null => {
+      const f = p.formulation_id ? db.records.get(p.formulation_id) : null;
+      return f && f.entity === "formulation" ? f : null;
+    };
+    const strengthOf = (f: Formulation | null) =>
+      f && f.ingredients.length
+        ? [...f.ingredients]
+            .sort((a, b) => a.ingredient_name.localeCompare(b.ingredient_name))
+            .map((i) => `${i.strength.amount} ${i.strength.unit}`)
+            .join(" + ")
+        : null;
+    const squash = (t: string) => t.replace(/\s+/g, "").toLowerCase();
+    /** Same active ingredients at the same strengths. */
+    const actives = (f: Formulation | null) =>
+      f
+        ? f.ingredients
+            .map((i) => `${i.ingredient_id}:${squash(`${i.strength.amount}${i.strength.unit}`)}`)
+            .sort()
+            .join("|")
+        : "";
+    const approved = [...db.records.values()].filter(
+      (r): r is Product => r.entity === "product" && r.status === "approved",
     );
-    const items: Schemas["SearchHitDto"][] = products.map((p) => {
-      const skus = [...db.records.values()].filter(
+    const skusOf = (p: Product) =>
+      [...db.records.values()].filter(
         (r): r is Extract<Rec, { entity: "sku" }> =>
           r.entity === "sku" && r.product_id === p.id && r.status === "approved",
       );
-      const stock = (id: string) =>
-        branch === MAIN && id === skus[0]?.id
-          ? { available: 1200, on_hand: 1300, reserved: 200, available_to_promise: 1000 }
-          : { available: 0, on_hand: 0, reserved: 0, available_to_promise: 0 };
-      const f = p.formulation_id ? db.records.get(p.formulation_id) : null;
+    // Older products keep the MAIN figures the older screens and tests were written against;
+    // elsewhere (and for the sample) the real batches count.
+    const stock = (p: Product, id: string, first: string | undefined): SkuStock => {
+      if (branch && (salesSample.has(p.id) || branch !== MAIN))
+        return (
+          sampleStock(id, branch) ?? {
+            available: 0,
+            on_hand: 0,
+            reserved: 0,
+            available_to_promise: 0,
+          }
+        );
+      return branch === MAIN && id === first
+        ? { available: 1200, on_hand: 1300, reserved: 200, available_to_promise: 1000 }
+        : { available: 0, on_hand: 0, reserved: 0, available_to_promise: 0 };
+    };
+    const narrowed = (p: Product) => {
+      const f = formulation(p);
+      if (form && f?.dosage_form !== form) return false;
+      if (strength) {
+        const want = squash(strength);
+        const whole = strengthOf(f);
+        if (
+          !whole ||
+          (squash(whole) !== want &&
+            !f!.ingredients.some((i) => squash(`${i.strength.amount}${i.strength.unit}`) === want))
+        )
+          return false;
+      }
+      return true;
+    };
+    const hit = (p: Product, alternativeOf: string | null): Schemas["SearchHitDto"] => {
+      const skus = skusOf(p);
+      const f = formulation(p);
+      const figures = (id: string) => stock(p, id, skus[0]?.id);
       return {
         product_id: p.id,
         kind: p.kind,
         display_label: p.display_label,
+        brand_name: salesSampleBrand.get(p.id) ?? null,
         manufacturer_verified: true,
         manufacturer_name: "Synthetic Pharma Ltd",
-        generic_names:
-          f && f.entity === "formulation" ? f.ingredients.map((i) => i.ingredient_name) : [],
-        dosage_form: f && f.entity === "formulation" ? f.dosage_form : undefined,
-        route: f && f.entity === "formulation" ? f.route : undefined,
+        generic_names: f ? f.ingredients.map((i) => i.ingredient_name).sort() : [],
+        dosage_form: f?.dosage_form,
+        route: f?.route,
+        strength: strengthOf(f),
         atc_code: p.atc_code,
         tier: "prefix",
         matched_on: "name",
-        available: branch ? skus.reduce((n, s) => n + stock(s.id).available, 0) : null,
+        alternative_of: alternativeOf,
+        available: branch ? skus.reduce((n, s) => n + figures(s.id).available, 0) : null,
         available_to_promise: branch
-          ? skus.reduce((n, s) => n + stock(s.id).available_to_promise, 0)
+          ? skus.reduce((n, s) => n + figures(s.id).available_to_promise, 0)
           : null,
         skus: skus.map((s) => ({
           id: s.id,
           stock_code: s.stock_code,
           display_label: s.display_label,
           base_unit: s.base_unit,
-          stock: branch ? stock(s.id) : null,
+          stock: branch ? figures(s.id) : null,
         })),
       } as Schemas["SearchHitDto"];
-    });
+    };
+    const text = (p: Product) => {
+      const f = formulation(p);
+      return [
+        p.display_label,
+        salesSampleBrand.get(p.id) ?? "",
+        ...(f ? f.ingredients.map((i) => i.ingredient_name) : []),
+        ...skusOf(p).map((s) => s.stock_code),
+      ]
+        .join(" ")
+        .toLowerCase();
+    };
+    const keep = (h: Schemas["SearchHitDto"]) =>
+      !availableOnly || (h.available_to_promise ?? 0) > 0;
+    const matches = approved.filter((p) => text(p).includes(q) && narrowed(p));
+    const items = matches.map((p) => hit(p, null)).filter(keep);
+    if (alternatives) {
+      const seen = new Set(matches.map((p) => p.id));
+      // The order-entry sample's products first, so the design's generic leads the list.
+      const ranked = [...approved].sort(
+        (a, b) => Number(salesSample.has(b.id)) - Number(salesSample.has(a.id)),
+      );
+      for (const m of matches) {
+        const key = actives(formulation(m));
+        if (!key) continue;
+        for (const p of ranked)
+          if (!seen.has(p.id) && actives(formulation(p)) === key && narrowed(p)) {
+            seen.add(p.id);
+            const h = hit(p, m.id);
+            if (keep(h)) items.push(h);
+          }
+      }
+    }
     return HttpResponse.json({ items, truncated: false, branch_id: branch });
   }),
 
@@ -579,7 +690,10 @@ export const catalogueHandlers = [
     const drafts = p.has("catalogue.draft") || p.has("catalogue.approve");
     let rows = [...db.records.values()].filter(
       (r) =>
-        r.entity === ENTITY[collection] && visible(r, drafts) && (!status || r.status === status),
+        r.entity === ENTITY[collection] &&
+        visible(r, drafts) &&
+        (!status || r.status === status) &&
+        (!!parent || !salesSample.has(r.id)),
     );
     if (parent)
       rows = rows.filter(

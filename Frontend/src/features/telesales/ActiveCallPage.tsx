@@ -8,29 +8,18 @@
 import { Link } from "@tanstack/react-router";
 import { CalendarClock, Phone, PhoneOff, Plus } from "lucide-react";
 import { Suspense, useEffect, useState } from "react";
-import { Dialog } from "../../components/Dialog";
 import { ErrorNotice } from "../../components/ErrorNotice";
-import { Field, inputClass, SelectField } from "../../components/Form";
-import { useIdempotencyKey } from "../../lib/idempotency";
 import { useCustomer } from "../customers/api";
 import { CustomerChip } from "../customers/CustomerChip";
 import { useCurrentMe } from "../me/MeContext";
 import { Loading } from "../products/ProductsShell";
-import { useSalesOrders } from "../sales/api";
 import * as SalesLazy from "../sales/lazy";
 import { salesAccess } from "../sales/orders";
-import { useCall, useCallbacks, useEndCall, type CallOutcome, type CallRecord } from "./api";
+import { useCall, useCallbacks, type CallRecord } from "./api";
 import { CompleteCallbackDialog, ScheduleCallbackDialog } from "./CallbackDialogs";
+import { EndCallDialog } from "./EndCallDialog";
 import { CallDirectionIcon, CallbackStatusPill, OutcomeLabel } from "./parts";
-import {
-  CALL_ERROR,
-  elapsed,
-  formatDayTime,
-  formatDuration,
-  formatTime,
-  OUTCOME_LABEL,
-  OUTCOMES,
-} from "./telesales";
+import { elapsed, formatDayTime, formatDuration, formatTime } from "./telesales";
 import { TelesalesShell } from "./TelesalesShell";
 
 export function ActiveCallPage({ id }: { id: string }) {
@@ -250,95 +239,5 @@ function CallView({ call: c }: { call: CallRecord }) {
         />
       )}
     </div>
-  );
-}
-
-function EndCallDialog({ call: c, onClose }: { call: CallRecord; onClose: () => void }) {
-  const me = useCurrentMe();
-  const sales = salesAccess(me);
-  const orders = useSalesOrders({ customer_id: c.customer_id, mine: true, limit: 20 }, sales.read);
-  // Orders this agent wrote for the customer since the call started.
-  const taken = (orders.data?.items ?? []).filter(
-    (o) => new Date(o.created_at).getTime() >= new Date(c.started_at).getTime() - 60_000,
-  );
-  const [outcome, setOutcome] = useState<CallOutcome | "">(taken.length ? "order_taken" : "");
-  const [order, setOrder] = useState("");
-  const [notes, setNotes] = useState("");
-  const [errors, setErrors] = useState<{ outcome?: string; order?: string }>({});
-  const end = useEndCall(c.id);
-  const idem = useIdempotencyKey();
-  const chosenOrder = order || (taken.length === 1 ? (taken[0]?.id ?? "") : "");
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && onClose()}
-      title="End call"
-      description={`${c.reference} · ${c.customer_name}`}
-    >
-      <form
-        className="flex flex-col gap-4"
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault();
-          const found: typeof errors = {};
-          if (!outcome) found.outcome = "Choose how the call ended.";
-          if (outcome === "order_taken" && !chosenOrder) found.order = "Choose the order taken.";
-          setErrors(found);
-          if (Object.keys(found).length || !outcome) return;
-          end.mutate(
-            {
-              key: idem.key(),
-              body: {
-                expected_version: c.version,
-                outcome,
-                ...(notes.trim() ? { notes: notes.trim() } : {}),
-                ...(chosenOrder ? { order_id: chosenOrder } : {}),
-              },
-            },
-            { onSuccess: onClose, onError: () => idem.renew() },
-          );
-        }}
-      >
-        <SelectField
-          label="Outcome"
-          value={outcome}
-          error={errors.outcome}
-          placeholder="Choose…"
-          options={OUTCOMES.map((o) => ({ value: o, label: OUTCOME_LABEL[o] }))}
-          onChange={(v) => setOutcome(v as CallOutcome)}
-        />
-        {sales.read && (
-          <SelectField
-            label={outcome === "order_taken" ? "Order taken" : "Linked order (optional)"}
-            value={chosenOrder}
-            error={errors.order}
-            placeholder={taken.length ? "Choose…" : "No order written in this call"}
-            options={taken.map((o) => ({ value: o.id, label: `${o.reference} · ${o.status}` }))}
-            onChange={setOrder}
-          />
-        )}
-        <Field label="Notes (optional)">
-          {(p) => (
-            <textarea
-              {...p}
-              rows={3}
-              className={inputClass}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-          )}
-        </Field>
-        <p className="text-sm text-ink-subtle">The duration is counted from the start to now.</p>
-        <ErrorNotice error={end.error} friendly={CALL_ERROR} />
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className="btn btn-outline" onClick={onClose}>
-            Back to the call
-          </button>
-          <button type="submit" className="btn btn-danger" disabled={end.isPending}>
-            End call
-          </button>
-        </div>
-      </form>
-    </Dialog>
   );
 }

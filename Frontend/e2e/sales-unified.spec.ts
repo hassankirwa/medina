@@ -60,6 +60,7 @@ test("the Sales tile opens the module; the ⋯ menu offers the row's actions; a 
     "Call customer",
     "Email customer",
     "WhatsApp customer",
+    "Edit delivery address",
     "Download order summary",
     "Cancel order",
   ]);
@@ -93,7 +94,7 @@ test("the Sales tile opens the module; the ⋯ menu offers the row's actions; a 
   await expect(main(page).getByTestId("order-item")).toHaveCount(2);
   await expect(main(page)).not.toContainText(/discount/i);
   await expect(main(page).getByRole("region", { name: "Delivery" })).toContainText("Nairobi HQ");
-  await expect(main(page).getByTestId("activity")).toContainText("Confirmed by Amina Yusuf");
+  await expect(main(page).getByTestId("activity")).toContainText("Order confirmed · Amina Yusuf");
   await expectNoHorizontalScroll(page);
 
   // "Cancel order" from the menu opens the order with the reason dialog up.

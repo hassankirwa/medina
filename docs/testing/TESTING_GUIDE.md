@@ -333,6 +333,38 @@ Use [sample-import.csv](sample-import.csv) (synthetic rows).
 5. [ ] As `finance@` → transfer shows value at main cost, internal transfer charge and value
    at transfer price. As `head.a@` → no cost.
 
+### Sales: order entry and the call desk (mock mode: **Amina Yusuf**, Nairobi HQ)
+
+Order entry is one page for every channel (designs U1–U6). In mock mode, sign in as **Amina
+Yusuf** and choose **Nairobi HQ**.
+
+1. **Incoming call.** Sales → **My call desk** → **Log incoming call** → type `0712 000 412`.
+   [ ] "Existing customer matched": Coast Care Pharmacy, Amina Hassan. → **Answer & open
+   order**. [ ] The green call bar is on top. [ ] The page title is "New sales order" with the
+   chip "Phone · Incoming call". [ ] The available credit is shown.
+2. **Find medicines** → `Panadol` → set the quantity → **Add**. [ ] It shows a line priced at
+   KES 320.00 a box. [ ] Choosing a row shows its stock at every location. →
+   **Review order** → **Confirm order**. [ ] The order is confirmed and the call bar stays on
+   top. → **End call**. [ ] The outcome is "Order taken". [ ] Source & provenance lists the
+   call.
+3. **Callback.** On the desk, click **Call now** on "Confirm Mtwapa delivery days". [ ] The
+   page title is "Callback order" with the reason. Add a line → **Save draft**. [ ] "Draft
+   SO-… saved" appears and the call bar stays. → **End call**. [ ] The callback leaves the
+   desk.
+4. **Email order.** Sales orders → **New order** → channel **Email**. Fill in the customer,
+   subject, email reference, customer PO and **Received by**, and attach a PDF. [ ] A `.txt`
+   file is refused. Add a line → **Save draft** → [ ] the file shows with **View**. → Review
+   → Confirm. [ ] Provenance shows the subject, PO, received by, entered by and the file.
+   [ ] Searching the list for the PO finds the order.
+5. **Edit delivery.** Sales orders → the **⋯** menu on SO-00038 → **Edit delivery address**
+   → pick "Mtwapa outlet". [ ] Delivery shows "Customer · Mtwapa outlet". [ ] Event history
+   shows "Delivery changed". [ ] The menu item disappears once the order is on a delivery
+   run.
+6. [ ] No discount appears anywhere: Subtotal = Total (BD-47).
+
+Automated: `e2e/sales-entry.spec.ts`, `sales-orders.spec.ts`, `telesales.spec.ts`,
+`sales-unified.spec.ts`.
+
 ### M. Cross-checks
 
 - [ ] After G, H, I, L → product stock shows the new quantities per branch and bucket.

@@ -113,6 +113,9 @@
   .btn-ghost {
     @apply text-brand-700 hover:bg-brand-50;
   }
+  .btn-danger {
+    @apply bg-danger text-white shadow-[0_8px_18px_-8px_rgb(185_28_28/0.6)] hover:brightness-110 active:brightness-95;
+  }
   .btn-danger-outline {
     @apply border-[1.5px] border-danger bg-white/80 text-danger hover:bg-danger-50;
   }

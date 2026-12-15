@@ -143,6 +143,9 @@ describe("the draft form", () => {
       delivery_label: "Main shop",
       requested_delivery_on: null,
       source_reference: "WA-02418",
+      source_subject: null,
+      customer_po: null,
+      received_by: null,
       note: null,
       lines: [
         {
@@ -156,6 +159,27 @@ describe("the draft form", () => {
       ],
       expected_version: 4,
     });
+  });
+
+  it("writes the provenance: subject, PO, received by and the salesperson when chosen", () => {
+    const f = form({
+      channel: "email",
+      source_subject: " Stock order request ",
+      customer_po: " PO-2026-084 ",
+      received_by: "u2",
+      salesperson_id: "u3",
+    });
+    const body = orderBody(f);
+    expect(body).toMatchObject({
+      source_subject: "Stock order request",
+      customer_po: "PO-2026-084",
+      received_by: "u2",
+      salesperson_id: "u3",
+    });
+    expect("salesperson_id" in orderBody(form())).toBe(false);
+    expect(checkOrder(form({ customer_po: "x".repeat(101) }), "2026-12-08").provenance).toMatch(
+      /Customer PO/,
+    );
   });
 
   it("starts a walk-in sale as a collection at the counter", () => {

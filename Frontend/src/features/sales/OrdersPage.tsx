@@ -10,6 +10,7 @@ import clsx from "clsx";
 import {
   Ban,
   Download,
+  MapPin,
   Eye,
   Mail,
   MessageCircle,
@@ -43,7 +44,6 @@ import {
 } from "./orders";
 import {
   mailtoLink,
-  matchOrders,
   orderLine,
   reachOf,
   ROW_ACTION_LABEL,
@@ -75,6 +75,7 @@ export function OrdersPage(search: OrdersSearch) {
       from: search.from,
       to: search.to,
       backordered: search.backordered,
+      q: search.q?.trim() || undefined,
       limit,
     },
     access.read,
@@ -83,7 +84,8 @@ export function OrdersPage(search: OrdersSearch) {
     setLimit(PAGE);
     void navigate({ to: "/sales/orders", search: { ...search, ...next }, replace: true });
   };
-  const items = matchOrders(list.data?.items ?? [], search.q);
+  // The API matches the search (order and customer code, name, customer PO, reference).
+  const items = list.data?.items ?? [];
   const filtered = Object.values(search).some((v) => v !== undefined);
   const calls = telesalesAccess(me).any;
   const rights = (o: SalesOrderSummary): RowRights => ({
@@ -336,7 +338,7 @@ function OrderTable({ items, rights }: { items: SalesOrderSummary[]; rights: Rig
               Channel
             </th>
             <th scope="col" className={th}>
-              Created by
+              Salesperson
             </th>
             <th scope="col" className={clsx(th, "text-right")}>
               Lines
@@ -380,12 +382,20 @@ function OrderTable({ items, rights }: { items: SalesOrderSummary[]; rights: Rig
                 <span className="block text-xs text-ink-subtle">
                   {o.customer_code}
                   {o.source_reference ? ` · ${o.source_reference}` : ""}
+                  {o.customer_po ? ` · PO ${o.customer_po}` : ""}
                 </span>
               </td>
               <td className="px-3 py-3">
                 <ChannelChip channel={o.channel} />
               </td>
-              <td className="px-3 py-3">{o.created_by_name}</td>
+              <td className="px-3 py-3">
+                {o.salesperson_name ?? o.created_by_name}
+                {o.salesperson_name && o.salesperson_name !== o.created_by_name && (
+                  <span className="block text-xs text-ink-subtle">
+                    Entered by {o.created_by_name}
+                  </span>
+                )}
+              </td>
               <td className="px-3 py-3 text-right tabular-nums">{o.line_count}</td>
               <td className="px-3 py-3 text-right font-semibold whitespace-nowrap text-ink tabular-nums">
                 {amount(o.total)}
@@ -451,6 +461,7 @@ const ACTION_ICON: Record<RowAction, LucideIcon> = {
   whatsapp: MessageCircle,
   edit: Pencil,
   review: ShieldCheck,
+  delivery: MapPin,
   summary: Download,
   cancel: Ban,
 };
@@ -509,7 +520,7 @@ function RowMenuItems({ order: o, rights }: { order: SalesOrderSummary; rights: 
         );
       case "call":
         return (
-          <Link to="/telesales" search={{ customer: o.customer_id }}>
+          <Link to="/telesales" search={{ customer: o.customer_id, order: o.id }}>
             {label}
           </Link>
         );
@@ -534,6 +545,12 @@ function RowMenuItems({ order: o, rights }: { order: SalesOrderSummary; rights: 
       case "review":
         return (
           <Link to="/sales/orders/$orderId/review" params={params}>
+            {label}
+          </Link>
+        );
+      case "delivery":
+        return (
+          <Link to="/sales/orders/$orderId" params={params} search={{ delivery: true }}>
             {label}
           </Link>
         );

@@ -20,36 +20,65 @@ import {
   reserveLots,
   type HeldLot,
 } from "./productsModule";
+import { callsForOrder } from "./telesales";
 import type { TaskSource } from "./taskSource";
 
 type Order = Schemas["SalesOrderDto"];
 type Line = Schemas["OrderLineDto"] & { held: HeldLot[] };
 type Exc = Schemas["OrderExceptionDto"];
 
-interface Stored extends Omit<Order, "lines" | "preview" | "hold_expired" | "total"> {
+type Attachment = Schemas["OrderAttachmentDto"];
+type OrderEvent = Schemas["OrderEventDto"];
+
+interface Stored extends Omit<
+  Order,
+  | "lines"
+  | "preview"
+  | "hold_expired"
+  | "total"
+  | "attachments"
+  | "calls"
+  | "can_change_delivery"
+  | "can_attach"
+> {
   lines: Line[];
   makers: string[];
   site_id: string;
+  /** Files kept with the order, with their bytes (oldest first). */
+  files: Array<{ dto: Attachment; bytes: Uint8Array }>;
+  /** The order's audit trail (`GET .../events`). */
+  events: OrderEvent[];
 }
 
 interface State {
   orders: Stored[];
   next: number;
   keys: Map<string, { status: number; body: unknown }>;
+  /** `audit_events.seq` across orders. */
+  eventSeq: number;
+}
+
+/** Whether a packed order is on a planned delivery run (the warehouse mock says). */
+let onRun: (orderId: string) => boolean = () => false;
+export function onRunFrom(fn: (orderId: string) => boolean): void {
+  onRun = fn;
 }
 
 const HOLD_MS = 4 * 3_600_000;
 const user = (id: string) => `00000000-0000-4000-8000-0000000000${id}`;
 const AGENT = user("a1");
 const HEAD_MAIN = user("ac");
+const HEAD_MOMBASA = user("a5");
 const SITES = [branches.main, branches.mombasa, branches.kisumu];
 let db: State | null = null;
 let seq = 0;
+let fileSeq = 0;
 const nextId = () => `50000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
 
 export function resetSalesOrders(): void {
   db = null;
   seq = 0;
+  fileSeq = 0;
 }
 
 openOrdersFrom((customerId) => {
@@ -72,6 +101,41 @@ const now = () => new Date().toISOString();
 const todayIso = () => new Date().toISOString().slice(0, 10);
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const reference = (n: number) => `SO-${String(n).padStart(5, "0")}`;
+
+/** Appends to the order's history (`audit_events`, in write order). */
+function log(
+  o: Stored,
+  action: string,
+  actor: string | null,
+  o2: { reason?: string | null; at?: string } = {},
+) {
+  const s = state();
+  s.eventSeq += 1;
+  o.events.push({
+    id: `53000000-0000-4000-8000-${String(s.eventSeq).padStart(12, "0")}`,
+    seq: s.eventSeq,
+    action,
+    occurred_at: o2.at ?? now(),
+    actor_user_id: actor,
+    actor_name: actor ? nameOf(actor) : "Medina (service)",
+    reason: o2.reason ?? null,
+  });
+}
+
+/** A persona's `Me`, by user id. */
+function meOf(id: string): Me | null {
+  const p = personas.find((x) => !("error" in x.me) && x.me.user_id === id);
+  return p && !("error" in p.me) ? p.me : null;
+}
+
+const mayWriteAt = (me: Me | null, site: string) =>
+  !!me && (at(me, site, "sales.order.create") || at(me, site, "sales.order.confirm"));
+
+const DELIVERY_OPEN: Order["status"][] = ["awaiting_approval", "confirmed", "picking", "packed"];
+
+function canChangeDelivery(o: Stored, me: Me | null): boolean {
+  return mayWriteAt(me, o.site_id) && DELIVERY_OPEN.includes(o.status) && !onRun(o.id);
+}
 
 function nameOf(id: string): string {
   const p = personas.find((x) => !("error" in x.me) && x.me.user_id === id);
@@ -294,8 +358,14 @@ function dto(o: Stored, me: Me | null): Order {
   const rest: Partial<Stored> = { ...o };
   delete rest.makers;
   delete rest.site_id;
+  delete rest.files;
+  delete rest.events;
   return {
-    ...(rest as Omit<Stored, "makers" | "site_id">),
+    ...(rest as Omit<Stored, "makers" | "site_id" | "files" | "events">),
+    attachments: o.files.map((f) => f.dto),
+    calls: callsForOrder(o.id),
+    can_change_delivery: canChangeDelivery(o, me),
+    can_attach: mayWriteAt(me, o.site_id) && o.status !== "cancelled",
     hold_expired: expired,
     total: o.status === "draft" ? (preview?.total ?? "0.00") : orderTotal(o),
     preview,
@@ -342,6 +412,9 @@ function summaryDto(o: Stored): Schemas["SalesOrderSummaryDto"] {
     backordered_lines: o.lines.filter((l) => l.backordered_quantity > 0).length,
     pending_exceptions: o.exceptions.filter((e) => e.status === "pending").length,
     total: o.status === "draft" ? null : orderTotal(o),
+    customer_po: o.customer_po ?? null,
+    salesperson_id: o.salesperson_id ?? o.created_by,
+    salesperson_name: o.salesperson_name ?? o.created_by_name,
   };
 }
 
@@ -349,8 +422,45 @@ function summaryDto(o: Stored): Schemas["SalesOrderSummaryDto"] {
 
 type Draft = Schemas["DraftOrderRequest"];
 
-function readDraft(body: Draft, me: Me): Result | { lines: Line[]; delivery: Order["delivery"] } {
+interface Provenance {
+  received_by: string | null;
+  received_by_name: string | null;
+  salesperson_id: string;
+  salesperson_name: string;
+  customer_po: string | null;
+  source_subject: string | null;
+}
+
+function readDraft(
+  body: Draft,
+  me: Me,
+): Result | { lines: Line[]; delivery: Order["delivery"]; provenance: Provenance } {
   const fields: Array<{ field: string; message: string }> = [];
+  const blank = (v: string | null | undefined) => (v && v.trim() ? v.trim() : null);
+  const po = blank(body.customer_po);
+  const subject = blank(body.source_subject);
+  if (po && po.length > 100)
+    fields.push({ field: "customer_po", message: "100 characters at most" });
+  if (subject && subject.length > 200)
+    fields.push({ field: "source_subject", message: "200 characters at most" });
+  const receiver = body.received_by ? meOf(body.received_by) : null;
+  if (body.received_by && !receiver)
+    fields.push({ field: "received_by", message: "not a member of the organization" });
+  const sellerId = body.salesperson_id ?? me.user_id;
+  const seller = meOf(sellerId);
+  if (!seller || !at(seller, body.site_id, "sales.order.create"))
+    fields.push({
+      field: "salesperson_id",
+      message: "must hold sales.order.create at the selling site",
+    });
+  const provenance: Provenance = {
+    received_by: receiver ? receiver.user_id : null,
+    received_by_name: receiver ? nameOf(receiver.user_id) : null,
+    salesperson_id: sellerId,
+    salesperson_name: nameOf(sellerId),
+    customer_po: po,
+    source_subject: subject,
+  };
   const c = customerRecord(body.customer_id);
   if (!c) return fail(404, "NOT_FOUND", "customer not found");
   if (!site(body.site_id)) return fail(404, "NOT_FOUND", "site not found");
@@ -412,7 +522,7 @@ function readDraft(body: Draft, me: Me): Result | { lines: Line[]; delivery: Ord
     });
   });
   if (fields.length) return fail(422, "VALIDATION_FAILED", "Check the order", fields);
-  return { lines, delivery };
+  return { lines, delivery, provenance };
 }
 
 function touch(o: Stored, me: Me) {
@@ -537,6 +647,9 @@ function confirm(o: Stored, me: Me, body: Schemas["ConfirmRequest"]): Result {
     o.hold_expires_at = null;
   }
   touch(o, me);
+  log(o, "sales.order.confirmed", me.user_id, {
+    reason: body.credit_reason?.trim() || body.licence_reason?.trim() || null,
+  });
   return { status: 200, body: dto(o, me) };
 }
 
@@ -551,7 +664,7 @@ const ORDER_WORDS: Record<string, string> = {
 
 function state(): State {
   if (db) return db;
-  db = { orders: [], next: 41, keys: new Map() };
+  db = { orders: [], next: 41, keys: new Map(), eventSeq: 0 };
   const para = skuByCode("SKU-000101");
   const metro = skuByCode("SKU-000102");
   const coast = customerRecord("c2000000-0000-4000-8000-000000000118");
@@ -648,6 +761,14 @@ function state(): State {
       lines: [],
       exceptions: [],
       makers: [by],
+      salesperson_id: by,
+      salesperson_name: nameOf(by),
+      received_by: null,
+      received_by_name: null,
+      customer_po: null,
+      source_subject: null,
+      files: [],
+      events: [],
       ...o,
     };
   };
@@ -683,7 +804,12 @@ function state(): State {
     order(38, coast, branches.main, AGENT, "email", ago(2 * day), {
       status: "confirmed",
       version: 2,
-      source_reference: "Order for next week",
+      source_reference: "EMAIL-01862",
+      source_subject: "Stock order request",
+      customer_po: "PO-2026-084",
+      received_by: HEAD_MAIN,
+      received_by_name: nameOf(HEAD_MAIN),
+      files: [sampleFile("customer-po.pdf", "application/pdf", PDF, AGENT, ago(2 * day - 60_000))],
       confirmed_at: ago(2 * day - 900_000),
       confirmed_by_name: nameOf(AGENT),
       lines: [
@@ -753,6 +879,9 @@ function state(): State {
     }),
     order(40, coast, branches.mombasa, AGENT, "whatsapp", ago(1_200_000), {
       source_reference: "WA-02418",
+      received_by: HEAD_MOMBASA,
+      received_by_name: nameOf(HEAD_MOMBASA),
+      files: [sampleFile("customer-request.png", "image/png", PNG, AGENT, ago(1_200_000 - 60_000))],
       note: "Deliver before 11:00.",
       lines: [line(1, para, "box", 2)],
     }),
@@ -806,7 +935,81 @@ function state(): State {
       ],
     }),
   );
+  seedEvents(db);
   return db;
+}
+
+/** Plausible history for the seeded orders, numbered in time order across them. */
+function seedEvents(s: State) {
+  const all: Array<{ o: Stored; e: Omit<OrderEvent, "id" | "seq"> }> = [];
+  const add = (o: Stored, action: string, at: string, actor: string | null, reason?: string) =>
+    all.push({
+      o,
+      e: {
+        action,
+        occurred_at: at,
+        actor_user_id: actor,
+        actor_name: actor ? nameOf(actor) : "Medina (service)",
+        reason: reason ?? null,
+      },
+    });
+  const later = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString();
+  for (const o of s.orders) {
+    add(o, "sales.order.created", o.created_at, o.created_by);
+    for (const f of o.files)
+      add(o, "sales.order.attachment_added", f.dto.uploaded_at, f.dto.uploaded_by);
+    if (o.confirmed_at) add(o, "sales.order.confirmed", o.confirmed_at, o.created_by);
+    if (o.status === "picking" || o.status === "packed" || o.status === "dispatched")
+      add(o, "sales.order.picking_started", later(o.confirmed_at ?? o.created_at, 3_600_000), null);
+    if (o.status === "packed") add(o, "sales.order.packed", later(o.created_at, 7_200_000), null);
+    if (o.status === "dispatched" || o.status === "delivered")
+      add(o, "sales.order.dispatched", later(o.created_at, 10_800_000), null);
+    if (o.status === "delivered")
+      add(o, "sales.order.delivered", later(o.created_at, 18_000_000), null);
+    if (o.cancelled_at)
+      add(o, "sales.order.cancelled", o.cancelled_at, o.created_by, o.cancel_reason ?? undefined);
+  }
+  all.sort((a, b) => a.e.occurred_at.localeCompare(b.e.occurred_at));
+  for (const { o, e } of all) {
+    s.eventSeq += 1;
+    o.events.push({
+      ...e,
+      id: `53000000-0000-4000-8000-${String(s.eventSeq).padStart(12, "0")}`,
+      seq: s.eventSeq,
+    });
+  }
+}
+
+// A one-pixel PNG and a one-page PDF: the seeded orders' files (synthetic).
+const PNG = Uint8Array.from(
+  atob(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  ),
+  (c) => c.charCodeAt(0),
+);
+const PDF = new TextEncoder().encode(
+  "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n",
+);
+
+function sampleFile(
+  name: string,
+  type: string,
+  bytes: Uint8Array,
+  by: string,
+  at_: string,
+): Stored["files"][number] {
+  return {
+    bytes,
+    dto: {
+      id: `54000000-0000-4000-8000-${String(++fileSeq).padStart(12, "0")}`,
+      file_name: name,
+      content_type: type,
+      size_bytes: bytes.length,
+      uploaded_by: by,
+      uploaded_by_name: nameOf(by),
+      uploaded_at: at_,
+    },
+  };
 }
 
 // ------------------------------------------------------------------- tasks
@@ -925,6 +1128,18 @@ export const salesOrderHandlers = [
       .filter((o) => !q("from") || o.created_at.slice(0, 10) >= q("from")!)
       .filter((o) => !q("to") || o.created_at.slice(0, 10) <= q("to")!)
       .filter((o) => q("backordered") !== "true" || o.lines.some((l) => l.backordered_quantity > 0))
+      .filter(
+        (o) => !q("salesperson_id") || (o.salesperson_id ?? o.created_by) === q("salesperson_id"),
+      )
+      .filter((o) => {
+        const text = q("q")?.trim().toLowerCase();
+        return (
+          !text ||
+          [o.reference, o.customer_code, o.customer_name, o.customer_po, o.source_reference].some(
+            (v) => (v ?? "").toLowerCase().includes(text),
+          )
+        );
+      })
       .sort((a, b) => b.number - a.number)
       .slice(0, limit)
       .map(summaryDto);
@@ -976,8 +1191,12 @@ export const salesOrderHandlers = [
         lines: read.lines,
         exceptions: [],
         makers: [me.user_id],
+        ...read.provenance,
+        files: [],
+        events: [],
       };
       s.orders.push(o);
+      log(o, "sales.order.created", me.user_id);
       return { status: 201, body: dto(o, me) };
     });
   }),
@@ -1019,8 +1238,10 @@ export const salesOrderHandlers = [
         requested_delivery_on: body.requested_delivery_on ?? null,
         note: body.note ?? null,
         lines: read.lines,
+        ...read.provenance,
       });
       touch(o, me);
+      log(o, "sales.order.updated", me.user_id);
       return { status: 200, body: dto(o, me) };
     });
   }),
@@ -1088,6 +1309,16 @@ export const salesOrderHandlers = [
         o.approved_at = t;
         o.hold_expires_at = null;
       }
+      log(
+        o,
+        body.decision === "approve"
+          ? "sales.order.exception_approved"
+          : "sales.order.exception_rejected",
+        me.user_id,
+        { reason: comment || null, at: t },
+      );
+      if (o.status === "confirmed" && o.approved_at === t)
+        log(o, "sales.order.approved", me.user_id, { at: t });
       o.version += 1;
       o.updated_at = t;
       o.updated_by_name = nameOf(me.user_id);
@@ -1157,6 +1388,14 @@ export const salesOrderHandlers = [
       o.version += 1;
       o.updated_at = t;
       o.updated_by_name = nameOf(me.user_id);
+      log(
+        o,
+        body.line_no != null && o.status !== "cancelled"
+          ? "sales.order.line_cancelled"
+          : "sales.order.cancelled",
+        me.user_id,
+        { reason, at: t },
+      );
       return { status: 200, body: dto(o, me) };
     });
   }),
@@ -1177,6 +1416,7 @@ export const salesOrderHandlers = [
       o.hold_expires_at = new Date(Date.now() + HOLD_MS).toISOString();
       o.version += 1;
       o.updated_at = now();
+      log(o, "sales.order.hold_extended", me.user_id);
       return { status: 200, body: dto(o, me) };
     });
   }),
@@ -1203,7 +1443,164 @@ export const salesOrderHandlers = [
       l.backordered_quantity -= units;
       o.version += 1;
       o.updated_at = now();
+      log(o, "sales.order.backorder_allocated", me.user_id);
       return { status: 200, body: dto(o, me) };
     });
   }),
+
+  http.post(`${ORDERS}/:id/delivery`, async ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    const body = (await request.json()) as Schemas["ChangeDeliveryRequest"];
+    return withKey(request, () => {
+      const o = find(params.id);
+      if (!o || !reads(me, o.site_id)) return fail(404, "NOT_FOUND", "sales order not found");
+      if (!mayWriteAt(me, o.site_id))
+        return fail(
+          403,
+          "FORBIDDEN",
+          "sales.order.create or sales.order.confirm at the site is required",
+        );
+      if (body.expected_version !== o.version)
+        return fail(409, "VERSION_CONFLICT", "The order changed since you opened it.");
+      if (!DELIVERY_OPEN.includes(o.status))
+        return fail(
+          409,
+          "INVALID_STATE",
+          o.status === "draft"
+            ? "a draft's delivery is edited with the draft"
+            : `the order is ${o.status}: its delivery can't change`,
+        );
+      if (onRun(o.id))
+        return fail(409, "INVALID_STATE", "the order is on a delivery run: its delivery is fixed");
+      const fields: Array<{ field: string; message: string }> = [];
+      const day = body.requested_delivery_on ?? null;
+      if (day && (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < todayIso()))
+        fields.push({ field: "requested_delivery_on", message: "a date from today" });
+      let delivery: Order["delivery"] = null;
+      if (body.fulfilment === "delivery") {
+        const c = customerRecord(o.customer_id);
+        const a =
+          c?.addresses.find((x) => x.label === body.delivery_label) ??
+          (body.delivery_label ? null : (c?.addresses.find((x) => x.is_default) ?? null));
+        if (!a)
+          fields.push({
+            field: "delivery_label",
+            message: "choose one of the customer's addresses",
+          });
+        else
+          delivery = {
+            label: a.label,
+            address: a.address,
+            town: a.town ?? null,
+            route_id: a.route_id ?? null,
+          };
+      }
+      if (fields.length) return fail(422, "VALIDATION_FAILED", "Check the delivery", fields);
+      const before = o.fulfilment === "collect" ? "collect" : (o.delivery?.label ?? "no address");
+      o.fulfilment = body.fulfilment;
+      o.delivery = delivery;
+      o.requested_delivery_on = day;
+      o.version += 1;
+      o.updated_at = now();
+      o.updated_by_name = nameOf(me.user_id);
+      log(o, "sales.order.delivery_changed", me.user_id, {
+        reason: `${before} → ${body.fulfilment === "collect" ? "collect" : delivery!.label}`,
+      });
+      return { status: 200, body: dto(o, me) };
+    });
+  }),
+
+  http.post(`${ORDERS}/:id/attachments`, async ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    const o = find(params.id);
+    if (!o || !reads(me, o.site_id)) return reply(fail(404, "NOT_FOUND", "sales order not found"));
+    if (!mayWriteAt(me, o.site_id))
+      return reply(
+        fail(403, "FORBIDDEN", "sales.order.create or sales.order.confirm at the site is required"),
+      );
+    const name = (new URL(request.url).searchParams.get("file_name") ?? "")
+      .split(/[\\/]/)
+      .pop()!
+      .trim();
+    if (!name || name.length > 200)
+      return reply(
+        fail(422, "VALIDATION_FAILED", "Check the file", [
+          { field: "file_name", message: "1 to 200 characters" },
+        ]),
+      );
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.length === 0)
+      return reply(
+        fail(422, "VALIDATION_FAILED", "Check the file", [
+          { field: "file", message: "the file is empty" },
+        ]),
+      );
+    if (bytes.length > 10 * 1024 * 1024)
+      return reply(fail(413, "PAYLOAD_TOO_LARGE", "a file is at most 10 MiB"));
+    const type = sniff(bytes);
+    if (!type)
+      return reply(
+        fail(422, "VALIDATION_FAILED", "Check the file", [
+          { field: "file", message: "PDF, PNG, JPEG or WebP only" },
+        ]),
+      );
+    if (o.status === "cancelled")
+      return reply(fail(409, "INVALID_STATE", "the order is cancelled"));
+    if (o.files.length >= 10)
+      return reply(fail(409, "ATTACHMENT_LIMIT", "an order keeps at most 10 files"));
+    if (o.files.some((f) => sameBytes(f.bytes, bytes)))
+      return reply(fail(409, "DUPLICATE_ATTACHMENT", "this file is already attached"));
+    const file = sampleFile(name, type, bytes, me.user_id, now());
+    o.files.push(file);
+    log(o, "sales.order.attachment_added", me.user_id, { reason: name });
+    return HttpResponse.json(file.dto, { status: 201 });
+  }),
+
+  http.get(`${ORDERS}/:id/attachments/:aid/content`, ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    const o = find(params.id);
+    const f = o?.files.find((x) => x.dto.id === params.aid);
+    if (!o || !f || !reads(me, o.site_id)) return reply(fail(404, "NOT_FOUND", "file not found"));
+    return new HttpResponse(f.bytes.slice().buffer, {
+      status: 200,
+      headers: {
+        "Content-Type": f.dto.content_type,
+        "Content-Disposition": `inline; filename="${f.dto.file_name.replace(/"/g, "")}"`,
+      },
+    });
+  }),
+
+  http.get(`${ORDERS}/:id/events`, ({ request, params }) => {
+    const me = persona(request);
+    if (!me) return reply(fail(401, "UNAUTHENTICATED", "Sign in again."));
+    const o = find(params.id);
+    if (!o || !reads(me, o.site_id)) return reply(fail(404, "NOT_FOUND", "sales order not found"));
+    return HttpResponse.json({
+      items: [...o.events].sort((a, b) => a.seq - b.seq).slice(0, 500),
+    } satisfies Schemas["OrderEventList"]);
+  }),
 ];
+
+/** The file's type from its first bytes, as the API reads it. */
+function sniff(b: Uint8Array): string | null {
+  const starts = (...xs: number[]) => xs.every((x, i) => b[i] === x);
+  if (starts(0x25, 0x50, 0x44, 0x46)) return "application/pdf";
+  if (starts(0x89, 0x50, 0x4e, 0x47)) return "image/png";
+  if (starts(0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (
+    starts(0x52, 0x49, 0x46, 0x46) &&
+    b[8] === 0x57 &&
+    b[9] === 0x45 &&
+    b[10] === 0x42 &&
+    b[11] === 0x50
+  )
+    return "image/webp";
+  return null;
+}
+
+function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}

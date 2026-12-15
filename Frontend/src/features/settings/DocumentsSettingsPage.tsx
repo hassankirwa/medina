@@ -26,7 +26,8 @@ import { SettingsShell } from "./SettingsShell";
 export const MAX_LOGO_BYTES = 500 * 1024;
 export const MAX_LOGO_PIXELS = 2000;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const PHONE = /^\+?[0-9 ()-]{7,20}$/;
+/** As the server checks it: up to 40 of digits, spaces and + ( ) - /, so several numbers fit. */
+const PHONE = /^[0-9 +()\-/]{1,40}$/;
 /** Planned Settings sections, not built yet. */
 const COMING_LATER = ["Branches and locations", "Branch sync status"];
 
@@ -241,7 +242,8 @@ function DocumentsEditor({ value, onChange, errors }: ValueEditor<"documents">) 
 
 function validate(v: DocumentsValue): Errors {
   const e: Errors = {};
-  if (v.phone?.trim() && !PHONE.test(v.phone.trim())) e["value.phone"] = "Digits, spaces and +.";
+  if (v.phone?.trim() && !PHONE.test(v.phone.trim()))
+    e["value.phone"] = "Digits, spaces and + ( ) - / only, at most 40 characters.";
   if (v.email?.trim() && !EMAIL.test(v.email.trim())) e["value.email"] = "Give a valid email.";
   if (v.brand_color?.trim() && !isHex(v.brand_color))
     e["value.brand_color"] = "Give # and six hex digits, like #0b4fd1.";

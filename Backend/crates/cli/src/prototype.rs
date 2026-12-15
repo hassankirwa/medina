@@ -83,17 +83,27 @@ enum Stage {
 /// The seeded document details: the logo as a `data:` URL, as an upload sends it.
 pub(crate) fn document_details_input() -> DocumentDetailsInput {
     DocumentDetailsInput {
-        // A sample address, not Medina's real one (dev seed).
-        registered_address: "Medina Remedies Limited, Enterprise Road, Industrial Area, \
-                             P.O. Box 00000-00100, Nairobi, Kenya"
-            .into(),
-        phone: "+254 700 000 000".into(),
-        email: "info@medina.test".into(),
-        website: "medina.test".into(),
+        // Medina Remedies' registered address and contacts (product owner, 2026-12-15).
+        registered_address: "Along ICD Road, opposite Hifadhi House, Nairobi, Kenya".into(),
+        phone: "+254 724 553 242 / +254 735 409 421".into(),
+        email: "info@medinaremedies.co.ke".into(),
+        // No website given yet.
+        website: String::new(),
         logo: Some(format!("data:image/png;base64,{}", base64(MEDINA_LOGO))),
         brand_color: MEDINA_BLUE.into(),
         watermark: true,
     }
+}
+
+/// A stable FNV-1a fingerprint of document details, as 16 hex digits, for the seed's step keys.
+fn fingerprint(input: &DocumentDetailsInput) -> String {
+    let text = serde_json::to_string(input).unwrap_or_default();
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in text.bytes() {
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{hash:016x}")
 }
 
 /// Standard base64 with padding (RFC 4648 §4).
@@ -380,9 +390,10 @@ impl<'a> Seed<'a> {
     }
 
     /// The organization's document details (plan purchase-order-documents E.4): the Medina
-    /// logo, a sample address and contacts, the logo's blue and the watermark on. admin@
-    /// proposes and submits, admin2@ approves. Skipped when the details in force are already
-    /// these.
+    /// logo, Medina Remedies' address and contacts, the logo's blue and the watermark on.
+    /// admin@ proposes and submits, admin2@ approves. Skipped when the details in force are
+    /// already these. The step keys carry a fingerprint of the details, so changed details
+    /// make a new proposal instead of replaying the earlier one.
     pub(crate) async fn document_details(&self) -> anyhow::Result<()> {
         let org = self.admin.organization_id();
         let input = document_details_input();
@@ -392,13 +403,16 @@ impl<'a> Seed<'a> {
         if current.is_some_and(|d| d.to_input() == input) {
             return Ok(());
         }
+        let version = fingerprint(&input);
         let proposal = finance_settings::propose_documents(
             self.store,
             &self.admin,
             self.request(),
-            self.key("settings.organization_documents.propose"),
+            self.key(&format!(
+                "settings.organization_documents.{version}.propose"
+            )),
             &input,
-            Some("Medina logo, sample address and the logo's blue (dev seed)"),
+            Some("Medina logo, Medina Remedies' address and contacts, the logo's blue (dev seed)"),
         )
         .await
         .context("document details: propose")?;
@@ -410,7 +424,7 @@ impl<'a> Seed<'a> {
                 self.store,
                 who,
                 self.request(),
-                self.key(&format!("settings.organization_documents.{step}")),
+                self.key(&format!("settings.organization_documents.{version}.{step}")),
                 SettingKey::OrganizationDocuments,
                 proposal.id,
                 action,
@@ -1178,7 +1192,7 @@ pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> 
     );
     seed.document_details().await?;
     println!(
-        "document details: Medina logo, sample Nairobi address, brand colour {MEDINA_BLUE}, \
+        "document details: Medina logo, Medina Remedies address and contacts, brand colour {MEDINA_BLUE}, \
          watermark on; proposed by admin@, approved by admin2@"
     );
     Ok(())

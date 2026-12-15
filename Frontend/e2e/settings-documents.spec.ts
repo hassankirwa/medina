@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { expectNoHorizontalScroll, signInAs } from "./helpers";
 
 // Settings → Documents (plan purchase-order-documents E.3), in mock mode. Seeded: approved
-// document details "P.O. Box 00100, Nairobi", brand colour #0b4fd1, watermark on, no logo.
+// document details "Along ICD Road, opposite Hifadhi House, Nairobi, Kenya", brand colour #0b4fd1, watermark on, no logo.
 // Finance (Joyce Otieno) proposes; the auditor (Peter Kamau) reads.
 
 test.describe.configure({ timeout: 90_000 });
@@ -23,7 +23,7 @@ test("the old finance address opens Settings → Documents with a preview", asyn
   await expect(page).toHaveURL(/\/settings\/documents$/);
   await expect(heading(page, "Documents")).toBeVisible({ timeout: 15_000 });
   const inForce = page.getByRole("region", { name: "In force" });
-  await expect(inForce).toContainText("P.O. Box 00100, Nairobi");
+  await expect(inForce).toContainText("Along ICD Road, opposite Hifadhi House, Nairobi, Kenya");
   await expect(inForce).toContainText("Brand colour #0b4fd1 · watermark on");
   await expect(inForce.getByTestId("documents-preview")).toContainText("PURCHASE ORDER");
   await expectNoHorizontalScroll(page);
@@ -77,7 +77,7 @@ test("the auditor reads the document settings and proposes nothing", async ({ pa
   await signInAs(page, "Peter Kamau", "/settings/documents");
   await expect(heading(page, "Documents")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("region", { name: "In force" })).toContainText(
-    "P.O. Box 00100, Nairobi",
+    "Along ICD Road, opposite Hifadhi House, Nairobi, Kenya",
   );
   await expect(page.getByRole("region", { name: "Propose a change" })).toHaveCount(0);
 });

@@ -59,6 +59,9 @@ pub enum TaskTypeDto {
     /// A VAT bad-debt relief claim waiting for the director, never its requester (the id is
     /// the write-off's: its page decides the claim).
     VatRelief,
+    /// A stock count (SC-<branch>-NNNNNN) submitted for review, for a holder of
+    /// `inventory.count.approve` at its site who neither counted nor submitted it.
+    StockCount,
 }
 
 impl From<TaskType> for TaskTypeDto {
@@ -83,6 +86,7 @@ impl From<TaskType> for TaskTypeDto {
             TaskType::BrokenPromise => Self::BrokenPromise,
             TaskType::WriteOff => Self::WriteOff,
             TaskType::VatRelief => Self::VatRelief,
+            TaskType::StockCount => Self::StockCount,
         }
     }
 }
@@ -109,6 +113,7 @@ impl From<TaskTypeDto> for TaskType {
             TaskTypeDto::BrokenPromise => Self::BrokenPromise,
             TaskTypeDto::WriteOff => Self::WriteOff,
             TaskTypeDto::VatRelief => Self::VatRelief,
+            TaskTypeDto::StockCount => Self::StockCount,
         }
     }
 }

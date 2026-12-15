@@ -115,6 +115,13 @@ pub struct MonthFigures {
     /// Write-offs posted in the month and not reversed (listed, never blocking).
     pub written_off_count: i64,
     pub written_off: Decimal,
+    /// Stock counts approved in the month (listed, never blocking; plan `stock-take`).
+    pub stock_counts_posted: i64,
+    /// Their net stock count differences at cost: losses less gains (Dr − Cr of the count
+    /// entries' differences account).
+    pub stock_count_differences: Decimal,
+    /// Stock counts still open (counting or submitted) now (listed, never blocking).
+    pub stock_counts_open: i64,
     /// The earliest earlier month with entries that is not closed.
     pub earlier_open: Option<Date>,
     /// The latest later month that is closed.

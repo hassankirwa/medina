@@ -119,6 +119,7 @@ fn permission(t: TaskType) -> Permission {
         // The assignee holds it; finance sees every one (narrowed in the query).
         TaskType::BrokenPromise => Permission::FinanceCollections,
         TaskType::WriteOff | TaskType::VatRelief => Permission::FinanceApprove,
+        TaskType::StockCount => Permission::CountApprove,
     }
 }
 
@@ -190,7 +191,8 @@ fn may_decide(p: &Principal, row: &TaskRow) -> bool {
         TaskType::Transfer
         | TaskType::QualityRelease
         | TaskType::ShortPick
-        | TaskType::DeliveryRun => row
+        | TaskType::DeliveryRun
+        | TaskType::StockCount => row
             .branch_id
             .is_some_and(|b| p.access.require_at(needed, b).is_ok()),
         _ => p.access.has(needed),

@@ -34,7 +34,7 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, collections, credit, credit_notes, customer_hub,
+        audit, branches, catalogue, collections, counts, credit, credit_notes, customer_hub,
         customer_imports, customer_payments, customers, delivery_runs, finance, finance_settings,
         goods_receipts, imports, invoices, me, month_end, opening_invoices, payables, payment_runs,
         pick_lists, price_agreements, prices, pricing, products, purchase_orders, receivables,
@@ -785,6 +785,21 @@ fn api_v1() -> Router<AppState> {
             post(telesales::cancel_callback),
         )
         .route("/telesales/desk", get(telesales::desk))
+        .route("/stock-counts", get(counts::list).post(counts::start))
+        .route("/stock-counts/{count_id}", get(counts::get))
+        .route("/stock-counts/{count_id}/lines", post(counts::add_line))
+        .route(
+            "/stock-counts/{count_id}/lines/{line_id}",
+            put(counts::save_line),
+        )
+        .route("/stock-counts/{count_id}/submit", post(counts::submit))
+        .route("/stock-counts/{count_id}/recount", post(counts::recount))
+        .route("/stock-counts/{count_id}/approve", post(counts::approve))
+        .route("/stock-counts/{count_id}/cancel", post(counts::cancel))
+        .route(
+            "/stock-counts/{count_id}/lift-freeze",
+            post(counts::lift_freeze),
+        )
         .route("/transfers", get(transfers::list).post(transfers::create))
         .route(
             "/transfers/{transfer_id}",

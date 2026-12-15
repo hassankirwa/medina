@@ -151,7 +151,7 @@ impl From<MonthFigures> for MonthFiguresDto {
 pub struct CheckItemDto {
     /// `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,
     /// `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided` (blocking);
-    /// `transfers_in_transit`, `written_off`,
+    /// `transfers_in_transit`, `written_off`, `stock_counts`,
     /// `stock_valuation` (for information).
     pub key: String,
     pub label: String,

@@ -16,8 +16,8 @@ use medina_application::inventory::{
 use medina_application::ports::catalogue::ApprovedUnit;
 use medina_application::ports::inventory::{
     BalanceFilter, BalanceKey, Batch, BatchRef, InventoryStore, LedgerDifference, NewPosting,
-    POSTING_SKUS_SHOWN, PostedLine, Posting, PostingFilter, PostingSku, PostingSource,
-    PostingSummary, SkuStock, StockBalance,
+    POSTING_SKUS_SHOWN, PostedLine, Posting, PostingDocument, PostingFilter, PostingSku,
+    PostingSource, PostingSummary, SkuStock, StockBalance,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::catalogue::naming::StockCode;
@@ -71,6 +71,11 @@ fn ledger_error(e: sqlx::Error) -> AppError {
             message: "not enough stock for this posting".into(),
         },
         Some((_, name)) if name == "stock_reserved" => stock_reserved(None),
+        Some((_, name)) if name == "stock_frozen" => super::counts::frozen(
+            &e.as_database_error()
+                .map(|d| d.message().to_owned())
+                .unwrap_or_default(),
+        ),
         _ => db(e),
     }
 }
@@ -115,8 +120,12 @@ async fn load_posting(
         "SELECT p.id, p.branch_id, p.site_seq, p.kind::text AS kind, p.source_type, p.source_id,
                 p.reason, p.reverses_posting_id, p.posted_by, p.posted_at,
                 (SELECT r.id FROM inventory_postings r WHERE r.reverses_posting_id = p.id)
-                    AS reversed_by
-         FROM inventory_postings p WHERE p.organization_id = $1 AND p.id = $2",
+                    AS reversed_by,
+                sc.id AS count_id, sc.reference AS count_reference
+         FROM inventory_postings p
+         LEFT JOIN stock_count_postings scp ON scp.posting_id = p.id
+         LEFT JOIN stock_counts sc ON sc.id = scp.count_id
+         WHERE p.organization_id = $1 AND p.id = $2",
     )
     .bind(org.as_uuid())
     .bind(id.as_uuid())
@@ -181,6 +190,18 @@ async fn load_posting(
         posted_by: UserId::from_uuid(row.try_get("posted_by").map_err(db)?),
         posted_at: row.try_get("posted_at").map_err(db)?,
         lines,
+        document: document(&row)?,
+    }))
+}
+
+/// The stock count a posting is a part of, if any.
+fn document(row: &PgRow) -> AppResult<Option<PostingDocument>> {
+    let id: Option<Uuid> = row.try_get("count_id").map_err(db)?;
+    let reference: Option<String> = row.try_get("count_reference").map_err(db)?;
+    Ok(id.zip(reference).map(|(id, reference)| PostingDocument {
+        kind: medina_application::counts::COUNT_SOURCE.into(),
+        id,
+        reference,
     }))
 }
 
@@ -210,6 +231,7 @@ fn summary_row(row: &PgRow) -> AppResult<PostingSummary> {
         line_count: row.try_get("line_count").map_err(db)?,
         sku_count: row.try_get("sku_count").map_err(db)?,
         skus: posting_skus(row)?,
+        document: document(row)?,
     })
 }
 
@@ -810,6 +832,8 @@ pub(crate) async fn post_in(
         .map(|(l, k)| (l.index, k.0.2, l.bucket, l.quantity))
         .collect();
     check_expiry(&mut *conn, posting.kind, posting.site, &expiry).await?;
+    let pairs = lines.iter().map(|l| (l.location, l.sku)).collect();
+    super::counts::check_frozen(&mut *conn, org, posting.kind, &pairs).await?;
 
     let reason = posting.reason.as_deref().map(str::trim);
     let id = insert_posting(
@@ -915,6 +939,12 @@ impl InventoryStore for PgDirectory {
             .map(|(i, l)| (i, l.batch.id, l.bucket, -l.quantity))
             .collect();
         check_expiry(&mut tx, PostingKind::Reversal, original.site, &expiry).await?;
+        let pairs = original
+            .lines
+            .iter()
+            .map(|l| (l.location_id, l.sku_id))
+            .collect();
+        super::counts::check_frozen(&mut tx, org, PostingKind::Reversal, &pairs).await?;
         let source = PostingSource {
             kind: REVERSAL_SOURCE.into(),
             id: posting.as_uuid(),
@@ -1066,9 +1096,12 @@ impl InventoryStore for PgDirectory {
                       WHERE e.posting_id = p.id) AS sku_count,
                     COALESCE(shown.ids, '{}') AS sku_ids,
                     COALESCE(shown.codes, '{}') AS sku_codes,
-                    COALESCE(shown.labels, '{}') AS sku_labels
+                    COALESCE(shown.labels, '{}') AS sku_labels,
+                    sc.id AS count_id, sc.reference AS count_reference
              FROM inventory_postings p
              JOIN branches br ON br.id = p.branch_id
+             LEFT JOIN stock_count_postings scp ON scp.posting_id = p.id
+             LEFT JOIN stock_counts sc ON sc.id = scp.count_id
              JOIN users u ON u.id = p.posted_by
              LEFT JOIN LATERAL (
                  SELECT array_agg(x.id ORDER BY x.stock_code) AS ids,

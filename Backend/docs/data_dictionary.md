@@ -1448,3 +1448,46 @@ Migration `20261223000002_statement_runs.sql`. `statement_runs`: `number` per or
 Migration `20261223000003_vat_relief.sql`. `vat_relief_claims`: one per request on a posted write-off, `ground` (`age`, `insolvency`; insolvency needs `note`), `amount` (the VAT relieved), `status` (`vat_relief_status`: requested, claimed, rejected, withdrawn, refunded, refused), `requested_by`/`at`, `decided_by`/`at`/`decision_comment` (four eyes: `decided_by <> requested_by` when claimed, refunded, refused or rejected), `year`/`number` (VR-YYYY-NNNNN) and `entry_id` once claimed, `outcome_by`/`at`/`note`/`outcome_entry_id` (the refund entry or the relief's reversal) once refunded or refused, `version`. One live claim (requested, claimed, refunded) per write-off: `vat_relief_live_idx`. Trigger `vat_relief_guard`: only forward moves, never deleted. `vat_relief_lines`: per written-off invoice its `document`, `invoice_date`, `invoice_gross`, `invoice_vat` (0 for opening invoices), `written_off` and `vat` (the share, in cents; `invoice_gross` and `invoice_vat` are net of the invoice's posted credit notes); never changed. Trigger `finance_entries_reverse_vat_relief`: a reversal of the relief entry marks a claimed claim refused; reversing a write-off's entry while a claim is live, or a refunded relief, is refused (`vat_relief_live`).
 
 Setting `finance_credit_control.relief_years` (1-10, default 3 when absent from a stored value). `write_offs` evidence may now be added while the write-off is requested or posted.
+
+## Stock counts (plan `stock-take` phases 1–4b, ADR 0018, 2026-12-15)
+
+Migrations `20261226000001_count_posting_kind.sql` (`posting_kind` gains `count`) and `20261226000002_stock_counts.sql`. Written only by `postgres/counts.rs`. Audit events (object type `stock_count`): `inventory.count.started`, `inventory.count.line_counted`, `inventory.count.line_found`, `inventory.count.submitted`, `inventory.count.recount`, `inventory.count.approved`, `inventory.count.cancelled`, `inventory.count.freeze_lifted`. Idempotency scopes `stock_counts.start`, `.save_line`, `.add_line`, `.submit`, `.recount`, `.approve`, `.cancel`, `.lift_freeze`.
+
+### stock_count_numbers
+(organization_id, branch_id, last_number): row-locked counter per branch for `SC-<branch>-000001`.
+
+### stock_counts
+| Column | Type | Meaning |
+| --- | --- | --- |
+| id, organization_id, branch_id | uuid | The counted site |
+| number, reference | integer, text | Per-branch number; `SC-MAIN-000001` |
+| status | `stock_count_status` | `counting`, `submitted`, `posted`, `cancelled` |
+| all_locations, all_skus | boolean | Whole site / every SKU, else the chosen rows below |
+| frozen | boolean | The freeze is on (chosen at start; off after approve, cancel or lift) |
+| note | text | Optional |
+| created_by/at, submitted_by/at, approved_by/at | | Steps; the approver never counted nor submitted (`stock_counts_four_eyes`) |
+| finance_entry_id | uuid | The Stock-journal entry, null when the value was zero |
+| cancelled_by/at, cancel_reason | | Cancel |
+| freeze_lifted_by/at, freeze_lift_reason | | Early lift |
+| updated_at, version | | Version bumps on steps only |
+
+### stock_count_locations, stock_count_skus
+The scope, fixed at start (insert only in the starting transaction; never transit or dispatch). One open count per location + SKU (`stock_counts_one_open`, deferred, under advisory lock `stock_count_site:{org}:{branch}`).
+
+### stock_count_lines
+One per balance counted: location_id, sku_id, batch_id (null for a found new lot until posted), lot_number, expires_on, expiry_precision, bucket, line_no, on_sheet, round (recount round), counted_base, entered_quantity, entered_unit, sku_uom_id, expected_base (balance snapshot at the save), balance_posting_id (last posting on the balance at the save), counted_by/at, reason (set at approval), posted_quantity (the variance posted), version. Unique per (count, location, SKU, batch or lot, bucket).
+
+### stock_count_line_counts (append-only)
+Every save of every round: line, round, counted_base, entered quantity and unit, expected_base, counted_by/at.
+
+### stock_count_postings
+(count_id, chunk_no, posting_id): the `count` postings (≤500 lines each) one approval made. Postings and posting summaries return `document {kind, id, reference}` from it.
+
+### Rules in the database
+`stock_count_frozen(org, location, sku)` returns the reference of an open frozen count; trigger `inventory_entries_frozen` refuses any non-`count` entry on it (`stock_frozen` → `STOCK_FROZEN`). `check_inventory_posting` refuses reversing a `count` posting and keeps `count` out of transit/dispatch; a `count` posting needs a reason. Finance seed: 1200 Inventory, 5150 Stock count differences (expense), journal STK Stock (adjustment), for new and existing organizations.
+
+### Month end (added check)
+`stock_counts` (information): counts approved in the month, their 5150 difference and counts still open.
+
+### My Tasks (added type)
+`stock_count`: submitted counts, for `inventory.count.approve` at the site; makers are the submitter and counters; Done: approved (posted) or rejected (cancelled).

@@ -221,6 +221,18 @@ Blocked by: 4.2.
 | Gate 2 B offline | Counts follow ADR 0006 (branch-owned, `SC-<branch>-000001`, steps decided at the branch); node + sync are their own plan | User accepted |
 | Gate 2 C freeze | Chosen at start, default on; blocks every posting changing a frozen location + SKU from start to approve/cancel; count.approve lifts early with reason | User accepted |
 | Gate 2 D reservations | New reservations allowed during a freeze; picking waits | User accepted |
+| Count differences account (user 2026-12-15) | 5150 Stock count differences (expense) in place of 5100; 1200 Inventory; journal STK Stock (adjustment); entry kept gross (losses and gains on separate lines); no entry when the value is zero; a line with no known cost counts as zero; dated today (EAT) | 5100 is already Purchase price variance; user accepted |
+| Ledger kind and links | Enum value in its own migration; each ≤500-line chunk has its own source id (`stock_count` / new uuid), linked by `stock_count_postings`; postings carry `document {kind, id, reference}` | The ledger allows one posting per source; Movements can open the count |
+| Column name | `frozen` (not `freeze`) | `freeze` is a reserved word in Postgres |
+| Who does what | Start: count.post or count.approve; count and submit: count.post; recount, approve, cancel, lift freeze: count.approve. Recount and approve refused (`SELF_APPROVAL`) for anyone who counted a line or submitted; the starter is not excluded; cancel has no four-eyes rule | Four eyes on what posts; cancel posts nothing |
+| Line saves | Versioned per line (count version changes only on steps); save and found return the line, not the whole count | Several counters save in parallel without conflicts |
+| History | Every save kept (all rounds) in `stock_count_line_counts`; the previous counter is returned for the same-counter warning | Reviewer sees what changed between rounds |
+| Whole-site scope | Resolved at start to active locations except transit and dispatch staging; sheet = balances above zero; at most 20,000 lines (`COUNT_TOO_LARGE`) and 2,000 chosen SKUs | Staging stock belongs to transfers and orders |
+| Found stock | Must be in the count's locations and SKUs; an existing lot resolves to its batch (expiry mismatch refused); expired batch counted in the expired bucket; duplicate → `COUNT_LINE_EXISTS` | One line per balance |
+| Reserved check | At approval under the stock locks; lists line numbers and `SO-` orders | Same lock as reservations (ADR 0015) |
+| Freeze enforcement | Service check in the shared posting path (all kinds, reversals included) plus trigger `inventory_entries_frozen`; `count` postings exempt; reservations unaffected | Every writer is covered |
+| Month end | Listed item `stock_counts` (information, not blocking) | Counts are not a close blocker |
+| Unit cost | Branch average (`branch_sku_costs`) else organization average (`sku_costs`) | BD-43, BD-44 |
 
 ## Not yet specified
 - Phase 2: printable count sheet (PDF): proposed out of scope (gate Q10).
@@ -239,9 +251,9 @@ Blocked by: 4.2.
 | Phase | Status |
 | --- | --- |
 | Gate | approved 2026-12-15 |
-| 1 Rules and schema | not started |
-| 2 Start and count | not started |
-| 3 Submit, review, recount | not started |
-| 4 Approve and post | not started |
-| 4b Freeze, finance, offline-ready | not started |
-| 5 Docs and testing guide | not started |
+| 1 Rules and schema | done 2026-12-15 |
+| 2 Start and count | 2.1 API done 2026-12-15; 2.2 UI not started |
+| 3 Submit, review, recount | 3.1 API done 2026-12-15; 3.2 UI not started |
+| 4 Approve and post | 4.1 API done 2026-12-15; 4.2 UI not started |
+| 4b Freeze, finance, offline-ready | done 2026-12-15 (backend) |
+| 5 Docs and testing guide | backend docs done 2026-12-15 (ADR 0018, data dictionary, access model, BD-53, OpenAPI); testing guide not started |

@@ -2,6 +2,7 @@
 
 pub mod catalogue;
 pub mod collections;
+pub mod counts;
 pub mod credit;
 pub mod credit_notes;
 pub mod customer_hub;

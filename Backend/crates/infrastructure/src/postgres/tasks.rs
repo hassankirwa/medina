@@ -332,6 +332,92 @@ async fn transfers(
 }
 
 // ---------------------------------------------------------------------------------------
+// Stock counts
+// ---------------------------------------------------------------------------------------
+
+const STOCK_COUNTS: &str = "
+    SELECT c.id, c.number::bigint AS number, c.reference, c.submitted_by,
+           c.submitted_by AS requested_by, u.display_name AS requested_by_name,
+           c.submitted_at AS requested_at, c.status::text AS status,
+           COALESCE(c.approved_at, c.cancelled_at) AS decided_at,
+           c.branch_id, b.name AS branch_name,
+           (SELECT count(*) FROM stock_count_lines l WHERE l.count_id = c.id) AS line_count,
+           ARRAY(SELECT DISTINCT h.counted_by FROM stock_count_line_counts h
+                 WHERE h.count_id = c.id) AS counters
+    FROM stock_counts c
+    JOIN branches b ON b.organization_id = c.organization_id AND b.id = c.branch_id
+    LEFT JOIN users u ON u.id = c.submitted_by
+    WHERE c.organization_id = $1";
+
+fn stock_count_row(row: &PgRow) -> AppResult<TaskRow> {
+    let reference: String = row.try_get("reference").map_err(db)?;
+    let mut t = base(row, TaskType::StockCount, reference)?;
+    t.number = row.try_get("number").map_err(db)?;
+    // Whoever counted or submitted it never reviews it (four eyes).
+    t.makers = makers(row, &["submitted_by"])?;
+    let counters: Vec<Uuid> = row.try_get("counters").map_err(db)?;
+    for c in counters.into_iter().map(UserId::from_uuid) {
+        if !t.makers.contains(&c) {
+            t.makers.push(c);
+        }
+    }
+    t.stake.push(StakePart::Lines {
+        count: row.try_get("line_count").map_err(db)?,
+    });
+    let status: String = row.try_get("status").map_err(db)?;
+    t.decision = match status.as_str() {
+        "posted" => Some(TaskDecision::Approved),
+        "cancelled" => Some(TaskDecision::Rejected),
+        _ => None,
+    };
+    if t.decision.is_some() {
+        t.decided_at = decided_at(row)?;
+    }
+    Ok(t)
+}
+
+/// `sites` limits waiting counts to the sites the caller reviews at (`None`: every site),
+/// before the bound. Done: counts the caller approved, or cancelled after submission.
+async fn stock_counts(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+    sites: Option<&[BranchId]>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = match decided {
+        None => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{STOCK_COUNTS} AND c.status = 'submitted'
+                   AND ($3::uuid[] IS NULL OR c.branch_id = ANY($3))
+                 ORDER BY c.submitted_at, c.id LIMIT $2"
+            )))
+            .bind(org.as_uuid())
+            .bind(WAITING_CAP)
+            .bind(site_ids(sites))
+            .fetch_all(&store.pool)
+            .await
+        }
+        Some((by, since)) => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{STOCK_COUNTS}
+                   AND ((c.approved_by = $2 AND c.approved_at >= $3)
+                        OR (c.cancelled_by = $2 AND c.cancelled_at >= $3
+                            AND c.submitted_at IS NOT NULL))
+                 ORDER BY COALESCE(c.approved_at, c.cancelled_at) DESC, c.id LIMIT $4"
+            )))
+            .bind(org.as_uuid())
+            .bind(by.as_uuid())
+            .bind(since)
+            .bind(DONE_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+    }
+    .map_err(db)?;
+    rows.iter().map(stock_count_row).collect()
+}
+
+// ---------------------------------------------------------------------------------------
 // Purchase orders
 // ---------------------------------------------------------------------------------------
 
@@ -1616,6 +1702,9 @@ impl TaskStore for PgDirectory {
         if wants(TaskType::VatRelief) {
             out.extend(vat_reliefs(self, organization, None).await?);
         }
+        if wants(TaskType::StockCount) {
+            out.extend(stock_counts(self, organization, None, sites).await?);
+        }
         Ok(out)
     }
 
@@ -1684,6 +1773,9 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::VatRelief) {
             out.extend(vat_reliefs(self, organization, by).await?);
+        }
+        if wants(TaskType::StockCount) {
+            out.extend(stock_counts(self, organization, by, None).await?);
         }
         Ok(out)
     }

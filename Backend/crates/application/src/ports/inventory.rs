@@ -50,6 +50,17 @@ pub struct PostingSource {
     pub id: Uuid,
 }
 
+/// The business document a posting belongs to when its source is one part of it: a stock
+/// count posts its variances in parts of at most 500 lines (ADR 0018).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PostingDocument {
+    /// `stock_count`.
+    pub kind: String,
+    pub id: Uuid,
+    /// SC-MAIN-000001.
+    pub reference: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewPosting {
     /// The site (branch) owning every location of the lines.
@@ -105,6 +116,9 @@ pub struct Posting {
     #[serde(with = "time::serde::rfc3339")]
     pub posted_at: OffsetDateTime,
     pub lines: Vec<PostedLine>,
+    /// The document it belongs to, when the source is a part of one (stock counts).
+    #[serde(default)]
+    pub document: Option<PostingDocument>,
 }
 
 /// A posting without its lines, for the ledger list.
@@ -127,6 +141,8 @@ pub struct PostingSummary {
     pub sku_count: i64,
     /// The first of them by stock code, at most [`POSTING_SKUS_SHOWN`].
     pub skus: Vec<PostingSku>,
+    /// The document it belongs to, when the source is a part of one (stock counts).
+    pub document: Option<PostingDocument>,
 }
 
 /// How many SKUs a posting summary names.

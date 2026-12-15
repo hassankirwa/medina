@@ -52,6 +52,8 @@ Other roles kept from the PRD: `system_admin` (users, branches and sessions only
 
 Where one role holds both sides (e.g. a head of branch can record a count and approve counts), the workflow refuses approval by the same person who recorded the document. That is the no-self-approval rule in ADR 0007, enforced per document.
 
+Stock counts (ADR 0018, 2026-12-15) now use `inventory.count.post` (start, count, submit) and `inventory.count.approve` (start, review, recount, approve, cancel, lift the freeze); approval is refused to anyone who counted a line or submitted the count.
+
 <!-- GENERATED: roles and permissions -->
 
 ## Roles

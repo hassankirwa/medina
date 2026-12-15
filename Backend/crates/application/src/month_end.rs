@@ -99,7 +99,7 @@ pub struct CheckItem {
     /// `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,
     /// `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided`
     /// (blocking);
-    /// `transfers_in_transit`, `written_off`, `stock_valuation`.
+    /// `transfers_in_transit`, `written_off`, `stock_counts`, `stock_valuation`.
     pub key: &'static str,
     pub label: String,
     pub ok: bool,
@@ -280,6 +280,13 @@ pub fn checklist(month: Date, today: Date, f: &MonthFigures) -> Vec<CheckItem> {
             }),
         ),
         item(
+            "stock_counts",
+            "Stock counts listed",
+            true,
+            false,
+            Some(stock_counts_detail(f)),
+        ),
+        item(
             "stock_valuation",
             "Stock valuation reviewed",
             true,
@@ -287,6 +294,27 @@ pub fn checklist(month: Date, today: Date, f: &MonthFigures) -> Vec<CheckItem> {
             Some("Totalled from stock records, outside the ledger".into()),
         ),
     ]
+}
+
+/// Counts approved in the month with their net differences at cost, and those still open.
+fn stock_counts_detail(f: &MonthFigures) -> String {
+    let posted = match f.stock_counts_posted {
+        0 => "No count approved".to_owned(),
+        n => format!(
+            "{n} {} approved · KES {:.2} net {}",
+            if n == 1 { "count" } else { "counts" },
+            f.stock_count_differences.abs(),
+            if f.stock_count_differences < Decimal::ZERO {
+                "gain"
+            } else {
+                "loss"
+            }
+        ),
+    };
+    match f.stock_counts_open {
+        0 => posted,
+        n => format!("{posted}; {n} still open"),
+    }
 }
 
 fn deliveries(n: i64) -> &'static str {

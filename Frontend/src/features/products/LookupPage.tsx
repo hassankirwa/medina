@@ -402,6 +402,9 @@ function Actions({ productId, skuId }: { productId: string; skuId: string | null
   const me = useCurrentMe();
   const canAdjust = branchesWith(me, ["inventory.adjust.post"]).length > 0;
   const canRequest = branchesWith(me, ["transfers.request"]).some((b) => b.kind === "branch");
+  const canCount =
+    branchesWith(me, ["inventory.count.post"]).length > 0 ||
+    branchesWith(me, ["inventory.count.approve"]).length > 0;
   const tile =
     "flex min-h-12 flex-col items-center justify-center rounded-control border border-line bg-white/80 px-2 py-2 text-center text-sm font-bold";
   return (
@@ -416,10 +419,20 @@ function Actions({ productId, skuId }: { productId: string; skuId: string | null
           <span className="text-[0.65rem] font-medium">Not in your roles</span>
         </button>
       )}
-      <button type="button" disabled className={clsx(tile, "text-ink-subtle")}>
-        Count
-        <span className="text-[0.65rem] font-medium">Arrives with stock take</span>
-      </button>
+      {canCount ? (
+        <Link
+          to="/inventory/stock-take/new"
+          search={{ product: productId }}
+          className={clsx(tile, "text-ink hover:bg-brand-50")}
+        >
+          Count
+        </Link>
+      ) : (
+        <button type="button" disabled className={clsx(tile, "text-ink-subtle")}>
+          Count
+          <span className="text-[0.65rem] font-medium">Not in your roles</span>
+        </button>
+      )}
       {canRequest && skuId ? (
         <Link
           to="/inventory/transfers/new"

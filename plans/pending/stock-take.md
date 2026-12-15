@@ -252,8 +252,8 @@ Blocked by: 4.2.
 | --- | --- |
 | Gate | approved 2026-12-15 |
 | 1 Rules and schema | done 2026-12-15 |
-| 2 Start and count | 2.1 API done 2026-12-15; 2.2 UI not started |
-| 3 Submit, review, recount | 3.1 API done 2026-12-15; 3.2 UI not started |
-| 4 Approve and post | 4.1 API done 2026-12-15; 4.2 UI not started |
+| 2 Start and count | 2.1 API done 2026-12-15; 2.2 UI done 2026-12-15 |
+| 3 Submit, review, recount | 3.1 API done 2026-12-15; 3.2 UI done 2026-12-15 |
+| 4 Approve and post | 4.1 API done 2026-12-15; 4.2 UI done 2026-12-15 (Movements Count kind and link, My Tasks) |
 | 4b Freeze, finance, offline-ready | done 2026-12-15 (backend) |
-| 5 Docs and testing guide | backend docs done 2026-12-15 (ADR 0018, data dictionary, access model, BD-53, OpenAPI); testing guide not started |
+| 5 Docs and testing guide | backend docs done 2026-12-15 (ADR 0018, data dictionary, access model, BD-53, OpenAPI); testing guide stock take section, `modules.ts` and placeholder removed 2026-12-15 |

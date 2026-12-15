@@ -165,9 +165,12 @@ export const modules: ModuleDef[] = [
       "transfers.approve",
       "transfers.dispatch",
       "transfers.receive",
+      "inventory.count.post",
+      "inventory.count.approve",
     ],
     keywords: [
       "stock",
+      "stock take",
       "batch",
       "expiry",
       "count",
@@ -176,8 +179,9 @@ export const modules: ModuleDef[] = [
       "adjustment",
       "movement",
     ],
-    arrivesWith: "Built: overview, stock on hand, batches, movements, adjustments and transfers",
-    planned: ["Stock overview", "Stock on hand", "Stock movements", "Stock take"],
+    arrivesWith:
+      "Built: overview, stock on hand, batches, movements, adjustments, transfers and stock take",
+    planned: ["Stock overview", "Stock on hand", "Stock movements"],
   },
   {
     id: "warehouse",

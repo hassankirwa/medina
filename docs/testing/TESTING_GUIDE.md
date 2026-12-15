@@ -133,7 +133,14 @@ how much we hold and where; **Warehouse** stays the floor work (pick, pack, rece
 | Product stock by branch, batches, movements | Product detail tabs | **Inventory → product** (`/inventory/p/:id`); the product page keeps a stock card |
 | Overview, Stock on hand, Movements | — | **New** in Inventory |
 
-Old `/products/...` stock links redirect. Stock take is still a placeholder (its own plan).
+Old `/products/...` stock links redirect. Stock take is built (next section).
+
+### Stock take (15 Dec)
+
+**Inventory → Stock take** replaces its placeholder (plan `plans/pending/stock-take.md`,
+ADR 0018). Counters count blind on a phone or computer; a second person reviews and approves.
+Approval posts the differences as `count` postings and one Stock journal entry. Movements has a
+*Stock count* kind; My Tasks lists counts waiting for review.
 
 ### The catalogue steward role is gone (BD-46, PR #17, 7 Dec)
 
@@ -214,9 +221,10 @@ Day-by-day detail: [Backend/docs/IMPLEMENTATION_STATUS.md](../../Backend/docs/IM
 | **Inventory → Movements**: every posting at a branch, filters, posting detail, reversal | `/inventory/movements` |
 | **Inventory → Adjustments** | `/inventory/p/:id/adjust`, `/inventory/adjustments` |
 | **Inventory → Transfers**: MAIN → branch | `/inventory/transfers` |
+| **Inventory → Stock take**: start a count, count sheet (scan or type a lot), review, recount, approve, variance report | `/inventory/stock-take`, `/inventory/stock-take/new`, `/inventory/stock-take/:id` |
 | Old `/products/batches`, `/products/lookup`, `/products/adjustments`, `/products/transfers…` links | Redirect to the Inventory screens |
 | **Procurement**: purchase orders, goods receipts, suppliers, quarantine | `/procurement/...` |
-| Sales, Customers, Telesales, Warehouse, Dispatch, Accounts, Reports, User admin, Audit, Settings, Stocktake | Placeholder "planned" page. **Sales is the next module** |
+| Sales, Customers, Telesales, Warehouse, Dispatch, Accounts, Reports, User admin, Audit, Settings | Placeholder "planned" page. **Sales is the next module** |
 
 ---
 
@@ -399,6 +407,49 @@ Use [sample-import.csv](sample-import.csv) (synthetic rows).
 6. [ ] Open an old link such as `/products/batches` → lands on `/inventory/batches`.
 7. [ ] At a phone width (375 px): tables turn into cards, nothing scrolls sideways. At 1920 px
    the tables use the full width.
+
+### L3. Stock take (`warehouse@` counts, `head.main@` or `director@` reviews)
+
+Who does what: `warehouse@` counts (sees no expected quantities); `head.main@` counts and
+reviews at MAIN; `director@` reviews everywhere and sees values at cost. Whoever counted a line
+or submitted a count can never send it back or approve it.
+
+1. As **`head.main@`** → Inventory → **Stock take** → **Start count**. [ ] *Freeze* is ticked
+   and says what it blocks. Choose **Part of the branch** → one location → **Start count**.
+   [ ] The count opens with its number (`SC-MAIN-…`), *0 of N lines counted*, and a blue
+   *frozen* note.
+2. [ ] Start another count over the same location → refused: "already in another open count".
+3. As **`warehouse@`** → open the count. [ ] No *Expected* figures anywhere.
+   [ ] *Submit for review* is greyed out and says how many lines still need a count.
+4. [ ] Type (or scan) a lot number from the sheet and press Enter → its line opens. Enter a
+   quantity, pick a unit (e.g. *box*), **Save count** → the next line opens by itself.
+5. [ ] Press **None found** on a line → it shows *None found*.
+6. [ ] Type a lot that is not on the sheet → "not on this sheet" → **Add as found stock** →
+   product, expiry, quantity → the line appears as *Found*.
+7. [ ] Count every line → **Submit for review** → "A reviewer now checks the differences".
+8. As **`head.main@`** → open the count (or from **My Tasks**). [ ] Expected, counted and
+   difference per line; differences first. [ ] Filters *Differences only*, *Moved since
+   counted*, *Short of reserved stock* work. [ ] **History** shows each count of a line.
+9. [ ] Tick a line → **Send for recount** → the count goes back to *Counting*.
+10. As **`warehouse@`** → recount that line. [ ] A yellow note: "You counted this line last
+    time". Submit again.
+11. As **`head.main@`** → [ ] the line shows *Recounted by the same person*. **Approve and
+    post** without a reason → asks for one. Give one reason for all (or per line) → *Posted*.
+12. [ ] **See the stock movements** → Movements filtered to *Stock count*, the posting links
+    back to the count. The count stays readable as a variance report with the reasons.
+13. [ ] As `warehouse@`, try to approve your own count → no approve button; as a reviewer who
+    counted a line → buttons greyed out with "someone else reviews it".
+14. [ ] A count where a line would cut into stock reserved for orders → approving is refused
+    with a plain message naming the orders.
+15. [ ] On an open frozen count, as `head.main@`: **Lift freeze** asks why; the note changes to
+    "Freeze lifted by …". **Cancel count** asks why; nothing is posted.
+16. [ ] While a count is frozen, an adjustment or pick of that stock is refused: "frozen for a
+    stock count".
+17. [ ] At a phone width (375 px): the list and review are cards, the count sheet stacks, nothing
+    scrolls sideways. At 1280 px: tables.
+
+Mock mode: counts are seeded (SC-MAIN-000003 waits for review with a reserved shortfall,
+SC-MAIN-000004 is counting and frozen). Switching persona keeps the counts for the browser tab.
 
 ### Sales: order entry and the call desk (mock mode: **Amina Yusuf**, Nairobi HQ)
 

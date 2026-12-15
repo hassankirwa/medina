@@ -6,21 +6,26 @@
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::IntoResponse;
 use medina_application::identity::Principal;
 use medina_application::names;
 use medina_application::ports::sales_orders::{
     BackorderFilter, CancelInput, ExceptionDecisionInput, OrderFilter,
 };
 use medina_application::sales_orders::{self, ConfirmInput, DraftInput, OrderView};
-use medina_domain::shared::ids::{BranchId, CustomerId, OrderExceptionId, SalesOrderId, SkuId};
+use medina_domain::shared::ids::{
+    BranchId, CustomerId, OrderExceptionId, SalesOrderAttachmentId, SalesOrderId, SkuId, UserId,
+};
+use serde::Deserialize;
+use utoipa::IntoParams;
 use uuid::Uuid;
 
 use crate::bootstrap::AppState;
 use crate::dto::sales_orders::{
-    AllocateRequest, BackorderDto, BackorderQuery, CancelRequest, ConfirmRequest, DecisionRequest,
-    DraftOrderRequest, SalesOrderDto, SalesOrderPage, SalesOrderQuery, SalesOrderSummaryDto,
-    VersionRequest,
+    AllocateRequest, BackorderDto, BackorderQuery, CancelRequest, ChangeDeliveryRequest,
+    ConfirmRequest, DecisionRequest, DraftOrderRequest, OrderAttachmentDto, OrderEventList,
+    SalesOrderDto, SalesOrderPage, SalesOrderQuery, SalesOrderSummaryDto, VersionRequest,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
@@ -31,7 +36,7 @@ async fn named(
     p: &Principal,
     view: OrderView,
 ) -> Result<SalesOrderDto, ApiError> {
-    let names = names::for_sales_orders(&state.directory, p, &[&view.order])
+    let names = names::for_order_view(&state.directory, p, &view)
         .await
         .map_err(|e| ctx.err(e))?;
     Ok(SalesOrderDto::named(view, &names))
@@ -83,6 +88,8 @@ pub async fn list(
         site: q.site_id.map(BranchId::from_uuid),
         customer: q.customer_id.map(CustomerId::from_uuid),
         created_by: None,
+        salesperson: q.salesperson_id.map(UserId::from_uuid),
+        text: q.q.clone(),
         from: day(&ctx, "from", q.from.as_deref())?,
         to: day(&ctx, "to", q.to.as_deref())?,
         backordered: q.backordered.unwrap_or(false),
@@ -96,7 +103,9 @@ pub async fn list(
     let names = names::for_users(
         &state.directory,
         &p,
-        page.items.iter().map(|o| o.created_by),
+        page.items
+            .iter()
+            .flat_map(|o| [o.created_by, o.salesperson_id]),
     )
     .await
     .map_err(|e| ctx.err(e))?;
@@ -458,4 +467,185 @@ pub async fn backorders(
             .map(|r| BackorderDto::named(r, &names))
             .collect(),
     ))
+}
+
+/// Changes how a confirmed order reaches the customer: delivered straight from the selling
+/// site to one of the customer's addresses, or collected there, and the requested date. Allowed
+/// while the order is awaiting approval, confirmed, picking or packed, until it is put on a
+/// delivery run. Requires `sales.order.create` or `sales.order.confirm` at the site,
+/// `expected_version` and an `Idempotency-Key`. Audited (`sales.order.delivery_changed`).
+#[utoipa::path(post, path = "/api/v1/sales-orders/{order_id}/delivery", operation_id = "change_sales_order_delivery", tag = "sales-orders", security(("bearer" = [])),
+    params(("order_id" = Uuid, Path), ("Idempotency-Key" = String, Header)),
+    request_body = ChangeDeliveryRequest,
+    responses(
+        (status = 200, body = SalesOrderDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE (a draft, on a delivery run, dispatched, delivered or cancelled), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED (delivery_label, requested_delivery_on)"),
+    ))]
+pub async fn change_delivery(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<ChangeDeliveryRequest>,
+) -> Result<Json<SalesOrderDto>, ApiError> {
+    let key = idempotency_key(
+        &headers,
+        &ctx,
+        "sales_orders.change_delivery",
+        &id.to_string(),
+        &req,
+    )?;
+    let meta = p.command(ctx.request_id.clone(), Some(key));
+    let input = req.input().ok_or_else(|| {
+        ApiError::validation(
+            &ctx,
+            "requested_delivery_on",
+            "must be a date such as 2027-01-15",
+        )
+    })?;
+    let view = sales_orders::change_delivery(
+        &state.directory,
+        &p,
+        &meta,
+        SalesOrderId::from_uuid(id),
+        &input,
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(named(&state, &ctx, &p, view).await?))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct AttachmentUploadQuery {
+    /// The file's name as picked (folders are dropped).
+    pub file_name: String,
+}
+
+/// Keeps a file with an order (the customer's PO, a photo of the WhatsApp request): the body
+/// is the file, PDF, PNG, JPEG or WebP read from its bytes, up to 10 MiB; at most 10 per
+/// order; the same file twice is refused. Requires `sales.order.create` or
+/// `sales.order.confirm` at the site; any order but a cancelled one. Audited
+/// (`sales.order.attachment_added`).
+#[utoipa::path(post, path = "/api/v1/sales-orders/{order_id}/attachments", operation_id = "upload_sales_order_attachment", tag = "sales-orders", security(("bearer" = [])),
+    params(("order_id" = Uuid, Path), AttachmentUploadQuery),
+    request_body(content = Vec<u8>, content_type = "application/octet-stream"),
+    responses(
+        (status = 201, body = OrderAttachmentDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "ATTACHMENT_LIMIT (10 files), DUPLICATE_ATTACHMENT or INVALID_STATE (cancelled)"),
+        (status = 413, body = ErrorBody, description = "Over 10 MiB"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED: `file` (empty, or not PDF, PNG, JPEG or WebP), `file_name`"),
+    ))]
+pub async fn upload_attachment(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(q): ApiQuery<AttachmentUploadQuery>,
+    body: Result<axum::body::Bytes, axum::extract::rejection::BytesRejection>,
+) -> Result<(StatusCode, Json<OrderAttachmentDto>), ApiError> {
+    let body = body.map_err(|_| {
+        ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "PAYLOAD_TOO_LARGE",
+            "the file is over 10 MiB, or could not be read",
+            &ctx,
+        )
+    })?;
+    let a = sales_orders::add_attachment(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        SalesOrderId::from_uuid(id),
+        &q.file_name,
+        &body,
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    let names = names::for_users(&state.directory, &p, [a.uploaded_by])
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(OrderAttachmentDto::named(&a, &names)),
+    ))
+}
+
+/// A file name safe inside a `Content-Disposition` header: ASCII letters, digits, `.-_ ` kept,
+/// anything else `_`.
+fn header_file_name(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | ' ') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// Downloads a file kept with an order. Readers of the order.
+#[utoipa::path(get, path = "/api/v1/sales-orders/{order_id}/attachments/{attachment_id}/content", operation_id = "download_sales_order_attachment", tag = "sales-orders", security(("bearer" = [])),
+    params(("order_id" = Uuid, Path), ("attachment_id" = Uuid, Path)),
+    responses(
+        (status = 200, content_type = "application/octet-stream", body = Vec<u8>, description = "The file, as `application/pdf`, `image/png`, `image/jpeg` or `image/webp`"),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+    ))]
+pub async fn download_attachment(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath((id, attachment)): ApiPath<(Uuid, Uuid)>,
+) -> Result<impl IntoResponse, ApiError> {
+    let (a, bytes) = sales_orders::attachment(
+        &state.directory,
+        &p,
+        SalesOrderId::from_uuid(id),
+        SalesOrderAttachmentId::from_uuid(attachment),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, a.content_type.clone()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("inline; filename=\"{}\"", header_file_name(&a.file_name)),
+            ),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+        ],
+        bytes,
+    ))
+}
+
+/// The order's history from the audit log, oldest first (write order): created, edited,
+/// confirmed, exceptions decided, delivery changed, files attached, cancelled … with who did
+/// it. Readers of the order; at most 500 events.
+#[utoipa::path(get, path = "/api/v1/sales-orders/{order_id}/events", operation_id = "list_sales_order_events", tag = "sales-orders", security(("bearer" = [])),
+    params(("order_id" = Uuid, Path)),
+    responses(
+        (status = 200, body = OrderEventList),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+    ))]
+pub async fn events(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<OrderEventList>, ApiError> {
+    let items = sales_orders::events(&state.directory, &p, SalesOrderId::from_uuid(id))
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(OrderEventList {
+        items: items.into_iter().map(Into::into).collect(),
+    }))
 }

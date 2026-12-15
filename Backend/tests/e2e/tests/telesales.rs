@@ -192,6 +192,17 @@ async fn a_call_is_started_ended_with_its_order_and_listed(pool: PgPool) {
     assert_eq!(ended["status"], "ended");
     assert_eq!(ended["duration_seconds"], 245);
     assert_eq!(ended["order_reference"], "SO-00002");
+    // The order names the call that took it.
+    let (s, linked) = Call::get(format!("/api/v1/sales-orders/{order}"))
+        .token(&d.agent.token)
+        .send(&d.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{linked}");
+    assert_eq!(linked["calls"][0]["reference"], "CALL-00001", "{linked}");
+    assert_eq!(linked["calls"][0]["direction"], "inbound");
+    assert_eq!(linked["calls"][0]["outcome"], "order_taken");
+    assert_eq!(linked["calls"][0]["agent_name"], "Test User");
+    assert_eq!(linked["calls"][0]["callback_reason"], Value::Null);
     let (s, e) = Call::post(&end)
         .token(&d.agent.token)
         .idempotency("end-5")

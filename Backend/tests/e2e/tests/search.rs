@@ -381,3 +381,134 @@ async fn search_finds_approved_products_best_match_first(pool: PgPool) {
     let (status, _) = nobody.search("q=synthamox").await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn order_entry_narrows_by_form_and_strength_and_lists_alternatives(pool: PgPool) {
+    let w = World::new(pool).await;
+    let main = [w.main.id];
+    let maker_user = w.user("maker@example.test", CATALOGUE_EDITOR, &[]).await;
+    let checker_user = w.user("checker@example.test", CATALOGUE_EDITOR, &[]).await;
+    let agent_user = w
+        .user("agent@example.test", &["telesales_agent"], &main)
+        .await;
+    let maker = As {
+        w: &w,
+        user: &maker_user,
+    };
+    let checker = As {
+        w: &w,
+        user: &checker_user,
+    };
+    let agent = As {
+        w: &w,
+        user: &agent_user,
+    };
+    let para = approved(
+        &maker,
+        &checker,
+        "ingredients",
+        json!({"name": "Paratestamol"}),
+    )
+    .await;
+    let formulation = |amount: &str, form: &str| {
+        json!({"ingredients": [{"ingredient_id": para["id"],
+                                "strength": {"amount": amount, "unit": "mg"}}],
+               "dosage_form": form, "route": "oral", "release_type": "immediate"})
+    };
+    let tab500 = approved(
+        &maker,
+        &checker,
+        "formulations",
+        formulation("500", "tablet"),
+    )
+    .await;
+    let tab250 = approved(
+        &maker,
+        &checker,
+        "formulations",
+        formulation("250", "tablet"),
+    )
+    .await;
+    let mf = approved(
+        &maker,
+        &checker,
+        "manufacturers",
+        json!({"name": "Synthetic Pharma Ltd"}),
+    )
+    .await;
+    let brand = approved(
+        &maker,
+        &checker,
+        "brands",
+        json!({"name": "Panatest", "manufacturer_id": mf["id"]}),
+    )
+    .await;
+    let branded = approved(
+        &maker,
+        &checker,
+        "products",
+        json!({"kind": "medicine", "formulation_id": tab500["id"], "manufacturer_id": mf["id"],
+               "brand_id": brand["id"]}),
+    )
+    .await;
+    let generic = approved(
+        &maker,
+        &checker,
+        "products",
+        json!({"kind": "medicine", "formulation_id": tab500["id"],
+               "original_label": "Generic Paratestamol 500 Tabs"}),
+    )
+    .await;
+    let weaker = approved(
+        &maker,
+        &checker,
+        "products",
+        json!({"kind": "medicine", "formulation_id": tab250["id"],
+               "original_label": "Paratestamol 250 Tabs"}),
+    )
+    .await;
+
+    // The brand alone, then with its alternatives: same ingredient and strength, another
+    // product, after the matches.
+    let (s, body) = agent.search("q=panatest").await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    let items = body["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["strength"], "500 mg");
+    assert_eq!(items[0]["alternative_of"], Value::Null);
+    let (_, body) = agent.search("q=panatest&alternatives=true").await;
+    let items = body["items"].as_array().expect("items");
+    assert_eq!(items.len(), 2, "{body}");
+    assert_eq!(items[0]["product_id"], branded["id"]);
+    assert_eq!(items[1]["product_id"], generic["id"]);
+    assert_eq!(items[1]["alternative_of"], branded["id"]);
+    assert_eq!(items[1]["strength"], "500 mg");
+
+    // Strength and form narrow the matches.
+    let (_, body) = agent.search("q=paratestamol").await;
+    assert_eq!(body["items"].as_array().map(Vec::len), Some(3));
+    let (_, body) = agent.search("q=paratestamol&strength=250MG").await;
+    let items = body["items"].as_array().expect("items");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["product_id"], weaker["id"]);
+    let (_, body) = agent
+        .search("q=paratestamol&strength=500%20mg&dosage_form=tablet")
+        .await;
+    assert_eq!(body["items"].as_array().map(Vec::len), Some(2));
+    let (_, body) = agent.search("q=paratestamol&dosage_form=syrup").await;
+    assert_eq!(body["items"], json!([]));
+    let (s, body) = agent.search("q=paratestamol&dosage_form=teapot").await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // Available only needs a branch; with one, nothing here has stock.
+    let (s, body) = agent.search("q=paratestamol&available_only=true").await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (s, body) = agent
+        .search(&format!(
+            "q=paratestamol&available_only=true&branch_id={}",
+            w.main.id
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{body}");
+    assert_eq!(body["items"], json!([]));
+}

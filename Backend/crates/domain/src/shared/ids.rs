@@ -248,6 +248,10 @@ typed_id!(
     OrderExceptionId
 );
 typed_id!(
+    /// A file kept with a sales order: the customer's PO, a photo of a WhatsApp request.
+    SalesOrderAttachmentId
+);
+typed_id!(
     /// A telesales call record (CALL-00001), entered by hand.
     CallId
 );

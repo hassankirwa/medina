@@ -34,8 +34,11 @@ use medina_domain::sales::orders::{
     OrderChannel, OrderError, OrderStatus, ShortAction, order_code,
 };
 use medina_domain::shared::amount::Decimal;
-use medina_domain::shared::ids::{BranchId, CustomerId, OrderExceptionId, SalesOrderId, SkuId};
+use medina_domain::shared::ids::{
+    BranchId, CustomerId, OrderExceptionId, SalesOrderAttachmentId, SalesOrderId, SkuId, UserId,
+};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use time::{Date, OffsetDateTime};
 
 use crate::context::CommandMeta;
@@ -48,9 +51,10 @@ use crate::ports::customers::{Customer, CustomerStore};
 use crate::ports::pricing::{PriceSource, PriceStore};
 use crate::ports::reservations::ReservationStore;
 use crate::ports::sales_orders::{
-    BackorderFilter, BackorderRow, CancelInput, ConfirmPlan, CreditCheck, DeliverySnapshot,
-    DraftLine, DraftOrder, ExceptionDecisionInput, NewException, OrderCommand, OrderFilter,
-    PricedLine, SalesOrder, SalesOrderStore, SalesOrderSummary,
+    BackorderFilter, BackorderRow, CancelInput, ConfirmPlan, CreditCheck, DeliveryChange,
+    DeliverySnapshot, DraftLine, DraftOrder, ExceptionDecisionInput, NewAttachment, NewException,
+    OrderAttachment, OrderCall, OrderCommand, OrderEvent, OrderFilter, PricedLine, SalesOrder,
+    SalesOrderStore, SalesOrderSummary,
 };
 use crate::ports::settings::SettingsStore;
 use crate::ports::store::{Branch, OrganizationStore};
@@ -390,6 +394,14 @@ pub struct OrderView {
     pub preview: Option<Assessment>,
     /// The pending exceptions the caller may decide (not a maker, holds the permission).
     pub decidable: Vec<OrderExceptionId>,
+    /// The files kept with the order, oldest first.
+    pub attachments: Vec<OrderAttachment>,
+    /// The calls linked to the order (taken in, or followed up), oldest first.
+    pub calls: Vec<OrderCall>,
+    /// The caller may change the delivery now (rights, status, not on a delivery run).
+    pub can_change_delivery: bool,
+    /// The caller may attach files now.
+    pub can_attach: bool,
 }
 
 fn hold_expired(o: &SalesOrder, now: OffsetDateTime) -> bool {
@@ -475,6 +487,15 @@ async fn view<S: OrderStores>(
         Some(p) if order.status == OrderStatus::Draft => p.total,
         _ => order.total(),
     };
+    let org = principal.organization_id();
+    let attachments = store.list_attachments(org, order.id).await?;
+    let calls = store.order_calls(org, order.id).await?;
+    let can_change_delivery = writes
+        && rules::delivery_changeable(order.status, false)
+        && !store.on_delivery_run(org, order.id).await?;
+    let can_attach = writes
+        && order.status != OrderStatus::Cancelled
+        && attachments.len() < rules::MAX_ATTACHMENTS;
     Ok(OrderView {
         customer_code: code,
         customer_name: name,
@@ -482,6 +503,10 @@ async fn view<S: OrderStores>(
         hold_expired: expired,
         preview,
         decidable,
+        attachments,
+        calls,
+        can_change_delivery,
+        can_attach,
         site,
         order,
     })
@@ -548,12 +573,70 @@ pub struct DraftInput {
     pub site: BranchId,
     pub channel: OrderChannel,
     pub source_reference: Option<String>,
+    /// Who received the order (a member of the organization).
+    pub received_by: Option<UserId>,
+    /// Who the sale is credited to (holds `sales.order.create` at the site); default: the
+    /// caller.
+    pub salesperson: Option<UserId>,
+    /// The customer's own purchase order number (up to 100 characters).
+    pub customer_po: Option<String>,
+    /// The email subject (up to 200 characters).
+    pub source_subject: Option<String>,
     pub fulfilment: Fulfilment,
     /// The customer's address label; default: its default address.
     pub delivery_label: Option<String>,
     pub requested_delivery_on: Option<Date>,
     pub note: Option<String>,
     pub lines: Vec<DraftLineInput>,
+}
+
+/// The delivery address snapshot for `fulfilment`: collect has none; delivery takes the
+/// customer's address with `label` (any case), else its default address, else its first.
+pub fn delivery_for(
+    customer: &Customer,
+    fulfilment: Fulfilment,
+    label: Option<&str>,
+) -> Result<Option<DeliverySnapshot>, FieldError> {
+    let wanted = label.map(str::trim).filter(|l| !l.is_empty());
+    match fulfilment {
+        Fulfilment::Collect => match wanted {
+            Some(_) => Err(FieldError {
+                field: "delivery_label".into(),
+                message: "an order collected at the branch has no delivery address".into(),
+            }),
+            None => Ok(None),
+        },
+        Fulfilment::Delivery => {
+            let found = match wanted {
+                Some(label) => customer
+                    .addresses
+                    .iter()
+                    .find(|a| a.label.eq_ignore_ascii_case(label)),
+                None => customer
+                    .addresses
+                    .iter()
+                    .find(|a| a.is_default)
+                    .or(customer.addresses.first()),
+            };
+            match found {
+                Some(a) => Ok(Some(DeliverySnapshot {
+                    label: a.label.clone(),
+                    address: a.address.clone(),
+                    town: a.town.clone(),
+                    route_id: a.route_id,
+                })),
+                None => Err(FieldError {
+                    field: "delivery_label".into(),
+                    message: if wanted.is_some() {
+                        "is not an address of this customer".into()
+                    } else {
+                        "the customer has no delivery address: add one, or collect at the branch"
+                            .into()
+                    },
+                }),
+            }
+        }
+    }
 }
 
 /// Checks a whole draft and resolves its units and delivery address.
@@ -587,56 +670,44 @@ async fn checked_draft<S: OrderStores>(
         .map_err(|e| push(&mut errors, "", e))
         .ok()
         .flatten();
-    let delivery = match input.fulfilment {
-        Fulfilment::Collect => {
-            if input
-                .delivery_label
-                .as_deref()
-                .is_some_and(|l| !l.trim().is_empty())
-            {
-                errors.push(FieldError {
-                    field: "delivery_label".into(),
-                    message: "an order collected at the branch has no delivery address".into(),
-                });
-            }
+    let customer_po = rules::optional_text(
+        "customer_po",
+        input.customer_po.as_deref(),
+        rules::MAX_CUSTOMER_PO,
+    )
+    .map_err(|e| push(&mut errors, "", e))
+    .ok()
+    .flatten();
+    let source_subject = rules::optional_text(
+        "source_subject",
+        input.source_subject.as_deref(),
+        rules::MAX_SOURCE_SUBJECT,
+    )
+    .map_err(|e| push(&mut errors, "", e))
+    .ok()
+    .flatten();
+    let org = principal.organization_id();
+    if let Some(user) = input.received_by
+        && !store.is_member(org, user).await?
+    {
+        errors.push(FieldError {
+            field: "received_by".into(),
+            message: "is not a member of the organization".into(),
+        });
+    }
+    let salesperson = input.salesperson.unwrap_or(principal.user_id);
+    if salesperson != principal.user_id && !store.may_sell_at(org, salesperson, site.id).await? {
+        errors.push(FieldError {
+            field: "salesperson_id".into(),
+            message: "does not take orders at this site (sales.order.create)".into(),
+        });
+    }
+    let delivery = match delivery_for(&customer, input.fulfilment, input.delivery_label.as_deref())
+    {
+        Ok(d) => d,
+        Err(e) => {
+            errors.push(e);
             None
-        }
-        Fulfilment::Delivery => {
-            let wanted = input
-                .delivery_label
-                .as_deref()
-                .map(str::trim)
-                .filter(|l| !l.is_empty());
-            let found = match wanted {
-                Some(label) => customer
-                    .addresses
-                    .iter()
-                    .find(|a| a.label.eq_ignore_ascii_case(label)),
-                None => customer
-                    .addresses
-                    .iter()
-                    .find(|a| a.is_default)
-                    .or(customer.addresses.first()),
-            };
-            match found {
-                Some(a) => Some(DeliverySnapshot {
-                    label: a.label.clone(),
-                    address: a.address.clone(),
-                    town: a.town.clone(),
-                    route_id: a.route_id,
-                }),
-                None => {
-                    errors.push(FieldError {
-                        field: "delivery_label".into(),
-                        message: if wanted.is_some() {
-                            "is not an address of this customer".into()
-                        } else {
-                            "the customer has no delivery address: add one, or collect at the branch".into()
-                        },
-                    });
-                    None
-                }
-            }
         }
     };
     if input.lines.len() > MAX_LINES {
@@ -645,7 +716,6 @@ async fn checked_draft<S: OrderStores>(
             message: format!("at most {MAX_LINES} lines"),
         });
     }
-    let org = principal.organization_id();
     let mut lines = Vec::with_capacity(input.lines.len());
     let mut seen = std::collections::BTreeSet::new();
     for (i, l) in input.lines.iter().enumerate() {
@@ -742,6 +812,10 @@ async fn checked_draft<S: OrderStores>(
             site: site.id,
             channel: input.channel,
             source_reference,
+            received_by: input.received_by,
+            salesperson,
+            customer_po,
+            source_subject,
             fulfilment: input.fulfilment,
             delivery,
             requested_delivery_on: input.requested_delivery_on,
@@ -1113,6 +1187,152 @@ pub async fn allocate<S: OrderStores>(
 }
 
 // ---------------------------------------------------------------------------------------
+// After confirmation: delivery, attachments, history
+// ---------------------------------------------------------------------------------------
+
+/// Whether the caller writes or confirms orders at `site`.
+fn writes_at(principal: &Principal, site: BranchId) -> bool {
+    principal.require_at(Permission::OrderCreate, site).is_ok()
+        || principal.require_at(Permission::OrderConfirm, site).is_ok()
+}
+
+fn require_writes(principal: &Principal, site: BranchId, doing: &str) -> AppResult<()> {
+    if writes_at(principal, site) {
+        Ok(())
+    } else {
+        Err(AppError::Forbidden(format!(
+            "{doing} needs sales.order.create or sales.order.confirm at the selling site"
+        )))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliveryInput {
+    pub expected_version: i32,
+    pub fulfilment: Fulfilment,
+    /// The customer's address label; default: its default address.
+    pub delivery_label: Option<String>,
+    pub requested_delivery_on: Option<Date>,
+}
+
+/// Changes how a confirmed order reaches the customer: delivery to one of the customer's
+/// addresses (straight from the selling site) or collection, and the requested date. Allowed
+/// while the order awaits approval, is confirmed, being picked or packed, until it is put on a
+/// delivery run. Needs `sales.order.create` or `sales.order.confirm` at the site and an
+/// `Idempotency-Key`; a stale version is 409. Audited.
+pub async fn change_delivery<S: OrderStores>(
+    store: &S,
+    principal: &Principal,
+    meta: &CommandMeta,
+    id: SalesOrderId,
+    input: &DeliveryInput,
+) -> AppResult<OrderView> {
+    let o = load(store, principal, id).await?;
+    require_writes(principal, o.site_id, "changing an order's delivery")?;
+    if let Some(v) = replay(store, principal, meta, OrderCommand::ChangeDelivery).await? {
+        return Ok(v);
+    }
+    if o.status == OrderStatus::Draft {
+        return Err(AppError::InvalidState(format!(
+            "{} is a draft: edit the draft instead",
+            order_code(o.number)
+        )));
+    }
+    let on_run = store
+        .on_delivery_run(principal.organization_id(), o.id)
+        .await?;
+    if !rules::delivery_changeable(o.status, on_run) {
+        return Err(AppError::InvalidState(format!(
+            "{} is {}{}: its delivery no longer changes",
+            order_code(o.number),
+            o.status,
+            if on_run { " and on a delivery run" } else { "" }
+        )));
+    }
+    let customer = get_customer(store, principal, o.customer_id).await?;
+    let delivery = delivery_for(&customer, input.fulfilment, input.delivery_label.as_deref())
+        .map_err(|e| AppError::Validation(vec![e]))?;
+    let o = store
+        .change_delivery(
+            meta,
+            id,
+            &DeliveryChange {
+                expected_version: input.expected_version,
+                fulfilment: input.fulfilment,
+                delivery,
+                requested_delivery_on: input.requested_delivery_on,
+            },
+        )
+        .await?;
+    view(store, principal, o).await
+}
+
+/// Keeps a file with an order (the customer's PO, a photo of the request): PDF, PNG, JPEG or
+/// WebP read from its bytes, up to 10 MiB, at most 10 per order. Needs `sales.order.create`
+/// or `sales.order.confirm` at the site; any order but a cancelled one. Audited on the order.
+pub async fn add_attachment<S: OrderStores>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    id: SalesOrderId,
+    file_name: &str,
+    content: &[u8],
+) -> AppResult<OrderAttachment> {
+    let o = load(store, principal, id).await?;
+    require_writes(principal, o.site_id, "attaching a file to an order")?;
+    if o.status == OrderStatus::Cancelled {
+        return Err(AppError::InvalidState(format!(
+            "{} is cancelled: nothing more is kept with it",
+            order_code(o.number)
+        )));
+    }
+    let file_name = rules::attachment_file_name(file_name).map_err(|e| order_field(e, ""))?;
+    let content_type = rules::attachment_content_type(content).map_err(|e| order_field(e, ""))?;
+    store
+        .add_attachment(
+            &principal.command(request_id, None),
+            id,
+            &NewAttachment {
+                file_name,
+                content_type,
+                sha256: hex::encode(Sha256::digest(content)),
+                content: content.to_vec(),
+            },
+        )
+        .await
+}
+
+/// One of an order's files with its bytes, to download. Needs the order's read rights.
+pub async fn attachment<S: OrderStores>(
+    store: &S,
+    principal: &Principal,
+    id: SalesOrderId,
+    attachment: SalesOrderAttachmentId,
+) -> AppResult<(OrderAttachment, Vec<u8>)> {
+    load(store, principal, id).await?;
+    store
+        .attachment_content(principal.organization_id(), id, attachment)
+        .await?
+        .ok_or(AppError::NotFound("attachment"))
+}
+
+/// Most events an order's history returns.
+pub const MAX_ORDER_EVENTS: u32 = 500;
+
+/// The order's audit trail in the order it was written (`audit_events.seq`): created, edited,
+/// confirmed, approved, delivery changed, files attached … Needs the order's read rights.
+pub async fn events<S: OrderStores>(
+    store: &S,
+    principal: &Principal,
+    id: SalesOrderId,
+) -> AppResult<Vec<OrderEvent>> {
+    load(store, principal, id).await?;
+    store
+        .order_events(principal.organization_id(), id, MAX_ORDER_EVENTS)
+        .await
+}
+
+// ---------------------------------------------------------------------------------------
 // Lists
 // ---------------------------------------------------------------------------------------
 
@@ -1151,6 +1371,8 @@ pub async fn list<S: OrderStores>(
     {
         return Err(AppError::field("to", "is before from"));
     }
+    filter.text =
+        rules::optional_text("q", filter.text.as_deref(), 100).map_err(|e| order_field(e, ""))?;
     let (branches, visible) = visible_sites(store, principal, reads_at).await?;
     if visible.is_empty() {
         return Err(AppError::Forbidden(
@@ -1224,6 +1446,10 @@ mod tests {
             site_id: BranchId::new(),
             channel: OrderChannel::Phone,
             source_reference: None,
+            received_by: None,
+            salesperson_id: None,
+            customer_po: None,
+            source_subject: None,
             fulfilment: Fulfilment::Collect,
             delivery: None,
             requested_delivery_on: None,
@@ -1261,5 +1487,132 @@ mod tests {
         assert_eq!(source_text(PriceSource::Agreement), "agreement");
         assert_eq!(source_text(PriceSource::Branch), "branch");
         assert_eq!(source_text(PriceSource::Organization), "organization");
+    }
+
+    fn customer(addresses: &[(&str, bool)]) -> Customer {
+        use medina_domain::sales::customers::{DocumentStyle, StatusSource};
+        let now = OffsetDateTime::now_utc();
+        Customer {
+            id: CustomerId::new(),
+            code: "CUS-00001".into(),
+            name: "Example Pharmacy".into(),
+            customer_type: CustomerType::Pharmacy,
+            kra_pin: None,
+            ppb_licence: None,
+            ppb_licence_expires_on: None,
+            home_branch_id: None,
+            home_branch_name: None,
+            price_level: medina_domain::pricing::PriceLevel::Wholesale,
+            payment_terms: PaymentTerms::Cash,
+            document_style: DocumentStyle::Branded,
+            status: CustomerStatus::Active,
+            status_reason: None,
+            status_source: StatusSource::Person,
+            notes: None,
+            legacy_code: None,
+            synthetic: false,
+            contacts: Vec::new(),
+            addresses: addresses
+                .iter()
+                .map(|(label, is_default)| crate::ports::customers::Address {
+                    label: (*label).into(),
+                    address: format!("{label} street"),
+                    town: Some("Mombasa".into()),
+                    route_id: None,
+                    route_code: None,
+                    route_name: None,
+                    delivery_days: Vec::new(),
+                    is_default: *is_default,
+                })
+                .collect(),
+            version: 1,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    #[test]
+    fn delivery_goes_to_the_named_or_default_address_and_collect_has_none() {
+        let c = customer(&[("Shop", false), ("Store", true)]);
+        let default = delivery_for(&c, Fulfilment::Delivery, None)
+            .unwrap()
+            .unwrap();
+        assert_eq!(default.label, "Store");
+        let named = delivery_for(&c, Fulfilment::Delivery, Some(" shop "))
+            .unwrap()
+            .unwrap();
+        assert_eq!(named.label, "Shop");
+        assert_eq!(named.address, "Shop street");
+        assert_eq!(
+            delivery_for(&c, Fulfilment::Delivery, Some("Clinic"))
+                .unwrap_err()
+                .field,
+            "delivery_label"
+        );
+        assert_eq!(delivery_for(&c, Fulfilment::Collect, None).unwrap(), None);
+        assert!(delivery_for(&c, Fulfilment::Collect, Some("Shop")).is_err());
+        let none = customer(&[]);
+        assert!(delivery_for(&none, Fulfilment::Delivery, None).is_err());
+        assert_eq!(
+            delivery_for(&none, Fulfilment::Collect, None).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn the_salesperson_defaults_to_the_maker() {
+        let now = OffsetDateTime::now_utc();
+        let maker = medina_domain::shared::ids::UserId::new();
+        let mut o = SalesOrder {
+            id: SalesOrderId::new(),
+            number: 1,
+            customer_id: CustomerId::new(),
+            site_id: BranchId::new(),
+            channel: OrderChannel::Email,
+            source_reference: Some("EMAIL-01862".into()),
+            received_by: None,
+            salesperson_id: None,
+            customer_po: Some("PO-2026-084".into()),
+            source_subject: Some("Stock order request".into()),
+            fulfilment: Fulfilment::Collect,
+            delivery: None,
+            requested_delivery_on: None,
+            note: None,
+            status: OrderStatus::Draft,
+            makers: vec![maker],
+            created_by: maker,
+            created_at: now,
+            updated_by: maker,
+            updated_at: now,
+            confirmed_by: None,
+            confirmed_at: None,
+            customer_code: None,
+            customer_name: None,
+            price_level: None,
+            hold_expires_at: None,
+            approved_at: None,
+            cancelled_by: None,
+            cancelled_at: None,
+            cancel_reason: None,
+            version: 1,
+            lines: Vec::new(),
+            exceptions: Vec::new(),
+        };
+        assert_eq!(o.salesperson(), maker);
+        let other = medina_domain::shared::ids::UserId::new();
+        o.salesperson_id = Some(other);
+        assert_eq!(o.salesperson(), other);
+        // A stored replay from before provenance still reads.
+        let mut stored = serde_json::to_value(&o).unwrap();
+        for k in [
+            "received_by",
+            "salesperson_id",
+            "customer_po",
+            "source_subject",
+        ] {
+            stored.as_object_mut().unwrap().remove(k);
+        }
+        let back: SalesOrder = serde_json::from_value(stored).unwrap();
+        assert_eq!(back.salesperson(), maker);
     }
 }

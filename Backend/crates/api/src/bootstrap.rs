@@ -667,6 +667,21 @@ fn api_v1() -> Router<AppState> {
             post(sales_orders::allocate),
         )
         .route(
+            "/sales-orders/{order_id}/delivery",
+            post(sales_orders::change_delivery),
+        )
+        .route(
+            "/sales-orders/{order_id}/attachments",
+            post(sales_orders::upload_attachment).layer(DefaultBodyLimit::max(
+                medina_domain::sales::orders::MAX_ATTACHMENT_BYTES,
+            )),
+        )
+        .route(
+            "/sales-orders/{order_id}/attachments/{attachment_id}/content",
+            get(sales_orders::download_attachment),
+        )
+        .route("/sales-orders/{order_id}/events", get(sales_orders::events))
+        .route(
             "/pick-lists",
             get(pick_lists::list).post(pick_lists::create),
         )

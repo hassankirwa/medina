@@ -2225,7 +2225,7 @@
         "tags": [
           "catalogue"
         ],
-        "summary": "Finds approved products by ATC code, name, source wording, brand or generic name.\nRequires `catalogue.read`. Matches are exact or by prefix only, best first, each saying\nhow it matched; nothing fuzzy is returned. With `branch_id`, each SKU carries its stock\nthere: `available` (sellable now: available bucket, batch not expired at the branch's\ndate) and `on_hand` (every bucket), and each product the sum of its SKUs' `available`.",
+        "summary": "Finds approved products by ATC code, name, source wording, brand or generic name.\nRequires `catalogue.read`. Matches are exact or by prefix only, best first, each saying\nhow it matched; nothing fuzzy is returned. With `branch_id`, each SKU carries its stock\nthere: `available` (sellable now: available bucket, batch not expired at the branch's\ndate) and `on_hand` (every bucket), and each product the sum of its SKUs' `available`.\nOrder entry narrows by `dosage_form` and `strength`, keeps `available_only` products and\nasks for `alternatives` (same active ingredients and strengths, another product).",
         "operationId": "search",
         "parameters": [
           {
@@ -2256,6 +2256,42 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "dosage_form",
+            "in": "query",
+            "description": "Only this dosage form (`tablet`, `syrup` …).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "strength",
+            "in": "query",
+            "description": "Only this strength, compared without spaces or case (`500mg` finds `500 mg`); a\nproduct of several ingredients matches its whole strength or one ingredient's.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "available_only",
+            "in": "query",
+            "description": "`true` (needs `branch_id`): only products with something available to promise at the\nbranch. Applied to the page found, so a page may hold fewer than `limit`.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "alternatives",
+            "in": "query",
+            "description": "`true`: after the matches, the other approved products with the same active\ningredients at the same strengths, each with `alternative_of` set (at most `limit`).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -2290,7 +2326,7 @@
             }
           },
           "422": {
-            "description": "VALIDATION_FAILED: `q` too short or long, or `limit` out of range",
+            "description": "VALIDATION_FAILED: `q` too short or long, `limit` out of range, `dosage_form` unknown, `strength` over 40 characters, or `available_only` without `branch_id`",
             "content": {
               "application/json": {
                 "schema": {
@@ -16780,6 +16816,25 @@
             }
           },
           {
+            "name": "salesperson_id",
+            "in": "query",
+            "description": "Only orders credited to this salesperson.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "The order's code (`SO-00012`), the customer's code or part of its name, the customer\nPO or the source reference (up to 100 characters).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "from",
             "in": "query",
             "description": "Created on or after (YYYY-MM-DD, UTC).",
@@ -17184,6 +17239,183 @@
         ]
       }
     },
+    "/api/v1/sales-orders/{order_id}/attachments": {
+      "post": {
+        "tags": [
+          "sales-orders"
+        ],
+        "summary": "Keeps a file with an order (the customer's PO, a photo of the WhatsApp request): the body\nis the file, PDF, PNG, JPEG or WebP read from its bytes, up to 10 MiB; at most 10 per\norder; the same file twice is refused. Requires `sales.order.create` or\n`sales.order.confirm` at the site; any order but a cancelled one. Audited\n(`sales.order.attachment_added`).",
+        "operationId": "upload_sales_order_attachment",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "file_name",
+            "in": "query",
+            "description": "The file's name as picked (folders are dropped).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderAttachmentDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ATTACHMENT_LIMIT (10 files), DUPLICATE_ATTACHMENT or INVALID_STATE (cancelled)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Over 10 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `file` (empty, or not PDF, PNG, JPEG or WebP), `file_name`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/{order_id}/attachments/{attachment_id}/content": {
+      "get": {
+        "tags": [
+          "sales-orders"
+        ],
+        "summary": "Downloads a file kept with an order. Readers of the order.",
+        "operationId": "download_sales_order_attachment",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, as `application/pdf`, `image/png`, `image/jpeg` or `image/webp`",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/sales-orders/{order_id}/cancel": {
       "post": {
         "tags": [
@@ -17352,6 +17584,152 @@
           },
           "422": {
             "description": "VALIDATION_FAILED (credit_reason: over the limit; licence_reason: licence expired)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/{order_id}/delivery": {
+      "post": {
+        "tags": [
+          "sales-orders"
+        ],
+        "summary": "Changes how a confirmed order reaches the customer: delivered straight from the selling\nsite to one of the customer's addresses, or collected there, and the requested date. Allowed\nwhile the order is awaiting approval, confirmed, picking or packed, until it is put on a\ndelivery run. Requires `sales.order.create` or `sales.order.confirm` at the site,\n`expected_version` and an `Idempotency-Key`. Audited (`sales.order.delivery_changed`).",
+        "operationId": "change_sales_order_delivery",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeDeliveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SalesOrderDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (a draft, on a delivery run, dispatched, delivered or cancelled), VERSION_CONFLICT or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED (delivery_label, requested_delivery_on)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/{order_id}/events": {
+      "get": {
+        "tags": [
+          "sales-orders"
+        ],
+        "summary": "The order's history from the audit log, oldest first (write order): created, edited,\nconfirmed, exceptions decided, delivery changed, files attached, cancelled … with who did\nit. Readers of the order; at most 500 events.",
+        "operationId": "list_sales_order_events",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEventList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
             "content": {
               "application/json": {
                 "schema": {
@@ -26804,6 +27182,37 @@
           }
         }
       },
+      "ChangeDeliveryRequest": {
+        "type": "object",
+        "description": "A confirmed order's new delivery: straight from the selling site to one of the customer's\naddresses, or collected there.",
+        "required": [
+          "expected_version",
+          "fulfilment"
+        ],
+        "properties": {
+          "delivery_label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For delivery: the label of one of the customer's addresses; default its default\naddress. Leave out to collect."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "fulfilment": {
+            "$ref": "#/components/schemas/FulfilmentDto"
+          },
+          "requested_delivery_on": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "YYYY-MM-DD; leave out for none."
+          }
+        }
+      },
       "CheckItemDto": {
         "type": "object",
         "required": [
@@ -31252,6 +31661,14 @@
             "type": "string",
             "format": "uuid"
           },
+          "customer_po": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The customer's own purchase order number (up to 100 characters).",
+            "example": "PO-2026-084"
+          },
           "delivery_label": {
             "type": [
               "string",
@@ -31283,12 +31700,28 @@
               "null"
             ]
           },
+          "received_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who received the order (a member of the organization)."
+          },
           "requested_delivery_on": {
             "type": [
               "string",
               "null"
             ],
             "description": "YYYY-MM-DD."
+          },
+          "salesperson_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who the sale is credited to: someone holding `sales.order.create` at the site;\ndefault the caller."
           },
           "site_id": {
             "type": "string",
@@ -31300,7 +31733,14 @@
               "string",
               "null"
             ],
-            "description": "The caller's phone, the email subject, the WhatsApp message …"
+            "description": "The message reference (EMAIL-01862, WA-02418), the caller's phone …"
+          },
+          "source_subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The email subject the order came with (up to 200 characters)."
           }
         }
       },
@@ -35820,6 +36260,118 @@
           }
         }
       },
+      "OrderAttachmentDto": {
+        "type": "object",
+        "description": "A file kept with an order (download it from `.../attachments/{id}/content`).",
+        "required": [
+          "id",
+          "file_name",
+          "content_type",
+          "size_bytes",
+          "uploaded_by",
+          "uploaded_by_name",
+          "uploaded_at"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "description": "`application/pdf`, `image/png`, `image/jpeg` or `image/webp`, read from the bytes."
+          },
+          "file_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploaded_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "uploaded_by_name": {
+            "type": "string"
+          }
+        }
+      },
+      "OrderCallDto": {
+        "type": "object",
+        "description": "A call that took or followed up the order (linked when the call was ended with it).",
+        "required": [
+          "id",
+          "reference",
+          "direction",
+          "status",
+          "agent_id",
+          "agent_name",
+          "started_at"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agent_name": {
+            "type": "string"
+          },
+          "callback_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The callback the call answered (a callback order)."
+          },
+          "callback_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the callback was promised."
+          },
+          "direction": {
+            "$ref": "#/components/schemas/CallDirectionDto"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CallOutcomeDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference": {
+            "type": "string",
+            "description": "CALL-00001."
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CallStatusDto"
+          }
+        }
+      },
       "OrderChannelDto": {
         "type": "string",
         "description": "How the order came in (recorded by hand).",
@@ -35830,6 +36382,71 @@
           "walk_in",
           "other"
         ]
+      },
+      "OrderEventDto": {
+        "type": "object",
+        "description": "One entry of an order's history, in the order it was written.",
+        "required": [
+          "id",
+          "seq",
+          "action",
+          "occurred_at"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "`sales.order.created`, `sales.order.confirmed`, `sales.order.delivery_changed`,\n`sales.order.attachment_added` …",
+            "example": "sales.order.confirmed"
+          },
+          "actor_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person's name, or the service's label (the worker)."
+          },
+          "actor_user_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurred_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "seq": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Write order (`audit_events.seq`)."
+          }
+        }
+      },
+      "OrderEventList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderEventDto"
+            },
+            "description": "Oldest first."
+          }
+        }
       },
       "OrderExceptionDto": {
         "type": "object",
@@ -43076,6 +43693,34 @@
             ],
             "format": "date-time"
           },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderAttachmentDto"
+            },
+            "description": "Files kept with the order, oldest first."
+          },
+          "calls": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderCallDto"
+            },
+            "description": "The calls linked to the order (taken in a call or a callback), oldest first."
+          },
+          "can_attach": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The caller may attach a file now."
+          },
+          "can_change_delivery": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The caller may change the delivery now (`POST .../delivery`): rights at the site, and\nthe order is awaiting approval, confirmed, picking or packed and not on a delivery run."
+          },
           "cancel_reason": {
             "type": [
               "string",
@@ -43131,6 +43776,12 @@
           },
           "customer_name": {
             "type": "string"
+          },
+          "customer_po": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "delivery": {
             "oneOf": [
@@ -43199,6 +43850,19 @@
               "null"
             ]
           },
+          "received_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "received_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reference": {
             "type": "string",
             "example": "SO-00001"
@@ -43209,10 +43873,30 @@
               "null"
             ]
           },
+          "salesperson_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The person the sale is credited to (the maker on older orders)."
+          },
+          "salesperson_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "site": {
             "$ref": "#/components/schemas/SiteDto"
           },
           "source_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_subject": {
             "type": [
               "string",
               "null"
@@ -43304,6 +43988,12 @@
           "customer_name": {
             "type": "string"
           },
+          "customer_po": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "hold_expires_at": {
             "type": [
               "string",
@@ -43331,6 +44021,20 @@
             "type": "string"
           },
           "requested_delivery_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "salesperson_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The person the sale is credited to."
+          },
+          "salesperson_name": {
             "type": [
               "string",
               "null"
@@ -43382,6 +44086,14 @@
           "matched_on"
         ],
         "properties": {
+          "alternative_of": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Set on an alternative (asked for with `alternatives=true`): the matched product with\nthe same active ingredients at the same strengths. Null on a match (\"exact brand\")."
+          },
           "atc_code": {
             "type": [
               "string",
@@ -43517,6 +44229,14 @@
               "$ref": "#/components/schemas/SearchSkuDto"
             },
             "description": "Approved SKUs by stock code. Empty until one is added: products imported from a\nlist have none yet."
+          },
+          "strength": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The active ingredients' strengths as printed, in ingredient name order (`500 mg`,\n`500 mg + 125 mg`, `250 mg/5 mL`); null for devices and other goods.",
+            "example": "500 mg"
           },
           "tier": {
             "$ref": "#/components/schemas/MatchTierDto"
@@ -49063,7 +49783,7 @@
     },
     {
       "name": "sales-orders",
-      "description": "Sales orders (sales module, slice 2): one workflow for every channel (phone, WhatsApp, email, walk-in; recorded by hand). Drafts are replaced whole at their version and show what confirming would do (prices at the customer's level or agreement, no fallback; stock; credit; licence). Confirming freezes prices, reserves stock earliest expiry first and confirms, or sends the order for approval with a 4-hour hold: a price set by hand or under the site's minimum (pricing.override), over the credit limit (head of the selling branch or the director), an expired licence (head of branch); never decided by a maker. What is left is cancelled with a reason, releasing its stock; backorders are allocated by staff"
+      "description": "Sales orders (sales module, slice 2): one workflow for every channel (phone, WhatsApp, email, walk-in; recorded by hand). Drafts are replaced whole at their version and show what confirming would do (prices at the customer's level or agreement, no fallback; stock; credit; licence). Confirming freezes prices, reserves stock earliest expiry first and confirms, or sends the order for approval with a 4-hour hold: a price set by hand or under the site's minimum (pricing.override), over the credit limit (head of the selling branch or the director), an expired licence (head of branch); never decided by a maker. What is left is cancelled with a reason, releasing its stock; backorders are allocated by staff. Orders record who received them, the salesperson, the customer PO and email subject, keep files (PDF, PNG, JPEG, WebP), change delivery until put on a delivery run, and show their history from the audit log"
     },
     {
       "name": "finance",

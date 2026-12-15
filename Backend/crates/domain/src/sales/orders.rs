@@ -219,6 +219,63 @@ pub fn status_after_confirm(open_units: i64, exceptions: usize) -> OrderStatus {
     }
 }
 
+/// Longest customer PO number.
+pub const MAX_CUSTOMER_PO: usize = 100;
+/// Longest email subject kept on an order.
+pub const MAX_SOURCE_SUBJECT: usize = 200;
+/// Most files kept with one order.
+pub const MAX_ATTACHMENTS: usize = 10;
+/// Largest file kept with an order: 10 MiB.
+pub const MAX_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
+
+/// The type of an attachment's bytes, read from its first bytes (never from the name or the
+/// browser's word): PDF, JPEG, PNG or WebP; anything else is refused.
+pub fn attachment_content_type(bytes: &[u8]) -> Result<&'static str, OrderError> {
+    if bytes.is_empty() {
+        return Err(invalid("file", "the file is empty"));
+    }
+    if bytes.len() > MAX_ATTACHMENT_BYTES {
+        return Err(invalid("file", "the file is over 10 MiB"));
+    }
+    if bytes.starts_with(b"%PDF-") {
+        Ok("application/pdf")
+    } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Ok("image/jpeg")
+    } else if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        Ok("image/png")
+    } else if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
+        Ok("image/webp")
+    } else {
+        Err(invalid("file", "must be a PDF, PNG, JPEG or WebP file"))
+    }
+}
+
+/// An attachment's file name without any folder, 1-200 characters, no control characters.
+pub fn attachment_file_name(raw: &str) -> Result<String, OrderError> {
+    let base = raw.rsplit(['/', '\\']).next().unwrap_or(raw);
+    let name = optional_text("file_name", Some(base), 200)?
+        .ok_or_else(|| invalid("file_name", "must be 1-200 characters"))?;
+    if name.chars().any(char::is_control) || name == "." || name == ".." {
+        return Err(invalid("file_name", "must be a plain file name"));
+    }
+    Ok(name)
+}
+
+/// Whether an order's delivery (fulfilment, address, requested date) may still change after
+/// confirmation: while it waits for approval, is confirmed, being picked or packed, and is not
+/// on a delivery run (the plan: delivery goes straight from the selling site to the customer,
+/// and the address may be completed until the order is put on a run).
+pub fn delivery_changeable(status: OrderStatus, on_run: bool) -> bool {
+    !on_run
+        && matches!(
+            status,
+            OrderStatus::AwaitingApproval
+                | OrderStatus::Confirmed
+                | OrderStatus::Picking
+                | OrderStatus::Packed
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -304,5 +361,64 @@ mod tests {
     fn order_codes_have_five_digits() {
         assert_eq!(order_code(1), "SO-00001");
         assert_eq!(order_code(123456), "SO-123456");
+    }
+
+    #[test]
+    fn attachments_are_pdf_or_pictures_read_from_their_bytes() {
+        assert_eq!(
+            attachment_content_type(b"%PDF-1.7 ...").unwrap(),
+            "application/pdf"
+        );
+        assert_eq!(
+            attachment_content_type(&[0xFF, 0xD8, 0xFF, 0xE0]).unwrap(),
+            "image/jpeg"
+        );
+        assert_eq!(
+            attachment_content_type(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0]).unwrap(),
+            "image/png"
+        );
+        assert_eq!(
+            attachment_content_type(b"RIFF\x10\x00\x00\x00WEBPVP8 ").unwrap(),
+            "image/webp"
+        );
+        assert!(attachment_content_type(b"RIFF\x10\x00\x00\x00WAVEfmt ").is_err());
+        assert!(attachment_content_type(b"<html>%PDF-").is_err());
+        assert_eq!(attachment_content_type(b"").unwrap_err().field, "file");
+        let big = vec![b'%'; MAX_ATTACHMENT_BYTES + 1];
+        assert!(attachment_content_type(&big).is_err());
+    }
+
+    #[test]
+    fn attachment_names_drop_folders() {
+        assert_eq!(
+            attachment_file_name("C:\\Users\\po\\customer-po.pdf").unwrap(),
+            "customer-po.pdf"
+        );
+        assert_eq!(attachment_file_name("a/b/x.png").unwrap(), "x.png");
+        assert!(attachment_file_name("  ").is_err());
+        assert!(attachment_file_name("..").is_err());
+        assert!(attachment_file_name(&"x".repeat(201)).is_err());
+    }
+
+    #[test]
+    fn delivery_changes_until_the_order_is_on_a_run() {
+        for s in [
+            OrderStatus::AwaitingApproval,
+            OrderStatus::Confirmed,
+            OrderStatus::Picking,
+            OrderStatus::Packed,
+        ] {
+            assert!(delivery_changeable(s, false), "{s}");
+            assert!(!delivery_changeable(s, true), "{s} on a run");
+        }
+        for s in [
+            OrderStatus::Draft,
+            OrderStatus::Dispatched,
+            OrderStatus::PartlyDelivered,
+            OrderStatus::Delivered,
+            OrderStatus::Cancelled,
+        ] {
+            assert!(!delivery_changeable(s, false), "{s}");
+        }
     }
 }

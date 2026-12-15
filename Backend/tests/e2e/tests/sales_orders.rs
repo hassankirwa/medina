@@ -1162,3 +1162,214 @@ async fn a_retail_outlet_buys_general_sale_products_only_and_has_no_licence_bloc
     assert_eq!(ok["status"], "confirmed");
     assert_eq!(ok["exceptions"], json!([]));
 }
+
+/// A PNG's first bytes and `n`, so each file is its own.
+fn png(n: u8) -> Vec<u8> {
+    let mut b = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    b.extend_from_slice(&[n; 16]);
+    b
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_email_order_keeps_its_provenance_files_and_history(pool: PgPool) {
+    let c = Counter::new(pool).await;
+    c.prices().await;
+    c.receive("LOT-P", "2031-06-30", 5).await;
+    let head = c.head.user_id(&c.w.app).await;
+    let seller = c.seller.user_id(&c.w.app).await;
+    let seller2 = c.seller2.user_id(&c.w.app).await;
+    let finance = c.finance.user_id(&c.w.app).await;
+    let mut body = c.draft(json!([{"sku_id": c.sku, "unit_code": "box", "quantity": 1}]));
+    body["channel"] = json!("email");
+    body["source_reference"] = json!("EMAIL-01862");
+    body["source_subject"] = json!("Stock order request");
+    body["customer_po"] = json!("PO-2026-084");
+    body["received_by"] = json!(head);
+
+    // The salesperson takes orders at the site; finance does not.
+    body["salesperson_id"] = json!(finance);
+    let (s, refused) = c.post(&c.seller, ORDERS, "email-bad", body.clone()).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["details"]["fields"][0]["field"], "salesperson_id");
+    let mut long = body.clone();
+    long["salesperson_id"] = json!(seller2);
+    long["customer_po"] = json!("P".repeat(101));
+    let (s, refused) = c.post(&c.seller, ORDERS, "email-long", long).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(refused["details"]["fields"][0]["field"], "customer_po");
+
+    body["salesperson_id"] = json!(seller2);
+    let (s, o) = c.post(&c.seller, ORDERS, "email-1", body).await;
+    assert_eq!(s, StatusCode::CREATED, "{o}");
+    assert_eq!(o["source_subject"], "Stock order request");
+    assert_eq!(o["customer_po"], "PO-2026-084");
+    assert_eq!(o["received_by"], json!(head));
+    assert_eq!(o["received_by_name"], "Test User");
+    assert_eq!(o["salesperson_id"], json!(seller2));
+    assert_eq!(o["created_by"], json!(seller));
+    assert_eq!(o["attachments"], json!([]));
+    assert_eq!(o["calls"], json!([]));
+    assert_eq!(o["can_attach"], true);
+    assert_eq!(o["can_change_delivery"], false, "a draft is edited instead");
+
+    // Without a salesperson the maker is credited.
+    let plain = c
+        .create(
+            &c.seller,
+            "phone-1",
+            json!([{"sku_id": c.sku, "unit_code": "box", "quantity": 1}]),
+        )
+        .await;
+    assert_eq!(plain["salesperson_id"], json!(seller));
+
+    // The list filters by salesperson and by text (code, customer PO).
+    let page = c
+        .get(&c.head, &format!("{ORDERS}?salesperson_id={seller2}"))
+        .await;
+    let refs: Vec<&str> = page["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|o| o["reference"].as_str().expect("ref"))
+        .collect();
+    assert_eq!(refs, ["SO-00001"]);
+    assert_eq!(page["items"][0]["customer_po"], "PO-2026-084");
+    assert_eq!(page["items"][0]["salesperson_id"], json!(seller2));
+    let page = c.get(&c.head, &format!("{ORDERS}?q=po-2026")).await;
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(1));
+    let page = c.get(&c.head, &format!("{ORDERS}?q=SO-00002")).await;
+    assert_eq!(page["items"][0]["reference"], "SO-00002");
+    let page = c.get(&c.head, &format!("{ORDERS}?q=example%20pharm")).await;
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(2));
+
+    // Files: PDF, PNG, JPEG or WebP read from the bytes, up to 10 MiB, ten per order.
+    let files = format!("{ORDERS}/{}/attachments", id(&o));
+    fn upload_to<'a>(files: &str, who: &'a TestUser, name: &str, bytes: Vec<u8>) -> Call<'a> {
+        Call::post(format!("{files}?file_name={name}"))
+            .token(&who.token)
+            .bytes("application/octet-stream", &bytes)
+    }
+    let pdf = b"%PDF-1.7\n% customer PO\n".to_vec();
+    let (s, a) = upload_to(&files, &c.seller, "customer-po.pdf", pdf.clone())
+        .send(&c.w.app)
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{a}");
+    assert_eq!(a["content_type"], "application/pdf");
+    assert_eq!(a["file_name"], "customer-po.pdf");
+    assert_eq!(a["uploaded_by_name"], "Test User");
+    let (s, dup) = upload_to(&files, &c.seller2, "again.pdf", pdf.clone())
+        .send(&c.w.app)
+        .await;
+    assert_eq!(
+        (s, dup["code"].as_str()),
+        (StatusCode::CONFLICT, Some("DUPLICATE_ATTACHMENT"))
+    );
+    let (s, bad) = upload_to(&files, &c.seller, "note.txt", b"hello".to_vec())
+        .send(&c.w.app)
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    let (s, _) = upload_to(
+        &files,
+        &c.seller,
+        "big.pdf",
+        vec![b'%'; 10 * 1024 * 1024 + 1],
+    )
+    .send(&c.w.app)
+    .await;
+    assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE);
+    // The director reads every order but writes none; finance reads none.
+    let (s, _) = upload_to(&files, &c.director, "x.png", png(200))
+        .send(&c.w.app)
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, _) = upload_to(&files, &c.finance, "x.png", png(201))
+        .send(&c.w.app)
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let mut webp = b"RIFF\x10\x00\x00\x00WEBPVP8 ".to_vec();
+    webp.extend_from_slice(&[7; 8]);
+    let (s, w) = upload_to(&files, &c.seller, "request.webp", webp)
+        .send(&c.w.app)
+        .await;
+    assert_eq!(
+        (s, w["content_type"].as_str()),
+        (StatusCode::CREATED, Some("image/webp"))
+    );
+    for n in 0..8 {
+        let (s, body) = upload_to(&files, &c.seller, &format!("page-{n}.png"), png(n))
+            .send(&c.w.app)
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{body}");
+    }
+    let (s, full) = upload_to(&files, &c.seller, "one-more.png", png(99))
+        .send(&c.w.app)
+        .await;
+    assert_eq!(
+        (s, full["code"].as_str()),
+        (StatusCode::CONFLICT, Some("ATTACHMENT_LIMIT"))
+    );
+    let now = c.get(&c.director, &format!("{ORDERS}/{}", id(&o))).await;
+    assert_eq!(now["attachments"].as_array().map(Vec::len), Some(10));
+    assert_eq!(now["attachments"][0]["file_name"], "customer-po.pdf");
+    assert_eq!(now["can_attach"], false);
+
+    // Any reader downloads; others are not told it exists.
+    let content = format!("{files}/{}/content", id(&a));
+    let (s, headers, bytes) = Call::get(&content)
+        .token(&c.director.token)
+        .send_raw(&c.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(headers["content-type"], "application/pdf");
+    assert_eq!(bytes, pdf);
+    let (s, _, _) = Call::get(&content)
+        .token(&c.finance.token)
+        .send_raw(&c.w.app)
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _, _) = Call::get(format!(
+        "{ORDERS}/{}/attachments/{}/content",
+        id(&plain),
+        id(&a)
+    ))
+    .token(&c.director.token)
+    .send_raw(&c.w.app)
+    .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "another order's file");
+
+    // Confirmed: provenance stays as written; the history lists every step in order.
+    let (s, confirmed) = c.confirm(&c.seller, &now, "confirm-email", json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{confirmed}");
+    assert_eq!(confirmed["customer_po"], "PO-2026-084");
+    let events = c.get(&c.head, &format!("{ORDERS}/{}/events", id(&o))).await;
+    let items = events["items"].as_array().expect("items");
+    let actions: Vec<&str> = items
+        .iter()
+        .map(|e| e["action"].as_str().expect("action"))
+        .collect();
+    assert_eq!(actions.first(), Some(&"sales.order.created"));
+    assert_eq!(
+        actions.last(),
+        Some(&"sales.order.confirmed"),
+        "{actions:?}"
+    );
+    assert_eq!(
+        actions
+            .iter()
+            .filter(|a| **a == "sales.order.attachment_added")
+            .count(),
+        10
+    );
+    assert_eq!(items[0]["actor_name"], "Test User");
+    assert_eq!(items[0]["actor_user_id"], json!(seller));
+    let seqs: Vec<i64> = items
+        .iter()
+        .map(|e| e["seq"].as_i64().expect("seq"))
+        .collect();
+    assert!(seqs.windows(2).all(|w| w[0] < w[1]), "{seqs:?}");
+    let (s, _) = Call::get(format!("{ORDERS}/{}/events", id(&o)))
+        .token(&c.finance.token)
+        .send(&c.w.app)
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

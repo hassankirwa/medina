@@ -36,6 +36,7 @@ use medina_domain::finance::settings::{
     AccountMappingInput, MappedAccountInput, TaxCodeInput, TaxRateInput, TaxSettingsInput,
 };
 use medina_domain::inventory::transfers::{TransferStatus, TransferStep};
+use medina_domain::organization::documents::DocumentDetailsInput;
 use medina_domain::procurement::order::OrderAction;
 use medina_domain::settings::{PricingInput, ProposalAction, SettingKey};
 use medina_domain::shared::ids::{
@@ -60,6 +61,16 @@ const FINANCE: &str = "finance@medina.test";
 const BRANCH_HEAD: &str = "head.a@medina.test";
 /// Picks and dispatches transfers at the main warehouse.
 const DISPATCHER: &str = "warehouse@medina.test";
+/// Propose and approve the organization's document details: both are super admins (they hold
+/// finance.manage and finance.approve), two people as four-eyes needs.
+const ADMIN: &str = "admin@medina.test";
+const ADMIN2: &str = "admin2@medina.test";
+
+/// The Medina logo the app shows (`Frontend/public/medina-logo.png`, 404 × 238, a palette PNG
+/// the PDF image reader expands), for the seeded document details.
+pub(crate) const MEDINA_LOGO: &[u8] = include_bytes!("../assets/medina-logo.png");
+/// The logo's blue: its most common colour that is neither near-white nor the red mark.
+pub(crate) const MEDINA_BLUE: &str = "#3957a6";
 
 /// How far an order is taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -67,6 +78,44 @@ enum Stage {
     Draft,
     Submitted,
     Issued,
+}
+
+/// The seeded document details: the logo as a `data:` URL, as an upload sends it.
+pub(crate) fn document_details_input() -> DocumentDetailsInput {
+    DocumentDetailsInput {
+        // A sample address, not Medina's real one (dev seed).
+        registered_address: "Medina Remedies Limited, Enterprise Road, Industrial Area, \
+                             P.O. Box 00000-00100, Nairobi, Kenya"
+            .into(),
+        phone: "+254 700 000 000".into(),
+        email: "info@medina.test".into(),
+        website: "medina.test".into(),
+        logo: Some(format!("data:image/png;base64,{}", base64(MEDINA_LOGO))),
+        brand_color: MEDINA_BLUE.into(),
+        watermark: true,
+    }
+}
+
+/// Standard base64 with padding (RFC 4648 §4).
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b = [
+            chunk[0],
+            chunk.get(1).copied().unwrap_or(0),
+            chunk.get(2).copied().unwrap_or(0),
+        ];
+        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 /// The fixed idempotency key of one step under `prefix` (`dev-seed`, `demo-data`).
@@ -122,6 +171,9 @@ pub(crate) struct Seed<'a> {
     /// The head of Branch A: requests transfers to it and receives them.
     pub(crate) branch_head: Principal,
     pub(crate) dispatcher: Principal,
+    /// Proposes the document details; `admin2` approves them.
+    pub(crate) admin: Principal,
+    pub(crate) admin2: Principal,
 }
 
 impl<'a> Seed<'a> {
@@ -146,6 +198,8 @@ impl<'a> Seed<'a> {
             finance: act_as(store, org, &members, FINANCE).await?,
             branch_head: act_as(store, org, &members, BRANCH_HEAD).await?,
             dispatcher: act_as(store, org, &members, DISPATCHER).await?,
+            admin: act_as(store, org, &members, ADMIN).await?,
+            admin2: act_as(store, org, &members, ADMIN2).await?,
         })
     }
 
@@ -323,6 +377,49 @@ impl<'a> Seed<'a> {
             credit.id,
         )
         .await
+    }
+
+    /// The organization's document details (plan purchase-order-documents E.4): the Medina
+    /// logo, a sample address and contacts, the logo's blue and the watermark on. admin@
+    /// proposes and submits, admin2@ approves. Skipped when the details in force are already
+    /// these.
+    pub(crate) async fn document_details(&self) -> anyhow::Result<()> {
+        let org = self.admin.organization_id();
+        let input = document_details_input();
+        let current = finance_settings::effective_documents(self.store, org)
+            .await
+            .context("document details: read")?;
+        if current.is_some_and(|d| d.to_input() == input) {
+            return Ok(());
+        }
+        let proposal = finance_settings::propose_documents(
+            self.store,
+            &self.admin,
+            self.request(),
+            self.key("settings.organization_documents.propose"),
+            &input,
+            Some("Medina logo, sample address and the logo's blue (dev seed)"),
+        )
+        .await
+        .context("document details: propose")?;
+        for (who, action, step) in [
+            (&self.admin, ProposalAction::Submit, "submit"),
+            (&self.admin2, ProposalAction::Approve, "approve"),
+        ] {
+            settings::step_proposal(
+                self.store,
+                who,
+                self.request(),
+                self.key(&format!("settings.organization_documents.{step}")),
+                SettingKey::OrganizationDocuments,
+                proposal.id,
+                action,
+                None,
+            )
+            .await
+            .with_context(|| format!("document details: {step}"))?;
+        }
+        Ok(())
     }
 
     /// Finance submits, the director approves.
@@ -1079,6 +1176,11 @@ pub async fn run(store: &PgDirectory, org: &Organization) -> anyhow::Result<()> 
         "finance settings: sample account mapping, tax codes (S16 default) and invoicing, \
          approved by director@"
     );
+    seed.document_details().await?;
+    println!(
+        "document details: Medina logo, sample Nairobi address, brand colour {MEDINA_BLUE}, \
+         watermark on; proposed by admin@, approved by admin2@"
+    );
     Ok(())
 }
 
@@ -1089,6 +1191,7 @@ mod tests {
     use medina_application::context::Actor;
     use medina_application::inventory;
     use medina_application::ports::inventory::SkuStock;
+    use medina_application::ports::settings::SettingsStore;
     use sqlx::PgPool;
 
     use super::*;
@@ -1149,6 +1252,36 @@ mod tests {
             on_hand,
             reserved: 0,
         };
+
+        // The document details are in force: the Medina logo (readable by the PDF writer), the
+        // logo's blue and the watermark, proposed by admin@ and approved by admin2@.
+        let docs = finance_settings::effective_documents(&store, org.id)
+            .await
+            .expect("document details")
+            .expect("approved");
+        assert_eq!(docs.to_input(), document_details_input());
+        assert_eq!(docs.brand_color.hex(), MEDINA_BLUE);
+        assert!(docs.watermark);
+        let logo = docs.logo.as_ref().expect("a logo");
+        assert_eq!(logo.decoded().as_deref(), Some(MEDINA_LOGO));
+        let image =
+            medina_api::pdf_image::Image::from_bytes(MEDINA_LOGO).expect("the PDF reads it");
+        assert_eq!((image.width, image.height), (404, 238));
+        let version = store
+            .effective(org.id, SettingKey::OrganizationDocuments)
+            .await
+            .expect("version")
+            .expect("in force");
+        assert_eq!(version.number, 1, "the second run proposes nothing");
+        let by = |email: &str| {
+            members
+                .iter()
+                .find(|m| m.email == email)
+                .map(|m| m.user_id)
+                .expect("member")
+        };
+        assert_eq!(version.created_by, by(ADMIN));
+        assert_eq!(version.decided_by, Some(by(ADMIN2)));
 
         // Branch A's telesales agent finds what the main warehouse sent, in base units.
         let agent = act_as(&store, &org, &members, "agent.a@medina.test")
@@ -1283,8 +1416,8 @@ mod tests {
         .await;
         assert_eq!(synthetic, vec![("true".to_owned(), 2)]);
 
-        // The pricing and finance settings are in force, proposed by finance and approved by
-        // the director, once each although the seed ran twice.
+        // The pricing and finance settings and the document details are in force, once each
+        // although the seed ran twice.
         let proposals = counts(
             &pool,
             "SELECT key || ':' || status::text, count(*) FROM setting_proposals GROUP BY 1
@@ -1298,6 +1431,7 @@ mod tests {
                 "finance_credit_control",
                 "finance_invoicing",
                 "finance_tax",
+                "organization_documents",
                 "pricing"
             ]
             .map(|k| (format!("{k}:approved"), 1))

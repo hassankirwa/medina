@@ -13,6 +13,7 @@
   - one partly received, its delivery in quarantine awaiting release (the verifier's queue);
   - one issued and waiting for goods, one awaiting the director's approval, one draft;
   - pricing settings in force (proposed by `finance@`, approved by `director@`). No selling prices or transfers are seeded: create them in the app (see the testing guide).
+  - document details in force (Settings → Documents; proposed by `admin@`, approved by `admin2@`): the Medina logo (`crates/cli/assets/medina-logo.png`), a sample Nairobi address, phone `+254 700 000 000`, `info@medina.test`, `medina.test`, brand colour `#3957a6` (the logo's blue) and the watermark on, so purchase order and branded invoice PDFs come out branded.
 
   Each step is taken as the dev user whose job it is: `buyer@` drafts catalogue records and `head.main@` approves them; `buyer@` orders and `director@` approves; `receiving@` receives and `verifier@` releases. Every step has a fixed idempotency key, so running the seed again changes nothing. Search as `agent.a@` with `branch_id` of BR-A, or as `warehouse@` with MAIN, to see the stock.
 - **New dev users after a realm change:** Keycloak imports the realm only when it does not exist. To pick up users added to `medina-realm.json` without wiping Postgres, recreate only Keycloak's data:

@@ -48,6 +48,9 @@ import { isBatchView } from "./features/products/batches";
 import type { BatchesSearch } from "./features/products/BatchesPage";
 import type { LookupSearch } from "./features/products/LookupPage";
 import { isChangeTab, type PriceListsSearch } from "./features/products/pricingLabels";
+import { isCountStatus } from "./features/inventory/stockTake/labels";
+import type { NewCountSearch } from "./features/inventory/stockTake/NewCountPage";
+import type { StockTakeSearch } from "./features/inventory/stockTake/StockTakePage";
 import { isTransferStatus } from "./features/transfers/labels";
 import type { NewTransferSearch } from "./features/transfers/NewTransferPage";
 import type { TransfersSearch } from "./features/transfers/TransfersPage";
@@ -394,7 +397,7 @@ const importRun = createRoute({
 });
 
 // Products sections that wait for later modules (placeholders, phase 1).
-const placeholderRoute = (path: string, section: "prices" | "stocktake" | "categories") =>
+const placeholderRoute = (path: string, section: "prices" | "categories") =>
   createRoute({
     getParentRoute: () => app,
     path,
@@ -406,7 +409,6 @@ const placeholderRoute = (path: string, section: "prices" | "stocktake" | "categ
       );
     },
   });
-const stockTake = placeholderRoute("/inventory/stock-take", "stocktake");
 const categoriesAndUnits = placeholderRoute("/products/categories", "categories");
 
 // Stock adjustment (StockAdjust design): branch and pack in the URL.
@@ -899,6 +901,54 @@ const inventoryProduct = createRoute({
     return (
       <Loading>
         <InventoryLazy.ProductStockPage key={productId} productId={productId} />
+      </Loading>
+    );
+  },
+});
+
+// Stock take (plan `stock-take`): counts with status and branch filters in the URL; a new
+// count can start from a product; one count is counted, reviewed or read as a report.
+const stockTake = createRoute({
+  getParentRoute: () => app,
+  path: "/inventory/stock-take",
+  validateSearch: (s: Record<string, unknown>): StockTakeSearch => ({
+    status: isCountStatus(s.status) ? s.status : undefined,
+    site: str(s.site),
+  }),
+  component: function StockTakeRoute() {
+    return (
+      <Loading>
+        <InventoryLazy.StockTakePage {...stockTake.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const newCount = createRoute({
+  getParentRoute: () => app,
+  path: "/inventory/stock-take/new",
+  validateSearch: (s: Record<string, unknown>): NewCountSearch => ({
+    site: str(s.site),
+    product: str(s.product),
+  }),
+  component: function NewCountRoute() {
+    const search = newCount.useSearch();
+    return (
+      <Loading>
+        <InventoryLazy.NewCountPage key={search.product ?? ""} {...search} />
+      </Loading>
+    );
+  },
+});
+
+const stockCount = createRoute({
+  getParentRoute: () => app,
+  path: "/inventory/stock-take/$countId",
+  component: function StockCountRoute() {
+    const { countId } = stockCount.useParams();
+    return (
+      <Loading>
+        <InventoryLazy.CountPage key={countId} id={countId} />
       </Loading>
     );
   },
@@ -2230,6 +2280,8 @@ const routeTree = root.addChildren([
     newTransfer,
     transfer,
     stockTake,
+    newCount,
+    stockCount,
     categoriesAndUnits,
     newProduct,
     editProduct,

@@ -33,6 +33,7 @@ export const TASK_TYPES: TaskType[] = [
   "broken_promise",
   "write_off",
   "vat_relief",
+  "stock_count",
 ];
 
 export const TASK_TYPE_LABEL: Record<TaskType, string> = {
@@ -55,6 +56,7 @@ export const TASK_TYPE_LABEL: Record<TaskType, string> = {
   broken_promise: "Broken promise to pay",
   write_off: "Write-off",
   vat_relief: "VAT bad-debt relief",
+  stock_count: "Stock count",
 };
 
 export function isTaskType(v: unknown): v is TaskType {
@@ -92,6 +94,7 @@ export function documentLabel(t: Task): string {
     case "broken_promise":
     case "write_off":
     case "vat_relief":
+    case "stock_count":
       return t.title;
     case "deliveries_to_invoice":
     case "sales_order":
@@ -181,6 +184,7 @@ export type TaskLink =
   | { to: "/customers/agreements/$agreementId"; params: { agreementId: string } }
   | { to: "/customers/credit/requests/$requestId"; params: { requestId: string } }
   | { to: "/inventory/transfers/$transferId"; params: { transferId: string } }
+  | { to: "/inventory/stock-take/$countId"; params: { countId: string } }
   | { to: "/procurement/orders/$orderId"; params: { orderId: string } }
   | {
       to: "/products/catalogue/$collection/$recordId";
@@ -216,6 +220,8 @@ export function taskLink(t: Task): TaskLink {
       return { to: "/customers/credit/requests/$requestId", params: { requestId: t.document_id } };
     case "transfer":
       return { to: "/inventory/transfers/$transferId", params: { transferId: t.document_id } };
+    case "stock_count":
+      return { to: "/inventory/stock-take/$countId", params: { countId: t.document_id } };
     case "purchase_order":
       return { to: "/procurement/orders/$orderId", params: { orderId: t.document_id } };
     case "catalogue":

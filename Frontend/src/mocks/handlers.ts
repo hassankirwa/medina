@@ -29,6 +29,7 @@ import { personas } from "./personas";
 import { procurementHandlers, resetProcurement } from "./procurement";
 import { productsModuleHandlers, resetProductsModule } from "./productsModule";
 import { resetSalesOrders, salesOrderHandlers } from "./salesOrders";
+import { resetStockCounts, stockCountHandlers } from "./stockCounts";
 import { resetStockLedger, stockLedgerHandlers } from "./stockLedger";
 import { taskHandlers } from "./tasks";
 import { dispatchHandlers } from "./dispatch";
@@ -50,6 +51,7 @@ export function resetMockState(): void {
   resetProductsModule();
   resetSalesOrders();
   resetStockLedger();
+  resetStockCounts();
   resetTelesales();
   resetTransfers();
   resetWarehouse();
@@ -124,6 +126,7 @@ export const handlers = [
 
   // Before the catalogue's: its fixed balances are replaced by the mutable ledger.
   ...stockLedgerHandlers,
+  ...stockCountHandlers,
   ...catalogueHandlers,
   ...importHandlers,
   ...procurementHandlers,

@@ -1,6 +1,6 @@
 //! Inventory module frame: how much we hold and where (plan `inventory-module`). Products
 //! keeps the catalogue and prices; Warehouse keeps the floor work (pick, pack, receive).
-//! The module shows to anyone who reads stock at a branch or works stock transfers.
+//! The module shows to anyone who reads stock at a branch, works stock transfers or counts.
 
 import { LayoutGrid } from "lucide-react";
 import type { ReactNode } from "react";
@@ -38,7 +38,7 @@ const INVENTORY_SECTIONS: Section[] = [
   { tab: "movements", label: "Movements", to: "/inventory/movements", show: (a) => a.stock },
   { tab: "adjustments", label: "Adjustments", to: "/inventory/adjustments", show: (a) => a.stock },
   { tab: "transfers", label: "Transfers", to: "/inventory/transfers", show: (a) => a.transfers },
-  { tab: "stocktake", label: "Stock take", to: "/inventory/stock-take", show: (a) => a.stock },
+  { tab: "stocktake", label: "Stock take", to: "/inventory/stock-take", show: (a) => a.counts },
   { tab: "lookup", label: "Lookup", to: "/inventory/lookup", show: (a) => a.stock },
 ];
 
@@ -52,7 +52,7 @@ export function InventoryShell({
   children: ReactNode;
 }) {
   const access = useCatalogueAccess();
-  const ok = access.stock || access.transfers;
+  const ok = access.stock || access.transfers || access.counts;
   const all: Crumb[] = [
     { label: "Workspace", to: "/workspace" },
     { label: "Inventory", to: "/inventory" },

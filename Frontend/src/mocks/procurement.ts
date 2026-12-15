@@ -78,6 +78,9 @@ function seed(): Store {
       location(branches.main, "MAIN.WH", "Main warehouse"),
       location(branches.mombasa, "MSA.ST", "Mombasa store"),
       location(branches.kisumu, "KSM.ST", "Kisumu store"),
+      // Shelves at Nairobi HQ, for stock counts by location (after the first, the default).
+      location(branches.main, "MAIN.A1", "Shelf A1"),
+      location(branches.main, "MAIN.COLD", "Cold room"),
     ],
     keys: new Map(),
     emails: [],

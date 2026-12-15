@@ -13,6 +13,7 @@ export const POSTING_KINDS: PostingKind[] = [
   "issue",
   "bucket_move",
   "adjustment",
+  "count",
   "reversal",
   "transfer_dispatch",
   "transit_release",
@@ -29,6 +30,7 @@ export const KIND_LABEL: Record<PostingKind, string> = {
   issue: "Issued",
   bucket_move: "Status change",
   adjustment: "Adjustment",
+  count: "Stock count",
   reversal: "Reversal",
   transfer_dispatch: "Transfer sent",
   transit_release: "Transfer released",
@@ -54,6 +56,7 @@ export const KIND_TONE: Record<PostingKind, string> = {
   sales_pick: "bg-info-50 text-brand-700",
   bucket_move: "bg-info-50 text-brand-700",
   adjustment: "bg-warning-50 text-warning",
+  count: "bg-warning-50 text-warning",
   reversal: "bg-line/60 text-ink-muted",
 };
 
@@ -107,14 +110,21 @@ export function offSale(p: Pick<ProductListItem, "on_hand" | "usable">): number 
   return Math.max(0, p.on_hand - p.usable);
 }
 
-/** Where the document behind a posting opens, when the app has a screen for it. */
+export type PostingDocument = Schemas["PostingDocumentDto"];
+
+/** Where the document behind a posting opens, when the app has a screen for it. A posting
+ *  that is one part of a document (a stock count's) names the document itself. */
 export function sourceLink(
   sourceType: string,
   sourceId: string,
+  document?: PostingDocument | null,
 ):
   | { to: "/procurement/receipts/$receiptId"; params: { receiptId: string } }
   | { to: "/inventory/transfers/$transferId"; params: { transferId: string } }
+  | { to: "/inventory/stock-take/$countId"; params: { countId: string } }
   | undefined {
+  if (document?.kind === "stock_count")
+    return { to: "/inventory/stock-take/$countId", params: { countId: document.id } };
   if (sourceType === "goods_receipt")
     return { to: "/procurement/receipts/$receiptId", params: { receiptId: sourceId } };
   // Resolutions carry their own id, not the transfer's.

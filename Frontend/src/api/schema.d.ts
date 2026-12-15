@@ -4860,6 +4860,185 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/stock-counts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Counts at the sites the caller counts or reviews at, newest first. */
+    get: operations["list_stock_counts"];
+    put?: never;
+    /**
+     * Starts a count: numbers it for the site (SC-<branch>-000001) and makes its sheet from the
+     *     scope's balances now.
+     */
+    post: operations["start_stock_count"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/stock-counts/{count_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One count with its scope and lines. Counters see it blind; reviewers see expected
+     *     quantities, variances, moved balances and reserved shortfalls; cost readers the value.
+     */
+    get: operations["get_stock_count"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/stock-counts/{count_id}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approves a submitted count (`inventory.count.approve`, never a counter or the submitter):
+     *     the variances post as `count` postings of at most 500 lines, with one Stock journal entry
+     *     at average cost (losses Dr 5150 / Cr 1200, gains the reverse), in one transaction.
+     */
+    post: operations["approve_stock_count"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/stock-counts/{count_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Cancels an open count with a reason (`inventory.count.approve`): nothing posts and the
+     *     freeze ends.
+     */
+    post: operations["cancel_stock_count"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/stock-counts/{count_id}/lift-freeze": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Lifts an open count's freeze early with a reason (`inventory.count.approve`): other
+     *     postings may change its scope again.
+     */
+    post: operations["lift_stock_count_freeze"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/stock-counts/{count_id}/lines": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Adds found stock (a balance not on the sheet) with its count (`inventory.count.post`): a
+     *     location and SKU of the count's scope, a recorded batch or a new lot with its expiry.
+     */
+    post: operations["add_stock_count_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/stock-counts/{count_id}/lines/{line_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Saves a count on a sheet line (`inventory.count.post`): the balance now becomes its
+     *     expected quantity. Saving again replaces it (kept in the history).
+     */
+    put: operations["save_stock_count_line"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/stock-counts/{count_id}/recount": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sends lines back for a blind recount (`inventory.count.approve`, never a counter or the
+     *     submitter): the count is counting again; earlier counts stay in each line's history.
+     */
+    post: operations["recount_stock_count"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/stock-counts/{count_id}/submit": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Submits the count for review (`inventory.count.post`): every line needs a count. */
+    post: operations["submit_stock_count"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/stock/batches": {
     parameters: {
       query?: never;
@@ -5736,6 +5915,16 @@ export interface components {
     ApplyCustomerImportRequest: {
       /** @description Row numbers of possible duplicates the person confirmed as different customers. */
       confirm_rows?: number[];
+    };
+    /**
+     * @description Every line with a variance needs a reason: `reason` applies to all of them, `lines`
+     *     overrides it line by line.
+     */
+    ApproveCountRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      lines?: components["schemas"]["LineReasonRequest"][];
+      reason?: string | null;
     };
     AssignRequest: {
       /**
@@ -6688,7 +6877,7 @@ export interface components {
       /**
        * @description `month_ended`, `earlier_closed`, `balanced`, `no_drafts`, `statement_lines`,
        *     `deliveries_invoiced`, `credit_notes_posted`, `write_offs_decided`, `vat_relief_decided` (blocking);
-       *     `transfers_in_transit`, `written_off`,
+       *     `transfers_in_transit`, `written_off`, `stock_counts`,
        *     `stock_valuation` (for information).
        */
       key: string;
@@ -6923,6 +7112,116 @@ export interface components {
       items: components["schemas"]["CostChangeDto"][];
       /** Format: uuid */
       next_before?: string | null;
+    };
+    CountLineDto: {
+      base_unit: string;
+      /**
+       * Format: uuid
+       * @description Null for a found lot not recorded yet (recorded on approval).
+       */
+      batch_id?: string | null;
+      bucket: components["schemas"]["StockBucketDto"];
+      /** Format: date-time */
+      counted_at?: string | null;
+      /**
+       * Format: int64
+       * @description The latest count of this round (null: not counted yet).
+       */
+      counted_base?: number | null;
+      /** Format: uuid */
+      counted_by?: string | null;
+      counted_by_name?: string | null;
+      /**
+       * Format: int64
+       * @description Reviewers only: the balance now.
+       */
+      current_base?: number | null;
+      /** Format: int64 */
+      entered_quantity?: number | null;
+      entered_unit?: string | null;
+      /**
+       * Format: int64
+       * @description Reviewers only: the balance when the count was saved.
+       */
+      expected_base?: number | null;
+      /** @example 2027-03-01 */
+      expires_on: string;
+      /** @description Every count saved on the line, oldest first. */
+      history: components["schemas"]["LineCountDto"][];
+      /** Format: uuid */
+      id: string;
+      /** Format: int32 */
+      line_no: number;
+      location_code: string;
+      /** Format: uuid */
+      location_id: string;
+      lot_number: string;
+      /** @description Reviewers only, while open: the balance changed after the count was saved. */
+      moved_since_counted?: boolean | null;
+      /** @description On the sheet from the start; false for found stock. */
+      on_sheet: boolean;
+      /**
+       * Format: uuid
+       * @description Who counted it in the round before (a recount by the same person is warned about).
+       */
+      previous_counter_id?: string | null;
+      /** @description Set on approval. */
+      reason?: string | null;
+      /**
+       * Format: int64
+       * @description Reviewers only: available units of the balance reserved for orders now.
+       */
+      reserved?: number | null;
+      /**
+       * Format: int64
+       * @description Reviewers only, while open: reserved units the variance would cut into (approval is
+       *     refused with RESERVED_SHORTFALL while any line has one).
+       */
+      reserved_shortfall?: number | null;
+      /**
+       * Format: int32
+       * @description 1, then one more for each recount.
+       */
+      round: number;
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      stock_code: string;
+      /** @description Cost readers among reviewers: average cost per base unit (branch cost at branches). */
+      unit_cost?: string | null;
+      /** @description Cost readers among reviewers: variance × unit cost. */
+      value?: string | null;
+      /**
+       * Format: int64
+       * @description Reviewers only: counted − expected (posted quantity once posted).
+       */
+      variance?: number | null;
+      /** Format: int32 */
+      version: number;
+    };
+    CountLocationDto: {
+      code: string;
+      /** Format: uuid */
+      id: string;
+      name: string;
+    };
+    /** @description Cancel, or lift the freeze: why, in 1-500 characters. */
+    CountReasonRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      reason: string;
+    };
+    CountSkuDto: {
+      label: string;
+      /** Format: uuid */
+      sku_id: string;
+      stock_code: string;
+    };
+    /** @enum {string} */
+    CountStatusDto: "counting" | "submitted" | "posted" | "cancelled";
+    CountVersionRequest: {
+      /** Format: int32 */
+      expected_version: number;
     };
     CreateBillRequest: {
       /** @example 2026-12-08 */
@@ -8828,6 +9127,25 @@ export interface components {
         | "vaginal";
     };
     /**
+     * @description Found stock not on the sheet, with its count: a recorded `batch_id`, or a `lot_number`
+     *     with its `expiry` (`2027-03-31` or `2027-03`); the bucket defaults to available.
+     */
+    FoundLineRequest: {
+      /** Format: uuid */
+      batch_id?: string | null;
+      bucket?: components["schemas"]["StockBucketDto"] | null;
+      /** @example 2027-03 */
+      expiry?: string | null;
+      /** Format: uuid */
+      location_id: string;
+      lot_number?: string | null;
+      /** Format: int64 */
+      quantity: number;
+      /** Format: uuid */
+      sku_id: string;
+      unit?: string | null;
+    };
+    /**
      * @description Delivered to the customer, or collected at the selling site.
      * @enum {string}
      */
@@ -9484,6 +9802,26 @@ export interface components {
     LicenceStatusDto: "none" | "ok" | "expiring" | "expired";
     /** @enum {string} */
     LimitRequestStatusDto: "submitted" | "approved" | "rejected" | "withdrawn";
+    /** @description One count saved on a line. */
+    LineCountDto: {
+      /** Format: date-time */
+      counted_at: string;
+      /** Format: int64 */
+      counted_base: number;
+      /** Format: uuid */
+      counted_by: string;
+      counted_by_name: string;
+      /** Format: int64 */
+      entered_quantity: number;
+      entered_unit: string;
+      /**
+       * Format: int64
+       * @description Reviewers only.
+       */
+      expected_base?: number | null;
+      /** Format: int32 */
+      round: number;
+    };
     /** @enum {string} */
     LineDecisionDto: "accept" | "pay_received" | "hold" | "dispute";
     /** @description A match seen from one line. */
@@ -9531,6 +9869,11 @@ export interface components {
       would_reserve: number;
       /** Format: int64 */
       would_short: number;
+    };
+    LineReasonRequest: {
+      /** Format: uuid */
+      line_id: string;
+      reason: string;
     };
     LineReportRequest: {
       /** Format: int64 */
@@ -10823,9 +11166,25 @@ export interface components {
        */
       sku_uom_id?: string | null;
     };
+    /**
+     * @description The business document a posting belongs to when its source is one part of it (a stock
+     *     count posts its variances in parts of at most 500 lines).
+     */
+    PostingDocumentDto: {
+      /** Format: uuid */
+      id: string;
+      /**
+       * @description `stock_count`.
+       * @example stock_count
+       */
+      kind: string;
+      /** @example SC-MAIN-000001 */
+      reference: string;
+    };
     PostingDto: {
       /** Format: uuid */
       branch_id: string;
+      document?: components["schemas"]["PostingDocumentDto"] | null;
       /** Format: uuid */
       id: string;
       kind: components["schemas"]["PostingKindDto"];
@@ -10872,7 +11231,8 @@ export interface components {
       | "sales_dispatch"
       | "sales_delivery"
       | "delivery_return"
-      | "pick_return";
+      | "pick_return"
+      | "count";
     PostingPage: {
       /** @description Newest first. */
       items: components["schemas"]["PostingSummaryDto"][];
@@ -10893,6 +11253,7 @@ export interface components {
     PostingSummaryDto: {
       /** Format: uuid */
       branch_id: string;
+      document?: components["schemas"]["PostingDocumentDto"] | null;
       /** Format: uuid */
       id: string;
       kind: components["schemas"]["PostingKindDto"];
@@ -12484,6 +12845,12 @@ export interface components {
       checked_at: string;
       differences: components["schemas"]["LedgerDifferenceDto"][];
     };
+    RecountRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /** @description The lines to count again, blind. */
+      line_ids: string[];
+    };
     /**
      * @description Why the VAT is relieved: the invoices are older than the setting's `relief_years`, or the
      *     customer is insolvent (with evidence).
@@ -13155,6 +13522,17 @@ export interface components {
       total?: string | null;
     };
     /**
+     * @description A count on a sheet line: zero (none found) or more of `unit` (the SKU's base unit when
+     *     absent; any approved unit of the SKU). `expected_version` is the line's version.
+     */
+    SaveCountLineRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /** Format: int64 */
+      quantity: number;
+      unit?: string | null;
+    };
+    /**
      * @description Over the counter or prescription only.
      * @enum {string}
      */
@@ -13736,6 +14114,22 @@ export interface components {
        */
       started_at?: string | null;
     };
+    /**
+     * @description Starts a count at a site. Empty `location_ids`: every active location of the site except
+     *     transit and dispatch staging. Empty `sku_ids`, `product_ids` and `category_ids`: every SKU;
+     *     otherwise the SKUs named plus those of the products and categories.
+     */
+    StartCountRequest: {
+      category_ids?: string[];
+      /** @description Freeze the scope until the count ends (default true): no other posting may change it. */
+      freeze?: boolean | null;
+      location_ids?: string[];
+      note?: string | null;
+      product_ids?: string[];
+      /** Format: uuid */
+      site_id: string;
+      sku_ids?: string[];
+    };
     /** @description What is open, by days past due on the statement's last day. */
     StatementAgeingDto: {
       days_1_30: string;
@@ -14033,6 +14427,108 @@ export interface components {
      * @enum {string}
      */
     StockBucketDto: "available" | "quarantine" | "damaged" | "expired";
+    StockCountDto: {
+      /** @description Every countable location of the site at the start. */
+      all_locations: boolean;
+      /** @description Every SKU (else the SKUs listed in `skus`). */
+      all_skus: boolean;
+      /** Format: date-time */
+      approved_at?: string | null;
+      /** Format: uuid */
+      approved_by?: string | null;
+      approved_by_name?: string | null;
+      /** @description True when expected quantities and variances are hidden from the caller. */
+      blind: boolean;
+      branch_code: string;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      cancel_reason?: string | null;
+      /** Format: date-time */
+      cancelled_at?: string | null;
+      /** Format: uuid */
+      cancelled_by?: string | null;
+      cancelled_by_name?: string | null;
+      counted_count: number;
+      /** @description Everyone who saved a count (never the reviewer). */
+      counter_ids: string[];
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      created_by: string;
+      created_by_name: string;
+      /**
+       * Format: uuid
+       * @description The Stock journal entry posted on approval (none when the variances are worth nothing).
+       */
+      finance_entry_id?: string | null;
+      /** @description Freeze chosen at the start. */
+      freeze: boolean;
+      freeze_lift_reason?: string | null;
+      /** Format: date-time */
+      freeze_lifted_at?: string | null;
+      /** Format: uuid */
+      freeze_lifted_by?: string | null;
+      freeze_lifted_by_name?: string | null;
+      /** @description Frozen now: chosen, open and not lifted. */
+      frozen: boolean;
+      /** Format: uuid */
+      id: string;
+      line_count: number;
+      lines: components["schemas"]["CountLineDto"][];
+      locations: components["schemas"]["CountLocationDto"][];
+      note?: string | null;
+      /** Format: int32 */
+      number: number;
+      /** @description The `count` ledger postings of the approval (≤500 lines each). */
+      posting_ids: string[];
+      /** @example SC-MAIN-000001 */
+      reference: string;
+      skus: components["schemas"]["CountSkuDto"][];
+      status: components["schemas"]["CountStatusDto"];
+      /** Format: date-time */
+      submitted_at?: string | null;
+      /** Format: uuid */
+      submitted_by?: string | null;
+      submitted_by_name?: string | null;
+      /** Format: int32 */
+      version: number;
+    };
+    StockCountPage: {
+      /** @description Newest first. */
+      items: components["schemas"]["StockCountSummaryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    StockCountSummaryDto: {
+      all_locations: boolean;
+      all_skus: boolean;
+      /** Format: date-time */
+      approved_at?: string | null;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** Format: date-time */
+      cancelled_at?: string | null;
+      /** Format: int64 */
+      counted_count: number;
+      /** Format: date-time */
+      created_at: string;
+      created_by_name: string;
+      frozen: boolean;
+      /** Format: uuid */
+      id: string;
+      /** Format: int64 */
+      line_count: number;
+      /** Format: int64 */
+      location_count: number;
+      reference: string;
+      status: components["schemas"]["CountStatusDto"];
+      /** Format: date-time */
+      submitted_at?: string | null;
+      /** Format: int32 */
+      version: number;
+    };
     StockOverviewDto: {
       /**
        * Format: int64
@@ -14460,7 +14956,8 @@ export interface components {
       | "credit_hold"
       | "broken_promise"
       | "write_off"
-      | "vat_relief";
+      | "vat_relief"
+      | "stock_count";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
     TaxCodeDto: {
@@ -29029,6 +29526,574 @@ export interface operations {
       };
       /** @description The SKU is not in the caller's organization, or `branch_id` is outside the caller's branches */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_stock_counts: {
+    parameters: {
+      query?: {
+        site_id?: string;
+        status?: components["schemas"]["CountStatusDto"];
+        /** @description 1-200, default 50. */
+        limit?: number;
+        /** @description `next_cursor` from the previous page. */
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StockCountPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description The site is not one the caller counts at */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  start_stock_count: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StartCountRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StockCountDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description COUNT_SCOPE_OPEN (a location + SKU is already in an open count), COUNT_TOO_LARGE (over 20 000 sheet lines), IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `site_id`, `location_ids[i]` (not the site's, inactive, transit or dispatch staging), `sku_ids[i]`, `product_ids` (no SKUs), `note` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_stock_count: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        count_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StockCountDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  approve_stock_count: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        count_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ApproveCountRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StockCountDto"];
+        };
+      };
+      /** @description FORBIDDEN, or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description RESERVED_SHORTFALL (names the lines and orders), INSUFFICIENT_STOCK, PERIOD_CLOSED, STOCK_COUNT_ACCOUNTS, ENTRY_RULES, VERSION_CONFLICT, INVALID_STATE, IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `lines.<line_no>.reason` (a variance without a reason), `lines[i].line_id` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  cancel_stock_count: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        count_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CountReasonRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StockCountDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  lift_stock_count_freeze: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        count_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CountReasonRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StockCountDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (not frozen, or not open), IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  add_stock_count_line: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        count_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FoundLineRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CountLineDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description COUNT_LINE_EXISTS (already a line: count it there), INVALID_STATE (not counting), IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `location_id`/`sku_id` (outside the scope), `batch_id`, `lot_number`, `expiry` (differs from the recorded lot), `bucket` (an expired batch is counted as expired), `quantity`, `unit` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  save_stock_count_line: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        count_id: string;
+        line_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SaveCountLineRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CountLineDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT (the line's), INVALID_STATE (not counting), IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED or INVALID_UOM: `quantity` (0 or more), `unit` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  recount_stock_count: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        count_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["RecountRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StockCountDto"];
+        };
+      };
+      /** @description FORBIDDEN, or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (not submitted), IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `line_ids` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  submit_stock_count: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        count_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CountVersionRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StockCountDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description COUNT_INCOMPLETE (lines without a count), VERSION_CONFLICT, INVALID_STATE, IDEMPOTENCY_CONFLICT */
+      409: {
         headers: {
           [name: string]: unknown;
         };

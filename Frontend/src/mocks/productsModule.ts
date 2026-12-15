@@ -196,6 +196,11 @@ export function releaseLots(held: HeldLot[]): void {
   }
 }
 
+/** A product's category id, for the stock count mock's category scope. */
+export function productCategoryId(productId: string): string | null {
+  return db.profiles.get(productId)?.category?.id ?? null;
+}
+
 /** Where a lot sits, for the warehouse mock's pick suggestions and staging. */
 export function lotPlace(batchId: string): { location_id: string; location_code: string } | null {
   const l = db.lots.find((x) => x.batch_id === batchId);

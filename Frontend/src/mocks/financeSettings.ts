@@ -179,6 +179,8 @@ export function resetFinanceSettings(): void {
         email: "info@medina.example",
         website: "",
         logo: null,
+        brand_color: "#0b4fd1",
+        watermark: true,
       },
       "Letterhead details",
     ),
@@ -356,6 +358,12 @@ function check(
       else if (Math.floor((v.logo.length - v.logo.indexOf(",") - 1) * 0.75) > 500 * 1024)
         e.push({ field: "value.logo", message: "must be 500 KB or smaller" });
     }
+    const color = t(v.brand_color) || "#0b4fd1";
+    if (!/^#[0-9a-f]{6}$/i.test(color))
+      e.push({
+        field: "value.brand_color",
+        message: "must be a colour like #0b4fd1 (# and six hex digits)",
+      });
     return e.length
       ? null
       : {
@@ -364,6 +372,8 @@ function check(
           email: t(v.email),
           website: t(v.website),
           logo: v.logo ?? null,
+          brand_color: color.toLowerCase(),
+          watermark: v.watermark ?? true,
         };
   }
   if (kind === "accounts") {

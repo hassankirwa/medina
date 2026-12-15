@@ -1,5 +1,5 @@
 //! The organization's document details (BD-58; plan `finance` phase 7.8): the registered
-//! address, contacts and logo finance set in Finance → Settings → Document details, printed on
+//! address, contacts, logo, brand colour and watermark set in Settings → Documents, printed on
 //! branded documents only.
 
 import { useQuery } from "@tanstack/react-query";
@@ -19,6 +19,8 @@ export function useDocumentDetails(enabled = true) {
 }
 
 /** "phone · email · website", leaving out blanks. */
-export function contactLine(d: DocumentDetails | null | undefined): string {
+export function contactLine(
+  d: { phone?: string | null; email?: string | null; website?: string | null } | null | undefined,
+): string {
   return d ? [d.phone, d.email, d.website].filter((x) => x && x.trim()).join(" · ") : "";
 }

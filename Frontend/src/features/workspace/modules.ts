@@ -306,11 +306,29 @@ export const modules: ModuleDef[] = [
     id: "settings",
     label: "System Settings",
     icon: Settings,
-    description: "Organization, branches and locations, and governed business settings.",
-    permissions: ["organization.branch.manage"],
-    keywords: ["settings", "branches", "locations", "configuration"],
-    arrivesWith: "Increment 1 (branches); governed settings with ADR 0007",
-    planned: ["Branches and locations", "Governed settings", "Branch sync status"],
+    description:
+      "Document details (logo, address, brand colour), then branches, locations and other governed settings.",
+    // Documents is built (plan purchase-order-documents E.3): finance keeps it, so its
+    // readers, makers and approvers see the module too.
+    permissions: [
+      "organization.branch.manage",
+      "finance.read",
+      "finance.manage",
+      "finance.approve",
+    ],
+    keywords: [
+      "settings",
+      "documents",
+      "logo",
+      "letterhead",
+      "brand",
+      "branches",
+      "locations",
+      "configuration",
+    ],
+    arrivesWith:
+      "Built: Documents; branches and locations with increment 1, other governed settings with ADR 0007",
+    planned: ["Documents", "Branches and locations", "Branch sync status"],
   },
 ];
 
@@ -346,6 +364,7 @@ const BUILT = {
   warehouse: "/warehouse",
   dispatch: "/dispatch",
   quality: "/procurement/quarantine",
+  settings: "/settings",
 } as const;
 
 export function moduleLink(id: string) {

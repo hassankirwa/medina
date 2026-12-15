@@ -1,13 +1,21 @@
-//! An approved purchase order as the supplier's document (plan purchase-order-documents B.2):
-//! the same content as the PDF on an A4 page. The browser prints it; Download PDF saves the
-//! server's PDF to attach in WhatsApp or an email.
+//! An approved purchase order as the supplier's document (plan purchase-order-documents B.2,
+//! E.3): the same content and branded look as the PDF (band, brand colour, striped rows,
+//! watermark) on an A4 page. The browser prints it; Download PDF saves the server's PDF to
+//! attach in WhatsApp or an email.
 
 import { Link } from "@tanstack/react-router";
 import { Download, Printer } from "lucide-react";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { Spinner } from "../../components/Spinner";
 import { Loading } from "../products/ProductsShell";
-import { useDocumentDetails } from "../sales/documentDetails";
+import {
+  BRAND_FILL,
+  BRAND_TITLE,
+  BrandBand,
+  BrandedArticle,
+  STRIPED_ROW,
+} from "../documents/Branded";
+import { contactLine, useDocumentDetails } from "../sales/documentDetails";
 import { useDownloadOrderPdf, useOrderDocument, type OrderDocument } from "./api";
 import { day, money, qty } from "./labels";
 
@@ -28,7 +36,7 @@ export function OrderDocumentPage({ orderId }: { orderId: string }) {
 
 function Document({ d }: { d: OrderDocument }) {
   const pdf = useDownloadOrderPdf();
-  const details = useDocumentDetails(d.organization.has_logo);
+  const details = useDocumentDetails();
   const logo = d.organization.has_logo ? details.data?.logo : null;
   const org = d.organization;
   const r = "py-2 pr-3 text-right tabular-nums";
@@ -73,27 +81,30 @@ function Document({ d }: { d: OrderDocument }) {
       <div className="mx-auto max-w-3xl px-6 print:hidden">
         <ErrorNotice error={pdf.error} />
       </div>
-      <article
+      <BrandedArticle
         aria-label={`Purchase order ${d.number_label}`}
         className="mx-auto max-w-3xl px-6 py-8 print:max-w-none print:p-0"
+        color={details.data?.brand_color}
+        logo={logo}
+        watermark={details.data?.watermark}
       >
-        <header className="flex flex-col gap-4 border-b border-line pb-5 sm:flex-row sm:justify-between">
-          <div data-testid="po-organization" className="flex items-start gap-3">
-            {logo && <img src={logo} alt="" className="h-12 w-auto max-w-32 object-contain" />}
-            <div className="text-sm">
-              <p className="text-lg font-extrabold">{org.name}</p>
-              {org.registered_name && org.registered_name !== org.name && (
-                <p>{org.registered_name}</p>
-              )}
-              {org.address && <p>{org.address}</p>}
-              {org.phone && <p>Tel {org.phone}</p>}
-              {org.email && <p>{org.email}</p>}
-              {org.website && <p>{org.website}</p>}
-              {org.kra_pin && <p>KRA PIN {org.kra_pin}</p>}
-            </div>
+        <BrandBand
+          testId="po-organization"
+          name={org.name}
+          logo={logo}
+          lines={[org.address, contactLine(org)]}
+        />
+        <header className="flex flex-col gap-4 border-b border-line py-5 sm:flex-row sm:justify-between">
+          <div className="text-sm">
+            {org.registered_name && org.registered_name !== org.name && (
+              <p className="font-semibold">{org.registered_name}</p>
+            )}
+            {org.kra_pin && <p>KRA PIN {org.kra_pin}</p>}
           </div>
           <div className="sm:text-right">
-            <h1 className="text-2xl font-extrabold tracking-tight">PURCHASE ORDER</h1>
+            <h1 className={`text-2xl font-extrabold tracking-tight ${BRAND_TITLE}`}>
+              PURCHASE ORDER
+            </h1>
             <p className="font-semibold" data-testid="po-number">
               {d.number_label}
             </p>
@@ -123,9 +134,9 @@ function Document({ d }: { d: OrderDocument }) {
 
         <div className="overflow-x-auto">
           <table aria-label="Order lines" className="w-full min-w-[34rem] border-collapse text-sm">
-            <thead className="border-y border-line text-left text-xs font-semibold text-ink-subtle">
+            <thead className={`text-left text-xs font-semibold ${BRAND_FILL}`}>
               <tr>
-                <th scope="col" className="py-2 pr-3">
+                <th scope="col" className="py-2 pr-3 pl-2">
                   #
                 </th>
                 <th scope="col" className="py-2 pr-3">
@@ -143,15 +154,15 @@ function Document({ d }: { d: OrderDocument }) {
                 <th scope="col" className="py-2 pr-3 text-right">
                   Unit price
                 </th>
-                <th scope="col" className="py-2 text-right">
+                <th scope="col" className="py-2 pr-2 text-right">
                   Line total
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-line">
+            <tbody>
               {d.lines.map((l) => (
-                <tr key={l.line_no}>
-                  <td className="py-2 pr-3">{l.line_no}</td>
+                <tr key={l.line_no} className={STRIPED_ROW}>
+                  <td className="py-2 pr-3 pl-2">{l.line_no}</td>
                   <td className="py-2 pr-3">
                     {l.sku_label}
                     <span className="block text-xs text-ink-subtle">{l.stock_code}</span>
@@ -160,7 +171,7 @@ function Document({ d }: { d: OrderDocument }) {
                   <td className="py-2 pr-3">{l.unit_code}</td>
                   <td className={r}>{qty(l.quantity)}</td>
                   <td className={r}>{money(l.unit_price)}</td>
-                  <td className="py-2 text-right tabular-nums">{money(l.line_total)}</td>
+                  <td className="py-2 pr-2 text-right tabular-nums">{money(l.line_total)}</td>
                 </tr>
               ))}
             </tbody>
@@ -168,7 +179,9 @@ function Document({ d }: { d: OrderDocument }) {
         </div>
 
         <dl className="mt-4 flex flex-col gap-1 text-sm sm:items-end">
-          <div className="flex gap-4 border-t-2 border-ink pt-1 text-base font-bold">
+          <div
+            className={`flex gap-4 rounded-control px-3 py-1.5 text-base font-bold ${BRAND_FILL}`}
+          >
             <dt>Total (excl. VAT)</dt>
             <dd className="tabular-nums" data-testid="po-total">
               {money(d.total)}
@@ -195,7 +208,7 @@ function Document({ d }: { d: OrderDocument }) {
             ? `Approved by ${d.approved_by_name} on ${day(d.approved_at)}`
             : "Approved"}
         </footer>
-      </article>
+      </BrandedArticle>
     </div>
   );
 }

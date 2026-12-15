@@ -164,4 +164,4 @@ Invoice PDF uses a fixed teal band; app primary is `#0b4fd1`. Real logo: `Fronte
 | B Document, PDF, WhatsApp | done (c53800d, 418bc50): suppliers have no main phone/email, so recipients are the supplier contacts |
 | C Email | done (f015c6c, d01a25f, 08ecd90): lettre 0.11.26, Mailpit evidence 6qr1XCGEadv4N4zgfKBaLl; SMTP timeout 25 s |
 | D e2e, docs, demo | not started |
-| E Branded documents + Settings → Documents | not started (after C) |
+| E Branded documents + Settings → Documents | done (4e2ec16, b349d6d, 2d69462, 08b958d, c3589a5): seeded brand #3957a6; invoice title "TAX INVOICE" |

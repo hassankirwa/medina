@@ -8067,6 +8067,11 @@ export interface components {
     };
     /** @description What branded documents print under the organization's name. Blank fields are left off. */
     DocumentDetailsValueDto: {
+      /**
+       * @description The colour branded documents are drawn in, `#rrggbb`; left out or blank: `#0b4fd1`.
+       * @example #0b4fd1
+       */
+      brand_color?: string;
       email?: string;
       /** @description `data:image/png;base64,…` or `data:image/jpeg;base64,…`, at most 500 KB; `null` for none. */
       logo?: string | null;
@@ -8074,6 +8079,11 @@ export interface components {
       phone?: string;
       /** @example P.O. Box 1, Nairobi */
       registered_address?: string;
+      /**
+       * @description A faint copy of the logo centred behind every page of a branded document (only when
+       *     there is a logo). Left out: on.
+       */
+      watermark?: boolean;
       website?: string;
     };
     /**

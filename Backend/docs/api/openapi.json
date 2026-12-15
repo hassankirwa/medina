@@ -31590,6 +31590,12 @@
         "type": "object",
         "description": "What branded documents print under the organization's name. Blank fields are left off.",
         "properties": {
+          "brand_color": {
+            "type": "string",
+            "description": "The colour branded documents are drawn in, `#rrggbb`; left out or blank: `#0b4fd1`.",
+            "example": "#0b4fd1",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          },
           "email": {
             "type": "string"
           },
@@ -31607,6 +31613,10 @@
           "registered_address": {
             "type": "string",
             "example": "P.O. Box 1, Nairobi"
+          },
+          "watermark": {
+            "type": "boolean",
+            "description": "A faint copy of the logo centred behind every page of a branded document (only when\nthere is a logo). Left out: on."
           },
           "website": {
             "type": "string"

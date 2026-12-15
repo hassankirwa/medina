@@ -13,7 +13,7 @@ use medina_domain::shared::amount::Decimal;
 use crate::pdf_image::Image;
 use crate::pdf_layout::{
     BOLD, Brand, HEIGHT, LEFT, Page, REGULAR, RIGHT, assemble_with, branded_header, fit, grouped,
-    number_pages, width,
+    number_pages, wrap,
 };
 
 const ROWS_FIRST: usize = 26;
@@ -65,35 +65,6 @@ fn row(p: &mut Page, brand: &Brand, y: i16, l: &DocumentLine) {
     p.right(REGULAR, 9, PRICE, y, &price);
     let total = l.line_total.map_or_else(|| NO_PRICE.to_owned(), money);
     p.right(REGULAR, 9, RIGHT, y, &total);
-}
-
-/// Splits `text` into lines of at most `max` points, at spaces and line breaks; at most
-/// `limit` lines, the last ending in "…" when cut.
-fn wrap(text: &str, size: i16, max: i16, limit: usize) -> Vec<String> {
-    let mut lines = Vec::new();
-    for para in text.lines() {
-        let mut line = String::new();
-        for word in para.split_whitespace() {
-            let next = if line.is_empty() {
-                word.to_owned()
-            } else {
-                format!("{line} {word}")
-            };
-            if width(&next, size) > max && !line.is_empty() {
-                lines.push(std::mem::replace(&mut line, word.to_owned()));
-            } else {
-                line = next;
-            }
-        }
-        lines.push(line);
-    }
-    if lines.len() > limit {
-        lines.truncate(limit);
-        if let Some(last) = lines.last_mut() {
-            *last = fit(&format!("{last} \u{2026}"), size, max);
-        }
-    }
-    lines.into_iter().map(|l| fit(&l, size, max)).collect()
 }
 
 /// Up to `lines` in a block at `x`, the first bold; returns the y below it.
@@ -192,14 +163,16 @@ pub fn render(doc: &PurchaseOrderDocument) -> Vec<u8> {
     supplier.extend(doc.supplier_address.clone());
     supplier.extend(doc.supplier_phone.as_ref().map(|p| format!("Tel {p}")));
     supplier.extend(doc.supplier_email.clone());
+    let half = (RIGHT - LEFT) / 2;
     let mut deliver = vec![doc.deliver_to.clone(), doc.organization_name.clone()];
-    deliver.extend(details.and_then(|d| d.registered_address.clone()));
+    if let Some(address) = details.and_then(|d| d.registered_address.as_deref()) {
+        deliver.extend(wrap(address, 9, half, 2));
+    }
     deliver.extend(
         details
             .and_then(|d| d.phone.as_ref())
             .map(|p| format!("Tel {p}")),
     );
-    let half = (RIGHT - LEFT) / 2;
     let below_supplier = block(p, LEFT, y, half - 12, "SUPPLIER", &supplier);
     let below_deliver = block(p, LEFT + half, y, half, "DELIVER TO", &deliver);
     y = below_supplier.min(below_deliver) - 14;
@@ -520,6 +493,20 @@ mod tests {
         assert_eq!(t.matches("(Supplier code) Tj").count(), 6);
         assert_eq!(t.matches("(PO-00012 (continued))").count(), 5);
         assert!(t.contains("(200) Tj"));
+    }
+
+    #[test]
+    fn a_long_address_wraps_in_the_band_and_deliver_to() {
+        let mut doc = sample(2, true);
+        let mut input = doc.documents.take().unwrap().to_input();
+        input.registered_address = "Medina Remedies Limited, Enterprise Road, Industrial Area, \
+                                    P.O. Box 00000-00100, Nairobi, Kenya"
+            .into();
+        doc.documents = Some(DocumentDetails::parse("", &input).unwrap());
+        let t = text(&render(&doc));
+        // Cut at a space, never with an ellipsis: the band once, Deliver to once.
+        assert_eq!(t.matches("Kenya) Tj").count(), 2, "{t}");
+        assert!(!t.contains("<85> Tj"), "nothing cut short");
     }
 
     #[test]

@@ -89,6 +89,35 @@ pub fn fit(text: &str, size: i16, max: i16) -> String {
 
 /// One page: `back` holds the filled boxes (bands, stripes, panels), drawn first; the
 /// watermark, when there is one, goes between them and `content` (text, rules, images).
+/// Splits `text` into lines of at most `max` points, at spaces and line breaks; at most
+/// `limit` lines, the last ending in "…" when cut.
+pub fn wrap(text: &str, size: i16, max: i16, limit: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    for para in text.lines() {
+        let mut line = String::new();
+        for word in para.split_whitespace() {
+            let next = if line.is_empty() {
+                word.to_owned()
+            } else {
+                format!("{line} {word}")
+            };
+            if width(&next, size) > max && !line.is_empty() {
+                lines.push(std::mem::replace(&mut line, word.to_owned()));
+            } else {
+                line = next;
+            }
+        }
+        lines.push(line);
+    }
+    if lines.len() > limit {
+        lines.truncate(limit);
+        if let Some(last) = lines.last_mut() {
+            *last = fit(&format!("{last} \u{2026}"), size, max);
+        }
+    }
+    lines.into_iter().map(|l| fit(&l, size, max)).collect()
+}
+
 pub struct Page {
     pub back: Content,
     pub content: Content,
@@ -462,14 +491,19 @@ pub fn branded_header(
         text_x = LEFT + pw + 16;
     }
     let max = RIGHT - text_x;
-    let lines: Vec<&String> = lines.iter().take(3).collect();
+    // A long address takes two lines; three lines at most under the name.
+    let lines: Vec<String> = lines
+        .iter()
+        .flat_map(|l| wrap(l, 9, max, 2))
+        .take(3)
+        .collect();
     // The name and lines centred in the band as a block: 16-point name, 12 points a line.
     let block = 16 + 12 * i16::try_from(lines.len()).unwrap_or(3);
     let mut y = bottom + (BAND + block) / 2 - 12;
     p.ink(brand.on_fill());
     p.text(BOLD, 16, text_x, y, &fit(name, 16, max));
     y -= 16;
-    for l in lines {
+    for l in &lines {
         p.text(REGULAR, 9, text_x, y, &fit(l, 9, max));
         y -= 12;
     }

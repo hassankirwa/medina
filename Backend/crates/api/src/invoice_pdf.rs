@@ -47,7 +47,8 @@ fn table_head(p: &mut Page, brand: Option<&Brand>, y: i16) {
     p.text(BOLD, 9, TAX, y, "Tax");
     p.right(BOLD, 9, NET, y, "Net");
     p.right(BOLD, 9, VAT, y, "VAT");
-    p.right(BOLD, 9, RIGHT, y, "Total (KES)");
+    // "Total (KES)" ran into "VAT"; the totals below say KES.
+    p.right(BOLD, 9, RIGHT, y, "Total");
     match brand {
         Some(_) => p.ink_black(),
         None => p.rule(y - 6, 0.5),

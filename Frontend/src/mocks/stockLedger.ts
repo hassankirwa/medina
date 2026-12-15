@@ -7,7 +7,7 @@
 
 import { delay, http, HttpResponse } from "msw";
 import type { Me, Schemas } from "../api/client";
-import { approvedSkuUnits } from "./catalogue";
+import { approvedSkuUnits, catalogueRecords } from "./catalogue";
 import { branches, personas } from "./personas";
 import { mockLocations } from "./procurement";
 
@@ -265,9 +265,30 @@ function view(p: Posting, me: Me): Posting {
   };
 }
 
+/** The poster's name, as the API joins it. */
+function posterName(userId: string): string {
+  for (const p of personas) {
+    if ("user_id" in p.me && p.me.user_id === userId) return p.me.display_name;
+  }
+  return "Another user";
+}
+
 function summary(p: Posting) {
   const { lines, ...rest } = p;
-  return { ...rest, line_count: lines.length };
+  const records = catalogueRecords();
+  const skus = [...new Set(lines.map((l) => l.sku_id))]
+    .map((id) => records.get(id))
+    .filter((r): r is Extract<NonNullable<typeof r>, { entity: "sku" }> => r?.entity === "sku")
+    .sort((a, b) => a.stock_code.localeCompare(b.stock_code));
+  return {
+    ...rest,
+    line_count: lines.length,
+    sku_count: new Set(lines.map((l) => l.sku_id)).size,
+    skus: skus
+      .slice(0, 3)
+      .map((k) => ({ sku_id: k.id, stock_code: k.stock_code, label: k.display_label })),
+    posted_by_name: posterName(p.posted_by),
+  };
 }
 
 const known = (branchId: string) => Object.values(branches).some((b) => b.id === branchId);
@@ -432,6 +453,23 @@ export const stockLedgerHandlers = [
     return HttpResponse.json(view(posting, me), { status: 201 });
   }),
 
+  // The mock writes balances only through postings, so the ledger always agrees.
+  http.get("*/api/v1/branches/:branch/stock/reconciliation", ({ params, request }) => {
+    ensureSeeded();
+    const me = persona(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    const branchId = String(params.branch);
+    if (!known(branchId)) return err(404, "NOT_FOUND", "branch not found");
+    if (!can(me, branchId, "inventory.stock.read"))
+      return err(403, "FORBIDDEN", "You can't read stock at this branch.");
+    return HttpResponse.json({
+      branch_id: branchId,
+      balanced: true,
+      differences: [],
+      checked_at: new Date().toISOString(),
+    } satisfies Schemas["ReconciliationDto"]);
+  }),
+
   http.get("*/api/v1/branches/:branch/stock/postings", ({ params, request }) => {
     ensureSeeded();
     const me = persona(request);
@@ -444,9 +482,18 @@ export const stockLedgerHandlers = [
     const kind = url.searchParams.get("kind");
     const limit = Number(url.searchParams.get("limit") ?? 50);
     const before = url.searchParams.get("before");
+    const skuId = url.searchParams.get("sku_id");
+    const from = url.searchParams.get("from");
+    const to = url.searchParams.get("to");
+    const sourceType = url.searchParams.get("source_type");
+    const day = (iso: string) => iso.slice(0, 10);
     const all = ledger.postings
       .filter((p) => p.branch_id === branchId && (!kind || p.kind === kind))
       .filter((p) => !before || p.site_seq < Number(before))
+      .filter((p) => !skuId || p.lines.some((l) => l.sku_id === skuId))
+      .filter((p) => !from || day(p.posted_at) >= from)
+      .filter((p) => !to || day(p.posted_at) <= to)
+      .filter((p) => !sourceType || p.source_type === sourceType)
       .sort((a, b) => b.site_seq - a.site_seq);
     const items = all.slice(0, limit);
     return HttpResponse.json({

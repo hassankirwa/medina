@@ -17,6 +17,7 @@ test("the Products tile opens the catalogue, and search shows stock and batches"
   await expectNoHorizontalScroll(page);
 
   await table.getByRole("link", { name: /Amoxicillin \(synthetic\)/ }).click();
+  await page.getByRole("link", { name: "View stock in Inventory →" }).click();
   await expect(page.getByRole("table", { name: /Stock of .* by branch/ })).toContainText("1,200");
   await expect(page.getByRole("table", { name: "Batches in pick order" })).toContainText(
     "SYN-LOT-1",

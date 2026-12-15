@@ -1,7 +1,8 @@
 //! Stock transfers over HTTP (ADR 0014; plan `branch-pricing` phase 3): a branch requests,
 //! the main warehouse approves (a second person) and dispatches from picked batches into
 //! transit at a transfer price, the branch receives with short and damaged quantities, the
-//! short is settled as found or lost, and the branch's own average cost moves.
+//! short is settled as found or lost, and the branch's own average cost moves. Also the
+//! inventory overview, whose transfer figures need transfers in every state.
 //!
 //! The product, stock and costs are made up.
 
@@ -803,6 +804,19 @@ async fn stock_reserved_for_orders_is_not_dispatched(pool: PgPool) {
     .await
     .expect("reserve");
     assert_eq!(reserved[0].reserved, 150);
+    // The inventory overview counts the SKU as reserved at MAIN, not at BR-A.
+    let held = s.ok(&s.manager, "/api/v1/inventory/overview").await;
+    assert_eq!(held["skus_reserved"], 1, "{held}");
+    let held = s
+        .ok(
+            &s.manager,
+            &format!(
+                "/api/v1/inventory/overview?branch_id={}",
+                s.w.br_a.id.as_uuid()
+            ),
+        )
+        .await;
+    assert_eq!(held["skus_reserved"], 0, "{held}");
 
     // The dispatcher sees only what is free to pick, and the three boxes are refused.
     let seen = s
@@ -834,4 +848,187 @@ async fn stock_reserved_for_orders_is_not_dispatched(pool: PgPool) {
     let (status, t) = s.dispatch(&t, 3).await;
     assert_eq!(status, StatusCode::OK, "{t}");
     assert_eq!(s.tablets(s.w.main.id, true, "available").await, 300);
+}
+
+const OVERVIEW: &str = "/api/v1/inventory/overview";
+
+/// Stock at MAIN (5 boxes, one moved to damaged), and one transfer to BR-A in each open state:
+/// dispatched, approved, submitted; plus a draft, which counts nowhere.
+async fn overview_shop(pool: PgPool) -> Shop {
+    let s = Shop::new(pool).await;
+    s.approve_settings().await;
+    s.set_cost("2.48").await;
+    s.stock(5).await;
+    let t = s.approved(1).await;
+    let (status, body) = s.dispatch(&t, 1).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    s.approved(1).await;
+    let t = s.draft(&s.operator, 1).await;
+    let (status, body) = s.step(&s.operator, &t, "submit", None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    s.draft(&s.operator, 1).await;
+
+    let balances = s
+        .ok(
+            &s.manager,
+            &format!("/api/v1/branches/{}/stock/balances", s.w.main.id.as_uuid()),
+        )
+        .await;
+    let batch = balances["items"][0]["batch_id"].clone();
+    let (status, body) = s
+        .post(
+            &s.manager,
+            &format!(
+                "/api/v1/branches/{}/stock/adjustments",
+                s.w.main.id.as_uuid()
+            ),
+            json!({"reason": "Crushed box", "lines": [
+                {"location_id": s.main_store, "sku_id": s.sku, "batch_id": batch,
+                 "bucket": "available", "quantity": -1, "unit": "box"},
+                {"location_id": s.main_store, "sku_id": s.sku, "batch_id": batch,
+                 "bucket": "damaged", "quantity": 100, "unit": "tablet"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    s
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_inventory_overview_counts_stock_transfers_and_activity_per_branch(pool: PgPool) {
+    let s = overview_shop(pool).await;
+
+    // The director reads every site, batches and cost.
+    let all = s.ok(&s.director, OVERVIEW).await;
+    assert_eq!(
+        all["stock"],
+        json!({"below_reorder": 0, "out_of_stock": 0, "without_sku": 0,
+               "expired_batches": 0, "expiring_within_30_days": 0,
+               "expiring_in_31_to_90_days": 0, "quarantine_batches": 0,
+               // Every bucket and transit at the organization average: 500 × 2.48.
+               "value": {"stock_value": "1240.00", "skus_without_cost": 0,
+                         "expired_value": "0.00", "expiring_within_30_days_value": "0.00",
+                         "expiring_in_31_to_90_days_value": "0.00"}}),
+        "{all}"
+    );
+    assert_eq!(
+        (
+            &all["skus_in_stock"],
+            &all["skus_reserved"],
+            &all["damaged_batches"]
+        ),
+        (&json!(1), &json!(0), &json!(1)),
+        "{all}"
+    );
+    assert_eq!(
+        all["transfers"],
+        json!({"awaiting_approval": 1, "awaiting_dispatch": 1,
+               "in_transit_in": 1, "in_transit_out": 1})
+    );
+    // Receipt, dispatch and the adjustment, all at MAIN.
+    assert_eq!(
+        (
+            &all["adjustments_last_30_days"],
+            &all["postings_last_7_days"]
+        ),
+        (&json!(1), &json!(3)),
+        "{all}"
+    );
+    assert_eq!(all["stock_branch_ids"].as_array().expect("ids").len(), 3);
+
+    // One branch: the same reader, BR-A only. Nothing usable there; transfers come in.
+    let br_a = s
+        .ok(
+            &s.director,
+            &format!("{OVERVIEW}?branch_id={}", s.w.br_a.id.as_uuid()),
+        )
+        .await;
+    assert_eq!(br_a["stock_branch_ids"], json!([s.w.br_a.id.as_uuid()]));
+    assert_eq!(
+        (
+            &br_a["stock"]["out_of_stock"],
+            &br_a["skus_in_stock"],
+            &br_a["damaged_batches"],
+            &br_a["stock"]["value"]["stock_value"],
+        ),
+        (&json!(1), &json!(0), &json!(0), &json!("0.00")),
+        "{br_a}"
+    );
+    assert_eq!(
+        br_a["transfers"],
+        json!({"awaiting_approval": 1, "awaiting_dispatch": 1,
+               "in_transit_in": 1, "in_transit_out": 0})
+    );
+    assert_eq!(
+        (
+            &br_a["adjustments_last_30_days"],
+            &br_a["postings_last_7_days"]
+        ),
+        (&json!(0), &json!(0))
+    );
+    // BR-B has no part in any of it.
+    let br_b = s
+        .ok(
+            &s.director,
+            &format!("{OVERVIEW}?branch_id={}", s.w.br_b.id.as_uuid()),
+        )
+        .await;
+    assert_eq!(
+        br_b["transfers"],
+        json!({"awaiting_approval": 0, "awaiting_dispatch": 0,
+               "in_transit_in": 0, "in_transit_out": 0})
+    );
+
+    // Without a branch, a branch operator's overview covers only their own branch.
+    let own = s.ok(&s.operator, OVERVIEW).await;
+    assert_eq!(own["stock_branch_ids"], json!([s.w.br_a.id.as_uuid()]));
+    assert_eq!(own["transfers"], br_a["transfers"]);
+    assert_eq!(own["stock"]["value"], Value::Null, "{own}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_inventory_overview_needs_stock_read_and_hides_batches_and_cost(pool: PgPool) {
+    let s = overview_shop(pool).await;
+
+    // Finance reads stock and cost at MAIN but not batches: batch figures are null.
+    let fin = s.ok(&s.finance, OVERVIEW).await;
+    for k in [
+        "expired_batches",
+        "expiring_within_30_days",
+        "expiring_in_31_to_90_days",
+        "quarantine_batches",
+    ] {
+        assert_eq!(fin["stock"][k], Value::Null, "{k}: {fin}");
+    }
+    assert_eq!(fin["damaged_batches"], Value::Null, "{fin}");
+    assert_eq!(fin["stock"]["value"]["stock_value"], "1240.00", "{fin}");
+    assert_eq!(fin["stock"]["value"]["expired_value"], Value::Null, "{fin}");
+    assert_eq!(fin["skus_in_stock"], 1);
+
+    // The warehouse reads batches but no cost: value is null (BD-43).
+    let wh = s.ok(&s.dispatcher, OVERVIEW).await;
+    assert_eq!(wh["stock"]["value"], Value::Null, "{wh}");
+    assert_eq!(wh["damaged_batches"], 1, "{wh}");
+
+    // Catalogue rights alone (a head of branch with no branch) and user administration read
+    // no stock: forbidden.
+    let editor = s.w.user("editor@example.test", CATALOGUE_EDITOR, &[]).await;
+    let admin = s.w.admin("admin@example.test").await;
+    for who in [&editor, &admin] {
+        let (status, body) = s.get(who, OVERVIEW).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    }
+    // A branch the admin may see but not read stock at: forbidden; outside the operator's
+    // branches, or unknown: not found.
+    let main = format!("{OVERVIEW}?branch_id={}", s.w.main.id.as_uuid());
+    let (status, body) = s.get(&admin, &main).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (status, body) = s.get(&s.operator, &main).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    let (status, body) = s
+        .get(
+            &s.director,
+            &format!("{OVERVIEW}?branch_id={}", Uuid::now_v7()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }

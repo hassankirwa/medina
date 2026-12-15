@@ -1,4 +1,4 @@
-//! Stock transfers (/products/transfers?status=&branch=&short=): main warehouse to
+//! Stock transfers (/inventory/transfers?status=&branch=&short=): main warehouse to
 //! branch, newest first, for anyone holding a transfer permission or stock read at
 //! either end. Filters live in the URL. A branch that may request starts a new one.
 
@@ -9,7 +9,8 @@ import { useState } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { CheckboxField, SelectField } from "../../components/Form";
 import { useCurrentMe } from "../me/MeContext";
-import { Loading, NoAccess, ProductsShell } from "../products/ProductsShell";
+import { Loading, NoAccess } from "../products/ProductsShell";
+import { InventoryShell } from "../inventory/InventoryShell";
 import { branchesWith } from "../products/stockAdjust";
 import { formatDate } from "../products/stockLabels";
 import { useTransfers, type TransferStatus } from "./api";
@@ -45,20 +46,20 @@ export function TransfersPage(search: TransfersSearch) {
 
   if (sites.length === 0) {
     return (
-      <ProductsShell tab="transfers" crumbs={crumbs}>
+      <InventoryShell tab="transfers" crumbs={crumbs}>
         <NoAccess what="transfers" />
-      </ProductsShell>
+      </InventoryShell>
     );
   }
   const go = (next: TransfersSearch) => {
     setLimit(PAGE);
-    void navigate({ to: "/products/transfers", search: { ...search, ...next } });
+    void navigate({ to: "/inventory/transfers", search: { ...search, ...next } });
   };
   const items = list.data?.items ?? [];
 
   return (
-    <ProductsShell tab="transfers" crumbs={crumbs}>
-      <div className="mx-auto max-w-6xl space-y-6">
+    <InventoryShell tab="transfers" crumbs={crumbs}>
+      <div className="space-y-6">
         <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">Stock transfers</h1>
@@ -67,7 +68,7 @@ export function TransfersPage(search: TransfersSearch) {
             </p>
           </div>
           {requestAt.length > 0 && (
-            <Link to="/products/transfers/new" className="btn btn-primary">
+            <Link to="/inventory/transfers/new" className="btn btn-primary">
               <Plus aria-hidden className="size-4" /> New transfer
             </Link>
           )}
@@ -146,7 +147,7 @@ export function TransfersPage(search: TransfersSearch) {
                       <tr key={t.id} className="hover:bg-brand-50/40">
                         <td className="px-3 py-2.5">
                           <Link
-                            to="/products/transfers/$transferId"
+                            to="/inventory/transfers/$transferId"
                             params={{ transferId: t.id }}
                             className="font-semibold"
                           >
@@ -195,6 +196,6 @@ export function TransfersPage(search: TransfersSearch) {
           )}
         </section>
       </div>
-    </ProductsShell>
+    </InventoryShell>
   );
 }

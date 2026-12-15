@@ -12,7 +12,7 @@ function signInAs(persona: string, path: string) {
 
 describe("batches and expiry", () => {
   it("counts batches by expiry window and lists the short-dated ones", async () => {
-    signInAs("director", "/products/batches");
+    signInAs("director", "/inventory/batches");
     expect(
       await screen.findByRole("heading", { level: 1, name: "Batches & expiry" }),
     ).toBeVisible();
@@ -31,7 +31,7 @@ describe("batches and expiry", () => {
     expect(within(table).queryByText("SYN-SB-2502")).toBeNull();
     expect(within(table).getByRole("link", { name: /Take off the shelf/ })).toHaveAttribute(
       "href",
-      expect.stringMatching(/\/products\/p\/.+\/adjust\?branch=.+&sku=/),
+      expect.stringMatching(/\/inventory\/p\/.+\/adjust\?branch=.+&sku=/),
     );
 
     expect(screen.getByRole("heading", { name: "Rules in force" })).toBeVisible();
@@ -54,7 +54,7 @@ describe("batches and expiry", () => {
   });
 
   it("holds the filter in the URL", async () => {
-    signInAs("director", "/products/batches?view=quarantine");
+    signInAs("director", "/inventory/batches?view=quarantine");
     const table = await screen.findByRole("table", { name: /Quarantine/ });
     expect(within(table).getByText("SYN-LOT-2")).toBeVisible();
     expect(within(table).queryByText("SYN-PA-2406")).toBeNull();
@@ -66,7 +66,7 @@ describe("batches and expiry", () => {
   });
 
   it("keeps value at cost from those who don't read cost", async () => {
-    signInAs("verifier", "/products/batches");
+    signInAs("verifier", "/inventory/batches");
     const table = await screen.findByRole("table", { name: /All short-dated/ });
     expect(within(table).queryByRole("columnheader", { name: "Value (cost)" })).toBeNull();
     expect(screen.getByRole("region", { name: "Value at cost" })).toHaveTextContent(
@@ -75,7 +75,7 @@ describe("batches and expiry", () => {
   });
 
   it("keeps lots from users without batch access", async () => {
-    signInAs("buyer", "/products/batches");
+    signInAs("buyer", "/inventory/batches");
     expect(
       await screen.findByRole("heading", { name: "No access to batches and expiry" }),
     ).toBeVisible();
@@ -86,7 +86,7 @@ describe("mobile lookup", () => {
   beforeEach(() => window.sessionStorage.removeItem("medina.products.lookup.recent"));
 
   it("finds a product, shows stock by branch and the batch to pick first", async () => {
-    signInAs("head", "/products/lookup?q=parac");
+    signInAs("head", "/inventory/lookup?q=parac");
     await userEvent.click(
       await screen.findByRole("link", { name: /Paracetamol \(synthetic\) 500 mg tablet/ }),
     );
@@ -110,7 +110,7 @@ describe("mobile lookup", () => {
     expect(within(actions).getByRole("button", { name: /Count/ })).toBeDisabled();
     expect(within(actions).getByRole("link", { name: "Transfer" })).toHaveAttribute(
       "href",
-      expect.stringMatching(/\/products\/transfers\/new\?sku=/),
+      expect.stringMatching(/\/inventory\/transfers\/new\?sku=/),
     );
 
     await userEvent.click(screen.getByRole("link", { name: "Back to results" }));
@@ -119,7 +119,7 @@ describe("mobile lookup", () => {
   });
 
   it("explains the barcode scan placeholder", async () => {
-    signInAs("head", "/products/lookup");
+    signInAs("head", "/inventory/lookup");
     await userEvent.click(await screen.findByRole("button", { name: /Scan barcode/ }));
     expect(screen.getByRole("status")).toHaveTextContent(/arrives with the scanner app/);
   });

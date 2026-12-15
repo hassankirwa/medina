@@ -180,7 +180,7 @@ export type TaskLink =
   | { to: "/products/price-changes/$priceChangeId"; params: { priceChangeId: string } }
   | { to: "/customers/agreements/$agreementId"; params: { agreementId: string } }
   | { to: "/customers/credit/requests/$requestId"; params: { requestId: string } }
-  | { to: "/products/transfers/$transferId"; params: { transferId: string } }
+  | { to: "/inventory/transfers/$transferId"; params: { transferId: string } }
   | { to: "/procurement/orders/$orderId"; params: { orderId: string } }
   | {
       to: "/products/catalogue/$collection/$recordId";
@@ -215,7 +215,7 @@ export function taskLink(t: Task): TaskLink {
     case "credit_limit":
       return { to: "/customers/credit/requests/$requestId", params: { requestId: t.document_id } };
     case "transfer":
-      return { to: "/products/transfers/$transferId", params: { transferId: t.document_id } };
+      return { to: "/inventory/transfers/$transferId", params: { transferId: t.document_id } };
     case "purchase_order":
       return { to: "/procurement/orders/$orderId", params: { orderId: t.document_id } };
     case "catalogue":

@@ -24,7 +24,7 @@ use crate::organization::get_branch;
 use crate::ports::catalogue::ApprovedUnit;
 use crate::ports::inventory::{
     BalanceFilter, BalanceKey, BatchRef, InventoryStore, LedgerDifference, NewPosting, Posting,
-    PostingLine, PostingSource, PostingSummary, SkuStock, StockBalance,
+    PostingFilter, PostingLine, PostingSource, PostingSummary, SkuStock, StockBalance,
 };
 use crate::ports::store::OrganizationStore;
 
@@ -197,19 +197,26 @@ pub struct PostingPage {
     pub next_before: Option<i64>,
 }
 
-/// A site's postings, newest first. Needs `inventory.stock.read` at the site.
+/// A site's postings, newest first, optionally only those of a kind, moving a SKU, posted
+/// between two of the site's local dates or from one kind of document. Needs
+/// `inventory.stock.read` at the site.
 pub async fn list_postings<S: InventoryStore + OrganizationStore>(
     store: &S,
     principal: &Principal,
     site: BranchId,
-    kind: Option<PostingKind>,
+    filter: &PostingFilter,
     before: Option<i64>,
     limit: Option<u32>,
 ) -> AppResult<PostingPage> {
     readable_site(store, principal, site).await?;
     let limit = page_limit(limit)?;
+    if let (Some(from), Some(to)) = (filter.from, filter.to)
+        && to < from
+    {
+        return Err(AppError::field("to", "must be on or after `from`"));
+    }
     let mut items = store
-        .list_postings(principal.organization_id(), site, kind, before, limit + 1)
+        .list_postings(principal.organization_id(), site, filter, before, limit + 1)
         .await?;
     let next_before = if items.len() > limit as usize {
         items.truncate(limit as usize);
@@ -805,7 +812,7 @@ mod tests {
             &self,
             _org: OrganizationId,
             _site: BranchId,
-            _kind: Option<PostingKind>,
+            _filter: &crate::ports::inventory::PostingFilter,
             _before: Option<i64>,
             _limit: u32,
         ) -> AppResult<Vec<crate::ports::inventory::PostingSummary>> {

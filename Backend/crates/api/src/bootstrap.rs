@@ -63,6 +63,7 @@ fn api_v1() -> Router<AppState> {
             post(stock::adjust),
         )
         .route("/stock/postings/{posting_id}", get(stock::posting))
+        .route("/inventory/overview", get(stock::inventory_overview))
         .route("/stock/batches", get(products::batches))
         .route(
             "/product-categories",

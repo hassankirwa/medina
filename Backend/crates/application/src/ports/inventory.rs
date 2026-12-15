@@ -4,6 +4,7 @@
 //! each one database transaction. The store locks, converts and checks with the rules in
 //! `crate::inventory`, and the database re-checks them (migration `stock_ledger`).
 
+use medina_domain::catalogue::naming::StockCode;
 use medina_domain::catalogue::packaging::UnitCode;
 use medina_domain::inventory::{Expiry, ExpiryPrecision, LotNumber, PostingKind, StockBucket};
 use medina_domain::shared::ids::{
@@ -118,8 +119,37 @@ pub struct PostingSummary {
     pub reverses: Option<PostingId>,
     pub reversed_by: Option<PostingId>,
     pub posted_by: UserId,
+    /// The poster's display name.
+    pub posted_by_name: String,
     pub posted_at: OffsetDateTime,
     pub line_count: i64,
+    /// Distinct SKUs the posting moved.
+    pub sku_count: i64,
+    /// The first of them by stock code, at most [`POSTING_SKUS_SHOWN`].
+    pub skus: Vec<PostingSku>,
+}
+
+/// How many SKUs a posting summary names.
+pub const POSTING_SKUS_SHOWN: i64 = 3;
+
+/// A SKU a posting moved, as the ledger list names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostingSku {
+    pub id: SkuId,
+    pub stock_code: StockCode,
+    pub label: String,
+}
+
+/// Which postings of a site to list. Dates are the site's local dates, both inclusive.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PostingFilter {
+    pub kind: Option<PostingKind>,
+    /// Postings with an entry for this SKU.
+    pub sku: Option<SkuId>,
+    pub from: Option<Date>,
+    pub to: Option<Date>,
+    /// Exactly this source document kind (`goods_receipt`, `stock_adjustment`…).
+    pub source_type: Option<String>,
 }
 
 /// Which balances of a site to read.
@@ -233,12 +263,13 @@ pub trait InventoryStore: Send + Sync {
         limit: u32,
     ) -> impl Future<Output = AppResult<Vec<StockBalance>>> + Send;
 
-    /// A site's postings, newest first, numbered below `before` (a site sequence number).
+    /// A site's postings matching `filter`, newest first, numbered below `before` (a site
+    /// sequence number).
     fn list_postings(
         &self,
         organization: OrganizationId,
         site: BranchId,
-        kind: Option<PostingKind>,
+        filter: &PostingFilter,
         before: Option<i64>,
         limit: u32,
     ) -> impl Future<Output = AppResult<Vec<PostingSummary>>> + Send;

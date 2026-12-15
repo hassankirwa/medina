@@ -16,9 +16,11 @@ use medina_application::inventory::{
 use medina_application::ports::catalogue::ApprovedUnit;
 use medina_application::ports::inventory::{
     BalanceFilter, BalanceKey, Batch, BatchRef, InventoryStore, LedgerDifference, NewPosting,
-    PostedLine, Posting, PostingSource, PostingSummary, SkuStock, StockBalance,
+    POSTING_SKUS_SHOWN, PostedLine, Posting, PostingFilter, PostingSku, PostingSource,
+    PostingSummary, SkuStock, StockBalance,
 };
 use medina_application::{AppError, AppResult};
+use medina_domain::catalogue::naming::StockCode;
 use medina_domain::inventory::{ExpiryPrecision, PostingKind, StockBucket, check_lines};
 use medina_domain::shared::ids::{
     BatchId, BranchId, GoodsReceiptId, LocationId, OrganizationId, PostingId, SkuId, SkuUomId,
@@ -203,9 +205,32 @@ fn summary_row(row: &PgRow) -> AppResult<PostingSummary> {
         reverses: id("reverses_posting_id")?,
         reversed_by: id("reversed_by")?,
         posted_by: UserId::from_uuid(row.try_get("posted_by").map_err(db)?),
+        posted_by_name: row.try_get("display_name").map_err(db)?,
         posted_at: row.try_get("posted_at").map_err(db)?,
         line_count: row.try_get("line_count").map_err(db)?,
+        sku_count: row.try_get("sku_count").map_err(db)?,
+        skus: posting_skus(row)?,
     })
+}
+
+fn posting_skus(row: &PgRow) -> AppResult<Vec<PostingSku>> {
+    let ids: Vec<Uuid> = row.try_get("sku_ids").map_err(db)?;
+    let codes: Vec<i64> = row.try_get("sku_codes").map_err(db)?;
+    let labels: Vec<String> = row.try_get("sku_labels").map_err(db)?;
+    ids.into_iter()
+        .zip(codes)
+        .zip(labels)
+        .map(|((id, code), label)| {
+            let code = u64::try_from(code)
+                .map_err(AppError::internal)
+                .and_then(|n| StockCode::from_sequence(n).map_err(AppError::internal))?;
+            Ok(PostingSku {
+                id: SkuId::from_uuid(id),
+                stock_code: code,
+                label,
+            })
+        })
+        .collect()
 }
 
 fn balance_row(row: &PgRow) -> AppResult<StockBalance> {
@@ -1024,29 +1049,59 @@ impl InventoryStore for PgDirectory {
         &self,
         organization: OrganizationId,
         site: BranchId,
-        kind: Option<PostingKind>,
+        filter: &PostingFilter,
         before: Option<i64>,
         limit: u32,
     ) -> AppResult<Vec<PostingSummary>> {
+        // Dates are judged at the site's local date, as expiry is.
         sqlx::query(
             "SELECT p.id, p.branch_id, p.site_seq, p.kind::text AS kind, p.source_type,
-                    p.source_id, p.reason, p.reverses_posting_id, p.posted_by, p.posted_at,
+                    p.source_id, p.reason, p.reverses_posting_id, p.posted_by, u.display_name,
+                    p.posted_at,
                     (SELECT r.id FROM inventory_postings r WHERE r.reverses_posting_id = p.id)
                         AS reversed_by,
                     (SELECT count(*) FROM inventory_entries e WHERE e.posting_id = p.id)
-                        AS line_count
+                        AS line_count,
+                    (SELECT count(DISTINCT e.sku_id) FROM inventory_entries e
+                      WHERE e.posting_id = p.id) AS sku_count,
+                    COALESCE(shown.ids, '{}') AS sku_ids,
+                    COALESCE(shown.codes, '{}') AS sku_codes,
+                    COALESCE(shown.labels, '{}') AS sku_labels
              FROM inventory_postings p
+             JOIN branches br ON br.id = p.branch_id
+             JOIN users u ON u.id = p.posted_by
+             LEFT JOIN LATERAL (
+                 SELECT array_agg(x.id ORDER BY x.stock_code) AS ids,
+                        array_agg(x.stock_code ORDER BY x.stock_code) AS codes,
+                        array_agg(x.display_label ORDER BY x.stock_code) AS labels
+                 FROM (SELECT DISTINCT k.id, k.stock_code, k.display_label
+                       FROM inventory_entries e JOIN skus k ON k.id = e.sku_id
+                       WHERE e.posting_id = p.id
+                       ORDER BY k.stock_code
+                       LIMIT $6) x
+             ) shown ON true
              WHERE p.organization_id = $1 AND p.branch_id = $2
                AND ($3::posting_kind IS NULL OR p.kind = $3::posting_kind)
                AND ($4::bigint IS NULL OR p.site_seq < $4)
+               AND ($7::uuid IS NULL OR EXISTS (
+                        SELECT 1 FROM inventory_entries e
+                        WHERE e.posting_id = p.id AND e.sku_id = $7))
+               AND ($8::date IS NULL OR (p.posted_at AT TIME ZONE br.timezone)::date >= $8)
+               AND ($9::date IS NULL OR (p.posted_at AT TIME ZONE br.timezone)::date <= $9)
+               AND ($10::text IS NULL OR p.source_type = $10)
              ORDER BY p.site_seq DESC
              LIMIT $5",
         )
         .bind(organization.as_uuid())
         .bind(site.as_uuid())
-        .bind(kind.map(|k| k.as_str().to_owned()))
+        .bind(filter.kind.map(|k| k.as_str().to_owned()))
         .bind(before)
         .bind(i64::from(limit))
+        .bind(POSTING_SKUS_SHOWN)
+        .bind(filter.sku.map(|k| k.as_uuid()))
+        .bind(filter.from)
+        .bind(filter.to)
+        .bind(filter.source_type.as_deref())
         .fetch_all(&self.pool)
         .await
         .map_err(db)?

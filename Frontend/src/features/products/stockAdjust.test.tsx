@@ -25,7 +25,7 @@ async function chooseBatch(name: RegExp) {
 
 describe("stock adjustment", () => {
   it("posts a damage write-off and lists it, and the user can reverse it", async () => {
-    signInAs("head", "/products/adjustments");
+    signInAs("head", "/inventory/adjustments");
     await openAdjust();
     // A head of branch reads no cost (BD-43): the value is for finance.
     expect(screen.getAllByText("Shown to finance only")).toHaveLength(2);
@@ -59,7 +59,7 @@ describe("stock adjustment", () => {
   });
 
   it("shows cost readers the movement's value at weighted-average cost", async () => {
-    signInAs("superadmin", "/products/adjustments");
+    signInAs("superadmin", "/inventory/adjustments");
     await openAdjust();
     await chooseBatch(/SYN-LOT-1/);
     const qty = screen.getByLabelText(/Quantity/);
@@ -70,7 +70,7 @@ describe("stock adjustment", () => {
   });
 
   it("shows the API's refusal to add to an expired batch", async () => {
-    signInAs("head", "/products/adjustments");
+    signInAs("head", "/inventory/adjustments");
     await openAdjust();
     await userEvent.click(screen.getByRole("radio", { name: /Found stock/ }));
     await chooseBatch(/SYN-LOT-0/);
@@ -80,7 +80,7 @@ describe("stock adjustment", () => {
   });
 
   it("won't take more than the batch holds", async () => {
-    signInAs("head", "/products/adjustments");
+    signInAs("head", "/inventory/adjustments");
     await openAdjust();
     await chooseBatch(/SYN-LOT-0/);
     const qty = screen.getByLabelText(/Quantity/);
@@ -91,7 +91,7 @@ describe("stock adjustment", () => {
   });
 
   it("lets people who only read stock see adjustments but not post them", async () => {
-    signInAs("director", "/products/adjustments");
+    signInAs("director", "/inventory/adjustments");
     expect(
       await screen.findByRole("heading", { level: 1, name: "Stock adjustments" }),
     ).toBeVisible();
@@ -99,9 +99,8 @@ describe("stock adjustment", () => {
   });
 
   it("keeps adjustments from people without stock access", async () => {
-    signInAs("admin", "/products/adjustments");
-    expect(
-      await screen.findByRole("heading", { name: "No access to stock adjustments" }),
-    ).toBeVisible();
+    signInAs("admin", "/inventory/adjustments");
+    // No stock read and no transfer rights: the whole Inventory module is closed.
+    expect(await screen.findByRole("heading", { name: "No access to Inventory" })).toBeVisible();
   });
 });

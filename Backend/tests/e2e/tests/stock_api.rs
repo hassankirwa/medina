@@ -79,6 +79,8 @@ struct Shop {
     br_a_clerk: TestUser,
     /// Head of branch with no branch granted: catalogue rights, no stock access.
     editor: TestUser,
+    /// A second catalogue editor, to approve what `editor` drafts.
+    checker: TestUser,
 }
 
 impl Shop {
@@ -146,13 +148,20 @@ impl Shop {
             store: LocationId::from_uuid(store),
             clerk,
             manager: w
-                .user("manager@example.test", &["branch_manager"], &main)
+                .named_user_in(
+                    &w.org,
+                    "manager@example.test",
+                    "Mary Manager",
+                    &["branch_manager"],
+                    &main,
+                )
                 .await,
             seller: w.user("seller@example.test", &["sales_clerk"], &main).await,
             br_a_clerk: w
                 .user("bra@example.test", &["receiving_clerk"], &[w.br_a.id])
                 .await,
             editor: maker,
+            checker,
             w,
         }
     }
@@ -192,6 +201,36 @@ impl Shop {
         post_stock(&self.w.directory, &self.clerk, &meta, &posting)
             .await
             .expect("receipt")
+    }
+
+    /// Another approved SKU (of its own product), counted in capsules.
+    async fn other_sku(&self, name: &str) -> Uuid {
+        let (maker, checker) = (&self.editor, &self.checker);
+        let mf = approved(
+            &self.w,
+            maker,
+            checker,
+            "manufacturers",
+            json!({"name": format!("{name} Supplies Ltd")}),
+        )
+        .await;
+        let product = approved(
+            &self.w,
+            maker,
+            checker,
+            "products",
+            json!({"kind": "other", "manufacturer_id": mf["id"], "name": name}),
+        )
+        .await;
+        let sku = approved(
+            &self.w,
+            maker,
+            checker,
+            "skus",
+            json!({"product_id": product["id"], "base_unit": "capsule", "presentation": "box"}),
+        )
+        .await;
+        uuid(&sku["id"])
     }
 
     fn main_path(&self, rest: &str) -> String {
@@ -810,4 +849,176 @@ async fn search_shows_sellable_stock_at_the_branch_asked_for(pool: PgPool) {
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     let (status, _) = search(&s.editor, None).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+/// Site sequence numbers of a postings page, newest first.
+fn seqs(page: &Value) -> Vec<i64> {
+    page["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no items: {page}"))
+        .iter()
+        .map(|p| p["site_seq"].as_i64().expect("seq"))
+        .collect()
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn postings_filter_by_sku_site_dates_and_source_and_name_their_skus(pool: PgPool) {
+    let s = Shop::new(pool.clone()).await;
+    // 1: a receipt of the first SKU, by the clerk.
+    s.receive("SYN-A", "2099-12", StockBucket::Available, 1)
+        .await;
+    let others = [
+        s.other_sku("Synthetic Gauze").await,
+        s.other_sku("Synthetic Tape").await,
+        s.other_sku("Synthetic Pad").await,
+        s.other_sku("Synthetic Wrap").await,
+    ];
+    let found = |sku: Uuid, lot: &str| {
+        json!({"location_id": s.store.as_uuid(), "sku_id": sku, "lot_number": lot,
+               "expiry": "2099-06-30", "bucket": "available", "quantity": 5,
+               "unit": "capsule"})
+    };
+    // 2: five SKUs found in one count, by the manager.
+    let mut lines = vec![found(s.sku.as_uuid(), "SYN-F0")];
+    for (i, sku) in others.iter().enumerate() {
+        lines.push(found(*sku, &format!("SYN-F{}", i + 1)));
+    }
+    let (status, body) = s
+        .adjust(
+            &s.manager,
+            "count-1",
+            json!({"reason": "Found in the count", "lines": lines}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    // 3: one more of the last SKU.
+    let (status, body) = s
+        .adjust(
+            &s.manager,
+            "count-2",
+            json!({"reason": "Found later", "lines": [found(others[3], "SYN-F9")]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+
+    // Either side of midnight in Nairobi (UTC+3): 1 on 1 March, 2 on 2 March local time.
+    let mut conn = pool.acquire().await.expect("connection");
+    sqlx::query("SET session_replication_role = replica")
+        .execute(&mut *conn)
+        .await
+        .expect("replica role");
+    for (seq, at) in [(1, "2026-03-01 20:59:59+00"), (2, "2026-03-01 21:00:00+00")] {
+        sqlx::query(
+            "UPDATE inventory_postings SET posted_at = $2::timestamptz
+             WHERE branch_id = $1 AND site_seq = $3",
+        )
+        .bind(s.w.main.id.as_uuid())
+        .bind(at)
+        .bind(seq)
+        .execute(&mut *conn)
+        .await
+        .expect("backdate");
+    }
+    sqlx::query("SET session_replication_role = origin")
+        .execute(&mut *conn)
+        .await
+        .expect("origin role");
+    drop(conn);
+
+    // Every summary names who posted it and up to three of its SKUs, by stock code.
+    let (status, page) = s.get(&s.seller, &s.main_path("postings")).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(seqs(&page), [3, 2, 1]);
+    let count = &page["items"][1];
+    assert_eq!(
+        (&count["line_count"], &count["sku_count"]),
+        (&json!(5), &json!(5))
+    );
+    assert_eq!(count["posted_by_name"], "Mary Manager");
+    assert_eq!(page["items"][2]["posted_by_name"], "Test User");
+    let named: Vec<Uuid> = count["skus"]
+        .as_array()
+        .expect("skus")
+        .iter()
+        .map(|k| uuid(&k["sku_id"]))
+        .collect();
+    assert_eq!(named, [s.sku.as_uuid(), others[0], others[1]], "{count}");
+    for k in count["skus"].as_array().expect("skus") {
+        assert!(
+            k["stock_code"]
+                .as_str()
+                .is_some_and(|c| c.starts_with("SKU-")),
+            "{k}"
+        );
+        assert!(k["label"].as_str().is_some_and(|l| !l.is_empty()), "{k}");
+    }
+    assert_eq!(page["items"][0]["sku_count"], 1);
+    assert_eq!(page["items"][0]["skus"][0]["sku_id"], json!(others[3]));
+
+    let path = |query: &str| s.main_path(&format!("postings?{query}"));
+    for (query, expected) in [
+        (format!("sku_id={}", s.sku.as_uuid()), vec![2, 1]),
+        (format!("sku_id={}", others[3]), vec![3, 2]),
+        (format!("sku_id={}&kind=receipt", others[3]), vec![]),
+        (format!("sku_id={}", Uuid::now_v7()), vec![]),
+        // Local dates, both ends inclusive.
+        ("from=2026-03-02&to=2026-03-02".into(), vec![2]),
+        ("to=2026-03-01".into(), vec![1]),
+        ("from=2026-03-01&to=2026-03-01".into(), vec![1]),
+        ("from=2026-03-02".into(), vec![3, 2]),
+        ("source_type=stock_adjustment".into(), vec![3, 2]),
+        ("source_type=goods_receipt".into(), vec![1]),
+        ("source_type=stock".into(), vec![]),
+    ] {
+        let (status, page) = s.get(&s.seller, &path(&query)).await;
+        assert_eq!(status, StatusCode::OK, "{query}: {page}");
+        assert_eq!(seqs(&page), expected, "{query}");
+    }
+
+    // Pages continue within the filter.
+    let (_, first) = s
+        .get(&s.seller, &path("source_type=stock_adjustment&limit=1"))
+        .await;
+    assert_eq!((seqs(&first), &first["next_before"]), (vec![3], &json!(3)));
+    let (_, rest) = s
+        .get(
+            &s.seller,
+            &path("source_type=stock_adjustment&limit=1&before=3"),
+        )
+        .await;
+    assert_eq!(seqs(&rest), [2]);
+    let (_, last) = s
+        .get(
+            &s.seller,
+            &path("source_type=stock_adjustment&limit=1&before=2"),
+        )
+        .await;
+    assert_eq!((seqs(&last), &last["next_before"]), (vec![], &Value::Null));
+    let (_, first) = s
+        .get(
+            &s.seller,
+            &path(&format!("sku_id={}&limit=1", s.sku.as_uuid())),
+        )
+        .await;
+    assert_eq!((seqs(&first), &first["next_before"]), (vec![2], &json!(2)));
+    let (_, rest) = s
+        .get(
+            &s.seller,
+            &path(&format!("sku_id={}&limit=1&before=2", s.sku.as_uuid())),
+        )
+        .await;
+    assert_eq!((seqs(&rest), &rest["next_before"]), (vec![1], &Value::Null));
+
+    // Dates must be dates, in order.
+    for (query, bad) in [
+        ("from=yesterday", "from"),
+        ("from=2026-03-02&to=2026-03-01", "to"),
+    ] {
+        let (status, body) = s.get(&s.seller, &path(query)).await;
+        assert_eq!(
+            (status, field(&body)),
+            (StatusCode::UNPROCESSABLE_ENTITY, bad),
+            "{query}: {body}"
+        );
+    }
 }

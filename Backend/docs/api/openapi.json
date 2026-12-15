@@ -982,7 +982,7 @@
         "tags": [
           "stock"
         ],
-        "summary": "A site's postings, newest first (by the site's sequence number), without their lines.\nRequires `inventory.stock.read` at the site.",
+        "summary": "A site's postings, newest first (by the site's sequence number), without their lines but\nwith the SKUs they moved (up to 3 named, and the count). Filters combine; `next_before`\ncontinues the same filtered list. Requires `inventory.stock.read` at the site.",
         "operationId": "postings",
         "parameters": [
           {
@@ -1000,6 +1000,43 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/PostingKindDto"
+            }
+          },
+          {
+            "name": "sku_id",
+            "in": "query",
+            "description": "Only postings with an entry for this SKU.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Posted on or after this date (YYYY-MM-DD, the site's local date).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Posted on or before this date (YYYY-MM-DD, the site's local date).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "source_type",
+            "in": "query",
+            "description": "Only postings of this source document kind, e.g. `goods_receipt`, `stock_adjustment`,\n`transfer`.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -13917,6 +13954,62 @@
           },
           "409": {
             "description": "INVALID_STATE (the run is not drafted), STEP_IN_PROGRESS or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/inventory/overview": {
+      "get": {
+        "tags": [
+          "inventory"
+        ],
+        "summary": "Figures for the inventory module's overview: the stock figures of the catalogue overview\n(below reorder, out of stock, expiry and quarantine batches, value at cost), SKUs in stock\nand reserved, damaged batches, open transfers in and out, and recent ledger activity.\nRequires `inventory.stock.read` (not `catalogue.read`): at the branch asked for, or\ncovering every branch where the caller holds it. Batch figures need\n`inventory.batch.read` (null without it anywhere); value at cost needs `pricing.manage`\nor `pricing.approve` (BD-43).",
+        "operationId": "get_inventory_overview",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "This branch only (default: every branch where the caller reads stock).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InventoryOverviewDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`branch_id` is outside the caller's branches",
             "content": {
               "application/json": {
                 "schema": {
@@ -33490,6 +33583,64 @@
         },
         "additionalProperties": false
       },
+      "InventoryOverviewDto": {
+        "type": "object",
+        "description": "Figures for the inventory overview, over `stock_branch_ids`.",
+        "required": [
+          "stock",
+          "skus_in_stock",
+          "skus_reserved",
+          "transfers",
+          "adjustments_last_30_days",
+          "postings_last_7_days",
+          "stock_branch_ids"
+        ],
+        "properties": {
+          "adjustments_last_30_days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Adjustments posted in the last 30 days."
+          },
+          "damaged_batches": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Batches with stock in the damaged bucket; null without `inventory.batch.read`\nanywhere."
+          },
+          "postings_last_7_days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Postings of any kind in the last 7 days."
+          },
+          "skus_in_stock": {
+            "type": "integer",
+            "format": "int64",
+            "description": "SKUs with usable stock (available, sellable location, not expired)."
+          },
+          "skus_reserved": {
+            "type": "integer",
+            "format": "int64",
+            "description": "SKUs with stock held for open orders."
+          },
+          "stock": {
+            "$ref": "#/components/schemas/StockOverviewDto",
+            "description": "The catalogue overview's stock figures over the same branches: products below reorder,\nout of stock or without a SKU; batch counts (null without `inventory.batch.read`\nanywhere); value at cost (null without `pricing.manage` or `pricing.approve`)."
+          },
+          "stock_branch_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The branches these figures cover: the one asked for, or every branch where the caller\nreads stock."
+          },
+          "transfers": {
+            "$ref": "#/components/schemas/TransferCountsDto"
+          }
+        }
+      },
       "InviteUserRequest": {
         "type": "object",
         "required": [
@@ -37699,6 +37850,28 @@
           }
         }
       },
+      "PostingSkuDto": {
+        "type": "object",
+        "description": "A SKU a posting moved.",
+        "required": [
+          "sku_id",
+          "stock_code",
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "stock_code": {
+            "type": "string",
+            "example": "SKU-000123"
+          }
+        }
+      },
       "PostingSummaryDto": {
         "type": "object",
         "required": [
@@ -37709,8 +37882,11 @@
           "source_type",
           "source_id",
           "posted_by",
+          "posted_by_name",
           "posted_at",
-          "line_count"
+          "line_count",
+          "sku_count",
+          "skus"
         ],
         "properties": {
           "branch_id": {
@@ -37736,6 +37912,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "posted_by_name": {
+            "type": "string",
+            "description": "The poster's display name."
+          },
           "reason": {
             "type": [
               "string",
@@ -37759,6 +37939,18 @@
           "site_seq": {
             "type": "integer",
             "format": "int64"
+          },
+          "sku_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Distinct SKUs the posting moved."
+          },
+          "skus": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PostingSkuDto"
+            },
+            "description": "Up to 3 of them, by stock code; `sku_count` says how many there are in all."
           },
           "source_id": {
             "type": "string",
@@ -46966,6 +47158,38 @@
           }
         }
       },
+      "TransferCountsDto": {
+        "type": "object",
+        "description": "Open transfers from or to the branches read (a transfer between two of them counts once\nin each of the first two figures, and in both transit figures).",
+        "required": [
+          "awaiting_approval",
+          "awaiting_dispatch",
+          "in_transit_in",
+          "in_transit_out"
+        ],
+        "properties": {
+          "awaiting_approval": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Submitted, waiting for the supplying site's decision."
+          },
+          "awaiting_dispatch": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Approved, not yet dispatched."
+          },
+          "in_transit_in": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Dispatched to a branch read, not yet received."
+          },
+          "in_transit_out": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Dispatched from a branch read, not yet received."
+          }
+        }
+      },
       "TransferDto": {
         "type": "object",
         "required": [
@@ -49032,6 +49256,10 @@
     {
       "name": "stock",
       "description": "Stock ledger: balances, postings and reconciliation per site; reasoned adjustments and reversals"
+    },
+    {
+      "name": "inventory",
+      "description": "Inventory module: how much stock there is and where. The overview's figures over the caller's stock branches: stock status, expiry and quarantine, value at cost, open transfers and recent ledger activity"
     },
     {
       "name": "products",

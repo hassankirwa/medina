@@ -33,7 +33,8 @@ import { formatKes } from "./priceMath";
 import { useSkuPrices } from "./pricingApi";
 import { headlineWholesale } from "./pricingReads";
 import { formatQty, humanize } from "./labels";
-import { Loading, ProductsShell } from "./ProductsShell";
+import { Loading } from "./ProductsShell";
+import { InventoryShell } from "../inventory/InventoryShell";
 import { AdjustLink } from "./stockParts";
 
 export interface LookupSearch {
@@ -59,7 +60,7 @@ export function LookupPage({ q = "", product }: LookupSearch) {
     const t = setTimeout(() => {
       if (text !== q)
         void navigate({
-          to: "/products/lookup",
+          to: "/inventory/lookup",
           search: { q: text || undefined, product: undefined },
           replace: true,
         });
@@ -68,7 +69,7 @@ export function LookupPage({ q = "", product }: LookupSearch) {
   }, [text, q, navigate]);
 
   return (
-    <ProductsShell tab="lookup" crumbs={[{ label: "Lookup" }]}>
+    <InventoryShell tab="lookup" crumbs={[{ label: "Lookup" }]}>
       <div className="mx-auto flex w-full max-w-md flex-col gap-3">
         <h1 className="text-2xl font-extrabold tracking-tight">Product lookup</h1>
 
@@ -93,7 +94,7 @@ export function LookupPage({ q = "", product }: LookupSearch) {
           onSubmit={(e) => {
             e.preventDefault();
             void navigate({
-              to: "/products/lookup",
+              to: "/inventory/lookup",
               search: { q: text || undefined },
               replace: true,
             });
@@ -116,7 +117,7 @@ export function LookupPage({ q = "", product }: LookupSearch) {
           <>
             {searchable(q) && (
               <Link
-                to="/products/lookup"
+                to="/inventory/lookup"
                 search={{ q }}
                 replace
                 className="inline-flex min-h-11 items-center gap-1 self-start font-semibold text-brand-700"
@@ -147,7 +148,7 @@ export function LookupPage({ q = "", product }: LookupSearch) {
           }}
         />
       </div>
-    </ProductsShell>
+    </InventoryShell>
   );
 }
 
@@ -180,7 +181,7 @@ function Hits({ q }: { q: string }) {
         {items.map((hit) => (
           <li key={hit.product_id}>
             <Link
-              to="/products/lookup"
+              to="/inventory/lookup"
               search={{ q, product: hit.product_id }}
               className="glass flex min-h-14 items-center justify-between gap-3 px-4 py-3"
             >
@@ -421,7 +422,7 @@ function Actions({ productId, skuId }: { productId: string; skuId: string | null
       </button>
       {canRequest && skuId ? (
         <Link
-          to="/products/transfers/new"
+          to="/inventory/transfers/new"
           search={{ sku: skuId }}
           className={clsx(tile, "text-ink hover:bg-brand-50")}
         >
@@ -455,7 +456,7 @@ function Recent({ items, q, onClear }: { items: RecentItem[]; q: string; onClear
         {items.map((r) => (
           <li key={r.productId}>
             <Link
-              to="/products/lookup"
+              to="/inventory/lookup"
               search={{ q: q || undefined, product: r.productId }}
               className="glass flex min-h-12 items-center justify-between gap-3 px-4 py-2.5"
             >

@@ -51,7 +51,7 @@ export function AdjustLink({
 }) {
   return (
     <Link
-      to="/products/p/$productId/adjust"
+      to="/inventory/p/$productId/adjust"
       params={{ productId }}
       search={{ branch, sku }}
       className={className}

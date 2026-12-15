@@ -13,7 +13,7 @@ import { useIdempotencyKey } from "../../lib/idempotency";
 import { useCustomer, useCustomers, type CustomerSummary } from "../customers/api";
 import { CustomerPicker } from "../customers/CustomerPicker";
 import { useCurrentMe } from "../me/MeContext";
-import { displayPhone, samePhone } from "../sales/orderEntry";
+import { maskedPhone, samePhone } from "../sales/orderEntry";
 import { salesAccess } from "../sales/orders";
 import { initials } from "../sales/orderView";
 import { useStartCall } from "./api";
@@ -177,7 +177,7 @@ export function IncomingCallDialog({
                   )}
                   {phone.trim() && (
                     <p className={fact}>
-                      <Phone aria-hidden className="size-5 text-ink-muted" /> {displayPhone(phone)}
+                      <Phone aria-hidden className="size-5 text-ink-muted" /> {maskedPhone(phone)}
                     </p>
                   )}
                 </div>

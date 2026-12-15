@@ -42,6 +42,7 @@ test("an incoming call is logged, the order is taken under the call bar, confirm
   await expect(popup.getByTestId("incoming-customer")).toHaveText("Coast Care Pharmacy");
   await expect(popup).toContainText("Existing customer matched");
   await expect(popup).toContainText("Amina Hassan");
+  await expect(popup).toContainText("+254 7XX XXX 412");
   await popup.getByRole("button", { name: "Answer & open order" }).click();
 
   // U2: "New sales order" under the call bar, with the customer strip and the credit.
@@ -49,7 +50,9 @@ test("an incoming call is logged, the order is taken under the call bar, confirm
     timeout: 15_000,
   });
   await expect(bar(page)).toContainText("Connected · Amina Hassan");
-  await expect(bar(page)).toContainText("+254 712 000 412");
+  await expect(bar(page)).toContainText("+254 7XX XXX 412");
+  // The crumb names the page as its title does (hidden on phones, so read its text).
+  await expect(page.locator('nav[aria-label="Breadcrumb"]')).toContainText("New sales order");
   await expect(page.getByTestId("entry-chip")).toHaveText("Phone · Incoming call");
   await expect(page.getByTestId("customer-strip")).toContainText("Coast Care Pharmacy");
   await expect(page.getByTestId("customer-strip")).toContainText("Available credit");

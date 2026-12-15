@@ -10,7 +10,7 @@ import { Clock, Mic, MicOff, Pause, Phone, PhoneOff, PhoneOutgoing, Play } from 
 import { useEffect, useState } from "react";
 import { useCustomer } from "../customers/api";
 import { useCurrentMe } from "../me/MeContext";
-import { callClock, displayPhone, samePhone } from "../sales/orderEntry";
+import { callClock, maskedPhone, samePhone } from "../sales/orderEntry";
 import { useDesk, type CallRecord } from "./api";
 import { EndCallDialog } from "./EndCallDialog";
 import { elapsed, telesalesAccess } from "./telesales";
@@ -71,7 +71,7 @@ export function CallBar({
         </p>
         {contact.phone && (
           <p className="border-l border-ink/15 pl-4 text-lg font-medium tabular-nums">
-            {displayPhone(contact.phone)}
+            {maskedPhone(contact.phone)}
           </p>
         )}
         <p className="flex items-center gap-2 border-l border-ink/15 pl-4 text-lg font-medium">

@@ -111,7 +111,17 @@ export function NewOrderPage({ channel, customer, call }: NewOrderSearch) {
   const site = access.createSites[0]?.id ?? "";
   // A new order opened from a customer page or a call starts with that customer.
   const prefill = useCustomer(customer ?? "");
-  const label = channel === "walk_in" ? "Walk-in sale" : "New order";
+  // On a live call the crumb names the page as its title does ("New sales order", "Callback order").
+  const opened = useCall(call ?? "");
+  const live = opened.data?.status === "in_progress" ? opened.data : null;
+  const label = live
+    ? entryTitle(entryMode(channel ?? "phone", live), {
+        channel: channel ?? "phone",
+        callback: Boolean(live.callback_id),
+      })
+    : channel === "walk_in"
+      ? "Walk-in sale"
+      : "New order";
   const tab = call ? "desk" : "orders";
   if (!access.createSites.length)
     return (

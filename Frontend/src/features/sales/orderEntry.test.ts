@@ -4,6 +4,7 @@ import {
   eventItems,
   callClock,
   displayPhone,
+  maskedPhone,
   entryChip,
   entryMode,
   entryTitle,
@@ -64,6 +65,9 @@ describe("the call bar", () => {
     expect(displayPhone("0712 000 412")).toBe("+254 712 000 412");
     expect(displayPhone("+254712000412")).toBe("+254 712 000 412");
     expect(displayPhone("ext 12")).toBe("ext 12");
+    expect(maskedPhone("0712 000 412")).toBe("+254 7XX XXX 412");
+    expect(maskedPhone("+254 110 123 456")).toBe("+254 1XX XXX 456");
+    expect(maskedPhone("ext 12")).toBe("ext 12");
     expect(samePhone("+254 712 000 412", "0712000412")).toBe(true);
     expect(samePhone("0712 000 412", "0712 000 413")).toBe(false);
     expect(samePhone("", "")).toBe(false);

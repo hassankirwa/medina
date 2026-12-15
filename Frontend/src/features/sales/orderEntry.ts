@@ -96,6 +96,14 @@ export function displayPhone(raw: string | null | undefined): string {
   return `+254 ${national.slice(0, 3)} ${national.slice(3, 6)} ${national.slice(6)}`;
 }
 
+/** A Kenyan line shown on screen during a call, as the designs do: "0712 000 412" →
+ *  "+254 7XX XXX 412" (the network digit and last three only); anything else as typed. */
+export function maskedPhone(raw: string | null | undefined): string {
+  const shown = displayPhone(raw);
+  const m = /^\+254 (\d)(\d\d) (\d{3}) (\d{3})$/.exec(shown);
+  return m ? `+254 ${m[1]}XX XXX ${m[4]}` : shown;
+}
+
 /** Whether two numbers are the same Kenyan line (ignoring +254 / 0 and spacing). */
 export function samePhone(a: string | null | undefined, b: string | null | undefined): boolean {
   const n = (v: string | null | undefined) => {

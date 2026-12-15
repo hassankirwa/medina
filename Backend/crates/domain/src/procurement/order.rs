@@ -42,6 +42,7 @@ catalogue_enum!(
     IssueMethod, "method" {
         Email => "email",
         Phone => "phone",
+        Whatsapp => "whatsapp",
         InPerson => "in_person",
         Portal => "portal",
         Other => "other",

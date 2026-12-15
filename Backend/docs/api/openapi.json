@@ -16683,6 +16683,140 @@
         ]
       }
     },
+    "/api/v1/purchase-orders/{order_id}/document": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "An approved order as a document for the supplier: lines and prices, the supplier and the\ncontacts to send it to (with WhatsApp links carrying a message), the organization's details\nand where to deliver. Approved, issued, received or closed orders only. Requires\n`procurement.po.read`.",
+        "operationId": "purchase_order_document",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseOrderDocumentDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE: a draft, submitted or cancelled order has no document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/purchase-orders/{order_id}/pdf": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "The approved order as a PDF for the supplier, `PO-<number>.pdf`. Same rules as the\ndocument. Requires `procurement.po.read`.",
+        "operationId": "purchase_order_pdf",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order (.pdf)",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE: a draft, submitted or cancelled order has no document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/purchase-orders/{order_id}/{step}": {
       "post": {
         "tags": [
@@ -34272,6 +34406,7 @@
         "enum": [
           "email",
           "phone",
+          "whatsapp",
           "in_person",
           "portal",
           "other"
@@ -35981,6 +36116,222 @@
           "walk_in",
           "other"
         ]
+      },
+      "OrderDeliverToDto": {
+        "type": "object",
+        "description": "Where the goods go: the receiving site, at the organization's address.",
+        "required": [
+          "site_id",
+          "site_name"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "site_name": {
+            "type": "string"
+          }
+        }
+      },
+      "OrderDocumentLineDto": {
+        "type": "object",
+        "description": "One line of an order's document.",
+        "required": [
+          "line_no",
+          "stock_code",
+          "sku_label",
+          "unit_code",
+          "quantity"
+        ],
+        "properties": {
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "line_total": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`quantity` × `unit_price`, KES.",
+            "example": "12505.00"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string",
+            "example": "SKU-000004"
+          },
+          "supplier_item_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The supplier's own code for the item."
+          },
+          "unit_code": {
+            "type": "string"
+          },
+          "unit_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "KES per unit, when agreed.",
+            "example": "1250.50"
+          }
+        }
+      },
+      "OrderDocumentOrganizationDto": {
+        "type": "object",
+        "description": "The ordering organization as printed on the order.",
+        "required": [
+          "name",
+          "has_logo"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the approved document details."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has_logo": {
+            "type": "boolean",
+            "description": "The approved document details have a logo (printed on the PDF)."
+          },
+          "kra_pin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "registered_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the approved tax settings."
+          },
+          "website": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "OrderDocumentRecipientDto": {
+        "type": "object",
+        "description": "A supplier contact the order can be sent to.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "whatsapp_link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`https://wa.me/<digits>?text=…` with the message, when they have a phone. The PDF is\nattached by hand."
+          }
+        }
+      },
+      "OrderDocumentSupplierDto": {
+        "type": "object",
+        "description": "The supplier as printed on the order.",
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Suppliers have no address on record yet: always `null` for now."
+          },
+          "code": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The supplier's main contact details (their first contact's)."
+          }
+        }
       },
       "OrderExceptionDto": {
         "type": "object",
@@ -40753,6 +41104,140 @@
           }
         },
         "additionalProperties": false
+      },
+      "PurchaseOrderDocumentDto": {
+        "type": "object",
+        "description": "An approved order as a document for the supplier.",
+        "required": [
+          "id",
+          "number",
+          "number_label",
+          "status",
+          "lines",
+          "unpriced_lines",
+          "supplier",
+          "recipients",
+          "organization",
+          "deliver_to",
+          "message",
+          "pdf_filename"
+        ],
+        "properties": {
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "approved_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deliver_to": {
+            "$ref": "#/components/schemas/OrderDeliverToDto"
+          },
+          "expected_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issue_method": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IssueMethodDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "issue_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issued_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "issued_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderDocumentLineDto"
+            }
+          },
+          "message": {
+            "type": "string",
+            "description": "The share message the WhatsApp links carry, addressed to the supplier."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "number_label": {
+            "type": "string",
+            "description": "As people see it.",
+            "example": "PO-00012"
+          },
+          "organization": {
+            "$ref": "#/components/schemas/OrderDocumentOrganizationDto"
+          },
+          "pdf_filename": {
+            "type": "string",
+            "description": "`PO-00012.pdf`."
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderDocumentRecipientDto"
+            },
+            "description": "Supplier contacts with a phone or an email, in order."
+          },
+          "status": {
+            "$ref": "#/components/schemas/PurchaseOrderStatusDto"
+          },
+          "supplier": {
+            "$ref": "#/components/schemas/OrderDocumentSupplierDto"
+          },
+          "total": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sum of the priced lines, KES, excluding VAT; `null` when no line has a price.",
+            "example": "12505.00"
+          },
+          "unpriced_lines": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lines without a price, left out of `total`.",
+            "minimum": 0
+          }
+        }
       },
       "PurchaseOrderDto": {
         "type": "object",

@@ -3,11 +3,13 @@
 
 use axum::Json;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::IntoResponse;
 use medina_application::context::Page;
 use medina_application::identity::Principal;
 use medina_application::names;
 use medina_application::ports::procurement::{OrderFilter, PurchaseOrder};
+use medina_application::purchase_order_documents;
 use medina_application::purchase_orders::{self, OrderEdit, OrderInput, StepInput};
 use medina_domain::procurement::order::OrderAction;
 use medina_domain::shared::ids::{BranchId, PurchaseOrderId, SupplierId};
@@ -17,11 +19,12 @@ use uuid::Uuid;
 
 use crate::bootstrap::AppState;
 use crate::dto::purchase_orders::{
-    OrderStepPath, OrderStepRequest, PurchaseOrderDto, PurchaseOrderPage, PurchaseOrderPatch,
-    PurchaseOrderRequest, PurchaseOrderStatusDto,
+    OrderStepPath, OrderStepRequest, PurchaseOrderDocumentDto, PurchaseOrderDto, PurchaseOrderPage,
+    PurchaseOrderPatch, PurchaseOrderRequest, PurchaseOrderStatusDto,
 };
 use crate::errors::{ApiError, ErrorBody, RequestContext};
 use crate::extract::{ApiJson, ApiPath, ApiQuery, Auth, idempotency_key};
+use crate::purchase_order_pdf;
 
 /// One order as returned, with the names it points at.
 async fn named(
@@ -223,4 +226,67 @@ pub async fn step(
     .await
     .map_err(|e| ctx.err(e))?;
     Ok(Json(named(&state, &ctx, &p, order).await?))
+}
+
+/// An approved order as a document for the supplier: lines and prices, the supplier and the
+/// contacts to send it to (with WhatsApp links carrying a message), the organization's details
+/// and where to deliver. Approved, issued, received or closed orders only. Requires
+/// `procurement.po.read`.
+#[utoipa::path(get, path = "/api/v1/purchase-orders/{order_id}/document", operation_id = "purchase_order_document", tag = "procurement", security(("bearer" = [])),
+    params(("order_id" = Uuid, Path)),
+    responses(
+        (status = 200, body = PurchaseOrderDocumentDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE: a draft, submitted or cancelled order has no document"),
+    ))]
+pub async fn document(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<PurchaseOrderDocumentDto>, ApiError> {
+    let doc = purchase_order_documents::purchase_order_document(
+        &state.directory,
+        &p,
+        PurchaseOrderId::from_uuid(id),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(doc.into()))
+}
+
+/// The approved order as a PDF for the supplier, `PO-<number>.pdf`. Same rules as the
+/// document. Requires `procurement.po.read`.
+#[utoipa::path(get, path = "/api/v1/purchase-orders/{order_id}/pdf", operation_id = "purchase_order_pdf", tag = "procurement", security(("bearer" = [])),
+    params(("order_id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "The order (.pdf)", content_type = "application/pdf", body = Vec<u8>),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE: a draft, submitted or cancelled order has no document"),
+    ))]
+pub async fn pdf(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<impl IntoResponse, ApiError> {
+    let doc = purchase_order_documents::purchase_order_document(
+        &state.directory,
+        &p,
+        PurchaseOrderId::from_uuid(id),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    let bytes = purchase_order_pdf::render(&doc);
+    let name = format!("attachment; filename=\"{}.pdf\"", doc.number);
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "application/pdf".to_owned()),
+            (header::CONTENT_DISPOSITION, name),
+        ],
+        bytes,
+    ))
 }

@@ -32,6 +32,11 @@ use crate::ports::store::{Branch, OrganizationStore};
 pub const MAIN_WAREHOUSE_ONLY: &str =
     "purchase orders are raised by the main warehouse; branches are supplied by transfer";
 
+/// An order's number as people see it: "PO-00012" (the screens show the same).
+pub fn order_number(number: i64) -> String {
+    format!("PO-{number:05}")
+}
+
 /// Checks the receiving site of a new order.
 pub fn receiving_site(site: Option<&Branch>) -> AppResult<()> {
     match site {
@@ -245,7 +250,7 @@ pub fn order_step(action: OrderAction, input: &StepInput) -> AppResult<OrderStep
                     push(
                         &mut errors,
                         "method",
-                        "must be email, phone, in_person, portal or other",
+                        "must be email, phone, whatsapp, in_person, portal or other",
                     )
                 })
                 .ok(),

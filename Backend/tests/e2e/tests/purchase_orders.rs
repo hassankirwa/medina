@@ -947,3 +947,152 @@ async fn typed_text_finds_orders_by_number_or_supplier(pool: PgPool) {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(fields(&body), ["q"], "{body}");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_approved_order_has_a_document_a_pdf_and_whatsapp_links(pool: PgPool) {
+    let d = Desk::new(pool).await;
+    let cat = Catalogue::new(&d.w).await;
+    let (sku, _) = cat.boxed_sku("Synthamox").await;
+    let (status, supplier) = d
+        .post(
+            &d.buyer,
+            "/api/v1/suppliers",
+            json!({"code": "SYN-SUP-09", "name": "Synthetic Supplies Nine", "synthetic": true,
+            "contacts": [
+                {"name": "Orders Desk", "role": "orders", "phone": "+254 700 000 001",
+                 "email": "orders@synthetic.example"},
+                {"name": "Nobody"},
+                {"name": "Accounts", "email": "accounts@synthetic.example"},
+            ]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{supplier}");
+    let (status, item) = d
+        .post(
+            &d.buyer,
+            &format!("/api/v1/suppliers/{}/items", id(&supplier)),
+            json!({"sku_id": sku, "unit_code": "box", "supplier_item_code": "AMX-500"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{item}");
+    let (status, order) = d
+        .post(
+            &d.buyer,
+            ORDERS,
+            json!({"supplier_id": id(&supplier), "branch_id": d.w.main.id.as_uuid(),
+                   "expected_on": "2026-12-31", "notes": "Deliver to receiving bay",
+                   "lines": [{"sku_id": sku, "unit_code": "box", "quantity": 3,
+                              "unit_price": "1250.50"}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{order}");
+    let document = format!("{}/document", path(&order));
+    let pdf = format!("{}/pdf", path(&order));
+
+    // A draft is not an order for the supplier yet.
+    for p in [&document, &pdf] {
+        let (status, refused) = d.get(&d.buyer, p).await;
+        assert_eq!(
+            (status, code(&refused)),
+            (StatusCode::CONFLICT, "INVALID_STATE"),
+            "{p}: {refused}"
+        );
+    }
+    d.step(&d.buyer, &order, "submit", json!({})).await;
+    d.step(&d.director, &order, "approve", json!({})).await;
+
+    let (status, doc) = d.get(&d.clerk, &document).await;
+    assert_eq!(status, StatusCode::OK, "{doc}");
+    assert_eq!(
+        (
+            &doc["number_label"],
+            &doc["pdf_filename"],
+            &doc["status"],
+            &doc["total"],
+            &doc["unpriced_lines"],
+            &doc["supplier"]["name"],
+            &doc["supplier"]["phone"],
+            &doc["deliver_to"]["site_name"],
+            &doc["organization"]["has_logo"],
+        ),
+        (
+            &json!("PO-00001"),
+            &json!("PO-00001.pdf"),
+            &json!("approved"),
+            &json!("3751.50"),
+            &json!(0),
+            &json!("Synthetic Supplies Nine"),
+            &json!("+254 700 000 001"),
+            &json!(d.w.main.name),
+            &json!(false),
+        )
+    );
+    let line = &doc["lines"][0];
+    assert_eq!(
+        (
+            &line["supplier_item_code"],
+            &line["quantity"],
+            &line["line_total"]
+        ),
+        (&json!("AMX-500"), &json!(3), &json!("3751.50"))
+    );
+    assert!(doc["approved_by_name"].is_string(), "{doc}");
+    assert!(doc["approved_at"].is_string(), "{doc}");
+    let recipients = doc["recipients"].as_array().expect("recipients");
+    let names: Vec<&str> = recipients
+        .iter()
+        .map(|r| r["name"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(names, ["Orders Desk", "Accounts"], "only contacts to reach");
+    let link = recipients[0]["whatsapp_link"].as_str().expect("link");
+    assert!(
+        link.starts_with("https://wa.me/254700000001?text=Dear%20Orders%20Desk%2C%20please%20find%20purchase%20order%20PO-00001%20from%20"),
+        "{link}"
+    );
+    assert!(link.contains("Expected%20delivery%202026-12-31."), "{link}");
+    assert!(recipients[1]["whatsapp_link"].is_null());
+
+    // Reading the order is the permission.
+    let (status, _) = d.get(&d.seller, &document).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = d
+        .get(&d.buyer, &format!("{ORDERS}/{}/document", Uuid::new_v4()))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, headers, bytes) = Call::get(&pdf)
+        .token(&d.buyer.token)
+        .send_raw(&d.w.app)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["content-type"], "application/pdf");
+    assert_eq!(
+        headers["content-disposition"],
+        "attachment; filename=\"PO-00001.pdf\""
+    );
+    assert!(bytes.starts_with(b"%PDF"));
+    let (status, _, _) = Call::get(&pdf)
+        .token(&d.seller.token)
+        .send_raw(&d.w.app)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Sent over WhatsApp by hand, then recorded.
+    let issued = d
+        .step(
+            &d.buyer,
+            &order,
+            "issue",
+            json!({"method": "whatsapp", "reference": "Sent to Orders Desk"}),
+        )
+        .await;
+    assert_eq!(
+        (&issued["status"], &issued["issue_method"]),
+        (&json!("issued"), &json!("whatsapp"))
+    );
+    let (status, doc) = d.get(&d.buyer, &document).await;
+    assert_eq!(
+        (status, &doc["issue_method"], &doc["status"]),
+        (StatusCode::OK, &json!("whatsapp"), &json!("issued"))
+    );
+}

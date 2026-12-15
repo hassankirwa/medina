@@ -8,6 +8,7 @@ pub mod invoice_pdf;
 pub mod openapi;
 pub mod pdf_image;
 pub mod pdf_layout;
+pub mod purchase_order_pdf;
 pub mod remittance_pdf;
 pub mod routes;
 

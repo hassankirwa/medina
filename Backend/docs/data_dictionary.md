@@ -489,7 +489,7 @@ The last order number used per organization. Taken inside the order's transactio
 | submitted_by/at | | Set on submit, cleared when the approver returns the order |
 | approved_by/at | | Never the drafter or the submitter (`purchase_orders_second_person`); the application also excludes everyone who edited the order |
 | return_comment | text | The approver's reason the last time the order went back to draft |
-| issue_method, issue_reference, issued_by/at | text, text | How the order was sent (`email`, `phone`, `in_person`, `portal`, `other`), an optional note, who recorded it and when. Nothing is sent automatically |
+| issue_method, issue_reference, issued_by/at | text, text | How the order was sent (`email`, `phone`, `whatsapp`, `in_person`, `portal`, `other`), an optional note, who recorded it and when. Nothing is sent automatically |
 | ended_by/at, end_reason | | Who cancelled or closed it and why; present exactly when `cancelled` or `closed` (`purchase_orders_ended`) |
 | version | integer | `expected_version` for draft edits; steps take an `Idempotency-Key` instead |
 

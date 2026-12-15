@@ -34,6 +34,7 @@ use crate::ports::invoicing::{
     SalesInvoice,
 };
 use crate::ports::settings::SettingsStore;
+use crate::share::encoded;
 use crate::supplier_bills::require_reader;
 
 pub const SALES_JOURNAL: &str = "SAL";
@@ -292,19 +293,6 @@ pub struct InvoiceDocument {
     pub email_link: Option<String>,
     /// `https://wa.me/…`, when they have a phone.
     pub whatsapp_link: Option<String>,
-}
-
-/// Percent-encodes a query value (RFC 3986 unreserved characters kept).
-fn encoded(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for b in text.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(b));
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 /// The share message: a plain customer's carries no Medina name (BD-58).

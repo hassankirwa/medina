@@ -615,6 +615,11 @@ fn api_v1() -> Router<AppState> {
             get(purchase_orders::get).patch(purchase_orders::update),
         )
         .route(
+            "/purchase-orders/{order_id}/document",
+            get(purchase_orders::document),
+        )
+        .route("/purchase-orders/{order_id}/pdf", get(purchase_orders::pdf))
+        .route(
             "/purchase-orders/{order_id}/{step}",
             post(purchase_orders::step),
         )

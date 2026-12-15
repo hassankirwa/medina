@@ -122,6 +122,6 @@ from transfers, no PO at BR-A.
 | Phase | Status |
 | --- | --- |
 | A Main only + seeds | done (473670a, 30c0bbd): BR-A stocked by one MAIN→BR-A transfer; BR-A quarantine plan dropped (transfers arrive available) |
-| B Document, PDF, WhatsApp | not started |
+| B Document, PDF, WhatsApp | done (c53800d, 418bc50): suppliers have no main phone/email, so recipients are the supplier contacts |
 | C Email | not started |
 | D e2e, docs, demo | not started |

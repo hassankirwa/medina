@@ -79,7 +79,9 @@ describe("stock take", () => {
     await userEvent.click(screen.getByRole("button", { name: "Add as found stock" }));
     const dialog = await screen.findByRole("dialog", { name: "Add found stock" });
     await userEvent.type(within(dialog).getByLabelText("Product"), "para");
-    await userEvent.click(await within(dialog).findByRole("button", { name: /Paracetamol/ }));
+    await userEvent.click(
+      await within(dialog).findByRole("button", { name: /Paracetamol \(synthetic\)/ }),
+    );
     expect(within(dialog).getByLabelText("Lot number")).toHaveValue("NEW-99");
     await userEvent.type(within(dialog).getByLabelText("Expiry date"), "2027-06");
     await userEvent.type(within(dialog).getByLabelText("Quantity found"), "12");

@@ -7,8 +7,8 @@ use medina_application::catalogue::{convert, invalid_uom};
 use medina_application::context::{CommandMeta, Page, Paged};
 use medina_application::ports::catalogue::ApprovedUnit;
 use medina_application::ports::procurement::{
-    NewOrderLine, NewPurchaseOrder, OrderChanges, OrderFilter, OrderStep, PurchaseOrder,
-    PurchaseOrderLine, PurchaseOrderStore,
+    NewOrderLine, NewPurchaseOrder, OrderChanges, OrderDocumentFacts, OrderFilter, OrderStep,
+    PurchaseOrder, PurchaseOrderLine, PurchaseOrderStore,
 };
 use medina_application::purchase_orders::{decide_step, line_quantity_error};
 use medina_application::{AppError, AppResult};
@@ -640,6 +640,44 @@ impl PurchaseOrderStore for PgDirectory {
     ) -> AppResult<Option<PurchaseOrder>> {
         let mut conn = self.pool.acquire().await.map_err(db)?;
         load_order(&mut conn, organization, id, false).await
+    }
+
+    async fn order_document_facts(
+        &self,
+        organization: OrganizationId,
+        id: PurchaseOrderId,
+    ) -> AppResult<OrderDocumentFacts> {
+        let mut conn = self.pool.acquire().await.map_err(db)?;
+        let organization_name: String =
+            sqlx::query_scalar("SELECT name FROM organizations WHERE id = $1")
+                .bind(organization.as_uuid())
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(db)?;
+        let rows = sqlx::query(
+            "SELECT l.line_no, i.supplier_item_code
+             FROM purchase_order_lines l
+             JOIN supplier_items i
+               ON i.organization_id = l.organization_id AND i.id = l.supplier_item_id
+             WHERE l.organization_id = $1 AND l.purchase_order_id = $2
+               AND i.supplier_item_code IS NOT NULL",
+        )
+        .bind(organization.as_uuid())
+        .bind(id.as_uuid())
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(db)?;
+        let mut supplier_item_codes = BTreeMap::new();
+        for row in rows {
+            supplier_item_codes.insert(
+                row.try_get::<i16, _>("line_no").map_err(db)?,
+                row.try_get::<String, _>("supplier_item_code").map_err(db)?,
+            );
+        }
+        Ok(OrderDocumentFacts {
+            organization_name,
+            supplier_item_codes,
+        })
     }
 
     async fn list_orders(

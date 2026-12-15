@@ -66,6 +66,10 @@ pub enum AppError {
         message: String,
         details: serde_json::Value,
     },
+    /// Another system (the mail server) refused or failed; `message` says why and is safe
+    /// to show.
+    #[error("{message}")]
+    Upstream { code: &'static str, message: String },
     /// Unexpected failure. The detail is logged, never returned to callers.
     #[error("internal error")]
     Internal(String),

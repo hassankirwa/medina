@@ -442,6 +442,22 @@ pub struct DocumentDetailsValueDto {
     /// `data:image/png;base64,…` or `data:image/jpeg;base64,…`, at most 500 KB; `null` for none.
     #[serde(default)]
     pub logo: Option<String>,
+    /// The colour branded documents are drawn in, `#rrggbb`; left out or blank: `#0b4fd1`.
+    #[serde(default = "default_brand_color")]
+    #[schema(example = "#0b4fd1", pattern = "^#[0-9a-fA-F]{6}$")]
+    pub brand_color: String,
+    /// A faint copy of the logo centred behind every page of a branded document (only when
+    /// there is a logo). Left out: on.
+    #[serde(default = "default_true")]
+    pub watermark: bool,
+}
+
+fn default_brand_color() -> String {
+    medina_domain::organization::documents::DEFAULT_BRAND_COLOR.to_owned()
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl From<&DocumentDetailsValueDto> for DocumentDetailsInput {
@@ -452,6 +468,8 @@ impl From<&DocumentDetailsValueDto> for DocumentDetailsInput {
             email: v.email.clone(),
             website: v.website.clone(),
             logo: v.logo.clone(),
+            brand_color: v.brand_color.clone(),
+            watermark: v.watermark,
         }
     }
 }
@@ -465,6 +483,8 @@ impl From<DocumentDetails> for DocumentDetailsValueDto {
             email: i.email,
             website: i.website,
             logo: i.logo,
+            brand_color: i.brand_color,
+            watermark: i.watermark,
         }
     }
 }

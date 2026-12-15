@@ -154,6 +154,10 @@ typed_id!(
     PurchaseOrderId
 );
 typed_id!(
+    /// One attempt to email a purchase order with its PDF (plan purchase-order-documents C.1).
+    PurchaseOrderEmailId
+);
+typed_id!(
     /// What arrived against one purchase order (increment 7).
     GoodsReceiptId
 );

@@ -1,9 +1,11 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, Request, StatusCode};
 use axum::routing::{delete, get, patch, post, put};
+use medina_application::ports::mail::Mailer;
 use medina_infrastructure::oidc::JwtVerifier;
 use medina_infrastructure::postgres::PgDirectory;
 use medina_infrastructure::postgres::readiness::PgReadiness;
@@ -23,6 +25,8 @@ pub struct AppState {
     pub verifier: JwtVerifier,
     /// Organization, identity, audit and catalogue stores.
     pub directory: PgDirectory,
+    /// Sends email (SMTP, or disabled when no mail server is configured).
+    pub mailer: Arc<dyn Mailer>,
 }
 
 /// JSON bodies above this size are rejected (413). Import files have their own limit.
@@ -613,6 +617,20 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/purchase-orders/{order_id}",
             get(purchase_orders::get).patch(purchase_orders::update),
+        )
+        .route(
+            "/purchase-orders/{order_id}/document",
+            get(purchase_orders::document),
+        )
+        .route("/purchase-orders/{order_id}/pdf", get(purchase_orders::pdf))
+        .route(
+            "/purchase-orders/{order_id}/email-draft",
+            get(purchase_orders::email_draft),
+        )
+        // Static segments win over `{step}`.
+        .route(
+            "/purchase-orders/{order_id}/emails",
+            get(purchase_orders::emails).post(purchase_orders::send_email),
         )
         .route(
             "/purchase-orders/{order_id}/{step}",

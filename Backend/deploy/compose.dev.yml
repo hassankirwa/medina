@@ -1,4 +1,4 @@
-# Local development only: Postgres and a Keycloak realm with synthetic users.
+# Local development only: Postgres, a Keycloak realm with synthetic users, and Mailpit.
 # Not a production deployment. Credentials here are dev-only placeholders.
 name: medina-dev
 services:
@@ -42,6 +42,20 @@ services:
       interval: 5s
       timeout: 5s
       retries: 40
+  # Catches every email Medina sends (purchase orders with their PDF); nothing leaves the
+  # machine. SMTP on localhost:1025, web UI and API on http://localhost:8025 (set
+  # MAILPIT_SMTP_PORT / MAILPIT_UI_PORT when another Mailpit already uses them).
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    ports:
+      - "${MAILPIT_SMTP_PORT:-1025}:1025"
+      - "${MAILPIT_UI_PORT:-8025}:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   medina-pg:
   medina-keycloak:

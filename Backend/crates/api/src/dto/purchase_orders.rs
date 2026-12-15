@@ -2,6 +2,7 @@
 
 use medina_application::ports::names::Names;
 use medina_application::ports::procurement::{PurchaseOrder, PurchaseOrderLine};
+use medina_application::purchase_order_documents::PurchaseOrderDocument;
 use medina_application::purchase_orders::{LineInput, OrderEdit, OrderInput, StepInput};
 use medina_domain::procurement::order::{IssueMethod, OrderAction, PurchaseOrderStatus};
 use medina_domain::shared::amount::Decimal;
@@ -69,6 +70,8 @@ impl From<PurchaseOrderStatusDto> for PurchaseOrderStatus {
 pub enum IssueMethodDto {
     Email,
     Phone,
+    /// The PDF sent by hand over WhatsApp.
+    Whatsapp,
     InPerson,
     Portal,
     Other,
@@ -79,6 +82,7 @@ impl From<IssueMethod> for IssueMethodDto {
         match m {
             IssueMethod::Email => Self::Email,
             IssueMethod::Phone => Self::Phone,
+            IssueMethod::Whatsapp => Self::Whatsapp,
             IssueMethod::InPerson => Self::InPerson,
             IssueMethod::Portal => Self::Portal,
             IssueMethod::Other => Self::Other,
@@ -91,6 +95,7 @@ impl IssueMethodDto {
         match self {
             Self::Email => "email",
             Self::Phone => "phone",
+            Self::Whatsapp => "whatsapp",
             Self::InPerson => "in_person",
             Self::Portal => "portal",
             Self::Other => "other",
@@ -408,4 +413,184 @@ pub struct PurchaseOrderPage {
     /// Newest first.
     pub items: Vec<PurchaseOrderDto>,
     pub next_cursor: Option<Uuid>,
+}
+
+/// One line of an order's document.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OrderDocumentLineDto {
+    pub line_no: i16,
+    #[schema(example = "SKU-000004")]
+    pub stock_code: String,
+    pub sku_label: String,
+    /// The supplier's own code for the item.
+    pub supplier_item_code: Option<String>,
+    pub unit_code: String,
+    pub quantity: i64,
+    /// KES per unit, when agreed.
+    #[schema(example = "1250.50")]
+    pub unit_price: Option<String>,
+    /// `quantity` × `unit_price`, KES.
+    #[schema(example = "12505.00")]
+    pub line_total: Option<String>,
+}
+
+/// The supplier as printed on the order.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OrderDocumentSupplierDto {
+    pub id: Uuid,
+    pub code: String,
+    pub name: String,
+    /// The supplier's main contact details (their first contact's).
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    /// Suppliers have no address on record yet: always `null` for now.
+    pub address: Option<String>,
+}
+
+/// A supplier contact the order can be sent to.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OrderDocumentRecipientDto {
+    pub name: String,
+    pub role: Option<String>,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    /// `https://wa.me/<digits>?text=…` with the message, when they have a phone. The PDF is
+    /// attached by hand.
+    pub whatsapp_link: Option<String>,
+}
+
+/// The ordering organization as printed on the order.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OrderDocumentOrganizationDto {
+    pub name: String,
+    /// From the approved tax settings.
+    pub registered_name: Option<String>,
+    pub kra_pin: Option<String>,
+    /// From the approved document details.
+    pub address: Option<String>,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub website: Option<String>,
+    /// The approved document details have a logo (printed on the PDF).
+    pub has_logo: bool,
+}
+
+/// Where the goods go: the receiving site, at the organization's address.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct OrderDeliverToDto {
+    pub site_id: Uuid,
+    pub site_name: String,
+    pub address: Option<String>,
+    pub phone: Option<String>,
+}
+
+/// An approved order as a document for the supplier.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PurchaseOrderDocumentDto {
+    pub id: Uuid,
+    pub number: i64,
+    /// As people see it.
+    #[schema(example = "PO-00012")]
+    pub number_label: String,
+    pub status: PurchaseOrderStatusDto,
+    pub expected_on: Option<String>,
+    pub notes: Option<String>,
+    pub lines: Vec<OrderDocumentLineDto>,
+    /// Sum of the priced lines, KES, excluding VAT; `null` when no line has a price.
+    #[schema(example = "12505.00")]
+    pub total: Option<String>,
+    /// Lines without a price, left out of `total`.
+    pub unpriced_lines: u32,
+    pub supplier: OrderDocumentSupplierDto,
+    /// Supplier contacts with a phone or an email, in order.
+    pub recipients: Vec<OrderDocumentRecipientDto>,
+    pub organization: OrderDocumentOrganizationDto,
+    pub deliver_to: OrderDeliverToDto,
+    pub approved_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub approved_at: Option<OffsetDateTime>,
+    pub issue_method: Option<IssueMethodDto>,
+    pub issue_reference: Option<String>,
+    pub issued_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub issued_at: Option<OffsetDateTime>,
+    /// The share message the WhatsApp links carry, addressed to the supplier.
+    pub message: String,
+    /// `PO-00012.pdf`.
+    pub pdf_filename: String,
+}
+
+impl From<PurchaseOrderDocument> for PurchaseOrderDocumentDto {
+    fn from(d: PurchaseOrderDocument) -> Self {
+        let money = |v: Decimal| format!("{v:.2}");
+        let details = d.documents.as_ref();
+        let o = d.order;
+        Self {
+            id: o.id.as_uuid(),
+            number: o.number,
+            pdf_filename: format!("{}.pdf", d.number),
+            number_label: d.number,
+            status: o.status.into(),
+            expected_on: o.expected_on.map(|e| e.to_string()),
+            notes: o.notes,
+            lines: d
+                .lines
+                .into_iter()
+                .map(|l| OrderDocumentLineDto {
+                    line_no: l.line_no,
+                    stock_code: l.stock_code,
+                    sku_label: l.sku_label,
+                    supplier_item_code: l.supplier_item_code,
+                    unit_code: l.unit_code,
+                    quantity: l.quantity,
+                    unit_price: l.unit_price.map(money),
+                    line_total: l.line_total.map(money),
+                })
+                .collect(),
+            total: d.total.map(money),
+            unpriced_lines: u32::try_from(d.unpriced_lines).unwrap_or(u32::MAX),
+            supplier: OrderDocumentSupplierDto {
+                id: o.supplier_id.as_uuid(),
+                code: d.supplier_code,
+                name: d.supplier_name,
+                phone: d.supplier_phone,
+                email: d.supplier_email,
+                address: d.supplier_address,
+            },
+            recipients: d
+                .recipients
+                .into_iter()
+                .map(|r| OrderDocumentRecipientDto {
+                    name: r.name,
+                    role: r.role,
+                    phone: r.phone,
+                    email: r.email,
+                    whatsapp_link: r.whatsapp_link,
+                })
+                .collect(),
+            organization: OrderDocumentOrganizationDto {
+                name: d.organization_name,
+                registered_name: d.registered_name,
+                kra_pin: d.kra_pin,
+                address: details.and_then(|x| x.registered_address.clone()),
+                phone: details.and_then(|x| x.phone.clone()),
+                email: details.and_then(|x| x.email.clone()),
+                website: details.and_then(|x| x.website.clone()),
+                has_logo: details.is_some_and(|x| x.logo.is_some()),
+            },
+            deliver_to: OrderDeliverToDto {
+                site_id: o.branch_id.as_uuid(),
+                site_name: d.deliver_to,
+                address: details.and_then(|x| x.registered_address.clone()),
+                phone: details.and_then(|x| x.phone.clone()),
+            },
+            approved_by_name: d.approved_by_name,
+            approved_at: d.approved_at,
+            issue_method: o.issue_method.map(Into::into),
+            issue_reference: o.issue_reference,
+            issued_by_name: d.issued_by_name,
+            issued_at: o.issued_at,
+            message: d.message,
+        }
+    }
 }

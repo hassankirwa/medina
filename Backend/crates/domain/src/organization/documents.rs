@@ -5,6 +5,11 @@
 //!
 //! The logo is a `data:` URL (PNG or JPEG, at most 500 KB once decoded), checked by its first
 //! bytes, so a page can show it without another request.
+//!
+//! Branded documents are drawn in one brand colour (`#rrggbb`, default the app's primary
+//! `#0b4fd1`; plan purchase-order-documents E.1) with a faint logo watermark when `watermark`
+//! is on (the default). Both fields have serde defaults, so values stored before them still
+//! read.
 
 use serde::{Deserialize, Serialize};
 
@@ -20,9 +25,19 @@ pub const MAX_LOGO_PIXELS: u32 = 2000;
 pub const MAX_PROPOSAL_BODY_BYTES: usize = MAX_LOGO_BYTES / 3 * 4 + 64 * 1024;
 const MAX_ADDRESS_CHARS: usize = 300;
 const MAX_LINE_CHARS: usize = 200;
+/// The brand colour when none is set: the app's primary.
+pub const DEFAULT_BRAND_COLOR: &str = "#0b4fd1";
+
+fn default_brand_color() -> String {
+    DEFAULT_BRAND_COLOR.to_owned()
+}
+
+fn default_watermark() -> bool {
+    true
+}
 
 /// What a proposal carries (and what is stored).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocumentDetailsInput {
     #[serde(default)]
     pub registered_address: String,
@@ -35,6 +50,26 @@ pub struct DocumentDetailsInput {
     /// `data:image/png;base64,…` or `data:image/jpeg;base64,…`; absent for no logo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logo: Option<String>,
+    /// `#rrggbb`; blank reads as the default.
+    #[serde(default = "default_brand_color")]
+    pub brand_color: String,
+    /// A faint copy of the logo behind every page (only when there is a logo).
+    #[serde(default = "default_watermark")]
+    pub watermark: bool,
+}
+
+impl Default for DocumentDetailsInput {
+    fn default() -> Self {
+        Self {
+            registered_address: String::new(),
+            phone: String::new(),
+            email: String::new(),
+            website: String::new(),
+            logo: None,
+            brand_color: default_brand_color(),
+            watermark: default_watermark(),
+        }
+    }
 }
 
 /// Checked document details.
@@ -45,6 +80,36 @@ pub struct DocumentDetails {
     pub email: Option<String>,
     pub website: Option<String>,
     pub logo: Option<Logo>,
+    pub brand_color: BrandColor,
+    pub watermark: bool,
+}
+
+/// A colour as red, green and blue bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BrandColor(pub [u8; 3]);
+
+impl BrandColor {
+    /// `#rrggbb` (either case); `None` for anything else.
+    pub fn parse(hex: &str) -> Option<Self> {
+        let digits = hex.strip_prefix('#')?;
+        if digits.len() != 6 || !digits.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        let byte = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).ok();
+        Some(Self([byte(0)?, byte(2)?, byte(4)?]))
+    }
+
+    /// `#rrggbb`, lower case.
+    pub fn hex(self) -> String {
+        let [r, g, b] = self.0;
+        format!("#{r:02x}{g:02x}{b:02x}")
+    }
+}
+
+impl Default for BrandColor {
+    fn default() -> Self {
+        Self::parse(DEFAULT_BRAND_COLOR).unwrap_or(Self([11, 79, 209]))
+    }
 }
 
 /// A checked logo: its type and the `data:` URL it came in.
@@ -98,6 +163,16 @@ impl DocumentDetails {
         {
             errors.push(invalid(at("website"), "must be a web address"));
         }
+        let brand_color = match input.brand_color.trim() {
+            "" => BrandColor::default(),
+            hex => BrandColor::parse(hex).unwrap_or_else(|| {
+                errors.push(invalid(
+                    at("brand_color"),
+                    "must be a colour like #0b4fd1 (# and six hex digits)",
+                ));
+                BrandColor::default()
+            }),
+        };
         let logo = match input.logo.as_deref().map(str::trim) {
             None | Some("") => None,
             Some(url) => match logo(url) {
@@ -115,6 +190,8 @@ impl DocumentDetails {
                 email,
                 website,
                 logo,
+                brand_color,
+                watermark: input.watermark,
             })
         } else {
             Err(errors)
@@ -129,6 +206,8 @@ impl DocumentDetails {
             email: self.email.clone().unwrap_or_default(),
             website: self.website.clone().unwrap_or_default(),
             logo: self.logo.as_ref().map(|l| l.data_url.clone()),
+            brand_color: self.brand_color.hex(),
+            watermark: self.watermark,
         }
     }
 
@@ -278,6 +357,8 @@ mod tests {
             email: "info@medina.example".into(),
             website: "www.medina.example".into(),
             logo: Some(PNG_1PX.into()),
+            brand_color: "#3957A6".into(),
+            watermark: false,
         }
     }
 
@@ -286,6 +367,9 @@ mod tests {
         let d = DocumentDetails::parse("value.", &input()).expect("valid");
         assert_eq!(d.registered_address.as_deref(), Some("P.O. Box 1, Nairobi"));
         assert_eq!(d.logo.as_ref().map(|l| l.content_type), Some("image/png"));
+        assert_eq!(d.brand_color, BrandColor([0x39, 0x57, 0xa6]));
+        assert_eq!(d.to_input().brand_color, "#3957a6", "stored in lower case");
+        assert!(!d.watermark);
         assert_eq!(
             d.contact_line().as_deref(),
             Some("+254 700 000 000 | info@medina.example | www.medina.example")
@@ -301,6 +385,48 @@ mod tests {
         let d = DocumentDetails::parse("", &DocumentDetailsInput::default()).expect("valid");
         assert_eq!(d.contact_line(), None);
         assert_eq!(d.logo, None);
+        assert_eq!(d.brand_color.hex(), DEFAULT_BRAND_COLOR);
+        assert!(d.watermark, "on by default");
+        let blank = DocumentDetailsInput {
+            brand_color: " ".into(),
+            ..Default::default()
+        };
+        let d = DocumentDetails::parse("", &blank).expect("blank colour");
+        assert_eq!(d.brand_color.hex(), DEFAULT_BRAND_COLOR);
+    }
+
+    #[test]
+    fn a_value_stored_before_brand_colour_and_watermark_still_reads() {
+        let stored = serde_json::json!({
+            "registered_address": "P.O. Box 1, Nairobi",
+            "phone": "",
+            "email": "",
+            "website": ""
+        });
+        let input: DocumentDetailsInput = serde_json::from_value(stored).expect("old value");
+        assert_eq!(input.brand_color, DEFAULT_BRAND_COLOR);
+        assert!(input.watermark);
+        let d = DocumentDetails::parse("", &input).expect("valid");
+        assert_eq!(d.brand_color, BrandColor([0x0b, 0x4f, 0xd1]));
+        let json = serde_json::to_value(d.to_input()).expect("serialize");
+        assert_eq!(json["brand_color"], "#0b4fd1");
+        assert_eq!(json["watermark"], true);
+    }
+
+    #[test]
+    fn refuses_a_colour_that_is_not_hex() {
+        for bad in ["0b4fd1", "#0b4fd", "#0b4fd1f", "#zz4fd1", "blue", "#0b4 d1"] {
+            let input = DocumentDetailsInput {
+                brand_color: bad.into(),
+                ..Default::default()
+            };
+            let errors = DocumentDetails::parse("value.", &input).expect_err(bad);
+            assert_eq!(errors[0].field, "value.brand_color", "{bad}");
+        }
+        assert_eq!(
+            BrandColor::parse("#FFFFFF"),
+            Some(BrandColor([255, 255, 255]))
+        );
     }
 
     #[test]

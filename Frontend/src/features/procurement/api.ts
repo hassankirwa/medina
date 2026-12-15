@@ -2,6 +2,8 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call, type ApiError, type Schemas } from "../../api/client";
+import { fileNameOf, saveFile } from "../products/pricingApi";
+import { orderNumber } from "./labels";
 
 export type Supplier = Schemas["SupplierDto"];
 export type SupplierPage = Schemas["SupplierPage"];
@@ -22,6 +24,11 @@ export type OrderLineBody = Schemas["OrderLineRequest"];
 export type OrderStep = Schemas["OrderStepPath"];
 export type StepBody = Schemas["OrderStepRequest"];
 export type IssueMethod = Schemas["IssueMethodDto"];
+export type OrderDocument = Schemas["PurchaseOrderDocumentDto"];
+export type OrderRecipient = Schemas["OrderDocumentRecipientDto"];
+export type OrderEmailDraft = Schemas["OrderEmailDraftDto"];
+export type OrderEmail = Schemas["OrderEmailDto"];
+export type SendOrderEmailBody = Schemas["SendOrderEmailRequest"];
 export type Receipt = Schemas["GoodsReceiptDto"];
 export type ReceiptPage = Schemas["GoodsReceiptPage"];
 export type ReceiptLine = Schemas["ReceiptLineDto"];
@@ -184,6 +191,47 @@ export function useOrder(id: string | null | undefined) {
   });
 }
 
+/** An approved order as the supplier's document (approved onward only). */
+export function useOrderDocument(id: string | null | undefined, enabled = true) {
+  return useQuery<OrderDocument, ApiError>({
+    queryKey: [...procurementKey, "order-document", id],
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/purchase-orders/{order_id}/document", {
+          params: { path: { order_id: id as string } },
+        }),
+      ),
+    enabled: !!id && enabled,
+  });
+}
+
+/** Saves the order's PDF as the server names it (`PO-00012.pdf`); resolves to the name. */
+export function useDownloadOrderPdf() {
+  return useMutation<string, ApiError, { id: string; number: number }>({
+    mutationFn: async ({ id, number }) => {
+      let name = `${orderNumber(number)}.pdf`;
+      const blob = await call<Blob>(
+        api
+          .GET("/api/v1/purchase-orders/{order_id}/pdf", {
+            params: { path: { order_id: id } },
+            parseAs: "blob",
+          })
+          .then((r) => {
+            name = fileNameOf(r.response, name);
+            return r as unknown as { data?: Blob; error?: unknown; response: Response };
+          }),
+      );
+      saveFile(blob, name);
+      return name;
+    },
+  });
+}
+
+/** Recipients WhatsApp can open a chat with. */
+export function whatsappRecipients(doc: OrderDocument | undefined): OrderRecipient[] {
+  return (doc?.recipients ?? []).filter((r) => !!r.whatsapp_link);
+}
+
 export function useCreateOrder() {
   const qc = useQueryClient();
   return useMutation<Order, ApiError, { body: OrderBody; key: string }>({
@@ -229,6 +277,57 @@ export function useOrderStep(id: string) {
       qc.setQueryData([...procurementKey, "order", id], o);
       void qc.invalidateQueries({ queryKey: procurementKey });
     },
+  });
+}
+
+// ---------------------------------------------------------------- order emails
+
+/** The email Medina proposes for an approved order (To, subject, message, the PDF). */
+export function useEmailDraft(id: string | null | undefined) {
+  return useQuery<OrderEmailDraft, ApiError>({
+    queryKey: [...procurementKey, "email-draft", id],
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/purchase-orders/{order_id}/email-draft", {
+          params: { path: { order_id: id as string } },
+        }),
+      ),
+    enabled: !!id,
+    // The form is filled once from the draft; a refetch must not overwrite edits.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+}
+
+/** Sends the order to the supplier with its PDF attached. One key per send intent. */
+export function useSendOrderEmail(id: string) {
+  const qc = useQueryClient();
+  return useMutation<OrderEmail, ApiError, { body: SendOrderEmailBody; key: string }>({
+    mutationFn: ({ body, key }) =>
+      call(
+        api.POST("/api/v1/purchase-orders/{order_id}/emails", {
+          params: { path: { order_id: id }, header: { "Idempotency-Key": key } },
+          body,
+        }),
+      ),
+    // A failure is recorded too, so the log changes either way.
+    onSettled: () => qc.invalidateQueries({ queryKey: [...procurementKey, "emails", id] }),
+  });
+}
+
+/** The order's emails, newest first. */
+export function useOrderEmails(id: string | null | undefined, enabled = true) {
+  return useQuery<OrderEmail[], ApiError>({
+    queryKey: [...procurementKey, "emails", id],
+    queryFn: async () =>
+      (
+        await call(
+          api.GET("/api/v1/purchase-orders/{order_id}/emails", {
+            params: { path: { order_id: id as string } },
+          }),
+        )
+      ).items,
+    enabled: !!id && enabled,
   });
 }
 

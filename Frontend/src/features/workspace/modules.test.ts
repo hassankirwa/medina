@@ -70,6 +70,17 @@ describe("the Sales module", () => {
   });
 });
 
+describe("Settings", () => {
+  it("opens Settings → Documents to finance readers, makers and approvers", () => {
+    for (const reader of ["finance", "director", "auditor", "admin"]) {
+      expect(ids(reader)).toContain("settings");
+    }
+    expect(ids("agent")).not.toContain("settings");
+    expect(moduleLink("settings")).toEqual({ to: "/settings" });
+    expect(matchModules(modules, "logo").map((m) => m.id)).toEqual(["settings"]);
+  });
+});
+
 describe("matchModules", () => {
   it("matches labels and keywords, case-insensitively", () => {
     expect(matchModules(modules, "LPO").map((m) => m.id)).toEqual(["procurement"]);

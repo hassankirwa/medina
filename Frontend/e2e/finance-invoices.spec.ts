@@ -119,8 +119,9 @@ test("the auditor reads invoices and drafts nothing", async ({ page }) => {
 });
 
 test("finance proposes document details; a logo over 500 KB is refused", async ({ page }) => {
-  await signInAs(page, "Joyce Otieno", "/finance/settings/documents");
-  await expect(heading(page, "Document details")).toBeVisible({ timeout: 15_000 });
+  // Settings → Documents since plan purchase-order-documents E.3.
+  await signInAs(page, "Joyce Otieno", "/settings/documents");
+  await expect(heading(page, "Documents")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("region", { name: "In force" })).toContainText(
     "P.O. Box 00100, Nairobi",
   );

@@ -118,9 +118,6 @@ export const CreditNotePage = lazy(() =>
 export const InvoicingSettingsPage = lazy(() =>
   import("./settings/InvoicingSettingsPage").then((m) => ({ default: m.InvoicingSettingsPage })),
 );
-export const DocumentDetailsPage = lazy(() =>
-  import("./settings/DocumentDetailsPage").then((m) => ({ default: m.DocumentDetailsPage })),
-);
 
 // Credit control (plan `finance` phase 8; designs F10b, F11, F12).
 export const CreditControlSettingsPage = lazy(() =>

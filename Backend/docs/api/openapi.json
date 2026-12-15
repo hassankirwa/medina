@@ -16719,6 +16719,358 @@
         ]
       }
     },
+    "/api/v1/purchase-orders/{order_id}/document": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "An approved order as a document for the supplier: lines and prices, the supplier and the\ncontacts to send it to (with WhatsApp links carrying a message), the organization's details\nand where to deliver. Approved, issued, received or closed orders only. Requires\n`procurement.po.read`.",
+        "operationId": "purchase_order_document",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseOrderDocumentDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE: a draft, submitted or cancelled order has no document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/purchase-orders/{order_id}/email-draft": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "The email Medina proposes for an approved order: To from the supplier's contacts, the\nsubject and message from the fixed template, and the order's PDF as the attachment.\n`enabled` is `false` when email is not set up. Requires `procurement.po.draft`.",
+        "operationId": "purchase_order_email_draft",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEmailDraftDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE: a draft, submitted or cancelled order is not sent to suppliers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/purchase-orders/{order_id}/emails": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "The order's emails, sent and failed, newest first. Requires `procurement.po.read`.",
+        "operationId": "list_purchase_order_emails",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEmailList"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "Emails an approved order to the supplier with its PDF attached, now, and records the\nattempt. Does not change the order: record it as sent with the `issue` step. Requires\n`procurement.po.draft` and an `Idempotency-Key`; a retried request returns the recorded\nemail without sending again. A failure is recorded and returned as 502 with the mail\nserver's reason; the same key may then be retried.",
+        "operationId": "send_purchase_order_email",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendOrderEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderEmailDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (not approved onward), EMAIL_NOT_SET_UP or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED naming each field: to, to[i], cc, cc[i], subject, body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "EMAIL_FAILED: the mail server could not be reached, refused the email or timed out; the attempt is recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/purchase-orders/{order_id}/pdf": {
+      "get": {
+        "tags": [
+          "procurement"
+        ],
+        "summary": "The approved order as a PDF for the supplier, `PO-<number>.pdf`. Same rules as the\ndocument. Requires `procurement.po.read`.",
+        "operationId": "purchase_order_pdf",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order (.pdf)",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE: a draft, submitted or cancelled order has no document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/purchase-orders/{order_id}/{step}": {
       "post": {
         "tags": [
@@ -31647,6 +31999,12 @@
         "type": "object",
         "description": "What branded documents print under the organization's name. Blank fields are left off.",
         "properties": {
+          "brand_color": {
+            "type": "string",
+            "description": "The colour branded documents are drawn in, `#rrggbb`; left out or blank: `#0b4fd1`.",
+            "example": "#0b4fd1",
+            "pattern": "^#[0-9a-fA-F]{6}$"
+          },
           "email": {
             "type": "string"
           },
@@ -31664,6 +32022,10 @@
           "registered_address": {
             "type": "string",
             "example": "P.O. Box 1, Nairobi"
+          },
+          "watermark": {
+            "type": "boolean",
+            "description": "A faint copy of the logo centred behind every page of a branded document (only when\nthere is a logo). Left out: on."
           },
           "website": {
             "type": "string"
@@ -32085,6 +32447,52 @@
           "same_phone",
           "same_kra_pin"
         ]
+      },
+      "EmailAttachmentDto": {
+        "type": "object",
+        "description": "The file sent with the email: always the order's PDF.",
+        "required": [
+          "filename",
+          "content_type",
+          "size_bytes"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "example": "application/pdf"
+          },
+          "filename": {
+            "type": "string",
+            "example": "PO-00012.pdf"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "EmailSuggestionDto": {
+        "type": "object",
+        "description": "A supplier contact with an email.",
+        "required": [
+          "name",
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "EndCallRequest": {
         "type": "object",
@@ -34712,6 +35120,7 @@
         "enum": [
           "email",
           "phone",
+          "whatsapp",
           "in_person",
           "portal",
           "other"
@@ -36532,6 +36941,394 @@
           "email",
           "walk_in",
           "other"
+        ]
+      },
+      "OrderDeliverToDto": {
+        "type": "object",
+        "description": "Where the goods go: the receiving site, at the organization's address.",
+        "required": [
+          "site_id",
+          "site_name"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "site_name": {
+            "type": "string"
+          }
+        }
+      },
+      "OrderDocumentLineDto": {
+        "type": "object",
+        "description": "One line of an order's document.",
+        "required": [
+          "line_no",
+          "stock_code",
+          "sku_label",
+          "unit_code",
+          "quantity"
+        ],
+        "properties": {
+          "line_no": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "line_total": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`quantity` × `unit_price`, KES.",
+            "example": "12505.00"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "string",
+            "example": "SKU-000004"
+          },
+          "supplier_item_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The supplier's own code for the item."
+          },
+          "unit_code": {
+            "type": "string"
+          },
+          "unit_price": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "KES per unit, when agreed.",
+            "example": "1250.50"
+          }
+        }
+      },
+      "OrderDocumentOrganizationDto": {
+        "type": "object",
+        "description": "The ordering organization as printed on the order.",
+        "required": [
+          "name",
+          "has_logo"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the approved document details."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "has_logo": {
+            "type": "boolean",
+            "description": "The approved document details have a logo (printed on the PDF)."
+          },
+          "kra_pin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "registered_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From the approved tax settings."
+          },
+          "website": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "OrderDocumentRecipientDto": {
+        "type": "object",
+        "description": "A supplier contact the order can be sent to.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "whatsapp_link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`https://wa.me/<digits>?text=…` with the message, when they have a phone. The PDF is\nattached by hand."
+          }
+        }
+      },
+      "OrderDocumentSupplierDto": {
+        "type": "object",
+        "description": "The supplier as printed on the order.",
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Suppliers have no address on record yet: always `null` for now."
+          },
+          "code": {
+            "type": "string"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The supplier's main contact details (their first contact's)."
+          }
+        }
+      },
+      "OrderEmailDraftDto": {
+        "type": "object",
+        "description": "The email Medina proposes for an order, to edit before sending.",
+        "required": [
+          "order_id",
+          "number_label",
+          "to",
+          "cc",
+          "subject",
+          "body",
+          "suggestions",
+          "attachment",
+          "enabled"
+        ],
+        "properties": {
+          "attachment": {
+            "$ref": "#/components/schemas/EmailAttachmentDto"
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain text, from the fixed template."
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Email is set up on this Medina; when `false`, sending is refused."
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sender emails go out as; `null` when email is not set up.",
+            "example": "Medina <no-reply@medina.test>"
+          },
+          "number_label": {
+            "type": "string",
+            "example": "PO-00012"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "subject": {
+            "type": "string",
+            "example": "Purchase order PO-00012 from Medina"
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EmailSuggestionDto"
+            },
+            "description": "Every supplier contact with an email."
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The supplier contacts who take orders, else the first contact with an email."
+          }
+        }
+      },
+      "OrderEmailDto": {
+        "type": "object",
+        "description": "One attempt to email the order.",
+        "required": [
+          "id",
+          "purchase_order_id",
+          "to",
+          "cc",
+          "subject",
+          "body",
+          "attachment_filename",
+          "attachment_bytes",
+          "status",
+          "sent_by",
+          "sent_by_name",
+          "sent_at"
+        ],
+        "properties": {
+          "attachment_bytes": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "attachment_filename": {
+            "type": "string",
+            "example": "PO-00012.pdf"
+          },
+          "body": {
+            "type": "string"
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed (the mail server's reason); `null` when sent."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "message_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `Message-ID` it went out with; `null` when it failed."
+          },
+          "purchase_order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sent_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sent_by_name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderEmailStatusDto"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "OrderEmailList": {
+        "type": "object",
+        "description": "An order's emails, newest first.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderEmailDto"
+            }
+          }
+        }
+      },
+      "OrderEmailStatusDto": {
+        "type": "string",
+        "enum": [
+          "sent",
+          "failed"
         ]
       },
       "OrderEventDto": {
@@ -41371,6 +42168,140 @@
         },
         "additionalProperties": false
       },
+      "PurchaseOrderDocumentDto": {
+        "type": "object",
+        "description": "An approved order as a document for the supplier.",
+        "required": [
+          "id",
+          "number",
+          "number_label",
+          "status",
+          "lines",
+          "unpriced_lines",
+          "supplier",
+          "recipients",
+          "organization",
+          "deliver_to",
+          "message",
+          "pdf_filename"
+        ],
+        "properties": {
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "approved_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deliver_to": {
+            "$ref": "#/components/schemas/OrderDeliverToDto"
+          },
+          "expected_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issue_method": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/IssueMethodDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "issue_reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "issued_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "issued_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderDocumentLineDto"
+            }
+          },
+          "message": {
+            "type": "string",
+            "description": "The share message the WhatsApp links carry, addressed to the supplier."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "number_label": {
+            "type": "string",
+            "description": "As people see it.",
+            "example": "PO-00012"
+          },
+          "organization": {
+            "$ref": "#/components/schemas/OrderDocumentOrganizationDto"
+          },
+          "pdf_filename": {
+            "type": "string",
+            "description": "`PO-00012.pdf`."
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrderDocumentRecipientDto"
+            },
+            "description": "Supplier contacts with a phone or an email, in order."
+          },
+          "status": {
+            "$ref": "#/components/schemas/PurchaseOrderStatusDto"
+          },
+          "supplier": {
+            "$ref": "#/components/schemas/OrderDocumentSupplierDto"
+          },
+          "total": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sum of the priced lines, KES, excluding VAT; `null` when no line has a price.",
+            "example": "12505.00"
+          },
+          "unpriced_lines": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lines without a price, left out of `total`.",
+            "minimum": 0
+          }
+        }
+      },
       "PurchaseOrderDto": {
         "type": "object",
         "required": [
@@ -44535,6 +45466,43 @@
             "description": "What did not match."
           }
         }
+      },
+      "SendOrderEmailRequest": {
+        "type": "object",
+        "description": "The email to send. The order's PDF is attached by the server.",
+        "required": [
+          "to",
+          "subject",
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "Plain text, 1-5000 characters."
+          },
+          "cc": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "0-10 addresses, none also in `to`."
+          },
+          "subject": {
+            "type": "string",
+            "description": "1-200 characters, one line."
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "1-10 addresses.",
+            "example": [
+              "orders@supplier.example"
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "SentViaDto": {
         "type": "string",

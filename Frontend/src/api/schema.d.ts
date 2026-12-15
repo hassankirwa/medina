@@ -3699,6 +3699,93 @@ export interface paths {
     patch: operations["update_purchase_order"];
     trace?: never;
   };
+  "/api/v1/purchase-orders/{order_id}/document": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * An approved order as a document for the supplier: lines and prices, the supplier and the
+     *     contacts to send it to (with WhatsApp links carrying a message), the organization's details
+     *     and where to deliver. Approved, issued, received or closed orders only. Requires
+     *     `procurement.po.read`.
+     */
+    get: operations["purchase_order_document"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/purchase-orders/{order_id}/email-draft": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The email Medina proposes for an approved order: To from the supplier's contacts, the
+     *     subject and message from the fixed template, and the order's PDF as the attachment.
+     *     `enabled` is `false` when email is not set up. Requires `procurement.po.draft`.
+     */
+    get: operations["purchase_order_email_draft"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/purchase-orders/{order_id}/emails": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The order's emails, sent and failed, newest first. Requires `procurement.po.read`. */
+    get: operations["list_purchase_order_emails"];
+    put?: never;
+    /**
+     * Emails an approved order to the supplier with its PDF attached, now, and records the
+     *     attempt. Does not change the order: record it as sent with the `issue` step. Requires
+     *     `procurement.po.draft` and an `Idempotency-Key`; a retried request returns the recorded
+     *     email without sending again. A failure is recorded and returned as 502 with the mail
+     *     server's reason; the same key may then be retried.
+     */
+    post: operations["send_purchase_order_email"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/purchase-orders/{order_id}/pdf": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The approved order as a PDF for the supplier, `PO-<number>.pdf`. Same rules as the
+     *     document. Requires `procurement.po.read`.
+     */
+    get: operations["purchase_order_pdf"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/purchase-orders/{order_id}/{step}": {
     parameters: {
       query?: never;
@@ -8082,6 +8169,11 @@ export interface components {
     };
     /** @description What branded documents print under the organization's name. Blank fields are left off. */
     DocumentDetailsValueDto: {
+      /**
+       * @description The colour branded documents are drawn in, `#rrggbb`; left out or blank: `#0b4fd1`.
+       * @example #0b4fd1
+       */
+      brand_color?: string;
       email?: string;
       /** @description `data:image/png;base64,…` or `data:image/jpeg;base64,…`, at most 500 KB; `null` for none. */
       logo?: string | null;
@@ -8089,6 +8181,11 @@ export interface components {
       phone?: string;
       /** @example P.O. Box 1, Nairobi */
       registered_address?: string;
+      /**
+       * @description A faint copy of the logo centred behind every page of a branded document (only when
+       *     there is a logo). Left out: on.
+       */
+      watermark?: boolean;
       website?: string;
     };
     /**
@@ -8279,6 +8376,21 @@ export interface components {
      * @enum {string}
      */
     DuplicateReasonDto: "same_name" | "same_phone" | "same_kra_pin";
+    /** @description The file sent with the email: always the order's PDF. */
+    EmailAttachmentDto: {
+      /** @example application/pdf */
+      content_type: string;
+      /** @example PO-00012.pdf */
+      filename: string;
+      /** Format: int64 */
+      size_bytes: number;
+    };
+    /** @description A supplier contact with an email. */
+    EmailSuggestionDto: {
+      email: string;
+      name: string;
+      role?: string | null;
+    };
     EndCallRequest: {
       /**
        * Format: int32
@@ -9272,7 +9384,7 @@ export interface components {
      * @description How the order reached the supplier.
      * @enum {string}
      */
-    IssueMethodDto: "email" | "phone" | "in_person" | "portal" | "other";
+    IssueMethodDto: "email" | "phone" | "whatsapp" | "in_person" | "portal" | "other";
     JournalSummaryDto: {
       credits: string;
       debits: string;
@@ -9905,6 +10017,130 @@ export interface components {
      * @enum {string}
      */
     OrderChannelDto: "phone" | "whatsapp" | "email" | "walk_in" | "other";
+    /** @description Where the goods go: the receiving site, at the organization's address. */
+    OrderDeliverToDto: {
+      address?: string | null;
+      phone?: string | null;
+      /** Format: uuid */
+      site_id: string;
+      site_name: string;
+    };
+    /** @description One line of an order's document. */
+    OrderDocumentLineDto: {
+      /** Format: int32 */
+      line_no: number;
+      /**
+       * @description `quantity` × `unit_price`, KES.
+       * @example 12505.00
+       */
+      line_total?: string | null;
+      /** Format: int64 */
+      quantity: number;
+      sku_label: string;
+      /** @example SKU-000004 */
+      stock_code: string;
+      /** @description The supplier's own code for the item. */
+      supplier_item_code?: string | null;
+      unit_code: string;
+      /**
+       * @description KES per unit, when agreed.
+       * @example 1250.50
+       */
+      unit_price?: string | null;
+    };
+    /** @description The ordering organization as printed on the order. */
+    OrderDocumentOrganizationDto: {
+      /** @description From the approved document details. */
+      address?: string | null;
+      email?: string | null;
+      /** @description The approved document details have a logo (printed on the PDF). */
+      has_logo: boolean;
+      kra_pin?: string | null;
+      name: string;
+      phone?: string | null;
+      /** @description From the approved tax settings. */
+      registered_name?: string | null;
+      website?: string | null;
+    };
+    /** @description A supplier contact the order can be sent to. */
+    OrderDocumentRecipientDto: {
+      email?: string | null;
+      name: string;
+      phone?: string | null;
+      role?: string | null;
+      /**
+       * @description `https://wa.me/<digits>?text=…` with the message, when they have a phone. The PDF is
+       *     attached by hand.
+       */
+      whatsapp_link?: string | null;
+    };
+    /** @description The supplier as printed on the order. */
+    OrderDocumentSupplierDto: {
+      /** @description Suppliers have no address on record yet: always `null` for now. */
+      address?: string | null;
+      code: string;
+      email?: string | null;
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /** @description The supplier's main contact details (their first contact's). */
+      phone?: string | null;
+    };
+    /** @description The email Medina proposes for an order, to edit before sending. */
+    OrderEmailDraftDto: {
+      attachment: components["schemas"]["EmailAttachmentDto"];
+      /** @description Plain text, from the fixed template. */
+      body: string;
+      cc: string[];
+      /** @description Email is set up on this Medina; when `false`, sending is refused. */
+      enabled: boolean;
+      /**
+       * @description The sender emails go out as; `null` when email is not set up.
+       * @example Medina <no-reply@medina.test>
+       */
+      from?: string | null;
+      /** @example PO-00012 */
+      number_label: string;
+      /** Format: uuid */
+      order_id: string;
+      /** @example Purchase order PO-00012 from Medina */
+      subject: string;
+      /** @description Every supplier contact with an email. */
+      suggestions: components["schemas"]["EmailSuggestionDto"][];
+      /** @description The supplier contacts who take orders, else the first contact with an email. */
+      to: string[];
+    };
+    /** @description One attempt to email the order. */
+    OrderEmailDto: {
+      /** Format: int32 */
+      attachment_bytes: number;
+      /** @example PO-00012.pdf */
+      attachment_filename: string;
+      body: string;
+      cc: string[];
+      /** @description Why it failed (the mail server's reason); `null` when sent. */
+      error?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** @description The `Message-ID` it went out with; `null` when it failed. */
+      message_id?: string | null;
+      /** Format: uuid */
+      purchase_order_id: string;
+      /** Format: date-time */
+      sent_at: string;
+      /** Format: uuid */
+      sent_by: string;
+      sent_by_name: string;
+      status: components["schemas"]["OrderEmailStatusDto"];
+      subject: string;
+      to: string[];
+    };
+    /** @description An order's emails, newest first. */
+    OrderEmailList: {
+      items: components["schemas"]["OrderEmailDto"][];
+    };
+    /** @enum {string} */
+    OrderEmailStatusDto: "sent" | "failed";
     /** @description One entry of an order's history, in the order it was written. */
     OrderEventDto: {
       /**
@@ -11699,6 +11935,49 @@ export interface components {
       /** @description Required to reject; optional otherwise. 1-1000 characters. */
       comment?: string | null;
     };
+    /** @description An approved order as a document for the supplier. */
+    PurchaseOrderDocumentDto: {
+      /** Format: date-time */
+      approved_at?: string | null;
+      approved_by_name?: string | null;
+      deliver_to: components["schemas"]["OrderDeliverToDto"];
+      expected_on?: string | null;
+      /** Format: uuid */
+      id: string;
+      issue_method?: components["schemas"]["IssueMethodDto"] | null;
+      issue_reference?: string | null;
+      /** Format: date-time */
+      issued_at?: string | null;
+      issued_by_name?: string | null;
+      lines: components["schemas"]["OrderDocumentLineDto"][];
+      /** @description The share message the WhatsApp links carry, addressed to the supplier. */
+      message: string;
+      notes?: string | null;
+      /** Format: int64 */
+      number: number;
+      /**
+       * @description As people see it.
+       * @example PO-00012
+       */
+      number_label: string;
+      organization: components["schemas"]["OrderDocumentOrganizationDto"];
+      /** @description `PO-00012.pdf`. */
+      pdf_filename: string;
+      /** @description Supplier contacts with a phone or an email, in order. */
+      recipients: components["schemas"]["OrderDocumentRecipientDto"][];
+      status: components["schemas"]["PurchaseOrderStatusDto"];
+      supplier: components["schemas"]["OrderDocumentSupplierDto"];
+      /**
+       * @description Sum of the priced lines, KES, excluding VAT; `null` when no line has a price.
+       * @example 12505.00
+       */
+      total?: string | null;
+      /**
+       * Format: int32
+       * @description Lines without a price, left out of `total`.
+       */
+      unpriced_lines: number;
+    };
     PurchaseOrderDto: {
       /** Format: date-time */
       approved_at?: string | null;
@@ -13015,6 +13294,22 @@ export interface components {
       expected_version: number;
       /** @description What did not match. */
       reason: string;
+    };
+    /** @description The email to send. The order's PDF is attached by the server. */
+    SendOrderEmailRequest: {
+      /** @description Plain text, 1-5000 characters. */
+      body: string;
+      /** @description 0-10 addresses, none also in `to`. */
+      cc?: string[];
+      /** @description 1-200 characters, one line. */
+      subject: string;
+      /**
+       * @description 1-10 addresses.
+       * @example [
+       *       "orders@supplier.example"
+       *     ]
+       */
+      to: string[];
     };
     /** @enum {string} */
     SentViaDto: "email" | "whatsapp" | "print" | "other";
@@ -25537,6 +25832,252 @@ export interface operations {
       };
       /** @description VALIDATION_FAILED or INVALID_UOM */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  purchase_order_document: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PurchaseOrderDocumentDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE: a draft, submitted or cancelled order has no document */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  purchase_order_email_draft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrderEmailDraftDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE: a draft, submitted or cancelled order is not sent to suppliers */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_purchase_order_emails: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrderEmailList"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  send_purchase_order_email: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SendOrderEmailRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrderEmailDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (not approved onward), EMAIL_NOT_SET_UP or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED naming each field: to, to[i], cc, cc[i], subject, body */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description EMAIL_FAILED: the mail server could not be reached, refused the email or timed out; the attempt is recorded */
+      502: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  purchase_order_pdf: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The order (.pdf) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/pdf": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE: a draft, submitted or cancelled order has no document */
+      409: {
         headers: {
           [name: string]: unknown;
         };

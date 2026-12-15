@@ -319,6 +319,15 @@ pub struct OrderFilter {
     pub text: Option<String>,
 }
 
+/// What an order's document needs beyond the order (plan purchase-order-documents B.1).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OrderDocumentFacts {
+    pub organization_name: String,
+    /// The supplier's own code for each line's item, by line number; lines without one are
+    /// left out.
+    pub supplier_item_codes: std::collections::BTreeMap<i16, String>,
+}
+
 pub trait PurchaseOrderStore: Send + Sync {
     /// The supplier must be able to take orders and the site be active; every line needs an
     /// approved SKU, an approved purchase unit and an active item of the supplier.
@@ -358,4 +367,11 @@ pub trait PurchaseOrderStore: Send + Sync {
         filter: &OrderFilter,
         page: Page,
     ) -> impl Future<Output = AppResult<Paged<PurchaseOrder>>> + Send;
+
+    /// The organization's name and the supplier item codes of the order's lines.
+    fn order_document_facts(
+        &self,
+        organization: OrganizationId,
+        id: PurchaseOrderId,
+    ) -> impl Future<Output = AppResult<OrderDocumentFacts>> + Send;
 }

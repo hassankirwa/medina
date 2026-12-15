@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { App } from "../../App";
 import { createMockSession } from "../../mocks/mockSession";
+import { whatsappRecipients, type OrderDocument } from "./api";
+import { ISSUE_METHOD_LABEL } from "./labels";
 
 function signInAs(persona: string, path: string) {
   window.sessionStorage.setItem("medina.mock.persona", persona);
@@ -43,6 +45,34 @@ describe("purchase orders", () => {
     expect(await screen.findByText("Approved", { selector: ".chip" })).toBeVisible();
     // Recording it as sent is procurement's step, not the director's.
     expect(screen.queryByRole("button", { name: /Record as sent/ })).toBeNull();
+  });
+
+  it("offers an approved order's document, PDF and WhatsApp chat", async () => {
+    signInAs("director", "/procurement?status=submitted");
+    const list = await screen.findByRole("list", { name: "Purchase orders" });
+    await userEvent.click(await within(list).findByRole("link", { name: /PO-00002/ }));
+    await userEvent.click(await screen.findByRole("button", { name: "Approve" }));
+    const whatsapp = await screen.findByRole("link", { name: "WhatsApp" });
+    expect(whatsapp.getAttribute("href")).toMatch(/^https:\/\/wa\.me\/254700000000\?text=Dear%20/);
+    expect(whatsapp.getAttribute("target")).toBe("_blank");
+    expect(screen.getByRole("button", { name: "Download PDF" })).toBeEnabled();
+    // A director approves but does not send: the Email screen is procurement's.
+    expect(screen.queryByRole("link", { name: "Email" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Send by email or WhatsApp/ })).toBeNull();
+
+    await userEvent.click(screen.getByRole("link", { name: "View document" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "PURCHASE ORDER" })).toBeVisible();
+    expect(screen.getByTestId("po-number")).toHaveTextContent("PO-00002");
+    expect(screen.getByTestId("po-total")).toHaveTextContent("KES 12,500.00");
+    expect(screen.getByTestId("po-deliver-to")).toHaveTextContent("Nairobi HQ");
+  });
+
+  it("has no document before approval", async () => {
+    signInAs("buyer", "/procurement?q=PO-00001");
+    await userEvent.click(await screen.findByRole("link", { name: /PO-00001/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: "PO-00001" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "View document" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download PDF" })).toBeNull();
   });
 
   it("finds an order by the number as shown", async () => {
@@ -154,5 +184,28 @@ describe("receiving and quality release", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Hold" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await within(receipt).findByText("3 pack")).toBeVisible();
+  });
+});
+
+describe("order document helpers", () => {
+  it("offers WhatsApp only to contacts with a link", () => {
+    const doc = {
+      recipients: [
+        {
+          name: "Orders",
+          role: null,
+          phone: "+254 700",
+          email: null,
+          whatsapp_link: "https://wa.me/254700?text=x",
+        },
+        { name: "Accounts", role: null, phone: null, email: "a@x.test", whatsapp_link: null },
+      ],
+    } as unknown as OrderDocument;
+    expect(whatsappRecipients(doc).map((r) => r.name)).toEqual(["Orders"]);
+    expect(whatsappRecipients(undefined)).toEqual([]);
+  });
+
+  it("records WhatsApp as a way the order was sent", () => {
+    expect(ISSUE_METHOD_LABEL.whatsapp).toBe("WhatsApp");
   });
 });

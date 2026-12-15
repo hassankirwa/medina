@@ -10,6 +10,7 @@ medina-domain.workspace = true
 medina-application.workspace = true
 anyhow.workspace = true
 jsonwebtoken.workspace = true
+lettre.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 serde.workspace = true

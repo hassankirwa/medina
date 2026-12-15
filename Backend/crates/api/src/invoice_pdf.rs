@@ -1,9 +1,11 @@
 //! A sales invoice as a PDF (plan `finance` phase 7.4; designs F3, F3p; BD-58 part 3), on the
 //! shared layout (`pdf_layout`). Two styles, frozen on the invoice from the customer:
 //!
-//! - Branded: Medina's coloured band, the organization's logo when the document details have
-//!   one (on a white tile at the band's left), its name and a contact block naming the
-//!   issuing site.
+//! - Branded: the shared branded header (`pdf_layout::branded_header`, plan
+//!   purchase-order-documents E.2): the band in the brand colour with the logo when the
+//!   document details have one, the name, address and contacts; the title, table header and
+//!   total in the brand colour, striped rows, the issuing site, and the faint logo watermark
+//!   when it is on.
 //! - Plain: no band, colours, organization name or contact block. The seller's registered name
 //!   and KRA PIN stay in small print on every invoice, and the eTIMS block when eTIMS is on:
 //!   the law asks for them, so they are not switchable.
@@ -17,18 +19,13 @@ use medina_domain::sales::customers::DocumentStyle;
 
 use crate::pdf_image::Image;
 use crate::pdf_layout::{
-    BOLD, HEIGHT, LEFT, Page, REGULAR, RIGHT, WIDTH, assemble_with, fit, grouped, number_pages,
+    BOLD, Brand, HEIGHT, LEFT, Page, REGULAR, RIGHT, assemble_with, branded_header, fit, grouped,
+    number_pages,
 };
-
-/// The logo's box inside the band, in points.
-const LOGO_BOX: i16 = 62;
 
 const ROWS_FIRST: usize = 22;
 const ROWS_MORE: usize = 34;
 const ROW: i16 = 18;
-/// Medina's brand colour (teal) and white, as fractions.
-const BRAND: [f32; 3] = [0.05, 0.37, 0.42];
-const WHITE: [f32; 3] = [1.0, 1.0, 1.0];
 const GREY: [f32; 3] = [0.35, 0.35, 0.35];
 
 /// Item, then right edges: quantity, unit price; tax code left; net, VAT, total right.
@@ -39,7 +36,11 @@ const TAX: i16 = 368;
 const NET: i16 = 445;
 const VAT: i16 = 495;
 
-fn table_head(p: &mut Page, y: i16) {
+/// The header row: on a band of the brand colour when branded, over a rule when plain.
+fn table_head(p: &mut Page, brand: Option<&Brand>, y: i16) {
+    if let Some(b) = brand {
+        b.row_band(p, LEFT, y, ROW + 2);
+    }
     p.text(BOLD, 9, ITEM, y, "Item");
     p.right(BOLD, 9, QTY, y, "Qty");
     p.right(BOLD, 9, PRICE, y, "Unit price");
@@ -47,10 +48,17 @@ fn table_head(p: &mut Page, y: i16) {
     p.right(BOLD, 9, NET, y, "Net");
     p.right(BOLD, 9, VAT, y, "VAT");
     p.right(BOLD, 9, RIGHT, y, "Total (KES)");
-    p.rule(y - 6, 0.5);
+    match brand {
+        Some(_) => p.ink_black(),
+        None => p.rule(y - 6, 0.5),
+    }
 }
 
-fn row(p: &mut Page, y: i16, l: &SalesInvoiceLine) {
+fn row(p: &mut Page, brand: Option<&Brand>, y: i16, l: &SalesInvoiceLine) {
+    // Every other row on a light tint, from the second (branded only).
+    if let Some(b) = brand.filter(|_| l.line_no % 2 == 0) {
+        b.stripe_row(p, y, ROW);
+    }
     p.text(
         REGULAR,
         9,
@@ -90,55 +98,30 @@ pub fn render(doc: &InvoiceDocument) -> Vec<u8> {
     let mut pages = vec![Page::new()];
     let p = pages.last_mut().expect("a first page");
     let mut y = HEIGHT - 60;
-    // Plain invoices never carry the logo.
+    // Plain invoices never carry the logo, colour or watermark.
+    let brand = branded.then(|| Brand::of(doc.documents.as_ref()));
     let logo = branded
         .then_some(doc.documents.as_ref())
         .flatten()
         .and_then(|d| d.logo.as_ref())
         .and_then(|l| l.decoded())
         .and_then(|bytes| Image::from_bytes(&bytes));
-    if branded {
-        p.fill(0, HEIGHT - 90, WIDTH, 90, BRAND);
-        let mut name_x = LEFT;
-        if let Some(img) = &logo {
-            // A white tile so a dark logo reads on the band.
-            let tile_y = HEIGHT - 45 - LOGO_BOX / 2 - 4;
-            p.fill(LEFT - 4, tile_y, LOGO_BOX + 8, LOGO_BOX + 8, WHITE);
-            let (w, h) = img.fit(LOGO_BOX, LOGO_BOX);
-            p.image(
-                LEFT + (LOGO_BOX - w) / 2,
-                tile_y + 4 + (LOGO_BOX - h) / 2,
-                w,
-                h,
-            );
-            name_x = LEFT + LOGO_BOX + 16;
-        }
-        p.colored(BOLD, 18, name_x, HEIGHT - 52, &doc.organization_name, WHITE);
-        let title = "Tax invoice";
-        p.colored(
-            BOLD,
-            14,
-            RIGHT - crate::pdf_layout::width(title, 14),
-            HEIGHT - 52,
-            title,
-            WHITE,
-        );
-        y = HEIGHT - 112;
-        // The contact block: who issued it and where, with the approved document details
-        // (address, phone, email, website) when there are any.
-        p.text(BOLD, 9, LEFT, y, &doc.organization_name);
-        y -= 12;
+    if let Some(b) = &brand {
+        // The band: logo, name, address and contacts.
         let details = doc.documents.as_ref();
-        if let Some(address) = details.and_then(|d| d.registered_address.as_deref()) {
-            p.text(REGULAR, 9, LEFT, y, &fit(address, 9, RIGHT - LEFT));
-            y -= 12;
-        }
-        if let Some(contact) = details.and_then(|d| d.contact_line()) {
-            p.text(REGULAR, 9, LEFT, y, &fit(&contact, 9, RIGHT - LEFT));
-            y -= 12;
-        }
+        let band_lines: Vec<String> = [
+            details.and_then(|d| d.registered_address.clone()),
+            details.and_then(|d| d.contact_line()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        y = branded_header(p, b, logo.as_ref(), &doc.organization_name, &band_lines) - 30;
+        p.ink(b.title());
+        p.right(BOLD, 18, RIGHT, y, "TAX INVOICE");
+        p.ink_black();
         p.text(REGULAR, 9, LEFT, y, &format!("Issued from {}", i.site_name));
-        y -= 28;
+        y -= 34;
     } else {
         p.text(BOLD, 18, LEFT, y, "Tax invoice");
         y -= 34;
@@ -169,7 +152,7 @@ pub fn render(doc: &InvoiceDocument) -> Vec<u8> {
         y -= 16;
     }
     y -= 14;
-    table_head(p, y);
+    table_head(p, brand.as_ref(), y);
     y -= ROW + 2;
     let mut left_on_page = ROWS_FIRST;
     for l in &i.lines {
@@ -179,11 +162,11 @@ pub fn render(doc: &InvoiceDocument) -> Vec<u8> {
             let p = pages.last_mut().expect("a new page");
             p.text(REGULAR, 9, LEFT, y, &format!("{number} (continued)"));
             y -= 26;
-            table_head(p, y);
+            table_head(p, brand.as_ref(), y);
             y -= ROW + 2;
             left_on_page = ROWS_MORE;
         }
-        row(pages.last_mut().expect("a page"), y, l);
+        row(pages.last_mut().expect("a page"), brand.as_ref(), y, l);
         y -= ROW;
         left_on_page -= 1;
     }
@@ -200,6 +183,11 @@ pub fn render(doc: &InvoiceDocument) -> Vec<u8> {
         ("VAT", i.vat, REGULAR),
         ("Total", i.gross, BOLD),
     ] {
+        // The total on a band of the brand colour.
+        if let Some(b) = brand.as_ref().filter(|_| label == "Total") {
+            y -= 3;
+            b.row_band(p, NET - 60, y, 17);
+        }
         p.text(font, 10, NET - 60, y, label);
         p.right(
             font,
@@ -208,6 +196,7 @@ pub fn render(doc: &InvoiceDocument) -> Vec<u8> {
             y,
             &format!("KES {}", grouped(&amount.to_string())),
         );
+        p.ink_black();
         y -= 15;
     }
     if let Some(balance) = i.balance_due.filter(|b| *b != i.gross) {
@@ -257,7 +246,7 @@ pub fn render(doc: &InvoiceDocument) -> Vec<u8> {
         number
     };
     number_pages(&mut pages, &footer);
-    assemble_with(pages, logo.as_ref())
+    assemble_with(pages, logo.as_ref(), brand.is_some_and(|b| b.watermark))
 }
 
 #[cfg(test)]
@@ -396,6 +385,56 @@ mod tests {
         assert!(!text.contains("/Im1"));
         let none = render(&sample(DocumentStyle::Branded, 2, false));
         assert!(!String::from_utf8_lossy(&none).contains("/Subtype /Image"));
+    }
+
+    fn rg(c: [u8; 3]) -> String {
+        let [r, g, b] = crate::pdf_layout::rgb(c);
+        let mut content = pdf_writer::Content::new();
+        content.set_fill_rgb(r, g, b);
+        String::from_utf8_lossy(&content.finish()).trim().to_owned()
+    }
+
+    #[test]
+    fn only_branded_is_coloured_and_watermarked() {
+        let mut doc = with_logo(DocumentStyle::Branded);
+        let mut details = doc.documents.take().unwrap().to_input();
+        details.brand_color = "#3957a6".into();
+        doc.documents = Some(DocumentDetails::parse("", &details).unwrap());
+        let branded = String::from_utf8_lossy(&render(&doc)).into_owned();
+        let brand = rg([0x39, 0x57, 0xa6]);
+        assert!(
+            branded.matches(&brand).count() >= 3,
+            "band, table header, total"
+        );
+        assert!(branded.contains(&rg(crate::pdf_layout::tint([0x39, 0x57, 0xa6], 9))));
+        assert!(branded.contains("/ca 0.06"), "watermark on by default");
+        assert_eq!(
+            branded.matches("/Im1 Do").count(),
+            2,
+            "header and watermark"
+        );
+        assert!(branded.contains("(TAX INVOICE)"));
+        doc.invoice.document_style = DocumentStyle::Plain;
+        let plain = String::from_utf8_lossy(&render(&doc)).into_owned();
+        assert!(
+            !plain.contains(&brand),
+            "no brand colour on a plain invoice"
+        );
+        assert!(
+            !plain.contains("/ExtGState"),
+            "no watermark on a plain invoice"
+        );
+        assert!(!plain.contains("/ca "));
+        assert!(!plain.contains("/Im1"));
+    }
+
+    #[test]
+    fn a_branded_invoice_without_details_uses_the_default_colour() {
+        let mut doc = sample(DocumentStyle::Branded, 2, false);
+        doc.documents = None;
+        let t = String::from_utf8_lossy(&render(&doc)).into_owned();
+        assert!(t.contains(&rg([0x0b, 0x4f, 0xd1])));
+        assert!(!t.contains("/ExtGState"), "no logo, no watermark");
     }
 
     #[test]

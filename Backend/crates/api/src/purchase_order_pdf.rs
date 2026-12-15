@@ -1,8 +1,9 @@
-//! A purchase order as a PDF for the supplier (plan purchase-order-documents B.1), on the
-//! shared layout (`pdf_layout`): the organization's logo (when its document details have one),
-//! name, address, contacts and KRA PIN; the title, number and dates; the supplier and where to
-//! deliver; the lines with the table header repeated on every page; the total of the priced
-//! lines excluding VAT; notes; who approved it; page numbers.
+//! A purchase order as a PDF for the supplier (plan purchase-order-documents B.1, E.2), on the
+//! shared branded layout (`pdf_layout`): the band in the brand colour with the logo (when the
+//! document details have one), name, address and contacts; the registered name and KRA PIN;
+//! the title, number and dates; the supplier and where to deliver; the lines with the table
+//! header repeated on every page and striped rows; the total of the priced lines excluding VAT
+//! on a band; notes; who approved it; page numbers; the faint logo watermark when it is on.
 //!
 //! Amounts are formatted from exact decimals; no arithmetic happens here.
 
@@ -11,12 +12,11 @@ use medina_domain::shared::amount::Decimal;
 
 use crate::pdf_image::Image;
 use crate::pdf_layout::{
-    BOLD, HEIGHT, LEFT, Page, REGULAR, RIGHT, assemble_with, fit, grouped, number_pages, width,
+    BOLD, Brand, HEIGHT, LEFT, Page, REGULAR, RIGHT, assemble_with, branded_header, fit, grouped,
+    number_pages, width,
 };
 
-/// The logo's box, in points.
-const LOGO_BOX: i16 = 56;
-const ROWS_FIRST: usize = 28;
+const ROWS_FIRST: usize = 26;
 const ROWS_MORE: usize = 40;
 const ROW: i16 = 16;
 const GREY: [f32; 3] = [0.35, 0.35, 0.35];
@@ -36,7 +36,9 @@ fn money(v: Decimal) -> String {
     grouped(&format!("{v:.2}"))
 }
 
-fn table_head(p: &mut Page, y: i16) {
+/// The header row on a band of the brand colour.
+fn table_head(p: &mut Page, brand: &Brand, y: i16) {
+    brand.row_band(p, LEFT, y, ROW + 2);
     p.text(BOLD, 9, NO, y, "#");
     p.text(BOLD, 9, ITEM, y, "Item");
     p.text(BOLD, 9, CODE, y, "Supplier code");
@@ -44,10 +46,14 @@ fn table_head(p: &mut Page, y: i16) {
     p.right(BOLD, 9, QTY, y, "Qty");
     p.right(BOLD, 9, PRICE, y, "Unit price");
     p.right(BOLD, 9, RIGHT, y, "Line total");
-    p.rule(y - 6, 0.5);
+    p.ink_black();
 }
 
-fn row(p: &mut Page, y: i16, l: &DocumentLine) {
+fn row(p: &mut Page, brand: &Brand, y: i16, l: &DocumentLine) {
+    // Every other row on a light tint, from the second.
+    if l.line_no % 2 == 0 {
+        brand.stripe_row(p, y, ROW);
+    }
     p.text(REGULAR, 9, NO, y, &l.line_no.to_string());
     p.text(REGULAR, 9, ITEM, y, &fit(&l.sku_label, 9, CODE - ITEM - 8));
     if let Some(code) = &l.supplier_item_code {
@@ -106,31 +112,34 @@ fn block(p: &mut Page, x: i16, mut y: i16, max: i16, title: &str, lines: &[Strin
 pub fn render(doc: &PurchaseOrderDocument) -> Vec<u8> {
     let o = &doc.order;
     let details = doc.documents.as_ref();
+    let brand = Brand::of(details);
     let logo = details
         .and_then(|d| d.logo.as_ref())
         .and_then(|l| l.decoded())
         .and_then(|bytes| Image::from_bytes(&bytes));
     let mut pages = vec![Page::new()];
     let p = pages.last_mut().expect("a first page");
-    let top = HEIGHT - 60;
 
-    // The organization, beside its logo.
-    let mut org_x = LEFT;
-    if let Some(img) = &logo {
-        let (w, h) = img.fit(LOGO_BOX, LOGO_BOX);
-        p.image(LEFT, top + 12 - h, w, h);
-        org_x = LEFT + LOGO_BOX + 12;
-    }
-    let org_max = 300 - org_x;
-    let mut y = top;
-    p.text(
-        BOLD,
-        14,
-        org_x,
-        y,
-        &fit(&doc.organization_name, 14, org_max),
+    // The band: logo, name, address and contacts.
+    let band_lines: Vec<String> = [
+        details.and_then(|d| d.registered_address.clone()),
+        details.and_then(|d| d.contact_line()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let below_band = branded_header(
+        p,
+        &brand,
+        logo.as_ref(),
+        &doc.organization_name,
+        &band_lines,
     );
-    y -= 15;
+    let top = below_band - 30;
+    let continued_top = HEIGHT - 60;
+
+    // The registered name and KRA PIN on the left; the title and facts on the right.
+    let mut y = top;
     let mut org_lines: Vec<String> = Vec::new();
     if let Some(name) = doc
         .registered_name
@@ -139,29 +148,17 @@ pub fn render(doc: &PurchaseOrderDocument) -> Vec<u8> {
     {
         org_lines.push(name.clone());
     }
-    if let Some(address) = details.and_then(|d| d.registered_address.clone()) {
-        org_lines.push(address);
-    }
-    if let Some(phone) = details.and_then(|d| d.phone.clone()) {
-        org_lines.push(format!("Tel {phone}"));
-    }
-    if let Some(email) = details.and_then(|d| d.email.clone()) {
-        org_lines.push(email);
-    }
-    if let Some(site) = details.and_then(|d| d.website.clone()) {
-        org_lines.push(site);
-    }
     if let Some(pin) = &doc.kra_pin {
         org_lines.push(format!("KRA PIN {pin}"));
     }
-    for l in &org_lines {
-        p.text(REGULAR, 9, org_x, y, &fit(l, 9, org_max));
-        y -= 11;
+    for (i, l) in org_lines.iter().enumerate() {
+        let font = if i == 0 { BOLD } else { REGULAR };
+        p.text(font, 9, LEFT, y, &fit(l, 9, 260));
+        y -= 12;
     }
-    let org_bottom = y.min(top - LOGO_BOX);
-
-    // The title and the facts, on the right.
+    p.ink(brand.title());
     p.right(BOLD, 18, RIGHT, top, "PURCHASE ORDER");
+    p.ink_black();
     p.right(BOLD, 12, RIGHT, top - 20, &doc.number);
     let approved = o
         .approved_at
@@ -183,7 +180,7 @@ pub fn render(doc: &PurchaseOrderDocument) -> Vec<u8> {
         top - 48,
         &format!("Expected delivery: {expected}"),
     );
-    y = org_bottom.min(top - 60) - 8;
+    y = y.min(top - 60) - 8;
     p.rule(y, 0.8);
     y -= 20;
 
@@ -207,21 +204,21 @@ pub fn render(doc: &PurchaseOrderDocument) -> Vec<u8> {
     let below_deliver = block(p, LEFT + half, y, half, "DELIVER TO", &deliver);
     y = below_supplier.min(below_deliver) - 14;
 
-    table_head(p, y);
+    table_head(p, &brand, y);
     y -= ROW + 2;
     let mut left_on_page = ROWS_FIRST;
     for l in &doc.lines {
         if left_on_page == 0 {
             pages.push(Page::new());
-            y = top;
+            y = continued_top;
             let p = pages.last_mut().expect("a new page");
             p.text(REGULAR, 9, LEFT, y, &format!("{} (continued)", doc.number));
             y -= 26;
-            table_head(p, y);
+            table_head(p, &brand, y);
             y -= ROW + 2;
             left_on_page = ROWS_MORE;
         }
-        row(pages.last_mut().expect("a page"), y, l);
+        row(pages.last_mut().expect("a page"), &brand, y, l);
         y -= ROW;
         left_on_page -= 1;
     }
@@ -239,17 +236,18 @@ pub fn render(doc: &PurchaseOrderDocument) -> Vec<u8> {
     };
     if y - (70 + notes_height) < 60 {
         pages.push(Page::new());
-        y = top;
+        y = continued_top;
     }
     let p = pages.last_mut().expect("a page");
-    p.rule(y + ROW - 6, 0.8);
-    y -= 4;
+    y -= 6;
     let total = doc
         .total
         .map_or_else(|| NO_PRICE.to_owned(), |t| format!("KES {}", money(t)));
+    brand.row_band(p, PRICE - 110, y, ROW + 2);
     p.text(BOLD, 10, PRICE - 110, y, "Total (excl. VAT)");
     p.right(BOLD, 10, RIGHT, y, &total);
-    y -= 14;
+    p.ink_black();
+    y -= 18;
     if doc.unpriced_lines > 0 {
         let note = match doc.unpriced_lines {
             1 => "1 line has no agreed price and is not in the total".to_owned(),
@@ -276,7 +274,7 @@ pub fn render(doc: &PurchaseOrderDocument) -> Vec<u8> {
     p.text(REGULAR, 9, LEFT, y, &approved_by);
     let footer = format!("{} \u{2013} {}", doc.organization_name, doc.number);
     number_pages(&mut pages, &footer);
-    assemble_with(pages, logo.as_ref())
+    assemble_with(pages, logo.as_ref(), brand.watermark)
 }
 
 #[cfg(test)]
@@ -298,6 +296,10 @@ mod tests {
     const PNG_LOGO: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
 
     fn sample(lines: usize, logo: bool) -> PurchaseOrderDocument {
+        sample_with(lines, logo, true)
+    }
+
+    fn sample_with(lines: usize, logo: bool, watermark: bool) -> PurchaseOrderDocument {
         let now = time::macros::datetime!(2026-12-14 09:30 UTC);
         let approver = UserId::new();
         let order = PurchaseOrder {
@@ -385,6 +387,8 @@ mod tests {
                 phone: "+254 700 000 000".into(),
                 email: "info@medina.example".into(),
                 logo: logo.then(|| PNG_LOGO.into()),
+                brand_color: "#3957a6".into(),
+                watermark,
                 ..Default::default()
             },
         )
@@ -425,7 +429,7 @@ mod tests {
             "(Medina Remedies)",
             "(P.O. Box 1, Nairobi)",
             "(Tel +254 700 000 000)",
-            "(info@medina.example)",
+            "(+254 700 000 000 | info@medina.example)",
             "(KRA PIN P000111222Z)",
             "(SUPPLIER)",
             "(Synthetic Supplies Ltd)",
@@ -460,6 +464,49 @@ mod tests {
         assert!(!without.contains("/Im1"));
     }
 
+    /// The operator that sets `c` as the fill colour, as the writer prints it.
+    fn rg(c: [u8; 3]) -> String {
+        let [r, g, b] = crate::pdf_layout::rgb(c);
+        let mut content = pdf_writer::Content::new();
+        content.set_fill_rgb(r, g, b);
+        String::from_utf8_lossy(&content.finish()).trim().to_owned()
+    }
+
+    #[test]
+    fn is_drawn_in_the_brand_colour_with_tinted_stripes() {
+        let t = text(&render(&sample(3, true)));
+        let brand = rg([0x39, 0x57, 0xa6]);
+        // The band, the table header and the total band.
+        assert!(t.matches(&brand).count() >= 3, "{brand}");
+        let stripe = rg(crate::pdf_layout::tint([0x39, 0x57, 0xa6], 9));
+        assert_eq!(t.matches(&stripe).count(), 1, "line 2 of 3 is striped");
+        // White text on the band.
+        assert!(t.contains(&rg([255, 255, 255])));
+    }
+
+    #[test]
+    fn watermarks_every_page_with_the_logo_at_six_per_cent() {
+        let t = text(&render(&sample(60, true)));
+        assert!(t.contains("/ExtGState"), "a graphics state resource");
+        assert!(t.contains("/ca 0.06"), "fill opacity");
+        assert!(t.contains("/CA 0.06"), "stroke opacity");
+        // Two pages: the header logo once, the watermark on each page.
+        assert!(t.contains("(Page 2 of 2)"));
+        assert_eq!(t.matches("/GS1 gs").count(), 2);
+        assert_eq!(t.matches("/Im1 Do").count(), 3);
+        // One image object, used by both.
+        assert_eq!(t.matches("/Subtype /Image").count(), 1);
+        // Off: the logo only.
+        let off = text(&render(&sample_with(3, true, false)));
+        assert!(!off.contains("/ExtGState"));
+        assert!(!off.contains("/ca "));
+        assert_eq!(off.matches("/Im1 Do").count(), 1);
+        // On but no logo: nothing to watermark with.
+        let no_logo = text(&render(&sample_with(3, false, true)));
+        assert!(!no_logo.contains("/ExtGState"));
+        assert!(!no_logo.contains("/ca "));
+    }
+
     #[test]
     fn two_hundred_lines_span_pages_with_the_header_repeated() {
         let pdf = render(&sample(200, true));
@@ -467,7 +514,7 @@ mod tests {
             std::fs::write(path, &pdf).expect("write the sample");
         }
         let t = text(&pdf);
-        // 28 on the first page, 40 on each next one: 6 pages.
+        // 26 on the first page, 40 on each next one: 6 pages.
         assert!(t.contains("(Page 6 of 6)"));
         assert!(!t.contains("Page 7 of"));
         assert_eq!(t.matches("(Supplier code) Tj").count(), 6);

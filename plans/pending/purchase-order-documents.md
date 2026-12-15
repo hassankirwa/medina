@@ -162,6 +162,6 @@ Invoice PDF uses a fixed teal band; app primary is `#0b4fd1`. Real logo: `Fronte
 | --- | --- |
 | A Main only + seeds | done (473670a, 30c0bbd): BR-A stocked by one MAIN→BR-A transfer; BR-A quarantine plan dropped (transfers arrive available) |
 | B Document, PDF, WhatsApp | done (c53800d, 418bc50): suppliers have no main phone/email, so recipients are the supplier contacts |
-| C Email | not started |
+| C Email | done (f015c6c, d01a25f, 08ecd90): lettre 0.11.26, Mailpit evidence 6qr1XCGEadv4N4zgfKBaLl; SMTP timeout 25 s |
 | D e2e, docs, demo | not started |
 | E Branded documents + Settings → Documents | not started (after C) |

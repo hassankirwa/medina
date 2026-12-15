@@ -14,18 +14,7 @@ import { useCatalogueAccess, type CatalogueAccess } from "./access";
 import type { RecordStatus } from "./api";
 import { STATUS_LABEL, STATUS_TONE } from "./labels";
 
-export type ProductsTab =
-  | "browse"
-  | "batches"
-  | "lookup"
-  | "prices"
-  | "adjustments"
-  | "transfers"
-  | "stocktake"
-  | "categories"
-  | "catalogue"
-  | "review"
-  | "import";
+export type ProductsTab = "browse" | "prices" | "categories" | "catalogue" | "review" | "import";
 
 interface Section {
   tab: ProductsTab;
@@ -35,28 +24,13 @@ interface Section {
 }
 
 /**
- * The module's sections, as in the designs. Batches & expiry and Stock
- * adjustments are screens of their own; Price lists, Stock take and Categories
- * & units hold a placeholder until their modules arrive.
+ * The module's sections: what we sell. Stock (batches, lookup, adjustments, transfers,
+ * stock take) lives in Inventory (plan `inventory-module`). Categories & units holds a
+ * placeholder until catalogue settings arrive.
  */
 const PRODUCT_SECTIONS: Section[] = [
   { tab: "browse", label: "Products", to: "/products", show: () => true },
-  {
-    tab: "batches",
-    label: "Batches & expiry",
-    to: "/products/batches",
-    show: (a) => a.stock && a.batches,
-  },
-  { tab: "lookup", label: "Lookup", to: "/products/lookup", show: (a) => a.stock },
   { tab: "prices", label: "Price lists", to: "/products/price-lists", show: () => true },
-  {
-    tab: "adjustments",
-    label: "Stock adjustments",
-    to: "/products/adjustments",
-    show: (a) => a.stock,
-  },
-  { tab: "transfers", label: "Transfers", to: "/products/transfers", show: (a) => a.transfers },
-  { tab: "stocktake", label: "Stock take", to: "/products/stock-take", show: () => true },
   {
     tab: "categories",
     label: "Categories & units",

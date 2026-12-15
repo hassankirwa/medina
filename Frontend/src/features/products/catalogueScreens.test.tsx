@@ -134,11 +134,11 @@ describe("products catalogue", () => {
       "aria-current",
       "page",
     );
-    expect(within(nav).getByRole("link", { name: "Batches & expiry" })).toBeVisible();
-    // Stock readers see the adjustment history; posting needs inventory.adjust.post.
-    expect(within(nav).getByRole("link", { name: "Stock adjustments" })).toBeVisible();
-    await userEvent.click(within(nav).getByRole("link", { name: "Stock take" }));
-    expect(await screen.findByText("Arrives with the stock take module")).toBeVisible();
+    // Stock lives in Inventory now (plan `inventory-module`).
+    expect(within(nav).queryByRole("link", { name: "Batches & expiry" })).toBeNull();
+    expect(within(nav).queryByRole("link", { name: "Transfers" })).toBeNull();
+    await userEvent.click(within(nav).getByRole("link", { name: "Categories & units" }));
+    expect(await screen.findByText("Arrives with catalogue settings")).toBeVisible();
   });
 });
 
@@ -150,8 +150,13 @@ describe("product detail", () => {
     return screen.findByRole("heading", { level: 1, name: /Paracetamol \(synthetic\)/ });
   }
 
-  it("shows stock by branch, batches in pick order, movements, units and facts", async () => {
+  it("shows a stock card per branch, units and facts, and opens the stock in Inventory", async () => {
     await openParacetamol("director");
+    const card = await screen.findByRole("list", { name: /Stock of .*/ });
+    expect(within(card).getByText("Mombasa branch")).toBeVisible();
+    expect(within(card).getByText(/Below reorder level/)).toBeVisible();
+    await userEvent.click(screen.getByRole("link", { name: "View stock in Inventory →" }));
+    expect(await screen.findByRole("navigation", { name: "Inventory sections" })).toBeVisible();
     const stock = await screen.findByRole("table", { name: /Stock of .* by branch/ });
     const msa = within(stock).getByText("Mombasa branch").closest("tr") as HTMLElement;
     expect(within(msa).getByText(/Below reorder level · top up 450/)).toBeVisible();
@@ -166,7 +171,10 @@ describe("product detail", () => {
     const moves = await screen.findByRole("list", { name: "Movements" });
     expect(within(moves).getAllByText(/Goods receipt/).length).toBeGreaterThan(0);
     expect(within(moves).getByText(/damaged in handling/)).toBeVisible();
+  });
 
+  it("shows units, facts and the director's actions on the product detail", async () => {
+    await openParacetamol("director");
     expect(await screen.findByRole("list", { name: "Units of SKU-000101" })).toHaveTextContent(
       "1 box=100 tablet",
     );
@@ -281,6 +289,8 @@ describe("product detail", () => {
     const table = await screen.findByRole("table", { name: "Products" });
     await userEvent.click(within(table).getByRole("link", { name: /Amoxicillin/ }));
     expect(await screen.findByRole("link", { name: /Adjust stock/ })).toBeVisible();
+    // Reorder rules are kept with the stock, in Inventory.
+    await userEvent.click(await screen.findByRole("link", { name: "View stock in Inventory →" }));
     await userEvent.click(
       await screen.findByRole("button", { name: "Set reorder rule at Mombasa branch" }),
     );

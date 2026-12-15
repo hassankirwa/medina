@@ -53,7 +53,7 @@ test("a product's pricing panel, Pricing tab and change link", async ({ page }) 
 });
 
 test("batches show value at cost to finance", async ({ page }) => {
-  await signInAs(page, "Joyce Otieno", "/products/batches");
+  await signInAs(page, "Joyce Otieno", "/inventory/batches");
   await expect(page.getByRole("region", { name: "Value at cost" })).toContainText(
     "All stock on hand",
   );

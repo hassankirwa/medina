@@ -498,6 +498,19 @@ function view(t: Transfer, me: Me): Schemas["TransferDto"] {
 }
 
 /** Transfers as My Tasks lists them (mocks/tasks.ts): decided at the supplying site. */
+/** Transfers touching these branches, by stage (the inventory overview's card). */
+export function transferCounts(branchIds: string[]) {
+  const all = state().transfers;
+  const touching = all.filter((t) => branchIds.includes(t.from) || branchIds.includes(t.to));
+  return {
+    awaiting_approval: touching.filter((t) => t.status === "submitted").length,
+    awaiting_dispatch: touching.filter((t) => t.status === "approved").length,
+    in_transit_in: all.filter((t) => t.status === "dispatched" && branchIds.includes(t.to)).length,
+    in_transit_out: all.filter((t) => t.status === "dispatched" && branchIds.includes(t.from))
+      .length,
+  };
+}
+
 export function transferTaskSources(): TaskSource[] {
   return state()
     .transfers.filter((t) => t.submitted_at)

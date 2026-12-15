@@ -135,7 +135,7 @@ describe("taskLink", () => {
     expect(taskLink(task({ type: "credit_limit" })).to).toBe(
       "/customers/credit/requests/$requestId",
     );
-    expect(taskLink(task({ type: "transfer" })).to).toBe("/products/transfers/$transferId");
+    expect(taskLink(task({ type: "transfer" })).to).toBe("/inventory/transfers/$transferId");
     expect(taskLink(task({ type: "purchase_order" })).to).toBe("/procurement/orders/$orderId");
     expect(taskLink(task({ type: "catalogue", collection: "uoms" }))).toEqual({
       to: "/products/catalogue/$collection/$recordId",

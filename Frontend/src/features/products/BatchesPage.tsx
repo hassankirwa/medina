@@ -31,7 +31,8 @@ import { batchAccess, useBatchesUntil, useBatchPages, useProductsOverview } from
 import { useCatalogueAccess } from "./access";
 import { formatQty } from "./labels";
 import { formatKes } from "./priceMath";
-import { Loading, NoAccess, ProductsShell } from "./ProductsShell";
+import { Loading, NoAccess } from "./ProductsShell";
+import { InventoryShell } from "../inventory/InventoryShell";
 import { AdjustLink } from "./stockParts";
 
 export interface BatchesSearch {
@@ -44,7 +45,7 @@ export function BatchesPage({ view = "short", branch, product }: BatchesSearch) 
   const me = useCurrentMe();
   const access = batchAccess(me);
   return (
-    <ProductsShell tab="batches" crumbs={[{ label: "Batches & expiry" }]}>
+    <InventoryShell tab="batches" crumbs={[{ label: "Batches & expiry" }]}>
       {access.batches ? (
         <Batches
           view={view}
@@ -54,7 +55,7 @@ export function BatchesPage({ view = "short", branch, product }: BatchesSearch) 
       ) : (
         <NoAccess what="batches and expiry" />
       )}
-    </ProductsShell>
+    </InventoryShell>
   );
 }
 
@@ -65,14 +66,14 @@ function Batches({ view, branch, product }: Required<Pick<BatchesSearch, "view">
   const go = (next: BatchesSearch) => {
     const s = { view, branch, product, ...next };
     void navigate({
-      to: "/products/batches",
+      to: "/inventory/batches",
       search: { ...s, view: s.view === "short" ? undefined : s.view },
       replace: true,
     });
   };
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
+    <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-3xl font-extrabold tracking-tight">Batches &amp; expiry</h1>
@@ -108,7 +109,7 @@ function Batches({ view, branch, product }: Required<Pick<BatchesSearch, "view">
               {BATCH_VIEWS.map((v) => (
                 <li key={v}>
                   <Link
-                    to="/products/batches"
+                    to="/inventory/batches"
                     search={{ view: v === "short" ? undefined : v, branch, product }}
                     replace
                     aria-current={v === view ? "page" : undefined}

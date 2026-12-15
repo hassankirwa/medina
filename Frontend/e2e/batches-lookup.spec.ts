@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { expectNoHorizontalScroll, signInAs } from "./helpers";
 
 test("batches and expiry: counts, URL-held filter, table and chart", async ({ page }) => {
-  await signInAs(page, "Grace Wanjiku", "/products/batches");
+  await signInAs(page, "Grace Wanjiku", "/inventory/batches");
   await expect(page.getByRole("heading", { name: "Batches & expiry", level: 1 })).toBeVisible();
 
   const counts = page.getByRole("region", { name: "Batch counts" });
@@ -34,7 +34,7 @@ test("batches and expiry: counts, URL-held filter, table and chart", async ({ pa
 });
 
 test("mobile lookup: search, stock by branch, pick first, recently viewed", async ({ page }) => {
-  await signInAs(page, "Mary Achieng", "/products/lookup");
+  await signInAs(page, "Mary Achieng", "/inventory/lookup");
   await expect(page.getByRole("heading", { name: "Product lookup" })).toBeVisible();
   await page.getByRole("searchbox", { name: "Search products" }).fill("parac");
   await expect(page).toHaveURL(/q=parac/);

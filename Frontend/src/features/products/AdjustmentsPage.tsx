@@ -1,4 +1,4 @@
-//! Recent stock adjustments at a branch (/products/adjustments?branch=), newest first,
+//! Recent stock adjustments at a branch (/inventory/adjustments?branch=), newest first,
 //! with reversal for people who may post adjustments there. New adjustments start
 //! from a product, so the page offers a product search.
 
@@ -10,7 +10,8 @@ import { inputClass, SelectField } from "../../components/Form";
 import { useCurrentMe } from "../me/MeContext";
 import { useProductSearch, searchable } from "./api";
 import { useAdjustmentPostings } from "./adjustApi";
-import { Loading, NoAccess, ProductsShell } from "./ProductsShell";
+import { Loading, NoAccess } from "./ProductsShell";
+import { InventoryShell } from "../inventory/InventoryShell";
 import { AdjustmentRow } from "./RecentAdjustments";
 import { branchesWith, canAt, pickBranch } from "./stockAdjust";
 
@@ -28,16 +29,16 @@ export function AdjustmentsPage({ branch: wanted }: { branch?: string }) {
 
   if (readable.length === 0) {
     return (
-      <ProductsShell tab="adjustments" crumbs={[{ label: "Stock adjustments" }]}>
+      <InventoryShell tab="adjustments" crumbs={[{ label: "Stock adjustments" }]}>
         <NoAccess what="stock adjustments" />
-      </ProductsShell>
+      </InventoryShell>
     );
   }
 
   const items = postings.data?.items ?? [];
   return (
-    <ProductsShell tab="adjustments" crumbs={[{ label: "Stock adjustments" }]}>
-      <div className="mx-auto max-w-4xl space-y-6">
+    <InventoryShell tab="adjustments" crumbs={[{ label: "Stock adjustments" }]}>
+      <div className="space-y-6">
         <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div className="min-w-0">
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
@@ -55,7 +56,7 @@ export function AdjustmentsPage({ branch: wanted }: { branch?: string }) {
               options={readable.map((b) => ({ value: b.id, label: b.name }))}
               onChange={(v) => {
                 setLimit(PAGE);
-                void navigate({ to: "/products/adjustments", search: { branch: v } });
+                void navigate({ to: "/inventory/adjustments", search: { branch: v } });
               }}
             />
           )}
@@ -94,7 +95,7 @@ export function AdjustmentsPage({ branch: wanted }: { branch?: string }) {
           )}
         </section>
       </div>
-    </ProductsShell>
+    </InventoryShell>
   );
 }
 
@@ -135,7 +136,7 @@ function StartAdjustment({ branchId }: { branchId: string | null }) {
             {hits.slice(0, 8).map((h) => (
               <li key={h.product_id}>
                 <Link
-                  to="/products/p/$productId/adjust"
+                  to="/inventory/p/$productId/adjust"
                   params={{ productId: h.product_id }}
                   search={{ branch: branchId ?? undefined }}
                   className="flex min-h-11 items-center justify-between gap-3 py-2 font-semibold text-ink hover:text-brand-700"

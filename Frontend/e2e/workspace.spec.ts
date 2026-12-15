@@ -31,7 +31,7 @@ test("search filters modules and Enter opens the first", async ({ page }) => {
     "Inventory",
   ]);
   await search.press("Enter");
-  await expect(page).toHaveURL(/\/m\/inventory$/);
+  await expect(page).toHaveURL(/\/inventory$/);
 });
 
 test("switching branch changes the working branch", async ({ page }) => {
@@ -46,8 +46,7 @@ test("switching branch changes the working branch", async ({ page }) => {
 });
 
 test("a module page explains what is coming and links back", async ({ page }) => {
-  await signInAs(page, "Daniel Ouma");
-  await page.getByRole("link", { name: "Inventory" }).click();
+  await signInAs(page, "Grace Wanjiku", "/m/planning");
   await expect(page.getByText(/Not built yet/)).toBeVisible();
   await expectNoHorizontalScroll(page);
   await page.getByRole("link", { name: "Back to workspace" }).click();

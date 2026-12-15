@@ -89,6 +89,8 @@ import {
 } from "./features/sales/orders";
 import * as TelesalesLazy from "./features/telesales/lazy";
 import * as WarehouseLazy from "./features/warehouse/lazy";
+import * as InventoryLazy from "./features/inventory/lazy";
+import { isStockStatus, movementsSearch, type StockSearch } from "./features/inventory/inventory";
 import {
   boardSearch,
   dispatchSearch,
@@ -209,6 +211,8 @@ const moduleRoute = createRoute({
     if (params.moduleId === "quality") throw redirect({ to: "/procurement/quarantine" });
     if (params.moduleId === "warehouse") throw redirect({ to: "/warehouse" });
     if (params.moduleId === "dispatch") throw redirect({ to: "/dispatch" });
+    if (params.moduleId === "inventory") throw redirect({ to: "/inventory" });
+    if (params.moduleId === "branch-transfers") throw redirect({ to: "/inventory/transfers" });
   },
   component: function ModuleRoute() {
     return <ModulePage moduleId={moduleRoute.useParams().moduleId} />;
@@ -236,6 +240,12 @@ const productDetail = createRoute({
   validateSearch: (s: Record<string, unknown>): { tab?: DetailTab } => ({
     tab: DETAIL_TABS.find((t) => t === s.tab),
   }),
+  // Stock & batches and Movements moved to Inventory (plan `inventory-module`).
+  beforeLoad: ({ params, search }) => {
+    if (search.tab === "stock" || search.tab === "movements") {
+      throw redirect({ to: "/inventory/p/$productId", params, replace: true });
+    }
+  },
   component: function ProductDetailRoute() {
     const { productId } = productDetail.useParams();
     return (
@@ -391,13 +401,13 @@ const placeholderRoute = (path: string, section: "prices" | "stocktake" | "categ
       );
     },
   });
-const stockTake = placeholderRoute("/products/stock-take", "stocktake");
+const stockTake = placeholderRoute("/inventory/stock-take", "stocktake");
 const categoriesAndUnits = placeholderRoute("/products/categories", "categories");
 
 // Stock adjustment (StockAdjust design): branch and pack in the URL.
 const stockAdjust = createRoute({
   getParentRoute: () => app,
-  path: "/products/p/$productId/adjust",
+  path: "/inventory/p/$productId/adjust",
   validateSearch: (s: Record<string, unknown>): { branch?: string; sku?: string } => ({
     branch: typeof s.branch === "string" && s.branch !== "" ? s.branch : undefined,
     sku: typeof s.sku === "string" && s.sku !== "" ? s.sku : undefined,
@@ -420,7 +430,7 @@ const stockAdjust = createRoute({
 
 const adjustments = createRoute({
   getParentRoute: () => app,
-  path: "/products/adjustments",
+  path: "/inventory/adjustments",
   validateSearch: (s: Record<string, unknown>): { branch?: string } => ({
     branch: typeof s.branch === "string" && s.branch !== "" ? s.branch : undefined,
   }),
@@ -628,7 +638,7 @@ const editProduct = createRoute({
 // Products → Batches & expiry (design 3) and the mobile lookup (design 7).
 const batchesRoute = createRoute({
   getParentRoute: () => app,
-  path: "/products/batches",
+  path: "/inventory/batches",
   validateSearch: (s: Record<string, unknown>): BatchesSearch => ({
     view: isBatchView(s.view) && s.view !== "short" ? s.view : undefined,
     branch: str(s.branch),
@@ -645,7 +655,7 @@ const batchesRoute = createRoute({
 
 const lookupRoute = createRoute({
   getParentRoute: () => app,
-  path: "/products/lookup",
+  path: "/inventory/lookup",
   validateSearch: (s: Record<string, unknown>): LookupSearch => ({
     q: str(s.q),
     product: str(s.product),
@@ -748,7 +758,7 @@ const priceChange = createRoute({
 // from a product with its SKU and quantity.
 const transfers = createRoute({
   getParentRoute: () => app,
-  path: "/products/transfers",
+  path: "/inventory/transfers",
   validateSearch: (s: Record<string, unknown>): TransfersSearch => ({
     status: isTransferStatus(s.status) ? s.status : undefined,
     branch: str(s.branch),
@@ -765,7 +775,7 @@ const transfers = createRoute({
 
 const newTransfer = createRoute({
   getParentRoute: () => app,
-  path: "/products/transfers/new",
+  path: "/inventory/transfers/new",
   validateSearch: (s: Record<string, unknown>): NewTransferSearch => {
     const qty = Number(s.qty);
     return {
@@ -789,7 +799,7 @@ const newTransfer = createRoute({
 
 const transfer = createRoute({
   getParentRoute: () => app,
-  path: "/products/transfers/$transferId",
+  path: "/inventory/transfers/$transferId",
   component: function TransferRoute() {
     const { transferId } = transfer.useParams();
     return (
@@ -799,6 +809,92 @@ const transfer = createRoute({
     );
   },
 });
+
+// Inventory module (plan `inventory-module`): how much we hold and where. Overview, stock on
+// hand, a product's stock and the movements feed; filters live in the URL.
+const inventoryHome = createRoute({
+  getParentRoute: () => app,
+  path: "/inventory",
+  validateSearch: (s: Record<string, unknown>): { branch?: string } => ({ branch: str(s.branch) }),
+  component: function InventoryRoute() {
+    return (
+      <Loading>
+        <InventoryLazy.OverviewPage branch={inventoryHome.useSearch().branch} />
+      </Loading>
+    );
+  },
+});
+
+const inventoryStock = createRoute({
+  getParentRoute: () => app,
+  path: "/inventory/stock",
+  validateSearch: (s: Record<string, unknown>): StockSearch => ({
+    status: isStockStatus(s.status) ? s.status : undefined,
+    branch: str(s.branch),
+    category: str(s.category),
+    q: str(s.q),
+  }),
+  component: function InventoryStockRoute() {
+    return (
+      <Loading>
+        <InventoryLazy.StockPage {...inventoryStock.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const inventoryMovements = createRoute({
+  getParentRoute: () => app,
+  path: "/inventory/movements",
+  validateSearch: movementsSearch,
+  component: function InventoryMovementsRoute() {
+    return (
+      <Loading>
+        <InventoryLazy.MovementsPage {...inventoryMovements.useSearch()} />
+      </Loading>
+    );
+  },
+});
+
+const inventoryProduct = createRoute({
+  getParentRoute: () => app,
+  path: "/inventory/p/$productId",
+  component: function InventoryProductRoute() {
+    const { productId } = inventoryProduct.useParams();
+    return (
+      <Loading>
+        <InventoryLazy.ProductStockPage key={productId} productId={productId} />
+      </Loading>
+    );
+  },
+});
+
+// Stock screens lived under Products until 2026-12-15: old links, bookmarks and task links
+// land on their new home with the same parameters and filters.
+const movedFromProducts = (from: string, to: string) =>
+  createRoute({
+    getParentRoute: () => app,
+    path: from,
+    validateSearch: (s: Record<string, unknown>) => s,
+    beforeLoad: ({ params, search }) => {
+      throw redirect({
+        to: to as "/inventory",
+        params: params as never,
+        search: search as never,
+        replace: true,
+      });
+    },
+  });
+const MOVED = [
+  ["/products/batches", "/inventory/batches"],
+  ["/products/lookup", "/inventory/lookup"],
+  ["/products/adjustments", "/inventory/adjustments"],
+  ["/products/transfers", "/inventory/transfers"],
+  ["/products/transfers/new", "/inventory/transfers/new"],
+  ["/products/transfers/$transferId", "/inventory/transfers/$transferId"],
+  ["/products/stock-take", "/inventory/stock-take"],
+  ["/products/p/$productId/adjust", "/inventory/p/$productId/adjust"],
+].map(([from, to]) => movedFromProducts(from!, to!));
 
 // Customers module (sales slice 1, designs S1–S3): filters in the URL; the detail's tab too.
 const customers = createRoute({
@@ -2018,6 +2114,11 @@ const routeTree = root.addChildren([
     editProduct,
     batchesRoute,
     lookupRoute,
+    inventoryHome,
+    inventoryStock,
+    inventoryMovements,
+    inventoryProduct,
+    ...MOVED,
     customers,
     newCustomer,
     agreements,

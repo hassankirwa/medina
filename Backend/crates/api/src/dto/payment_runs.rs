@@ -155,15 +155,19 @@ pub struct PaymentRunDto {
     pub organization_name: String,
     pub proposed_by: Uuid,
     pub proposed_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
     pub proposed_at: OffsetDateTime,
     pub approved_by: Option<Uuid>,
     pub approved_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
     pub approved_at: Option<OffsetDateTime>,
     /// The approver's comment, or why the run was sent back.
     pub decision_comment: Option<String>,
     pub paid_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
     pub paid_at: Option<OffsetDateTime>,
     pub cancelled_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
     pub cancelled_at: Option<OffsetDateTime>,
     pub cancel_reason: Option<String>,
     pub version: i32,
@@ -214,6 +218,7 @@ pub struct RunSummaryDto {
     pub supplier_count: i64,
     pub bill_count: i64,
     pub proposed_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
     pub proposed_at: OffsetDateTime,
 }
 

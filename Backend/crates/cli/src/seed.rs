@@ -7,7 +7,7 @@ use medina_application::AppError;
 use medina_application::context::{Actor, CommandMeta};
 use medina_application::identity::members::{self, AccessInput};
 use medina_application::organization;
-use medina_application::ports::store::{Branch, OrganizationStore};
+use medina_application::ports::store::{Branch, BranchChanges, OrganizationStore};
 use medina_domain::organization::{BranchKind, Code, LocationType};
 use medina_domain::shared::ids::BranchId;
 use medina_infrastructure::postgres::PgDirectory;
@@ -17,6 +17,8 @@ pub const ORG_CODE: &str = "MEDINA";
 struct SeedBranch {
     code: &'static str,
     name: &'static str,
+    /// The name an older seed gave it; a branch still called this is renamed.
+    old_name: &'static str,
     kind: BranchKind,
     locations: &'static [(&'static str, &'static str, LocationType)],
 }
@@ -24,7 +26,8 @@ struct SeedBranch {
 const BRANCHES: &[SeedBranch] = &[
     SeedBranch {
         code: "MAIN",
-        name: "Main Warehouse (dev)",
+        name: "Nairobi (dev)",
+        old_name: "Main Warehouse (dev)",
         kind: BranchKind::MainWarehouse,
         locations: &[
             ("MAIN.WH", "Main warehouse floor", LocationType::Warehouse),
@@ -33,15 +36,17 @@ const BRANCHES: &[SeedBranch] = &[
     },
     SeedBranch {
         code: "BR-A",
-        name: "Branch A (dev)",
+        name: "Kisumu (dev)",
+        old_name: "Branch A (dev)",
         kind: BranchKind::Branch,
-        locations: &[("BR-A.STORE", "Branch A store", LocationType::Store)],
+        locations: &[("BR-A.STORE", "Kisumu store", LocationType::Store)],
     },
     SeedBranch {
         code: "BR-B",
-        name: "Branch B (dev)",
+        name: "Mombasa (dev)",
+        old_name: "Branch B (dev)",
         kind: BranchKind::Branch,
-        locations: &[("BR-B.STORE", "Branch B store", LocationType::Store)],
+        locations: &[("BR-B.STORE", "Mombasa store", LocationType::Store)],
     },
 ];
 
@@ -165,6 +170,17 @@ pub async fn run(store: &PgDirectory, actor: &Actor) -> anyhow::Result<()> {
     let existing: Vec<Branch> = store.list_branches(org.id).await?;
     for b in BRANCHES {
         let branch = match existing.iter().find(|e| e.code == b.code) {
+            // Only the old seeded name: one an administrator chose is kept.
+            Some(found) if found.name == b.old_name => {
+                let changes = BranchChanges {
+                    name: Some(b.name.to_owned()),
+                    timezone: None,
+                    active: None,
+                };
+                store
+                    .update_branch(&meta, found.id, found.version, &changes)
+                    .await?
+            }
             Some(found) => found.clone(),
             None => organization::create_branch(store, &meta, b.code, b.name, b.kind, None).await?,
         };

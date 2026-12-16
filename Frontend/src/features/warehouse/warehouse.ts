@@ -24,7 +24,10 @@ const sitesWith = (me: Me, perms: string[]) =>
     .map((b) => ({ id: b.id, name: b.name }));
 
 export interface WarehouseAccess {
-  /** Sites whose warehouse the user works: picking, packing or dispatch. */
+  /**
+   * Sites whose warehouse the user works: picking, packing or dispatch. A head of branch
+   * checks the packing without picking (G4), as the API allows.
+   */
   sites: Array<{ id: string; name: string }>;
   /** Sites whose runs the user plans and records. */
   dispatchSites: Array<{ id: string; name: string }>;
@@ -37,7 +40,11 @@ export interface WarehouseAccess {
 
 export function warehouseAccess(me: Me): WarehouseAccess {
   return {
-    sites: sitesWith(me, ["inventory.pick", "inventory.dispatch.post"]),
+    sites: sitesWith(me, [
+      "inventory.pick",
+      "inventory.dispatch.post",
+      "sales.order.approve_exception",
+    ]),
     dispatchSites: sitesWith(me, ["inventory.dispatch.post"]),
     pick: (s) => can(me, s, "inventory.pick"),
     dispatch: (s) => can(me, s, "inventory.dispatch.post"),

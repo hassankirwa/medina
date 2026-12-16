@@ -344,7 +344,7 @@ function OrderTable({ items, rights }: { items: SalesOrderSummary[]; rights: Rig
               Lines
             </th>
             <th scope="col" className={clsx(th, "text-right")}>
-              Total (KES)
+              Excl. VAT (KES)
             </th>
             <th scope="col" className={th}>
               Status
@@ -442,7 +442,7 @@ function OrderCards({ items, rights }: { items: SalesOrderSummary[]; rights: Rig
               <div className="flex flex-col items-end gap-1">
                 <OrderStatusPill status={o.status} />
                 <span className="text-sm font-semibold tabular-nums">
-                  {o.total ? formatKes(o.total) : "—"}
+                  {o.total ? `${formatKes(o.total)} excl. VAT` : "—"}
                 </span>
               </div>
               <RowMenu order={o} rights={rights(o)} />

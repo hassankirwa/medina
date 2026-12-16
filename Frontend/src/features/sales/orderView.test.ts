@@ -137,6 +137,7 @@ describe("contacts and links", () => {
       total: "4340.00",
     });
     expect(link).toMatch(/^mailto:a@b\.ke\?subject=Your%20order%20SO-00042&body=/);
+    expect(decodeURIComponent(link)).toContain("Total KES 4,340.00 excl. VAT");
   });
 
   it("names the channel and how the order came in", () => {

@@ -334,11 +334,11 @@ function Review({ order: o, onReload }: { order: SalesOrder; onReload: () => voi
           <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1.5 text-sm tabular-nums">
             <dt>Subtotal</dt>
             <dd>{formatKes(p.total)}</dd>
-            <dt>VAT · if configured</dt>
-            <dd>—</dd>
-            <dt className="font-bold">Order total</dt>
+            <dt>VAT</dt>
+            <dd data-testid="review-vat">{formatKes(p.vat)}</dd>
+            <dt className="font-bold">Order total incl. VAT</dt>
             <dd className="font-bold" data-testid="review-total">
-              {formatKes(p.total)}
+              {formatKes(p.total_with_vat)}
             </dd>
           </dl>
           {needs.licence && (

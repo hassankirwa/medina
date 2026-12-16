@@ -18,7 +18,7 @@
 //! approval; a price in force under the site's minimum needs approval too. Prices are frozen at
 //! confirmation (a draft prints as a quotation at today's prices, BD-57).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use medina_domain::finance::bill::cents;
 use medina_domain::identity::Permission;
@@ -157,7 +157,10 @@ pub struct CreditAssessment {
 pub struct Assessment {
     pub today: Date,
     pub lines: Vec<LineAssessment>,
+    /// Excluding VAT, as prices are.
     pub total: Decimal,
+    /// VAT on `total` at today's rates; the invoice fixes it at delivery.
+    pub vat: Decimal,
     /// `None`: a cash customer (no limit, or cash terms): no credit test.
     pub credit: Option<CreditAssessment>,
     pub customer_status: CustomerStatus,
@@ -301,6 +304,14 @@ async fn assess<S: OrderStores>(
         });
     }
     total.rescale(2);
+    let rates = store.vat_rates(org, &skus).await?;
+    let vat = vat_on(
+        &rates,
+        lines
+            .iter()
+            .zip(&order.lines)
+            .filter_map(|(a, l)| a.line_total.map(|t| (l.sku_id, t))),
+    );
     let figures = crate::credit::figures(store, principal, &[customer.id])
         .await?
         .remove(&customer.id)
@@ -312,20 +323,7 @@ async fn assess<S: OrderStores>(
                 .open_orders_value(org, customer.id, Some(order.id))
                 .await?;
             // What the order adds to credit used: with VAT (finance Q3).
-            let rates = store.vat_rates(org, &skus).await?;
-            let mut this_order: Decimal = lines
-                .iter()
-                .zip(&order.lines)
-                .filter_map(|(a, l)| {
-                    a.line_total.map(|t| {
-                        t + cents(
-                            t * rates.get(&l.sku_id).copied().unwrap_or_default()
-                                / Decimal::ONE_HUNDRED,
-                        )
-                    })
-                })
-                .sum();
-            this_order.rescale(2);
+            let this_order = total + vat;
             let balance = figures.balance.as_ref().map(|b| b.balance);
             let position = credit::position(Some(limit), balance, open + this_order);
             if position.over_limit {
@@ -359,12 +357,28 @@ async fn assess<S: OrderStores>(
         today,
         lines,
         total,
+        vat,
         credit,
         customer_status: customer.status,
         licence_status: licence,
         exceptions,
         blockers,
     })
+}
+
+/// VAT on lines of (SKU, amount excluding VAT), rounded to cents on each line as the credit
+/// test does (finance Q3).
+fn vat_on(
+    rates: &BTreeMap<SkuId, Decimal>,
+    lines: impl Iterator<Item = (SkuId, Decimal)>,
+) -> Decimal {
+    let mut vat: Decimal = lines
+        .map(|(sku, net)| {
+            cents(net * rates.get(&sku).copied().unwrap_or_default() / Decimal::ONE_HUNDRED)
+        })
+        .sum();
+    vat.rescale(2);
+    vat
 }
 
 /// The limit the credit test uses: none for a cash customer (cash terms, or no limit set).
@@ -386,7 +400,10 @@ pub struct OrderView {
     pub site: Branch,
     pub customer_code: String,
     pub customer_name: String,
+    /// Excluding VAT, as prices are.
     pub total: Decimal,
+    /// VAT on `total` at today's rates; the invoice fixes it at delivery.
+    pub vat: Decimal,
     /// Awaiting approval and the hold has run out: confirm it again.
     pub hold_expired: bool,
     /// What confirming would do now: for a draft, or an order whose hold ran out, when the
@@ -483,11 +500,17 @@ async fn view<S: OrderStores>(
         } else {
             Vec::new()
         };
-    let total = match &preview {
-        Some(p) if order.status == OrderStatus::Draft => p.total,
-        _ => order.total(),
-    };
     let org = principal.organization_id();
+    let (total, vat) = match &preview {
+        Some(p) if order.status == OrderStatus::Draft => (p.total, p.vat),
+        _ => {
+            let skus: BTreeSet<SkuId> = order.lines.iter().map(|l| l.sku_id).collect();
+            let rates = store
+                .vat_rates(org, &skus.into_iter().collect::<Vec<_>>())
+                .await?;
+            (order.total(), vat_on(&rates, order.line_totals()))
+        }
+    };
     let attachments = store.list_attachments(org, order.id).await?;
     let calls = store.order_calls(org, order.id).await?;
     let can_change_delivery = writes
@@ -500,6 +523,7 @@ async fn view<S: OrderStores>(
         customer_code: code,
         customer_name: name,
         total,
+        vat,
         hold_expired: expired,
         preview,
         decidable,

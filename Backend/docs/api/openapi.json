@@ -38990,6 +38990,8 @@
           "today",
           "lines",
           "total",
+          "vat",
+          "total_with_vat",
           "customer_status",
           "licence_status",
           "exceptions",
@@ -39040,7 +39042,16 @@
             "description": "Today at the selling site (prices are read for it).\nYYYY-MM-DD."
           },
           "total": {
-            "type": "string"
+            "type": "string",
+            "description": "Excluding VAT, as prices are."
+          },
+          "total_with_vat": {
+            "type": "string",
+            "description": "What the customer pays: `total` and `vat`."
+          },
+          "vat": {
+            "type": "string",
+            "description": "VAT on `total` at today's rates from the approved tax settings; 0.00 until approved."
           }
         }
       },
@@ -46177,6 +46188,8 @@
           "channel",
           "fulfilment",
           "total",
+          "vat",
+          "total_with_vat",
           "hold_expired",
           "created_by",
           "created_by_name",
@@ -46409,7 +46422,11 @@
           },
           "total": {
             "type": "string",
-            "description": "Frozen prices × units not cancelled; for a draft, at today's prices."
+            "description": "Frozen prices × units not cancelled, excluding VAT; for a draft, at today's prices."
+          },
+          "total_with_vat": {
+            "type": "string",
+            "description": "What the customer pays: `total` and `vat`."
           },
           "updated_at": {
             "type": "string",
@@ -46417,6 +46434,10 @@
           },
           "updated_by_name": {
             "type": "string"
+          },
+          "vat": {
+            "type": "string",
+            "description": "VAT on `total` at today's rates from the approved tax settings (0.00 until approved).\nThe invoice fixes it at delivery."
           },
           "version": {
             "type": "integer",

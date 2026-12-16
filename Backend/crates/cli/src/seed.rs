@@ -79,6 +79,13 @@ const USERS: &[(&str, &str, &[&str], &[&str])] = &[
         &["warehouse_operator"],
         &["MAIN"],
     ),
+    // Picks and dispatches Branch A's own sales; `head.a@` checks the packing (four eyes).
+    (
+        "warehouse.a@medina.test",
+        "Dev Warehouse Operator A",
+        &["warehouse_operator"],
+        &["BR-A"],
+    ),
     (
         "branch.b@medina.test",
         "Dev Branch B Operator",

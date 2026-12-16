@@ -138,12 +138,12 @@ export function CurrentOrder({
           className="flex items-baseline justify-between gap-3 rounded-control bg-brand-50/80 px-3 py-2 text-2xl font-extrabold text-ink"
           data-testid="entry-total"
         >
-          <dt>Total</dt>
+          <dt>Total excl. VAT</dt>
           <dd className="tabular-nums">{formatKes(totals.total)}</dd>
         </div>
       </dl>
       <p className="flex items-center gap-2 text-sm text-ink-muted">
-        <Info aria-hidden className="size-4" /> Estimate · tax/delivery confirmed at review.
+        <Info aria-hidden className="size-4" /> Estimate · VAT is added at review.
       </p>
 
       <div className="flex flex-col gap-3 border-t border-line pt-3">

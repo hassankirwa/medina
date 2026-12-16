@@ -733,7 +733,8 @@ export function whatsappText(o: SalesOrder, plain = false): string {
   return [
     `${documentTitle(o)} ${o.reference} · ${o.customer_name}`,
     ...lines,
-    `Total ${formatKes(o.total)}${draft ? " (today's prices)" : ""}`,
+    `VAT ${formatKes(o.vat)}`,
+    `Total incl. VAT ${formatKes(o.total_with_vat)}${draft ? " (today's prices)" : ""}`,
     when,
   ].join("\n");
 }

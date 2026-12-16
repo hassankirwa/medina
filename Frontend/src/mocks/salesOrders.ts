@@ -36,6 +36,8 @@ interface Stored extends Omit<
   | "preview"
   | "hold_expired"
   | "total"
+  | "vat"
+  | "total_with_vat"
   | "attachments"
   | "calls"
   | "can_change_delivery"
@@ -227,6 +229,13 @@ const amount = (price: string | null | undefined, units: number) => {
   return p == null ? null : fromMicro(p * BigInt(units), 2);
 };
 
+/** The mock's one VAT rate, as in the mock invoices (S16): 16% to the cent. */
+function vatOf(net: string): { vat: string; total_with_vat: string } {
+  const n = toMicro(net) ?? 0n;
+  const vat = ((n * 16n) / 100n + 5_000n) / 10_000n;
+  return { vat: fromMicro(vat * 10_000n, 2), total_with_vat: fromMicro(n + vat * 10_000n, 2) };
+}
+
 function orderTotal(o: Stored): string {
   return fromMicro(
     o.lines.reduce(
@@ -298,6 +307,7 @@ function assess(o: Stored, me: Me | null): Assessed {
     };
   });
   const totalText = fromMicro(total, 2);
+  const withVat = vatOf(totalText);
   const blockers: string[] = [];
   if (noPrice && o.lines.length) blockers.push("NO_PRICE");
   if (lines.some((l) => l.not_general_sale)) blockers.push("NOT_GENERAL_SALE");
@@ -315,12 +325,12 @@ function assess(o: Stored, me: Me | null): Assessed {
         ? (toMicro(orderTotal(o)) ?? 0n)
         : 0n;
     const open = (toMicro(figures.open_orders) ?? 0n) - mine;
-    const used = balance + open + total;
+    const used = balance + open + (toMicro(withVat.total_with_vat) ?? 0n);
     credit = {
       limit: figures.credit_limit,
       balance: figures.balance ?? null,
       open_orders: fromMicro(open, 2),
-      this_order: totalText,
+      this_order: withVat.total_with_vat,
       used_after: fromMicro(used, 2),
       available_after: fromMicro(limit - used, 2),
       over_limit: used > limit,
@@ -335,6 +345,7 @@ function assess(o: Stored, me: Me | null): Assessed {
       today: todayIso(),
       lines,
       total: totalText,
+      ...withVat,
       credit,
       blockers,
       exceptions,
@@ -368,6 +379,7 @@ function dto(o: Stored, me: Me | null): Order {
     can_attach: mayWriteAt(me, o.site_id) && o.status !== "cancelled",
     hold_expired: expired,
     total: o.status === "draft" ? (preview?.total ?? "0.00") : orderTotal(o),
+    ...vatOf(o.status === "draft" ? (preview?.total ?? "0.00") : orderTotal(o)),
     preview,
     lines: o.lines.map(({ held, ...l }) => ({
       ...l,
@@ -625,7 +637,7 @@ function confirm(o: Stored, me: Me, body: Schemas["ConfirmRequest"]): Result {
       limit: preview.credit.limit,
       balance: preview.credit.balance,
       open_orders: preview.credit.open_orders,
-      this_order: orderTotal(o),
+      this_order: preview.credit.this_order,
       used_after: preview.credit.used_after,
       over_by: fromMicro(-(toMicro(preview.credit.available_after) ?? 0n), 2),
     });

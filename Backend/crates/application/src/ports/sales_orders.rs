@@ -180,15 +180,21 @@ impl SalesOrder {
 
     /// Frozen prices × units not cancelled (zero for a draft).
     pub fn total(&self) -> Decimal {
-        let mut total = Decimal::ZERO;
-        for l in &self.lines {
-            if let Some(p) = l.unit_price {
-                total +=
-                    medina_domain::sales::orders::line_total(p, l.quantity - l.cancelled_quantity);
-            }
-        }
+        let mut total: Decimal = self.line_totals().map(|(_, t)| t).sum();
         total.rescale(2);
         total
+    }
+
+    /// Each priced line's SKU and its frozen price × units not cancelled, excluding VAT.
+    pub fn line_totals(&self) -> impl Iterator<Item = (SkuId, Decimal)> + '_ {
+        self.lines.iter().filter_map(|l| {
+            l.unit_price.map(|p| {
+                (
+                    l.sku_id,
+                    medina_domain::sales::orders::line_total(p, l.quantity - l.cancelled_quantity),
+                )
+            })
+        })
     }
 }
 

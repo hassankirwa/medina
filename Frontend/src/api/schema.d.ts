@@ -10644,7 +10644,12 @@ export interface components {
        *     YYYY-MM-DD.
        */
       today: string;
+      /** @description Excluding VAT, as prices are. */
       total: string;
+      /** @description What the customer pays: `total` and `vat`. */
+      total_with_vat: string;
+      /** @description VAT on `total` at today's rates from the approved tax settings; 0.00 until approved. */
+      vat: string;
     };
     /**
      * @description Draft → awaiting approval → confirmed → picking → packed → dispatched → delivered (or
@@ -13467,11 +13472,18 @@ export interface components {
       source_reference?: string | null;
       source_subject?: string | null;
       status: components["schemas"]["OrderStatusDto"];
-      /** @description Frozen prices × units not cancelled; for a draft, at today's prices. */
+      /** @description Frozen prices × units not cancelled, excluding VAT; for a draft, at today's prices. */
       total: string;
+      /** @description What the customer pays: `total` and `vat`. */
+      total_with_vat: string;
       /** Format: date-time */
       updated_at: string;
       updated_by_name: string;
+      /**
+       * @description VAT on `total` at today's rates from the approved tax settings (0.00 until approved).
+       *     The invoice fixes it at delivery.
+       */
+      vat: string;
       /** Format: int32 */
       version: number;
     };

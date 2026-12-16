@@ -259,9 +259,9 @@ inventory should include whats in the warehouse ,
 
 warehouse- lets you see whats in inventory ,suplier procurement only happens in main warehouse
 
-in notes , have the text box expand as more text is written.
+when taking notes, a note the verifier or receiver or customer writes at a stage in the process , have the text box expand as more text is written.
 change branch names from a,b to kisumu , mombasa , main to nairobi 
-when logged in as branch transfers module can be linked to tranfers page on products transfers
+when logged in as branch, transfers module can be linked to tranfers page on products transfers
 
 logged in as sales supervisor , feels complicated to have to create a customer and record details before recording the sale
 
@@ -270,4 +270,5 @@ head.main is allowed to check packing, but the web app doesnt show the Warehouse
 the tile and pages only open for people who can pick or dispatch (or, for the tile, receive or release stock). A head of branch has none of those permissions. The backend already accepts them for packing, through sales.order.approve_exception.
 Fix frontend only : let anyone with sales.order.approve_exception open the Warehouse board, pick list and packing pages at their branch. Don't give them picking or dispatch.
 
-finance	Payments → M-Pesa matching
+finance	Payments → M-Pesa matching 
+finance	Bills → Payment runs returns error date value is not finite in DateTimeFormat.format()   when a specific payment run row is clicked 

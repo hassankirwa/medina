@@ -1,0 +1,4 @@
+legacy_code,name,customer_type,home_branch_code,price_level,payment_terms,kra_pin,phone,address,town,route_code,credit_limit
+T1,Reef Pharmacy (test),Pharmacy,BR-A,Wholesale,30 days,,0700 000 901,Links Road,Mombasa,M2,"50,000"
+T2,Bad Pin Chemists (test),Pharmacy,BR-A,Retail,Cash,P05,0700 000 902,,,,
+T3,Shared Line Chemists (test),Pharmacy,BR-A,,,P051234111Z,0700 000 412,,,,

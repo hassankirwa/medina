@@ -1,4 +1,4 @@
-# Medina: developer testing guide (state of `main`, 7 Dec 2026)
+# Medina: developer testing guide (state of `main`, 16 Dec 2026)
 
 How to run Medina on your machine, who to sign in as, what is built, what changed recently,
 and a click-by-click test for each feature.
@@ -6,6 +6,16 @@ and a click-by-click test for each feature.
 Everything here is **local development data**: synthetic users, branches, suppliers and
 products. No real stock, staff or customers. The passwords below work only against the
 local Keycloak started by Docker.
+
+---
+
+**Known problems (16 Dec 2026).** Steps they block are marked ⚠ below. Remove each note when
+its fix is merged.
+
+| Problem | Where | Until it is fixed |
+|---|---|---|
+| ⚠1 Every supplier bill and payment run page crashes with "Something went wrong! Invalid time value" on the full stack. The API sends their dates in the wrong format. | Finance → Bills → open a bill; → Payment runs → open a run. Journal entries open, but show a garbled *Posted by* time. | Test these pages in mock mode only. The lists work. |
+| ⚠2 Saving or importing a customer **without a KRA PIN** fails with "internal error" when it shares a phone or name with a customer who has one. | Customers → New customer; Customers → Import | Give the new customer a KRA PIN. |
 
 ---
 
@@ -46,7 +56,21 @@ npm run dev                 # http://localhost:5173, proxies /api to the API
 ```
 
 > Keycloak only accepts sign-ins from **http://localhost:5173**. If you run the web app on
-> another port, sign-in fails with a redirect error.
+> another port, sign-in fails with a redirect error. If another project holds 5173, add your port
+> in the Keycloak admin console (realm `medina` → Clients → `medina-web` → redirect URIs, web
+> origins and post-logout URIs). If 8080 is taken too, start the API with
+> `API_BIND_ADDR=127.0.0.1:8081` and the web app with
+> `MEDINA_API_URL=http://127.0.0.1:8081 npm run dev`.
+
+**Sales and finance data (needed for tests P to S):**
+
+```bash
+cargo run -p medina-cli -- dev demo-seed --no-catalogue
+```
+
+It runs `dev seed`, then adds selling prices, customers, orders at every stage, delivery runs,
+invoices, payments and supplier bills (section 6). It needs no confidential file, and re-running
+it changes nothing.
 
 **Starting clean** (recommended if your database or Keycloak is older than 7 Dec):
 
@@ -63,8 +87,9 @@ Keycloak imports its users only when its volume is new, so an old volume will no
 [local-development runbook](../../Backend/docs/runbooks/local-development.md),
 "New dev users after a realm change".
 
-**Bigger demo data (optional):** `cargo run -p medina-cli -- dev demo-data --catalogue <file>`
-loads the client's real product list with demo packs, prices and stock. The file is
+**Real product list (optional):** `cargo run -p medina-cli -- dev demo-data --catalogue <file>`
+loads the client's real product list with demo packs, prices and stock; `dev demo-seed` without
+`--no-catalogue` does that and the sales and finance data together. The file is
 confidential and **not in the repo**, so ask the team for it. Never commit it.
 
 ---
@@ -95,17 +120,17 @@ Keycloak signs you straight back in as the previous person.
 | `admin@medina.test` | System admin + super admin | All | Every module. Never approves their own work |
 | `admin2@medina.test` | System admin + super admin | All | Second admin: approves what `admin@` made |
 | `buyer@medina.test` | Procurement officer | MAIN, BR-A | Suppliers, purchase orders; drafts catalogue records, stages imports |
-| `warehouse@medina.test` | Warehouse operator | MAIN | Stock, batches; drafts catalogue records; dispatches transfers |
-| `head.main@medina.test` | Head of branch (branch manager) | MAIN | Approves catalogue records and imports; stock adjustments; approves transfers |
+| `warehouse@medina.test` | Warehouse operator | MAIN | Picks, dispatches and records deliveries; stock and batches; counts stock; drafts catalogue records; dispatches transfers |
+| `head.main@medina.test` | Head of branch (branch manager) | MAIN | Checks the packing; approves order exceptions, catalogue records, imports and transfers; stock adjustments; takes counter payments |
 | `warehouse.a@medina.test` | Warehouse operator | BR-A | Picks and dispatches at Branch A; `head.a@` does the packing check, never the picker |
 | `head.a@medina.test` | Head of branch (branch manager) | BR-A | Same as above for BR-A; requests and receives transfers |
-| `director@medina.test` | Director | All | Approves purchase orders, price changes, pricing settings; sees cost |
-| `finance@medina.test` | Finance officer | All | Pricing settings, price changes, price list import/export; sees cost |
+| `director@medina.test` | Director | All | Approves purchase orders, price changes, credit limits, agreements, credit notes, write-offs, bills and adjustments; sees cost |
+| `finance@medina.test` | Finance officer | All | Invoices, payments, statements, credit control, bills, month end; pricing settings and price changes; sees cost |
 | `receiving@medina.test` | Receiving clerk | MAIN, BR-A | Records and posts goods receipts |
 | `verifier@medina.test` | Receiving verifier | MAIN, BR-A | Releases or holds quarantined stock |
 | `auditor@medina.test` | Auditor | All | Read-only everywhere, including history and cost |
-| `agent.a@medina.test` | Telesales agent | BR-A | Product search with stock and price; sales screens not built yet |
-| `supervisor@medina.test` | Sales supervisor | All | Product search; sales screens not built yet |
+| `agent.a@medina.test` | Telesales agent | BR-A | Call desk, callbacks, orders, customers, collections; never sees cost |
+| `supervisor@medina.test` | Sales supervisor | All | Orders at every branch, backorders, price overrides, credit notes for damage |
 | `branch.b@medina.test` | Branch operator | BR-B | Sees BR-B only (no stock there) |
 | `outsider@medina.test` | *(none, Keycloak only)* | none | Should land on **"Your account isn't set up yet"** |
 
@@ -122,6 +147,20 @@ The full permission matrix is generated from the database:
 ---
 
 ## 4. What changed recently
+
+### Order totals, readable history, Branch A picking (16 Dec, PR #32)
+
+- An order's review, page and printout show Subtotal, VAT and **Total incl. VAT**, matching the
+  credit check and the invoice. Lists stay "excl. VAT".
+- Event history names each stock reservation step in words.
+- New user `warehouse.a@`: Branch A can pick and dispatch its own sales, and `head.a@` checks
+  the packing. Heads of branch now see the **Warehouse** tile.
+
+### Sales is one module (15 Dec, PR #28)
+
+Telesales and Sales Orders were merged. **Sales** has the tabs My call desk, Sales orders,
+Callbacks, Call history, Backorders and Customers, shown by role. Incoming calls are simulated
+with **Log incoming call**.
 
 ### Inventory is its own module (15 Dec)
 
@@ -199,6 +238,11 @@ work given to existing roles:
 | #15 | Price list import and export, Excel and CSV (BD-45) |
 | #16 | Stock transfers MAIN → branch: request, approve, dispatch, receive, with transfer pricing |
 | #17 | Catalogue steward role removed (above) |
+| #27 | Inventory module (above) |
+| #28 | Unified Sales (above) |
+| #29, #30 | Purchase order documents; Medina Remedies' real address and contacts |
+| #31 | Stock take (above) |
+| #32 | Order totals with VAT, Branch A picking (above) |
 
 Day-by-day detail: [Backend/docs/IMPLEMENTATION_STATUS.md](../../Backend/docs/IMPLEMENTATION_STATUS.md).
 
@@ -225,7 +269,14 @@ Day-by-day detail: [Backend/docs/IMPLEMENTATION_STATUS.md](../../Backend/docs/IM
 | **Inventory → Stock take**: start a count, count sheet (scan or type a lot), review, recount, approve, variance report | `/inventory/stock-take`, `/inventory/stock-take/new`, `/inventory/stock-take/:id` |
 | Old `/products/batches`, `/products/lookup`, `/products/adjustments`, `/products/transfers…` links | Redirect to the Inventory screens |
 | **Procurement**: purchase orders, goods receipts, suppliers, quarantine | `/procurement/...` |
-| Sales, Customers, Telesales, Warehouse, Dispatch, Accounts, Reports, User admin, Audit, Settings | Placeholder "planned" page. **Sales is the next module** |
+| **Sales**: call desk, orders (entry, review, approval, print), callbacks, call history, backorders | `/sales`, `/sales/orders`, `/sales/backorders`, `/telesales/...` |
+| **Customers**: list, customer page, import, price agreements, credit control and limit requests | `/customers`, `/customers/agreements`, `/customers/credit`, `/customers/import` |
+| **Warehouse**: board, pick lists, packing check, delivery note | `/warehouse`, `/warehouse/pick-lists/:id`, `/warehouse/orders/:id/pack` |
+| **Dispatch & Delivery**: ready orders, delivery runs, outcomes and signed notes | `/dispatch`, `/dispatch/runs` |
+| **Finance**: invoices, credit notes, payments and matching, statements, credit control, bills (⚠1), month end, journals, settings | `/finance/...` |
+| **My Tasks**: everything waiting for your decision | `/tasks` |
+| **Settings → Documents** | `/settings/documents` |
+| Planning, Reports, User administration, Audit trail, Quality (beyond quarantine) | Placeholder "planned" page |
 
 ---
 
@@ -258,7 +309,25 @@ Day-by-day detail: [Backend/docs/IMPLEMENTATION_STATUS.md](../../Backend/docs/IM
 - **Document details** (Settings → Documents): in force, proposed by `admin@` and approved by
   `admin2@`: the Medina logo, Medina Remedies' address (Along ICD Road, opposite Hifadhi House, Nairobi), phones +254 724 553 242 / +254 735 409 421, info@medinaremedies.co.ke, brand colour
   `#3957a6` and the watermark on.
-- **Not seeded:** selling prices and branch prices. Create them in tests J–L below.
+- **Customers:** Coast Care Pharmacy (Branch A, KES 5,200 under its limit), Lakeview Chemists (on hold), Uhuru
+  Clinic, Jamii Dispensary (blocked), Cash walk-in; a limit request and a price agreement waiting.
+- **Not in `dev seed`:** selling prices, orders, invoices. Create prices in tests J–K, or run
+  `dev demo-seed`.
+
+### What `dev demo-seed` adds
+
+Names end in "(demo)". Record numbers below are those of a **fresh database**.
+
+| Area | Records |
+|---|---|
+| Selling prices | The four products, wholesale and retail |
+| Customers | Westlands Pharmacy, Eastleigh Medical Centre, Kilimani Chemist, Nyali Health Clinic (Branch A), Ngong Road Pharmacy (on hold: 70 days overdue) |
+| Orders | 22. MAIN: SO-00001 to SO-00019, at every stage. Branch A: SO-00020 draft, SO-00021 awaiting approval, SO-00022 confirmed |
+| Warehouse | 2 orders to pick, 1 being picked, 2 to pack (1 of them sent back), 2 ready |
+| Delivery runs | DR-00001 and DR-00002 completed, DR-00003 on the road, DR-00004 planned |
+| Invoices | 5 issued and 1 draft; SO-00007 is delivered and not invoiced |
+| Payments | RCP-2026-00001 to 00004: bank, M-Pesa, cheque, counter cash; 3 M-Pesa statement lines |
+| Waiting for the director | Credit note, write-off, supplier bill, manual adjustment |
 
 ---
 
@@ -272,7 +341,8 @@ Day-by-day detail: [Backend/docs/IMPLEMENTATION_STATUS.md](../../Backend/docs/IM
 - [ ] Sign in as `outsider@` → **expect** "Your account isn't set up yet".
 - [ ] Sign in as `buyer@` → **expect** Products and Procurement tiles, and a working-branch
       choice between MAIN and BR-A.
-- [ ] Sign in as `agent.a@` → **expect** Telesales / Sales tiles that open a "planned" page.
+- [ ] Sign in as `agent.a@` → **expect** Sales, Customers, Products, Inventory and Finance tiles;
+      Sales opens the call desk, and Finance shows only Collections.
 - [ ] Sign out → **expect** the signed-out page; Back does not show app data.
 - [ ] Wrong password → Keycloak error, no entry to the app.
 
@@ -577,6 +647,135 @@ second person; the mock resets on reload, so test approval on the full stack.)
    titled "TAX INVOICE". [ ] A plain customer's invoice has no logo, colour or watermark.
 5. [ ] Watermark off → no faint logo behind the PO and invoice.
 6. [ ] Upload a file over 500 KB or not an image → clear error, nothing proposed.
+
+### P. Customers and credit (full stack, `dev demo-seed`)
+
+1. As **`head.a@`** (Branch A) → **Customers** → search `0700 000 412` → [ ] only Coast Care
+   Pharmacy is listed. Clear it and tick **Over limit** → [ ] only Lakeview Chemists, over by
+   KES 11,200.00; the filter is in the URL.
+2. As **`agent.a@`** → Customers → **New customer**: name `Guide Test Chemists`, home branch
+   Branch A (the only choice), 30-day terms, KRA PIN `P05123`, a contact with phone
+   `0700 000 412`, an address → **Save customer**. [ ] "KRA PIN is 11 characters: a letter, 9
+   digits, a letter." Change it to `P051234999Z` and save → [ ] *Possible duplicate*: same phone
+   number as Coast Care → **It is a different customer** → [ ] the customer page opens.
+   ⚠2: leave the PIN in.
+3. As **`head.a@`** → open the new customer → **Put on hold** without a reason → [ ] "Give a
+   reason." Add one → [ ] *On hold* with the reason → **Release hold** with a reason → active.
+4. On the same page: [ ] **Add contact** (purpose accounts, *Receives invoices*). [ ] **Documents**
+   → **Upload document** → a PDF is kept. [ ] **History** lists every step.
+5. **Credit limit.** As **`finance@`** → Customers → Credit control → **Limit requests** →
+   CLR-00005 → [ ] Approve is disabled: "You created this. Another approver must decide." As
+   **`director@`** → the same request → comment → **Approve** → [ ] Credit control shows Coast
+   Care's limit as 130,000.00.
+6. **Price agreement.** As **`director@`** → Customers → **Price agreements** → AG-0001 →
+   [ ] **Approve price change** is disabled until you tick *Approve below the minimum markup*, and
+   then asks for a comment. Approve → [ ] 125.00 a strip is in force, marked as an override.
+7. [ ] As `agent.a@`, AG-0001 shows the agreed price but no *Minimum* or *Margin* column.
+8. [ ] As `finance@`, Coast Care → **Pricing** → *What this customer pays* → pick Paratestamol →
+   KES 62.00 a strip, from the *Organization list*.
+9. **Import.** As **`head.a@`** → Customers → **Import** → [sample-customers.csv](sample-customers.csv)
+   → **Check file** → [ ] one *Ready*, one *Possible duplicate*, one *Error* (KRA PIN). Choose
+   **A different customer: create it** → **Create 2 customers** → [ ] "2 customers created, 1 row
+   left out."
+10. [ ] `director@` sees no **New customer**, but can **Unblock** Jamii Dispensary.
+    [ ] `warehouse@` opening `/customers` → "No access to Customers".
+
+Automated: `e2e/customers*.spec.ts`, `customer-hub.spec.ts`.
+
+### Q. Order approval, warehouse and delivery (full stack, `dev demo-seed`)
+
+Working branch **Main Warehouse**. Do the steps in order.
+
+1. **Price override.** As **`head.main@`** → **My Tasks** → SO-00017 → [ ] list 162.00, requested
+   150.00, the seller's reason, the customer's credit and *Order total incl. VAT* KES 839.84.
+   **Approve** → [ ] *Order confirmed*.
+2. **Backorder.** As **`supervisor@`** → Sales → **Backorders** → [ ] SO-00016 waits for 5 strips
+   of Ibusynth. As **`verifier@`** → Procurement → Quarantine → GRN-00003 → **Release all**. As
+   **`supervisor@`** → **Allocate now** → [ ] "5 strip … reserved" and nothing is waiting.
+3. **Pick.** As **`warehouse@`** → **Warehouse** → tick SO-00015 → **Make a pick list (1)**.
+   [ ] Each line names the lot to take, earliest expiry first. Type the lot (`SYN-LOT-P1`) →
+   [ ] "Held for this line." → **Confirm pick**. To pick fewer, enter the quantity and a reason.
+   [ ] The picker cannot do the packing check on that order.
+4. **Packing check.** As **`head.main@`** → Warehouse → PL-00011 → **Check packing** (SO-00012).
+   [ ] There are no pick checkboxes on the board. Enter a wrong count → [ ] "does not match what was
+   picked". Enter 3 and 2 → **Packed: counts match** → [ ] "Packed by Dev Head of Main".
+   **Send back…** on another order asks for a reason.
+5. **Record a delivery.** As **`warehouse@`** → **Dispatch & Delivery** → **Delivery runs** →
+   DR-00003. Stop 1 → **Record outcome** → save with no name → [ ] "Say who signed for it." Enter a
+   name → **Save the outcome** → [ ] *Delivered*. Stop 2 → *Not delivered* → customer closed →
+   [ ] the run is *Completed*, and SO-00009 is back under *Ready to dispatch*.
+6. [ ] On stop 1, **Keep the signed note** accepts a PDF or JPEG and refuses a text file.
+7. **Plan a run.** *Ready to dispatch* → [ ] **Delivery note** for SO-00011 prints batch, expiry and
+   a signature line. Tick SO-00011, enter vehicle and driver → **Plan the run** → [ ] *Planned* →
+   **Cancel run** with a reason → [ ] *Cancelled*, and the order is ready again.
+
+Automated: `e2e/warehouse.spec.ts`, `dispatch.spec.ts`, `sales-orders-approval.spec.ts`.
+
+### R. Finance (full stack, `dev demo-seed`)
+
+As **`finance@`** unless the step says otherwise. `director@` approves.
+
+1. **Invoices.** Finance → Invoices → **Ready to invoice** → **Draft invoices** → tick every draft
+   → **Issue … selected** → [ ] "… of … issued" with the invoice numbers. [ ] Open one: net, VAT by
+   code, total and its journal entry; there is no edit, only **Raise credit note**.
+2. **Record a payment.** Payments → **Record payment** → Kilimani Chemist, M-Pesa, 1,000, code
+   `QDEMO10001` → **Save payment** → [ ] "already recorded" with a link to RCP-2026-00002. Change the
+   code to `QTEST00001` → save → [ ] a receipt, matched to the oldest invoice first.
+3. **M-Pesa matching.** [ ] **Confirm Kilimani Chemist (demo)** → *Matched* goes up. Under
+   *Unmatched* → **Set aside** → "Bank or M-Pesa charges" → [ ] *Set aside* is 1.
+4. **Cheques.** Cheque 000451 → **Mark banked** → Save → [ ] **Mark cleared** appears.
+5. **Counter.** As **`head.main@`** → Finance → [ ] only *Counter receipt* shows, with today's
+   takings. Take a cash payment → **Save & print receipt** → [ ] a receipt with no account codes.
+6. **Credit note.** As **`director@`** → My Tasks → the Eastleigh credit note → **Approve and post**
+   → [ ] CN-2026-00002, KES 83.52, applied to INV-2026-00002.
+7. **Collections.** Credit control → **Collections** → Ngong Road Pharmacy → log a call (outcome *No
+   answer*). Open a promise → [ ] it says it replaces the open promise of 20,000.00.
+8. **Write-off.** As **`finance@`**, the Ngong Road request cannot be approved. As **`director@`** →
+   Credit control → Write-offs → [ ] Dr 6100 Bad debts, Cr 1100 Receivables, KES 18,500.00 →
+   **Approve & post write-off** → [ ] WO-2026-00001, *Posted*.
+9. **Statements.** Statements → Ngong Road → [ ] a running balance, closing at KES 55,050.00 after the
+   write-off. Statement runs → SR-00001 → **Mark sent** → [ ] "2 of 3 sent".
+10. **Bills.** [ ] The list shows two posted bills and a draft awaiting approval; **Supplier ageing**
+    shows KES 15,138.00 owed. ⚠1: opening a bill or a run crashes, so test entry, approval, posting
+    and payment runs in mock mode: **Joyce Otieno** (finance) enters and posts, **Grace Wanjiku**
+    (director) approves.
+11. **Adjustment.** As **`director@`** → Month end → Adjustments → MA-2026-00001 → **Approve** →
+    [ ] *Approved, not posted*. As **`finance@`** → **Post** → [ ] *Posted*, with its journal entry.
+12. **Month end.** [ ] Nov 2026 lists its checks; "Earlier months are closed" is red and **Ask the
+    director to close** is blocked. [ ] Journal export → **Download CSV** → the history calls it a
+    preview, because the month is open.
+13. [ ] `auditor@` reads payments and has no **Record payment**. [ ] `agent.a@` → Finance opens
+    Collections only.
+
+Automated: `e2e/finance-*.spec.ts`.
+
+### S. One product from purchase to invoice (full stack, `dev demo-seed`)
+
+The main workflow, with the right person at each step. About 15 minutes by hand.
+
+| # | Who | Branch | Do | Expect |
+|---|---|---|---|---|
+| 1 | `buyer@` | MAIN | Procurement → **New order**: SYN-SUP-01, Paratestamol, 20 boxes at 250 → Save draft → **Submit for approval** | "Waiting for an approver." |
+| 2 | `director@` | MAIN | **Approve** it | **View document** appears |
+| 3 | `buyer@` | MAIN | View document, then **Record as sent** | Total KES 5,000.00; status *issued* |
+| 4 | `receiving@` | MAIN | Goods receipts → **Receive**: delivery note, 20 boxes, lot `TEST-PARA-01`, expiry June 2028 → Review → Continue → **Post to quarantine** | GRN number; stock in quarantine |
+| 5 | `verifier@` | MAIN | Quarantine → **Release all** | The receipt leaves the list |
+| 6 | `head.a@` | BR-A | Inventory → Transfers → **New**: 8 boxes → Save draft → Submit | *Awaiting approval* |
+| 7 | `head.main@` | MAIN | **Approve transfer** | *Ready to dispatch* |
+| 8 | `warehouse@` | MAIN | **Dispatch** | The earliest-expiry lot is suggested |
+| 9 | `head.a@` | BR-A | **Confirm receipt** of 8 | *Received* |
+| 10 | `agent.a@` | BR-A | Sales → **New order**: WhatsApp, Nyali Health Clinic, 20 strips → **Review order** → **Confirm order** | 1,440.00 + VAT 230.40 = **KES 1,670.40** |
+| 11 | `warehouse.a@` | BR-A | Warehouse → tick the order → make a pick list → type the lot → **Confirm pick** | "Took 20 strip" |
+| 12 | `head.a@` | BR-A | Warehouse → the pick list → **Check packing** → 20 → **Packed: counts match** | "Packed by …" |
+| 13 | `warehouse.a@` | BR-A | Dispatch → tick it → vehicle, driver → **Plan the run** → **Dispatch: vehicle left** → **Record outcome** | Run *Completed* |
+| 14 | `finance@` | any | Ready to invoice → **Draft invoices** → open the draft → **Issue invoice** | Invoice total **KES 1,670.40**, the same as the order |
+
+- [ ] At the end, Inventory → Paratestamol: of the new lot's 2,000 tablets, 1,200 are at MAIN, 600 at
+  Branch A and 200 sold.
+- [ ] The order's event history reads in plain words. (`finance@` cannot open sales orders; use
+  `agent.a@` or `head.a@`.)
+
+If the lot suggested in step 8 or 11 is an older one, use that lot: earliest expiry goes first.
 
 ---
 

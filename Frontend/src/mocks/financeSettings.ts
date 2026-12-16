@@ -174,9 +174,9 @@ export function resetFinanceSettings(): void {
       finance,
       director,
       {
-        registered_address: "P.O. Box 00100, Nairobi",
-        phone: "+254 700 000 000",
-        email: "info@medina.example",
+        registered_address: "Along ICD Road, opposite Hifadhi House, Nairobi, Kenya",
+        phone: "+254 724 553 242 / +254 735 409 421",
+        email: "info@medinaremedies.co.ke",
         website: "",
         logo: null,
         brand_color: "#0b4fd1",
@@ -350,7 +350,7 @@ function check(
     const t = (x?: string | null) => (x ?? "").trim();
     if (t(v.email) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t(v.email)))
       e.push({ field: "value.email", message: "must be an email address" });
-    if (t(v.phone) && !/^\+?[0-9 ()-]{7,20}$/.test(t(v.phone)))
+    if (t(v.phone) && !/^[0-9 +()\-/]{1,40}$/.test(t(v.phone)))
       e.push({ field: "value.phone", message: "must be a phone number" });
     if (v.logo != null) {
       if (!/^data:image\/(png|jpeg|jpg);base64,/.test(v.logo))

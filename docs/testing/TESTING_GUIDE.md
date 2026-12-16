@@ -255,7 +255,7 @@ Day-by-day detail: [Backend/docs/IMPLEMENTATION_STATUS.md](../../Backend/docs/IM
 - **Cost:** every received line is costed, so each SKU has an average cost.
 - **Pricing settings:** in force (finance proposed, director approved).
 - **Document details** (Settings → Documents): in force, proposed by `admin@` and approved by
-  `admin2@`: the Medina logo, a sample Nairobi address, phone, email, website, brand colour
+  `admin2@`: the Medina logo, Medina Remedies' address (Along ICD Road, opposite Hifadhi House, Nairobi), phones +254 724 553 242 / +254 735 409 421, info@medinaremedies.co.ke, brand colour
   `#3957a6` and the watermark on.
 - **Not seeded:** selling prices and branch prices. Create them in tests J–L below.
 

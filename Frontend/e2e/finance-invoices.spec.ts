@@ -5,7 +5,7 @@ import { expectNoHorizontalScroll, signInAs } from "./helpers";
 // mode. Seeded: INV-00001 to Coast Care Pharmacy (branded, part paid), INV-00002 to Neema Mini
 // Mart (plain), drafts for Uhuru Clinic and Jamii Dispensary (whose opening invoices are not
 // imported, so its draft refuses to issue), and two deliveries waiting (Uhuru Clinic, Neema).
-// Document details are approved: "P.O. Box 00100, Nairobi". Every name and amount is made up.
+// Document details are approved: "Along ICD Road, opposite Hifadhi House, Nairobi, Kenya". Every name and amount is made up.
 
 test.describe.configure({ timeout: 90_000 });
 test.use({ navigationTimeout: 30_000 });
@@ -86,8 +86,8 @@ test("an issued invoice prints plain or branded and shares to its contact", asyn
   await expect(main(page)).toContainText("Part paid");
   await main(page).getByRole("link", { name: "Print" }).click();
   const seller = page.getByTestId("print-seller");
-  await expect(seller).toContainText("P.O. Box 00100, Nairobi");
-  await expect(seller).toContainText("info@medina.example");
+  await expect(seller).toContainText("Along ICD Road, opposite Hifadhi House, Nairobi, Kenya");
+  await expect(seller).toContainText("info@medinaremedies.co.ke");
   await expect(page.getByTestId("print-total")).toHaveText("2,216.00");
 });
 
@@ -123,7 +123,7 @@ test("finance proposes document details; a logo over 500 KB is refused", async (
   await signInAs(page, "Joyce Otieno", "/settings/documents");
   await expect(heading(page, "Documents")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("region", { name: "In force" })).toContainText(
-    "P.O. Box 00100, Nairobi",
+    "Along ICD Road, opposite Hifadhi House, Nairobi, Kenya",
   );
   const form = page.getByRole("region", { name: "Propose a change" });
   await form.getByLabel("Logo (PNG or JPEG, up to 500 KB)").setInputFiles({

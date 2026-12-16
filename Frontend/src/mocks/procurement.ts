@@ -547,8 +547,8 @@ const DOCUMENTED: Order["status"][] = [
   "received",
   "closed",
 ];
-const ORG_ADDRESS = "P.O. Box 00100, Nairobi";
-const ORG_PHONE = "+254 700 111 222";
+const ORG_ADDRESS = "Along ICD Road, opposite Hifadhi House, Nairobi, Kenya";
+const ORG_PHONE = "+254 724 553 242 / +254 735 409 421";
 const poLabel = (n: number) => `PO-${String(n).padStart(5, "0")}`;
 
 /** wa.me's number, as the API makes it: Kenyan local numbers (07…) become 2547…. */

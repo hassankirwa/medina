@@ -119,6 +119,9 @@ const READ = [
   "sales.order.approve_exception",
 ];
 export const reads = (me: Me, site: string) => READ.some((p) => at(me, site, p));
+/** The packing check: the warehouse team, or the head of the branch. */
+const mayPack = (me: Me, site: string) =>
+  at(me, site, "inventory.pick") || at(me, site, "sales.order.approve_exception");
 
 export function signedIn(request: Request): Me | Result {
   return orderPersona(request) ?? fail(401, "UNAUTHENTICATED", "Sign in again.");
@@ -801,8 +804,7 @@ export const warehouseHandlers = [
       if (isResult(me)) return me;
       const o = readOrder(me, params.id);
       if (isResult(o)) return o;
-      if (!at(me, o.site.id, "inventory.pick"))
-        return fail(403, "FORBIDDEN", "you may not pack at this branch");
+      if (!mayPack(me, o.site.id)) return fail(403, "FORBIDDEN", "you may not pack at this branch");
       const b = await body<Schemas["PackRequest"]>(request);
       if (b.expected_version !== o.version)
         return fail(409, "VERSION_CONFLICT", "the order changed");
@@ -855,8 +857,7 @@ export const warehouseHandlers = [
       if (isResult(me)) return me;
       const o = readOrder(me, params.id);
       if (isResult(o)) return o;
-      if (!at(me, o.site.id, "inventory.pick"))
-        return fail(403, "FORBIDDEN", "you may not pack at this branch");
+      if (!mayPack(me, o.site.id)) return fail(403, "FORBIDDEN", "you may not pack at this branch");
       const b = await body<Schemas["SendBackRequest"]>(request);
       if (b.expected_version !== o.version)
         return fail(409, "VERSION_CONFLICT", "the order changed");

@@ -7,7 +7,7 @@
   docker exec medina-dev-keycloak-1 sh -c '/opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password admin_dev_only && /opt/keycloak/bin/kcadm.sh update realms/medina -s loginTheme=medina'
   ```
   (or wipe and re-import with `down -v`). After pulling a `compose.dev.yml` change, run `up -d` again so the theme mount is added.
-- **Dev users:** `admin@`, `admin2@`, `agent.a@`, `supervisor@`, `warehouse@`, `branch.b@`, `auditor@`, `head.a@`, `head.main@`, `director@`, `finance@`, `buyer@`, `receiving@`, `verifier@`, `outsider@medina.test`, all with password `medina-dev-password`. `outsider` has no Medina access (shows `ACCOUNT_NOT_PROVISIONED`). Run `APP_ENV=development cargo run -p medina-cli -- dev seed` to create the matching Medina organization, branches and invitations. Both admins are system admins and super admins (`super_admin`, BD-40, BD-46): every module, but never approving their own work, which is why there are two. There is no catalogue steward role any more (BD-46): `buyer@`, `warehouse@` and the heads of branch draft catalogue records and stage imports; `head.main@` and `head.a@` approve them. The seed never changes a user that already exists: on an older dev database, migration `20261210000001` moves former steward holders (admins to super admin, others to procurement officer), or reset the database. Roles, passwords and click-by-click tests for every user: [docs/testing/TESTING_GUIDE.md](../../../docs/testing/TESTING_GUIDE.md).
+- **Dev users:** `admin@`, `admin2@`, `agent.a@`, `supervisor@`, `warehouse@`, `warehouse.a@`, `branch.b@`, `auditor@`, `head.a@`, `head.main@`, `director@`, `finance@`, `buyer@`, `receiving@`, `verifier@`, `outsider@medina.test`, all with password `medina-dev-password`. `outsider` has no Medina access (shows `ACCOUNT_NOT_PROVISIONED`). Run `APP_ENV=development cargo run -p medina-cli -- dev seed` to create the matching Medina organization, branches and invitations. Both admins are system admins and super admins (`super_admin`, BD-40, BD-46): every module, but never approving their own work, which is why there are two. There is no catalogue steward role any more (BD-46): `buyer@`, `warehouse@` and the heads of branch draft catalogue records and stage imports; `head.main@` and `head.a@` approve them. The seed never changes a user that already exists: on an older dev database, migration `20261210000001` moves former steward holders (admins to super admin, others to procurement officer), or reset the database. Roles, passwords and click-by-click tests for every user: [docs/testing/TESTING_GUIDE.md](../../../docs/testing/TESTING_GUIDE.md).
 - **Prototype data:** the same `dev seed` also adds the walkthrough's synthetic data (`crates/cli/src/prototype.rs`): four approved products (Synthamox, Paratestamol, Ibusynth, Synthetic Syringe 5 ml), two synthetic suppliers (`SYN-SUP-01`, `SYN-SUP-02`) and six purchase orders:
   - two received and released: MAIN.WH and BR-A.STORE now have sellable stock, and one box at MAIN is held as damaged;
   - one partly received, its delivery in quarantine awaiting release (the verifier's queue);
@@ -16,7 +16,15 @@
   - document details in force (Settings → Documents; proposed by `admin@`, approved by `admin2@`): the Medina logo (`crates/cli/assets/medina-logo.png`), Medina Remedies' address (Along ICD Road, opposite Hifadhi House, Nairobi), phones `+254 724 553 242 / +254 735 409 421`, `info@medinaremedies.co.ke`, no website yet, brand colour `#3957a6` (the logo's blue) and the watermark on, so purchase order and branded invoice PDFs come out branded.
 
   Each step is taken as the dev user whose job it is: `buyer@` drafts catalogue records and `head.main@` approves them; `buyer@` orders and `director@` approves; `receiving@` receives and `verifier@` releases. Every step has a fixed idempotency key, so running the seed again changes nothing. Search as `agent.a@` with `branch_id` of BR-A, or as `warehouse@` with MAIN, to see the stock.
-- **New dev users after a realm change:** Keycloak imports the realm only when it does not exist. To pick up users added to `medina-realm.json` without wiping Postgres, recreate only Keycloak's data:
+- **New dev users after a realm change:** Keycloak imports the realm only when it does not exist. To add one user and leave everyone else signed in as they are (example: `warehouse.a@`, added 2026-12-16), create it, then run `dev seed` for its Medina invitation:
+  ```bash
+  docker exec medina-dev-keycloak-1 sh -c '
+    k=/opt/keycloak/bin/kcadm.sh; u=warehouse.a@medina.test
+    $k config credentials --server http://localhost:8080 --realm master --user admin --password admin_dev_only &&
+    $k create users -r medina -s username=$u -s email=$u -s emailVerified=true -s enabled=true -s firstName=Dev -s "lastName=Warehouse A" &&
+    $k set-password -r medina --username $u --new-password medina-dev-password'
+  ```
+  To pick up every change in `medina-realm.json` without wiping Postgres, recreate only Keycloak's data:
   ```bash
   docker compose -f deploy/compose.dev.yml rm -sf keycloak
   docker volume rm medina-dev_medina-keycloak

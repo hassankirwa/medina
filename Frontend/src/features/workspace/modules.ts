@@ -193,6 +193,8 @@ export const modules: ModuleDef[] = [
       "inventory.receive.post",
       "inventory.dispatch.post",
       "inventory.quality.release",
+      // A head of branch checks the packing.
+      "sales.order.approve_exception",
     ],
     keywords: ["pick", "receive", "grn", "putaway", "scan"],
     arrivesWith: "Sales slice 3 (picking and packing) and procurement (receiving)",

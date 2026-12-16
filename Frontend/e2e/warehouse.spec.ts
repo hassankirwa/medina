@@ -87,6 +87,26 @@ test("a picker makes a pick list, scans the held lot, and another person's pick 
   await expect(stage(page, "to_pick")).toContainText("0");
 });
 
+test("the head of branch, who never picks, opens the board and checks the packing", async ({
+  page,
+}) => {
+  await signInAs(page, "Daniel Ouma", "/warehouse");
+  await expect(stage(page, "to_pack")).toContainText("1", { timeout: 15_000 });
+  await expect(main(page).getByRole("checkbox", { name: /^Pick SO-/ })).toHaveCount(0);
+  await main(page).getByRole("link", { name: "PL-00001" }).click();
+  await main(page)
+    .getByTestId("list-order")
+    .filter({ hasText: "SO-00034" })
+    .getByRole("link", { name: "Check packing" })
+    .click();
+  await main(page).getByLabel("Counted for line 1").fill("1");
+  await main(page).getByRole("button", { name: "Packed: counts match" }).click();
+  await expect(main(page).getByTestId("last-pack")).toContainText("Packed by Daniel Ouma", {
+    timeout: 15_000,
+  });
+  await expectNoHorizontalScroll(page);
+});
+
 test("the head of branch sees the short pick on the order and in My Tasks", async ({
   page,
   isMobile,

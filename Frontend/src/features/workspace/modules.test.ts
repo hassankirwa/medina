@@ -52,6 +52,14 @@ describe("visibleModules", () => {
   });
 });
 
+describe("the Warehouse module", () => {
+  it("shows for a head of branch, who checks the packing", () => {
+    expect(visibleModules(new Set(["sales.order.approve_exception"])).map((m) => m.id)).toContain(
+      "warehouse",
+    );
+  });
+});
+
 describe("the Sales module", () => {
   it("is one tile for telesales and sales orders, opening /sales", () => {
     expect(modules.map((m) => m.id)).not.toContain("telesales");

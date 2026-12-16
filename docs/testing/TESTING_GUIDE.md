@@ -97,6 +97,7 @@ Keycloak signs you straight back in as the previous person.
 | `buyer@medina.test` | Procurement officer | MAIN, BR-A | Suppliers, purchase orders; drafts catalogue records, stages imports |
 | `warehouse@medina.test` | Warehouse operator | MAIN | Stock, batches; drafts catalogue records; dispatches transfers |
 | `head.main@medina.test` | Head of branch (branch manager) | MAIN | Approves catalogue records and imports; stock adjustments; approves transfers |
+| `warehouse.a@medina.test` | Warehouse operator | BR-A | Picks and dispatches at Branch A; `head.a@` does the packing check, never the picker |
 | `head.a@medina.test` | Head of branch (branch manager) | BR-A | Same as above for BR-A; requests and receives transfers |
 | `director@medina.test` | Director | All | Approves purchase orders, price changes, pricing settings; sees cost |
 | `finance@medina.test` | Finance officer | All | Pricing settings, price changes, price list import/export; sees cost |
@@ -478,7 +479,14 @@ Yusuf** and choose **Nairobi HQ**.
    → pick "Mtwapa outlet". [ ] Delivery shows "Customer · Mtwapa outlet". [ ] Event history
    shows "Delivery changed". [ ] The menu item disappears once the order is on a delivery
    run.
-6. [ ] No discount appears anywhere: Subtotal = Total (BD-47).
+6. [ ] No discount appears anywhere (BD-47). Review, the order page and the printout show
+   Subtotal + VAT = **Total incl. VAT**, and the credit check's "this order" is the same
+   amount. Lists and the current order say "excl. VAT". VAT is 0 until tax settings are
+   approved.
+7. [ ] Event history reads "Stock reserved", never a code such as
+   `inventory.reservation.reserved`.
+8. [ ] At Branch A, `warehouse.a@` picks an order; `head.a@` opens **Warehouse**, sees no
+   pick checkboxes, and checks the packing.
 
 Automated: `e2e/sales-entry.spec.ts`, `sales-orders.spec.ts`, `telesales.spec.ts`,
 `sales-unified.spec.ts`.

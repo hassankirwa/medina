@@ -159,6 +159,10 @@ describe("event history", () => {
     expect(eventLabel("sales.order.confirmed")).toBe("Order confirmed");
     expect(eventLabel("sales.order.delivery_changed")).toBe("Delivery changed");
     expect(eventLabel("sales.order.attachment_added")).toBe("File attached");
+    expect(eventLabel("inventory.reservation.reserved")).toBe("Stock reserved");
+    expect(eventLabel("inventory.reservation.released")).toBe("Reserved stock released");
+    expect(eventLabel("inventory.reservation.extended")).toBe("Reservation extended");
+    expect(eventLabel("inventory.reservation.consumed")).toBe("Reserved stock picked");
     expect(eventLabel("sales.order.something_new")).toBe("sales.order.something_new");
   });
 });

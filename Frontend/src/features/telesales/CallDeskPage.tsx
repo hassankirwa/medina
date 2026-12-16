@@ -549,7 +549,9 @@ function Secondary({ recent }: { recent: CallRecord[] }) {
                     {o.reference}
                   </Link>
                   <span className="min-w-0 flex-1 truncate">{o.customer_name}</span>
-                  <span className="tabular-nums">{o.total ? formatKes(o.total) : "—"}</span>
+                  <span className="tabular-nums">
+                    {o.total ? `${formatKes(o.total)} excl. VAT` : "—"}
+                  </span>
                   <OrderStatusPill status={o.status} />
                 </li>
               ))}

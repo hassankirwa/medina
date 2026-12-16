@@ -302,6 +302,8 @@ describe("plain documents (BD-58)", () => {
     fulfilment: "collect",
     site: { id: MAIN, name: "Medina Main Warehouse" },
     total: "120.00",
+    vat: "19.20",
+    total_with_vat: "139.20",
     lines: [
       {
         line_no: 1,
@@ -316,6 +318,10 @@ describe("plain documents (BD-58)", () => {
 
   it("names the selling site on a branded share text", () => {
     expect(whatsappText(order)).toContain("Collect at Medina Main Warehouse");
+  });
+
+  it("quotes the customer the total with VAT, as the invoice will", () => {
+    expect(whatsappText(order)).toContain("VAT KES 19.20\nTotal incl. VAT KES 139.20");
   });
 
   it("leaves Medina out of a plain share text", () => {

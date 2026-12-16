@@ -38,7 +38,8 @@ test("the head of branch approves a price override from My Tasks, then works the
   await expect(why).toContainText("List 320.00 → requested 300.00 (−6.25%)");
   await expect(why).toContainText("below branch minimum");
   await expect(why).toContainText("Matching a Nyali competitor's price");
-  await expect(main(page).getByText("KES 600.00").first()).toBeVisible();
+  // 600.00 and its VAT.
+  await expect(main(page).getByText("KES 696.00").first()).toBeVisible();
   await expectNoHorizontalScroll(page);
 
   // Rejecting needs a comment; approving a price doesn't.
@@ -145,7 +146,8 @@ test("a draft prints as a quotation and is shared on WhatsApp; the customer page
   await expect(page.getByRole("heading", { level: 1, name: "Quotation" })).toBeVisible({
     timeout: 15_000,
   });
-  await expect(page.getByTestId("print-total")).toHaveText("KES 580.00");
+  await expect(page.getByTestId("print-vat")).toHaveText("KES 92.80");
+  await expect(page.getByTestId("print-total")).toHaveText("KES 672.80");
   await expect(page.getByText("Prices are today's")).toBeVisible();
   await page.getByRole("link", { name: "Back to SO-00040" }).click();
 

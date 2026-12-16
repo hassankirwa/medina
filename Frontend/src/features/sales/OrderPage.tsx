@@ -831,13 +831,16 @@ function OrderItems({ order: o }: { order: SalesOrder }) {
           </tbody>
         </table>
       </div>
-      <p
-        className="mt-3 flex items-baseline justify-end gap-6 rounded-control bg-brand-50/80 px-4 py-3 text-ink"
-        data-testid="order-total"
-      >
-        <span className="font-semibold">Total</span>
-        <span className="text-2xl font-extrabold tabular-nums">{formatKes(o.total)}</span>
-      </p>
+      <dl className="mt-3 grid grid-cols-[1fr_auto] items-baseline gap-x-6 gap-y-1 rounded-control bg-brand-50/80 px-4 py-3 text-right text-ink tabular-nums">
+        <dt>Subtotal</dt>
+        <dd>{formatKes(o.total)}</dd>
+        <dt>VAT</dt>
+        <dd data-testid="order-vat">{formatKes(o.vat)}</dd>
+        <dt className="font-semibold">Total incl. VAT</dt>
+        <dd className="text-2xl font-extrabold" data-testid="order-total">
+          {formatKes(o.total_with_vat)}
+        </dd>
+      </dl>
       {draft && (
         <p className="mt-2 flex items-center gap-2 px-1 text-sm text-ink-subtle">
           <Info aria-hidden className="size-4" /> Estimate at today&apos;s prices: prices are frozen

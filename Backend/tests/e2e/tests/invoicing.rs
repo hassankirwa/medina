@@ -96,6 +96,27 @@ async fn deliveries_are_invoiced_once_issued_to_the_ledger_and_freed_by_cancel_o
         ),
         ("640.00".into(), "102.40".into(), "742.40".into())
     );
+    // The order already said so when it was confirmed.
+    let totals = |v: &Value| {
+        ["total", "vat", "total_with_vat"].map(|k| v[k].as_str().unwrap_or_default().to_owned())
+    };
+    assert_eq!(totals(&order), ["640.00", "102.40", "742.40"]);
+    // So does a draft and its review, also for a customer with no credit test.
+    let (s, quote) = f
+        .post(
+            &f.seller,
+            ORDERS,
+            "vat-quote",
+            json!({"customer_id": customer, "site_id": f.w.main.id,
+                   "channel": "phone", "source_reference": "0700 000 000",
+                   "fulfilment": "collect",
+                   "lines": [{"sku_id": f.sku, "unit_code": "box", "quantity": 1}]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{quote}");
+    assert_eq!(quote["preview"]["credit"], Value::Null);
+    assert_eq!(totals(&quote), ["320.00", "51.20", "371.20"]);
+    assert_eq!(totals(&quote["preview"]), ["320.00", "51.20", "371.20"]);
     assert_eq!(draft.customer_kra_pin.as_deref(), Some("P051234567X"));
     assert_eq!(draft.lines.len(), 1);
     assert_eq!(draft.lines[0].tax_code, "S16");

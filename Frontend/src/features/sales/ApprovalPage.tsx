@@ -225,8 +225,8 @@ function Approval({ order: o, onReload }: { order: SalesOrder; onReload: () => v
           )}
           {customer.error && <ErrorNotice error={customer.error} />}
           <p className="flex justify-between border-t border-line pt-3 font-semibold">
-            <span>Order total</span>
-            <span className="tabular-nums">{formatKes(o.total)}</span>
+            <span>Order total incl. VAT</span>
+            <span className="tabular-nums">{formatKes(o.total_with_vat)}</span>
           </p>
         </section>
 

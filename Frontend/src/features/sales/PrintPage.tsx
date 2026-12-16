@@ -134,12 +134,26 @@ function Document({ order: o, plain }: { order: SalesOrder; plain: boolean }) {
             })}
           </tbody>
           <tfoot>
-            <tr className="border-t-2 border-ink font-bold">
+            <tr className="border-t-2 border-ink">
+              <td colSpan={4} className="py-1 pr-3 text-right">
+                Subtotal
+              </td>
+              <td className="py-1 text-right tabular-nums">{formatKes(o.total)}</td>
+            </tr>
+            <tr>
+              <td colSpan={4} className="py-1 pr-3 text-right">
+                VAT
+              </td>
+              <td className="py-1 text-right tabular-nums" data-testid="print-vat">
+                {formatKes(o.vat)}
+              </td>
+            </tr>
+            <tr className="font-bold">
               <td colSpan={4} className="py-2 pr-3 text-right">
-                Total
+                Total incl. VAT
               </td>
               <td className="py-2 text-right tabular-nums" data-testid="print-total">
-                {formatKes(o.total)}
+                {formatKes(o.total_with_vat)}
               </td>
             </tr>
           </tfoot>

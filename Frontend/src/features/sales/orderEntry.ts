@@ -212,6 +212,10 @@ export const EVENT_LABEL: Record<string, string> = {
   "sales.order.pack_sent_back": "Pack sent back",
   "sales.order.handed_over": "Handed over at the counter",
   "sales.order.dispatched": "Order dispatched",
+  "inventory.reservation.reserved": "Stock reserved",
+  "inventory.reservation.released": "Reserved stock released",
+  "inventory.reservation.extended": "Reservation extended",
+  "inventory.reservation.consumed": "Reserved stock picked",
 };
 
 /** "Order confirmed"; an action without a label shows as recorded. */

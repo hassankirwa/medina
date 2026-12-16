@@ -582,7 +582,12 @@ pub struct OrderPreviewDto {
     /// YYYY-MM-DD.
     pub today: String,
     pub lines: Vec<LinePreviewDto>,
+    /// Excluding VAT, as prices are.
     pub total: String,
+    /// VAT on `total` at today's rates from the approved tax settings; 0.00 until approved.
+    pub vat: String,
+    /// What the customer pays: `total` and `vat`.
+    pub total_with_vat: String,
     /// Null: a cash customer, no credit test.
     pub credit: Option<CreditPreviewDto>,
     /// `active`, `on_hold`, `blocked`.
@@ -616,6 +621,8 @@ impl From<&Assessment> for OrderPreviewDto {
             today: a.today.to_string(),
             lines: a.lines.iter().map(Into::into).collect(),
             total: money(a.total),
+            vat: money(a.vat),
+            total_with_vat: money(a.total + a.vat),
             credit: a.credit.as_ref().map(Into::into),
             customer_status: customer_status(a.customer_status),
             licence_status: licence(a.licence_status),
@@ -668,8 +675,13 @@ pub struct SalesOrderDto {
     pub delivery: Option<DeliveryDto>,
     pub requested_delivery_on: Option<String>,
     pub note: Option<String>,
-    /// Frozen prices × units not cancelled; for a draft, at today's prices.
+    /// Frozen prices × units not cancelled, excluding VAT; for a draft, at today's prices.
     pub total: String,
+    /// VAT on `total` at today's rates from the approved tax settings (0.00 until approved).
+    /// The invoice fixes it at delivery.
+    pub vat: String,
+    /// What the customer pays: `total` and `vat`.
+    pub total_with_vat: String,
     pub price_level: Option<String>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub hold_expires_at: Option<OffsetDateTime>,
@@ -740,6 +752,8 @@ impl SalesOrderDto {
             requested_delivery_on: o.requested_delivery_on.map(|d| d.to_string()),
             note: o.note.clone(),
             total: money(v.total),
+            vat: money(v.vat),
+            total_with_vat: money(v.total + v.vat),
             price_level: o.price_level.map(|l| l.as_str().to_owned()),
             hold_expires_at: o.hold_expires_at,
             hold_expired: v.hold_expired,

@@ -65,7 +65,7 @@ export function CustomerOrders({ customerId }: { customerId: string }) {
                   Branch
                 </th>
                 <th scope="col" className="px-3 py-2 text-right">
-                  Total
+                  Total excl. VAT
                 </th>
                 <th scope="col" className="px-3 py-2">
                   Status

@@ -98,10 +98,10 @@ export function rowActions(
   return out;
 }
 
-/** "Order SO-00042 · Coast Care Pharmacy · Total KES 4,340.00": the email subject and the
+/** "Order SO-00042 · Coast Care Pharmacy · Total KES 4,340.00 excl. VAT": the email subject and the
  *  start of the WhatsApp text. */
 export function orderLine(o: Pick<SalesOrderSummary, "reference" | "customer_name" | "total">) {
-  return `Order ${o.reference} · ${o.customer_name}${o.total ? ` · Total ${formatKes(o.total)}` : ""}`;
+  return `Order ${o.reference} · ${o.customer_name}${o.total ? ` · Total ${formatKes(o.total)} excl. VAT` : ""}`;
 }
 
 export function mailtoLink(

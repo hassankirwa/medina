@@ -98,7 +98,9 @@ test("an agent takes a WhatsApp order, sees what confirming will do, and sends i
   await expect(line).toContainText("Override");
   await expect(line).toContainText("Partly · 1 of 3");
   await expect(line).toContainText("2 box backordered");
-  await expect(page.getByTestId("review-total")).toHaveText("KES 840.00");
+  // VAT as the credit check and the invoice count it.
+  await expect(page.getByTestId("review-vat")).toHaveText("KES 134.40");
+  await expect(page.getByTestId("review-total")).toHaveText("KES 974.40");
   await expect(main(page).getByText("Within the limit")).toBeVisible();
   const happens = page.getByTestId("what-happens");
   await expect(happens).toContainText("Line 1 partly reserved (1 of 3 box); 2 box backordered.");

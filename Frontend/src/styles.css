@@ -129,6 +129,21 @@
   }
 }
 
+/* Note boxes grow with their text, then scroll once they fill most of the screen
+   (`lib/growingNotes.ts` does the same for browsers without `field-sizing`). Growing
+   ignores `rows`, so the rows become the minimum height. Outside the layers: the minimum
+   must win over the shared input's `min-h-11`. */
+textarea {
+  field-sizing: content;
+  max-height: 60vh;
+}
+textarea[rows="2"] {
+  min-height: calc(2lh + 1.125rem);
+}
+textarea[rows="3"] {
+  min-height: calc(3lh + 1.125rem);
+}
+
 /* Branded documents keep their band, stripes and watermark when printed (plan
    purchase-order-documents E.3). */
 .branded-doc,

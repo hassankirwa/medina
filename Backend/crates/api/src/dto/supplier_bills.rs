@@ -310,21 +310,27 @@ pub struct BillDto {
     pub preview: Option<Vec<PreviewLineDto>>,
     pub created_by: Uuid,
     pub created_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
     pub updated_by: Uuid,
     pub updated_by_name: String,
+    #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
     pub submitted_by: Option<Uuid>,
     pub submitted_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
     pub submitted_at: Option<OffsetDateTime>,
     pub approved_by: Option<Uuid>,
     pub approved_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
     pub approved_at: Option<OffsetDateTime>,
     /// The approver's comment, or why it was sent back.
     pub decision_comment: Option<String>,
     pub posted_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
     pub posted_at: Option<OffsetDateTime>,
     pub cancelled_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339::option")]
     pub cancelled_at: Option<OffsetDateTime>,
     pub cancel_reason: Option<String>,
     /// Send back as `expected_version`.

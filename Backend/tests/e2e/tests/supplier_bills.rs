@@ -28,6 +28,13 @@ struct Desk {
     supplier: String,
 }
 
+/// Times reach the screens as RFC 3339 text: a browser cannot read `time`'s own form.
+fn assert_time(v: &Value) {
+    let text = v.as_str().unwrap_or_else(|| panic!("a time as text: {v}"));
+    time::OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339)
+        .unwrap_or_else(|e| panic!("{text}: {e}"));
+}
+
 fn id(v: &Value) -> &str {
     v["id"].as_str().expect("id")
 }
@@ -709,6 +716,18 @@ async fn a_payment_run_is_approved_by_a_second_person_and_pays_each_supplier_onc
     let (s, run) = d.post(&d.finance, RUNS, proposal(&bank)).await;
     assert_eq!(s, StatusCode::CREATED, "{run}");
     assert_eq!(code(&run), "PR-2026-00001");
+    assert_time(&run["proposed_at"]);
+    let (_, runs) = d.get(&d.finance, RUNS).await;
+    assert_time(&runs["items"][0]["proposed_at"]);
+    let (_, bill) = d.get(&d.finance, &format!("{BILLS}/{}", id(&soon))).await;
+    for at in ["created_at", "updated_at", "posted_at"] {
+        assert_time(&bill[at]);
+    }
+    let entry = bill["entry_id"].as_str().expect("posted entry");
+    let (_, entry) = d
+        .get(&d.finance, &format!("/api/v1/finance/entries/{entry}"))
+        .await;
+    assert_time(&entry["posted_at"]);
     assert_eq!(run["status"], "awaiting_approval");
     assert_eq!(run["total"], "1160.00");
     assert_eq!(run["suppliers"].as_array().expect("suppliers").len(), 1);

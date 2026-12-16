@@ -204,6 +204,14 @@ typed_id!(
     BranchCostChangeId
 );
 typed_id!(
+    /// A stock count (stock take) at one site (ADR 0018).
+    StockCountId
+);
+typed_id!(
+    /// One line of a stock count's sheet: a location, SKU, batch and bucket.
+    StockCountLineId
+);
+typed_id!(
     /// A customer: a pharmacy, clinic, hospital or the counter's walk-in account.
     CustomerId
 );

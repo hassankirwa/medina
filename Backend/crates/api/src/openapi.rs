@@ -6,12 +6,12 @@ use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
 use crate::routes::{
-    audit, branches, catalogue, collections, credit, credit_notes, customer_hub, customer_imports,
-    customer_payments, customers, delivery_runs, finance, finance_settings, goods_receipts, health,
-    imports, invoices, me, month_end, opening_invoices, payables, payment_runs, pick_lists,
-    price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
-    search, statement_runs, statements, stock, supplier_bills, suppliers, tasks, telesales,
-    transfers, users, vat_relief, warehouse, write_offs,
+    audit, branches, catalogue, collections, counts, credit, credit_notes, customer_hub,
+    customer_imports, customer_payments, customers, delivery_runs, finance, finance_settings,
+    goods_receipts, health, imports, invoices, me, month_end, opening_invoices, payables,
+    payment_runs, pick_lists, price_agreements, prices, pricing, products, purchase_orders,
+    receivables, sales_orders, search, statement_runs, statements, stock, supplier_bills,
+    suppliers, tasks, telesales, transfers, users, vat_relief, warehouse, write_offs,
 };
 
 struct BearerAuth;
@@ -49,6 +49,8 @@ impl Modify for BearerAuth {
         imports::list_mappings, imports::propose_mapping, imports::review_mapping,
         stock::balances, stock::postings, stock::reconciliation, stock::adjust,
         stock::posting, stock::reverse, stock::inventory_overview,
+        counts::list, counts::start, counts::get, counts::save_line, counts::add_line,
+        counts::submit, counts::recount, counts::approve, counts::cancel, counts::lift_freeze,
         products::list_categories, products::create_category, products::list,
         products::overview, products::get_profile, products::update_profile,
         products::sku_stock, products::set_rule, products::remove_rule, products::movements,
@@ -178,6 +180,7 @@ impl Modify for BearerAuth {
         (name = "stock", description = "Stock ledger: balances, postings and reconciliation per site; reasoned adjustments and reversals"),
         (name = "inventory", description = "Inventory module: how much stock there is and where. The overview's figures over the caller's stock branches: stock status, expiry and quarantine, value at cost, open transfers and recent ledger activity"),
         (name = "products", description = "Products module (phase 1): categories and product profiles, the catalogue with stock and its overview, reorder rules per SKU and branch, batches with expiry, a SKU's stock by branch and movements. With pricing access, list items carry the wholesale price of each SKU's default unit and, for cost readers, its margin; the overview and batches carry value at weighted-average cost"),
+        (name = "stock-counts", description = "Stock take (ADR 0018): counts of a site's stock over chosen locations and SKUs (or all), numbered SC-<branch>-000001. Counted blind by inventory.count.post holders (expected quantity snapshotted when each count is saved; found stock added), submitted once every line is counted, reviewed by an inventory.count.approve holder who neither counted nor submitted it: lines sent back for a recount, approval posting the variances as `count` postings (≤500 lines each, never reversed) with a Stock journal entry at average cost, or cancellation. A location + SKU is in one open count at a time; a frozen scope refuses every other posting (STOCK_FROZEN) until the count ends or the freeze is lifted"),
         (name = "transfers", description = "Stock transfers from the main warehouse to a branch (ADR 0014): requested by the branch, approved by a second person at the main warehouse, dispatched from picked batches into transit at a transfer price (organization average cost plus the transfer markup), received with short and damaged quantities, short quantities settled as found or lost; each branch keeps its own moving-average cost"),
         (name = "customers", description = "Customers (sales module, slice 1): pharmacies, clinics, hospitals and the walk-in account, with contacts by purpose and delivery addresses on a branch's routes. Every member who reads customers at any branch reads them all; editing needs customers.manage at the home branch. A possible duplicate (same name, phone or KRA PIN) is refused until confirmed. Status on hold or blocked, with a reason"),
         (name = "credit", description = "Customer credit (sales module, phase 2; BD-48, BD-51): credit limits changed only by a request (customers.credit.manage) approved by a director, never the requester (customers.credit.approve); balances recorded by finance by hand or from a file, split by age, append-only, the latest in force; credit control. Every customer reader sees limit, used, available and overdue; age bands, balance history, requests and uploads need customers.credit.manage or customers.credit.approve"),

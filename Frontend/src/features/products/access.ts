@@ -28,6 +28,8 @@ export interface CatalogueAccess {
   transfers: boolean;
   /** Request transfers to a branch (`transfers.request`). */
   transferRequest: boolean;
+  /** Count or review stock counts somewhere (`inventory.count.post` or `.approve`). */
+  counts: boolean;
 }
 
 export function catalogueAccess(me: Me): CatalogueAccess {
@@ -58,6 +60,7 @@ export function catalogueAccess(me: Me): CatalogueAccess {
       "transfers.receive",
     ].some((perm) => anywhere(me, perm)),
     transferRequest: anywhere(me, "transfers.request"),
+    counts: anywhere(me, "inventory.count.post") || anywhere(me, "inventory.count.approve"),
   };
 }
 

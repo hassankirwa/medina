@@ -9,6 +9,7 @@ use time::{Date, Month};
 
 use crate::catalogue::catalogue_enum;
 
+pub mod counts;
 pub mod reservations;
 pub mod transfers;
 
@@ -42,6 +43,9 @@ catalogue_enum!(
         // Picked stock put back from staging on the shelf it came from (an order or line
         // cancelled before dispatch).
         PickReturn => "pick_return",
+        // A stock count's variances (ADR 0018): any sign, any bucket, approved by
+        // `inventory.count.approve`; never reversed (a wrong count is fixed by a new count).
+        Count => "count",
     }
 );
 
@@ -290,15 +294,19 @@ pub fn check_lines<K: Ord + Clone>(
     Ok(())
 }
 
-/// The permission-relevant sides of a reason: required for adjustments (and reversals), at
-/// most 500 characters, never blank.
+/// The permission-relevant sides of a reason: required for adjustments, reversals and counts,
+/// at most 500 characters, never blank.
 pub fn check_reason(kind: PostingKind, reason: Option<&str>) -> Result<(), InventoryError> {
     match reason.map(str::trim) {
         Some("") => Err(invalid("reason", "must not be blank")),
         Some(text) if text.chars().count() > 500 => {
             Err(invalid("reason", "must be at most 500 characters"))
         }
-        None if matches!(kind, PostingKind::Adjustment | PostingKind::Reversal) => {
+        None if matches!(
+            kind,
+            PostingKind::Adjustment | PostingKind::Reversal | PostingKind::Count
+        ) =>
+        {
             Err(invalid("reason", "is required for this kind of posting"))
         }
         _ => Ok(()),
@@ -436,6 +444,10 @@ mod tests {
             (BucketMove, Available, -5),
             (Adjustment, Expired, -5),
             (Adjustment, Available, 5),
+            (Count, Available, -5),
+            (Count, Expired, 5),
+            (Count, Quarantine, 5),
+            (Count, Damaged, -5),
         ] {
             assert_eq!(
                 check_line(kind, bucket, quantity),
@@ -512,7 +524,11 @@ mod tests {
             check_reason(PostingKind::Receipt, Some("Delivery note 12")),
             Ok(())
         );
-        for kind in [PostingKind::Adjustment, PostingKind::Reversal] {
+        for kind in [
+            PostingKind::Adjustment,
+            PostingKind::Reversal,
+            PostingKind::Count,
+        ] {
             assert!(check_reason(kind, None).is_err());
             assert!(check_reason(kind, Some("  ")).is_err());
             assert_eq!(check_reason(kind, Some("Found on the shelf")), Ok(()));

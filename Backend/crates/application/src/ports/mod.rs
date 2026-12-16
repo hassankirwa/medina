@@ -3,6 +3,7 @@
 pub mod catalogue;
 pub mod collections;
 pub mod costing;
+pub mod counts;
 pub mod credit;
 pub mod credit_notes;
 pub mod credit_rules;

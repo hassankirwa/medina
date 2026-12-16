@@ -6,6 +6,8 @@ const FRIENDLY: Record<string, string> = {
   SELF_APPROVAL: "You can't review your own work. Someone else must do it.",
   FORBIDDEN: "Your roles don't allow this.",
   NOT_FOUND: "This record doesn't exist, or you can't see it.",
+  STOCK_FROZEN:
+    "This stock is frozen for a stock count. It can't move until the count is approved or cancelled, or its reviewer lifts the freeze.",
 };
 
 /** An API error as people read it: the message, plus the request ID for support (rule 8). */

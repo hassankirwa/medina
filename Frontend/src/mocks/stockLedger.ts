@@ -52,6 +52,9 @@ interface Ledger {
   seededFor: string | null;
 }
 
+// Other mocks that post into the ledger (stock counts) add their seeded postings here.
+const seededHooks: Array<() => void> = [];
+
 let ledger: Ledger = empty();
 
 function empty(): Ledger {
@@ -130,6 +133,44 @@ function ensureSeeded(): void {
     },
   ]);
   earlier.posted_at = "2026-11-28T10:15:00Z";
+  for (const hook of seededHooks) hook();
+}
+
+/** Runs `hook` each time the ledger is seeded afresh, after its own postings. */
+export function onLedgerSeeded(hook: () => void): void {
+  seededHooks.push(hook);
+}
+
+/** Seeds the ledger now if it is not yet (another mock is about to post). */
+export function ensureLedger(): void {
+  ensureSeeded();
+}
+
+/**
+ * Records an approved stock count's variances as one `count` posting (ADR 0018) and
+ * returns its id. Lines carry signed base units; zero lines are left out by the caller.
+ */
+export function recordCountPosting(
+  branchId: string,
+  by: string,
+  document: { id: string; reference: string },
+  lines: Array<{
+    location_id: string;
+    sku_id: string;
+    batch_id: string;
+    bucket: Bucket;
+    quantity: number;
+    unit: string;
+  }>,
+  postedAt?: string,
+): string {
+  const p = record(branchId, by, `Stock count ${document.reference}`, lines, undefined, {
+    kind: "count",
+    source_type: "stock_count",
+    document: { kind: "stock_count", ...document },
+  });
+  if (postedAt) p.posted_at = postedAt;
+  return p.id;
 }
 
 function persona(request: Request): Me | null {
@@ -192,6 +233,7 @@ function record(
   reason: string,
   lines: LineIn[],
   reverses?: string,
+  as?: { kind: Posting["kind"]; source_type: string; document: Posting["document"] },
 ): Posting {
   const n = (ledger.seqs.get(branchId) ?? 0) + 1;
   ledger.seqs.set(branchId, n);
@@ -240,9 +282,10 @@ function record(
     id,
     branch_id: branchId,
     site_seq: n,
-    kind: reverses ? "reversal" : "adjustment",
-    source_type: reverses ? "posting_reversal" : "stock_adjustment",
+    kind: as?.kind ?? (reverses ? "reversal" : "adjustment"),
+    source_type: as?.source_type ?? (reverses ? "posting_reversal" : "stock_adjustment"),
     source_id: nextId(),
+    document: as?.document ?? null,
     reason,
     reverses_posting_id: reverses ?? null,
     reversed_by_posting_id: null,
@@ -537,6 +580,8 @@ export const stockLedgerHandlers = [
         { field: "reason", message: "is required" },
       ]);
     if (p.kind === "reversal") return err(409, "INVALID_STATE", "a reversal is never reversed");
+    if (p.kind === "count")
+      return err(409, "INVALID_STATE", "a count posting is corrected by a new count");
     if (p.reversed_by_posting_id)
       return err(409, "ALREADY_REVERSED", "this posting was already reversed");
     for (const l of p.lines) {

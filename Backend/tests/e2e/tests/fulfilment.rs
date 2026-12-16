@@ -780,3 +780,89 @@ async fn a_pick_racing_a_reservation_never_double_counts(pool: PgPool) {
         .expect("differences");
     assert_eq!(differences, 0);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_frozen_stock_count_holds_the_pick_until_it_is_approved(pool: PgPool) {
+    let f = Floor::new(pool).await;
+    f.receive("LOT-1", "2031-06-30", 3).await;
+    let o = f
+        .order(
+            "order-1",
+            json!([{"sku_id": f.sku, "unit_code": "box", "quantity": 2}]),
+        )
+        .await;
+    let (s, list) = f.pick_list("list-1", &[&o]).await;
+    assert_eq!(s, StatusCode::CREATED, "{list}");
+    let l = line(&list, &o, 1);
+    let take = json!([{"location_id": l["suggested"][0]["location_id"],
+                       "batch_id": l["suggested"][0]["batch_id"], "quantity": 2}]);
+
+    // The picker starts a frozen count of the shelf (ADR 0018): the pick waits.
+    let (s, count) = f
+        .post(
+            &f.picker,
+            "/api/v1/stock-counts",
+            "count-1",
+            json!({"site_id": f.w.main.id, "location_ids": [f.store.as_uuid()]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{count}");
+    assert_eq!(count["frozen"], true);
+    let (s, body) = f
+        .pick(
+            &list,
+            &l["line_no"],
+            "pick-frozen",
+            json!({"expected_version": version(&list), "picks": take}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "STOCK_FROZEN");
+    assert_eq!(f.at("dispatch", "available").await, 0);
+    assert_eq!(f.claims("active").await, 200, "the claim is untouched");
+
+    // Counted (no difference), submitted, approved by the director: the freeze ends.
+    let sheet = &count["lines"][0];
+    let (s, saved) = Call::put(format!(
+        "/api/v1/stock-counts/{}/lines/{}",
+        id(&count),
+        id(sheet)
+    ))
+    .token(&f.picker.token)
+    .idempotency("count-save")
+    .json(json!({"quantity": 3, "unit": "box", "expected_version": sheet["version"]}))
+    .send(&f.w.app)
+    .await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    let (s, submitted) = f
+        .post(
+            &f.picker,
+            &format!("/api/v1/stock-counts/{}/submit", id(&count)),
+            "count-submit",
+            json!({"expected_version": version(&count)}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{submitted}");
+    let (s, posted) = f
+        .post(
+            &f.director,
+            &format!("/api/v1/stock-counts/{}/approve", id(&count)),
+            "count-approve",
+            json!({"expected_version": version(&submitted)}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{posted}");
+    assert_eq!(posted["status"], "posted");
+    assert_eq!(posted["frozen"], false);
+
+    let (s, picked) = f
+        .pick(
+            &list,
+            &l["line_no"],
+            "pick-1",
+            json!({"expected_version": version(&list), "picks": take}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{picked}");
+    assert_eq!(f.at("dispatch", "available").await, 200);
+}

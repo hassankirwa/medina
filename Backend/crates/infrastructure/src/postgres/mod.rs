@@ -4,6 +4,7 @@ mod audit;
 mod catalogue;
 mod collections;
 mod costing;
+mod counts;
 mod credit;
 mod credit_notes;
 mod credit_rules;

@@ -107,7 +107,11 @@ describe("mobile lookup", () => {
       "href",
       expect.stringMatching(/\/adjust$/),
     );
-    expect(within(actions).getByRole("button", { name: /Count/ })).toBeDisabled();
+    // Stock take: a head of branch starts a count of this product.
+    expect(within(actions).getByRole("link", { name: "Count" })).toHaveAttribute(
+      "href",
+      expect.stringMatching(/\/inventory\/stock-take\/new\?product=/),
+    );
     expect(within(actions).getByRole("link", { name: "Transfer" })).toHaveAttribute(
       "href",
       expect.stringMatching(/\/inventory\/transfers\/new\?sku=/),

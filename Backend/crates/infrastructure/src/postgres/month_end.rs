@@ -175,6 +175,20 @@ async fn figures_in(
              WHERE w.organization_id = $1 AND w.status = 'posted'
                AND w.write_off_date >= m.start AND w.write_off_date < m.stop)
              AS written_off,
+           (SELECT count(*) FROM stock_counts c, m
+             WHERE c.organization_id = $1 AND c.status = 'posted'
+               AND (c.approved_at AT TIME ZONE 'Africa/Nairobi')::date >= m.start
+               AND (c.approved_at AT TIME ZONE 'Africa/Nairobi')::date < m.stop)
+             AS stock_counts_posted,
+           (SELECT coalesce(sum(l.debit - l.credit), 0)::text FROM finance_lines l
+             JOIN finance_entries e ON e.id = l.entry_id
+             JOIN finance_accounts a ON a.id = l.account_id, m
+             WHERE e.organization_id = $1 AND e.source_type = 'stock_count'
+               AND a.code = '5150' AND e.entry_date >= m.start AND e.entry_date < m.stop)
+             AS stock_count_differences,
+           (SELECT count(*) FROM stock_counts c
+             WHERE c.organization_id = $1 AND c.status IN ('counting', 'submitted'))
+             AS stock_counts_open,
            (SELECT min(date_trunc('month', e.entry_date))::date FROM finance_entries e
              WHERE e.organization_id = $1 AND e.entry_date < $2
                AND NOT EXISTS (SELECT 1 FROM finance_periods p
@@ -205,6 +219,9 @@ async fn figures_in(
         vat_relief_waiting: r.try_get("vat_relief_waiting").map_err(db)?,
         written_off_count: r.try_get("written_off_count").map_err(db)?,
         written_off: decimal_of(&r, "written_off")?,
+        stock_counts_posted: r.try_get("stock_counts_posted").map_err(db)?,
+        stock_count_differences: decimal_of(&r, "stock_count_differences")?,
+        stock_counts_open: r.try_get("stock_counts_open").map_err(db)?,
         deliveries_waiting_for_order: r.try_get("deliveries_waiting_for_order").map_err(db)?,
         earlier_open: r.try_get("earlier_open").map_err(db)?,
         later_closed: r.try_get("later_closed").map_err(db)?,

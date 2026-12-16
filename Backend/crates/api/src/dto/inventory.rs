@@ -68,6 +68,8 @@ pub enum PostingKindDto {
     SalesDelivery,
     DeliveryReturn,
     PickReturn,
+    /// A stock count's variances (ADR 0018); never reversed.
+    Count,
 }
 
 impl From<PostingKind> for PostingKindDto {
@@ -86,6 +88,7 @@ impl From<PostingKind> for PostingKindDto {
             PostingKind::SalesDelivery => Self::SalesDelivery,
             PostingKind::DeliveryReturn => Self::DeliveryReturn,
             PostingKind::PickReturn => Self::PickReturn,
+            PostingKind::Count => Self::Count,
         }
     }
 }
@@ -106,6 +109,7 @@ impl From<PostingKindDto> for PostingKind {
             PostingKindDto::SalesDelivery => Self::SalesDelivery,
             PostingKindDto::DeliveryReturn => Self::DeliveryReturn,
             PostingKindDto::PickReturn => Self::PickReturn,
+            PostingKindDto::Count => Self::Count,
         }
     }
 }
@@ -281,6 +285,30 @@ pub struct PostingDto {
     #[serde(with = "time::serde::rfc3339")]
     pub posted_at: OffsetDateTime,
     pub lines: Vec<PostedLineDto>,
+    /// The document the posting is a part of: the stock count whose variances it posts.
+    pub document: Option<PostingDocumentDto>,
+}
+
+/// The business document a posting belongs to when its source is one part of it (a stock
+/// count posts its variances in parts of at most 500 lines).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PostingDocumentDto {
+    /// `stock_count`.
+    #[schema(example = "stock_count")]
+    pub kind: String,
+    pub id: Uuid,
+    #[schema(example = "SC-MAIN-000001")]
+    pub reference: String,
+}
+
+impl From<medina_application::ports::inventory::PostingDocument> for PostingDocumentDto {
+    fn from(d: medina_application::ports::inventory::PostingDocument) -> Self {
+        Self {
+            kind: d.kind,
+            id: d.id,
+            reference: d.reference,
+        }
+    }
 }
 
 impl PostingDto {
@@ -302,6 +330,7 @@ impl PostingDto {
                 .into_iter()
                 .map(|l| PostedLineDto::new(l, view))
                 .collect(),
+            document: p.document.map(Into::into),
         }
     }
 }
@@ -327,6 +356,8 @@ pub struct PostingSummaryDto {
     pub sku_count: i64,
     /// Up to 3 of them, by stock code; `sku_count` says how many there are in all.
     pub skus: Vec<PostingSkuDto>,
+    /// The document the posting is a part of: the stock count whose variances it posts.
+    pub document: Option<PostingDocumentDto>,
 }
 
 /// A SKU a posting moved.
@@ -364,6 +395,7 @@ impl From<PostingSummary> for PostingSummaryDto {
                     label: k.label,
                 })
                 .collect(),
+            document: p.document.map(Into::into),
         }
     }
 }

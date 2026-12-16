@@ -47,6 +47,7 @@ pub fn posting_permission(kind: PostingKind) -> Permission {
         PostingKind::SalesDispatch | PostingKind::SalesDelivery | PostingKind::DeliveryReturn => {
             Permission::DispatchPost
         }
+        PostingKind::Count => Permission::CountApprove,
     }
 }
 
@@ -112,6 +113,11 @@ pub async fn reverse_posting<S: InventoryStore>(
             "transfer and order postings are settled through their transfer or order, \
              not reversed"
                 .into(),
+        ));
+    }
+    if original.kind == PostingKind::Count {
+        return Err(AppError::InvalidState(
+            "a count posting is not reversed; start a new count to correct it".into(),
         ));
     }
     store.reverse(meta, posting, reason.trim()).await
@@ -851,6 +857,7 @@ mod tests {
             posted_by: UserId::new(),
             posted_at: OffsetDateTime::now_utc(),
             lines: Vec::new(),
+            document: None,
         }
     }
 

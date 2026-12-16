@@ -415,7 +415,7 @@ function MovementTable({
         </thead>
         <tbody>
           {rows.map((p) => {
-            const src = sourceLink(p.source_type, p.source_id);
+            const src = sourceLink(p.source_type, p.source_id, p.document);
             return (
               <tr
                 key={p.id}
@@ -451,7 +451,7 @@ function MovementTable({
                 <td className={clsx(td, "whitespace-nowrap")}>
                   {src ? (
                     <Link {...src} className="link" onClick={(e) => e.stopPropagation()}>
-                      Open
+                      {p.document?.reference ?? "Open"}
                     </Link>
                   ) : (
                     <span className="text-ink-subtle">—</span>
@@ -497,6 +497,7 @@ function MovementCards({
             <span className="text-xs text-ink-subtle">
               {formatDateTime(p.posted_at)} · {p.posted_by_name} · {p.line_count}{" "}
               {p.line_count === 1 ? "line" : "lines"}
+              {p.document && ` · ${p.document.reference}`}
             </span>
           </button>
         </li>
@@ -509,7 +510,7 @@ function MovementCards({
 function PostingDrawer({ posting, onClose }: { posting: PostingSummary; onClose: () => void }) {
   const me = useCurrentMe();
   const detail = usePosting(posting.id);
-  const src = sourceLink(posting.source_type, posting.source_id);
+  const src = sourceLink(posting.source_type, posting.source_id, posting.document);
   const canReverse =
     posting.kind === "adjustment" &&
     !posting.reversed_by_posting_id &&
@@ -552,7 +553,9 @@ function PostingDrawer({ posting, onClose }: { posting: PostingSummary; onClose:
                 <dt className="font-semibold text-ink-subtle">Source</dt>
                 <dd>
                   <Link {...src} className="link">
-                    Open the document →
+                    {posting.document
+                      ? `Open ${posting.document.reference} →`
+                      : "Open the document →"}
                   </Link>
                 </dd>
               </>

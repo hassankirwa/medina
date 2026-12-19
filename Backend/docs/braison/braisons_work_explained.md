@@ -727,6 +727,19 @@ On 16 December Braison walked through the app again as each dev user and reporte
 > **Where in the code:** the time fields in `crates/api/src/dto/payment_runs.rs`, `supplier_bills.rs` and `finance.rs`; the `textarea` rules in `Frontend/src/styles.css` and the fallback `Frontend/src/lib/growingNotes.ts`; `BRANCHES` and `run` in `crates/cli/src/seed.rs`.
 > **How it was tested:** `a_payment_run_is_approved_by_a_second_person_and_pays_each_supplier_once` checks that the times of a run, a bill and an entry are standard date text; `seed_renames_only_branches_with_their_old_seeded_name` covers the renaming; `growingNotes.test.ts` covers the fallback.
 
+# Part 11: The real branches
+
+## The big picture
+
+Until now the system had three made-up branches. On 17 December Braison brought the real list of eleven. All of them are now in the project. Garissa is listed under a different name, Medina Pharmacy Ltd; Hassan confirmed that this is only the name of the branch, so it works like the others: Nairobi buys from suppliers and sends it stock by transfer.
+
+- **A file and a command.** The eleven branches are in a small file. One command reads it and creates each branch with a place to hold its stock. The whole file is checked first, so a mistake in it stops the import before anything is saved.
+- **Safe to run again.** A branch that already exists is left alone, even if an administrator has renamed it. If a run stopped halfway, the next one adds only what is missing.
+- **The demo data shows eleven branches.** They have the real town names, marked "(dev)". Branch A is now Kakamega instead of Kisumu, which is not on the list. Only Nairobi, Kakamega and Mombasa have stock and staff.
+
+> **Where in the code:** `crates/cli/src/branch_import.rs`; the file `deploy/branches/medina.csv`; `BRANCHES` in `crates/cli/src/seed.rs`. Decisions BD-18 and BD-20 in `docs/BUSINESS_DECISIONS.md`.
+> **How it was tested:** `branches_are_created_once_and_edited_names_are_kept` imports the file twice; `a_file_that_disagrees_with_the_system_writes_nothing` and `a_file_is_refused_with_the_row_that_is_wrong` cover the checks; `seed_renames_only_branches_with_their_old_seeded_name` covers the new demo names.
+
 # Key concepts
 
 ### From 2a

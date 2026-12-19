@@ -413,7 +413,7 @@ async fn seed_agreement(
         )
         .await?;
     if !existing.is_empty() {
-        println!("agreements: Coast Care at Mombasa exists");
+        println!("agreements: Coast Care at BR-A exists");
         return Ok(());
     }
     let found = search::search_products(store, finance, Some("Synthamox"), None).await?;
@@ -508,7 +508,7 @@ async fn seed_agreement(
     )
     .await?;
     println!(
-        "agreements: Coast Care at Mombasa until {valid_to}, an amendment under the minimum waiting"
+        "agreements: Coast Care at BR-A until {valid_to}, an amendment under the minimum waiting"
     );
     Ok(())
 }

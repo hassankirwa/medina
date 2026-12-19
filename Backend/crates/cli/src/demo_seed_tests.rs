@@ -231,6 +231,57 @@ async fn demo_seed_works_without_the_product_list(pool: PgPool) {
     assert_stages(&pool).await;
 }
 
+/// A database seeded before the branches were named after cities gets the new names; a
+/// name an administrator chose stays.
+#[sqlx::test(migrations = "../../migrations")]
+async fn seed_renames_only_branches_with_their_old_seeded_name(pool: PgPool) {
+    let store = PgDirectory::new(pool.clone());
+    let operator = Actor::OperatorCli {
+        label: "cli:test".into(),
+    };
+    crate::seed::run(&store, &operator).await.expect("seed");
+    sqlx::query(
+        "UPDATE branches SET name = CASE code
+             WHEN 'MAIN' THEN 'Main Warehouse (dev)'
+             WHEN 'BR-A' THEN 'Branch A (dev)'
+             WHEN 'BR-B' THEN 'Coast (chosen)'
+             WHEN 'NAROK' THEN 'Mara (chosen)'
+             ELSE name END",
+    )
+    .execute(&pool)
+    .await
+    .expect("old names");
+    crate::seed::run(&store, &operator).await.expect("again");
+    // The name BR-A had for a few days, between the two seeds.
+    sqlx::query("UPDATE branches SET name = 'Kisumu (dev)' WHERE code = 'BR-A'")
+        .execute(&pool)
+        .await
+        .expect("second old name");
+    crate::seed::run(&store, &operator).await.expect("third");
+    let names: Vec<(String, String)> =
+        sqlx::query_as("SELECT code::text, name::text FROM branches ORDER BY code")
+            .fetch_all(&pool)
+            .await
+            .expect("names");
+    let names: Vec<(&str, &str)> = names.iter().map(|(c, n)| (&**c, &**n)).collect();
+    assert_eq!(
+        names,
+        [
+            ("BOMET", "Bomet (dev)"),
+            ("BR-A", "Kakamega (dev)"),
+            ("BR-B", "Coast (chosen)"),
+            ("GARISSA", "Garissa (dev)"),
+            ("KERICHO", "Kericho (dev)"),
+            ("MAIN", "Nairobi (dev)"),
+            ("MALINDI", "Malindi (dev)"),
+            ("MIGORI", "Migori (dev)"),
+            ("NAKURU", "Nakuru (dev)"),
+            ("NANDI", "Nandi (dev)"),
+            ("NAROK", "Mara (chosen)")
+        ]
+    );
+}
+
 /// What people do to the demo between two runs must not stop the second one: a head
 /// rejects one waiting order (it goes back to a draft), and the other's four-hour stock
 /// hold runs out.

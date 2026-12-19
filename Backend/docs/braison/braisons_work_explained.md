@@ -714,6 +714,48 @@ One thing does change on a later run, on purpose: an order waiting for approval 
 > **Where in the code:** the notes above `CUSTOMERS` and `ORDERS` in `demo_seed.rs`, the module note of `demo_finance.rs`, and the `no_catalogue` flag of `DemoSeed` in `main.rs`.
 > **How it was tested:** `demo_seed_works_without_the_product_list` runs the command with no product list on an empty database and checks the same stages.
 
+# Part 10: Fixes from a second walkthrough
+
+## The big picture
+
+On 16 December Braison walked through the app again as each dev user and reported what went wrong. Two of the points (heads of branch checking the packing, and the empty transfers page) were already fixed on `main`. The other three were fixed together.
+
+- **Payment runs would not open.** Clicking a run showed "date value is not finite". The API sent the run's times as a list of numbers instead of the usual date text, and the browser could not read them. Supplier bills and journal entries had the same fault, so all three were corrected.
+- **Note boxes stayed small.** A long note scrolled inside a small box. Every note box now grows with its text until it fills 60% of the screen height, and only then scrolls. One rule covers every screen.
+- **Branches were called Main, A and B.** The development branches are now Nairobi, Kisumu and Mombasa, still marked "(dev)". Their codes did not change, because the demo data and tests refer to them. Running the seed again renames a branch only if it still has its old seeded name, so a name an administrator chose is kept. Store locations created by an earlier seed keep their old names.
+
+> **Where in the code:** the time fields in `crates/api/src/dto/payment_runs.rs`, `supplier_bills.rs` and `finance.rs`; the `textarea` rules in `Frontend/src/styles.css` and the fallback `Frontend/src/lib/growingNotes.ts`; `BRANCHES` and `run` in `crates/cli/src/seed.rs`.
+> **How it was tested:** `a_payment_run_is_approved_by_a_second_person_and_pays_each_supplier_once` checks that the times of a run, a bill and an entry are standard date text; `seed_renames_only_branches_with_their_old_seeded_name` covers the renaming; `growingNotes.test.ts` covers the fallback.
+
+# Part 11: The real branches
+
+## The big picture
+
+Until now the system had three made-up branches. On 17 December Braison brought the real list of eleven. All of them are now in the project. Garissa is listed under a different name, Medina Pharmacy Ltd; Hassan confirmed that this is only the name of the branch, so it works like the others: Nairobi buys from suppliers and sends it stock by transfer.
+
+- **A file and a command.** The eleven branches are in a small file. One command reads it and creates each branch with a place to hold its stock. The whole file is checked first, so a mistake in it stops the import before anything is saved.
+- **Safe to run again.** A branch that already exists is left alone, even if an administrator has renamed it. If a run stopped halfway, the next one adds only what is missing.
+- **The demo data shows eleven branches.** They have the real town names, marked "(dev)". Branch A is now Kakamega instead of Kisumu, which is not on the list. Only Nairobi, Kakamega and Mombasa have stock and staff.
+
+> **Where in the code:** `crates/cli/src/branch_import.rs`; the file `deploy/branches/medina.csv`; `BRANCHES` in `crates/cli/src/seed.rs`. Decisions BD-18 and BD-20 in `docs/BUSINESS_DECISIONS.md`.
+> **How it was tested:** `branches_are_created_once_and_edited_names_are_kept` imports the file twice; `a_file_that_disagrees_with_the_system_writes_nothing` and `a_file_is_refused_with_the_row_that_is_wrong` cover the checks; `seed_renames_only_branches_with_their_old_seeded_name` covers the new demo names.
+
+# Part 12: Product search on purchase orders
+
+## The big picture
+
+A buyer used to find a medicine on a new purchase order by scrolling through one long list. Now each item is a search box.
+
+- **Type any part.** Part of the name, the stock code or the supplier's own code all work, and the words can be in any order. Names that start with the typed text come first.
+- **Only what this supplier sells.** An order can only contain items set up for its supplier, so the search covers just those.
+- **Nothing is missing.** The old list stopped at a supplier's first 200 items. The form now loads all of them, then searches without asking the server again for each letter.
+- **Zeros don't matter.** `sku-23` and `sku-00023` both find SKU-000023.
+- **It says who does sell it.** If this supplier doesn't have the medicine, the list names the suppliers that do, with a **Switch supplier** button. Blocked and inactive suppliers are never offered. An order goes to one supplier, so switching removes the other items, and the form asks first. A saved order cannot change supplier, so there the form only gives the name.
+- **Works without a mouse.** The arrow keys move through the list, Enter picks and Escape closes it, keeping the item chosen before.
+
+> **Where in the code:** `SupplierItemPicker.tsx` and `supplierItems.ts` in `Frontend/src/features/procurement/`; `useAllSupplierItems` and `useSupplierOffers` in `api.ts`; used by `OrderForm` in `OrdersPage.tsx`. The search across suppliers is `GET /api/v1/supplier-items`: `search_offers` in `crates/application/src/procurement.rs` and `crates/infrastructure/src/postgres/procurement.rs`.
+> **How it was tested:** `supplierItemPicker.test.tsx` covers the matching, the keyboard and reading every page; the browser test `an order item is found by typing` drafts an order at phone, tablet and desktop sizes. `a_search_says_which_suppliers_sell_an_item` checks the search across suppliers, and `switches a new order to the supplier that sells the item, asking first` checks the button.
+
 # Key concepts
 
 ### From 2a

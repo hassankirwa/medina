@@ -1,13 +1,13 @@
 //! Synthetic development data. Users match `deploy/keycloak/medina-realm.json`.
-//! Names are marked "(dev)" and emails use the reserved `.test` domain. Nothing here
-//! describes real Medina branches, staff or stock.
+//! Names are marked "(dev)" and emails use the reserved `.test` domain. The
+//! branches carry the towns of the real ones (BD-18); no staff, stock or prices are real.
 
 use anyhow::Context;
 use medina_application::AppError;
 use medina_application::context::{Actor, CommandMeta};
 use medina_application::identity::members::{self, AccessInput};
 use medina_application::organization;
-use medina_application::ports::store::{Branch, OrganizationStore};
+use medina_application::ports::store::{Branch, BranchChanges, OrganizationStore};
 use medina_domain::organization::{BranchKind, Code, LocationType};
 use medina_domain::shared::ids::BranchId;
 use medina_infrastructure::postgres::PgDirectory;
@@ -17,14 +17,19 @@ pub const ORG_CODE: &str = "MEDINA";
 struct SeedBranch {
     code: &'static str,
     name: &'static str,
+    /// Names older seeds gave it; a branch still called one of these is renamed.
+    old_names: &'static [&'static str],
     kind: BranchKind,
     locations: &'static [(&'static str, &'static str, LocationType)],
 }
 
+/// `BR-A` and `BR-B` keep their codes (codes never change, and the demo data and tests use
+/// them); the rest have the codes of `deploy/branches/medina.csv`.
 const BRANCHES: &[SeedBranch] = &[
     SeedBranch {
         code: "MAIN",
-        name: "Main Warehouse (dev)",
+        name: "Nairobi (dev)",
+        old_names: &["Main Warehouse (dev)"],
         kind: BranchKind::MainWarehouse,
         locations: &[
             ("MAIN.WH", "Main warehouse floor", LocationType::Warehouse),
@@ -33,15 +38,75 @@ const BRANCHES: &[SeedBranch] = &[
     },
     SeedBranch {
         code: "BR-A",
-        name: "Branch A (dev)",
+        name: "Kakamega (dev)",
+        old_names: &["Branch A (dev)", "Kisumu (dev)"],
         kind: BranchKind::Branch,
-        locations: &[("BR-A.STORE", "Branch A store", LocationType::Store)],
+        locations: &[("BR-A.STORE", "Kakamega store", LocationType::Store)],
     },
     SeedBranch {
         code: "BR-B",
-        name: "Branch B (dev)",
+        name: "Mombasa (dev)",
+        old_names: &["Branch B (dev)"],
         kind: BranchKind::Branch,
-        locations: &[("BR-B.STORE", "Branch B store", LocationType::Store)],
+        locations: &[("BR-B.STORE", "Mombasa store", LocationType::Store)],
+    },
+    // The other branches have no stock or staff of their own: they show the real number of
+    // sites, and are there to send a first transfer to.
+    SeedBranch {
+        code: "MALINDI",
+        name: "Malindi (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("MALINDI.STORE", "Malindi store", LocationType::Store)],
+    },
+    SeedBranch {
+        code: "MIGORI",
+        name: "Migori (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("MIGORI.STORE", "Migori store", LocationType::Store)],
+    },
+    SeedBranch {
+        code: "NAKURU",
+        name: "Nakuru (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("NAKURU.STORE", "Nakuru store", LocationType::Store)],
+    },
+    SeedBranch {
+        code: "NANDI",
+        name: "Nandi (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("NANDI.STORE", "Nandi store", LocationType::Store)],
+    },
+    SeedBranch {
+        code: "NAROK",
+        name: "Narok (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("NAROK.STORE", "Narok store", LocationType::Store)],
+    },
+    SeedBranch {
+        code: "BOMET",
+        name: "Bomet (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("BOMET.STORE", "Bomet store", LocationType::Store)],
+    },
+    SeedBranch {
+        code: "KERICHO",
+        name: "Kericho (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("KERICHO.STORE", "Kericho store", LocationType::Store)],
+    },
+    SeedBranch {
+        code: "GARISSA",
+        name: "Garissa (dev)",
+        old_names: &[],
+        kind: BranchKind::Branch,
+        locations: &[("GARISSA.STORE", "Garissa store", LocationType::Store)],
     },
 ];
 
@@ -165,6 +230,17 @@ pub async fn run(store: &PgDirectory, actor: &Actor) -> anyhow::Result<()> {
     let existing: Vec<Branch> = store.list_branches(org.id).await?;
     for b in BRANCHES {
         let branch = match existing.iter().find(|e| e.code == b.code) {
+            // Only an old seeded name: one an administrator chose is kept.
+            Some(found) if b.old_names.contains(&found.name.as_str()) => {
+                let changes = BranchChanges {
+                    name: Some(b.name.to_owned()),
+                    timezone: None,
+                    active: None,
+                };
+                store
+                    .update_branch(&meta, found.id, found.version, &changes)
+                    .await?
+            }
             Some(found) => found.clone(),
             None => organization::create_branch(store, &meta, b.code, b.name, b.kind, None).await?,
         };

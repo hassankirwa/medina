@@ -174,8 +174,10 @@ pub struct LineMatchDto {
     pub other_entry_code: String,
     #[schema(example = "9500.00")]
     pub amount: String,
+    #[serde(with = "time::serde::rfc3339")]
     pub matched_at: OffsetDateTime,
     /// Set when the match was undone; it stays as history.
+    #[serde(with = "time::serde::rfc3339::option")]
     pub undone_at: Option<OffsetDateTime>,
     pub undo_reason: Option<String>,
 }
@@ -269,6 +271,7 @@ pub struct EntryDto {
     pub posted_by_name: String,
     pub approved_by: Option<Uuid>,
     pub approved_by_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
     pub posted_at: OffsetDateTime,
     /// Debit total, equal to the credit total.
     pub total: String,

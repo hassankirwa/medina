@@ -10,14 +10,14 @@ parent folder, and finds `medina/compose.yaml`.
 docker compose up -d
 ```
 
-| Part     | What it is                                         | Address                                  |
-| -------- | -------------------------------------------------- | ---------------------------------------- |
-| postgres | The database                                       | `localhost:5433`                         |
-| keycloak | The login server                                   | http://localhost:8180 (admin console at `/admin`) |
-| cli      | Applies migrations, then exits (`Exited (0)` is normal) | none                                     |
-| api      | The Rust API                                       | http://127.0.0.1:8081                    |
-| worker   | Runs background jobs (import steps)                | none                                     |
-| web      | The Vite dev server with the React app             | **http://localhost:5173**                |
+| Part     | What it is                                                | Address                                             |
+| -------- | --------------------------------------------------------- | --------------------------------------------------- |
+| postgres | The database                                              | `localhost:5433`                                  |
+| keycloak | The login server                                          | http://localhost:8180 (admin console at `/admin`) |
+| cli      | Applies migrations, then exits (`Exited (0)` is normal) | none                                                |
+| api      | The Rust API                                              | http://127.0.0.1:8081                               |
+| worker   | Runs background jobs (import steps)                       | none                                                |
+| web      | The Vite dev server with the React app                    | **http://localhost:5173**                     |
 
 - **What starts it:** `medina/compose.yaml` takes Postgres and Keycloak from
   `Backend/deploy/compose.dev.yml` and adds the rest.
@@ -26,28 +26,28 @@ docker compose up -d
 - **Order:** Postgres and Keycloak start first and must report healthy; then `cli` applies the
   migrations; then the API and worker start; the web app comes last.
 
-| Task                                                   | Command                                                 |
-| ------------------------------------------------------ | ------------------------------------------------------- |
-| Start or update (also applies new migrations)          | `docker compose up -d`                                  |
-| After backend code changes (pull or your own edits)    | `docker compose up -d --build`                          |
-| What is running                                        | `docker compose ps -a`                                  |
-| Stop everything (keeps the data)                       | `docker compose down`                                   |
-| Restart one part                                       | `docker compose restart api`                            |
-| **All demo data in one command** (see below)           | `docker compose run --rm cli medina dev demo-seed`      |
-| Users and settings top-up only                         | `docker compose run --rm cli medina dev seed`           |
-| Products and stock only (client list from `KB/`)       | `docker compose run --rm cli medina dev demo-data`      |
-| Migration state                                        | `docker compose run --rm cli medina migrate status`     |
+| Task                                                | Command                                               |
+| --------------------------------------------------- | ----------------------------------------------------- |
+| Start or update (also applies new migrations)       | `docker compose up -d`                              |
+| After backend code changes (pull or your own edits) | `docker compose up -d --build`                      |
+| What is running                                     | `docker compose ps -a`                              |
+| Stop everything (keeps the data)                    | `docker compose down`                               |
+| Restart one part                                    | `docker compose restart api`                        |
+| **All demo data in one command** (see below)  | `docker compose run --rm cli medina dev demo-seed`  |
+| Users and settings top-up only                      | `docker compose run --rm cli medina dev seed`       |
+| Products and stock only (client list from `KB/`)  | `docker compose run --rm cli medina dev demo-data`  |
+| Migration state                                     | `docker compose run --rm cli medina migrate status` |
 
 ### Demo data: which command
 
 Three commands, each one including the one before it. All refuse to run unless
 `APP_ENV=development`, and all are safe to run again.
 
-| Command          | What it loads                                                                                                                                                                                                 |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dev seed`       | The dev organization, branches, users, settings, four made-up products with stock, five customers "(dev)".                                                                                                     |
-| `dev demo-data`  | `dev seed`, then the client's product list with **demo** packs, prices and stock, through purchase orders and receiving.                                                                                       |
-| `dev demo-seed`  | Both of the above, then **sales and finance**: selling prices, customers "(demo)", 22 sales orders at every stage, delivery runs, invoices, payments, credit notes, old debt, supplier bills, an M-Pesa statement. |
+| Command           | What it loads                                                                                                                                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `dev seed`      | The dev organization, branches, users, settings, four made-up products with stock, five customers "(dev)".                                                                                                               |
+| `dev demo-data` | `dev seed`, then the client's product list with **demo** packs, prices and stock, through purchase orders and receiving.                                                                                         |
+| `dev demo-seed` | Both of the above, then **sales and finance**: selling prices, customers "(demo)", 22 sales orders at every stage, delivery runs, invoices, payments, credit notes, old debt, supplier bills, an M-Pesa statement. |
 
 Use `dev demo-seed` on a fresh database: it is the only one that gives the sales, warehouse and
 finance screens something to show. The other two stay for a quick top-up after a pull
@@ -141,7 +141,6 @@ docker compose exec -T postgres psql -U medina -d medina_dev -c "select count(*)
 From a GUI tool (DBeaver, pgAdmin, the VS Code PostgreSQL extension), use host `localhost`, port
 `5433`, database `medina_dev`, user `medina`, password `medina_dev_only`.
 
-
 Personal learning notes (Braison). Official rules: [AGENTS.md](../../AGENTS.md); decisions: [adr/](../adr/).
 
 ## Layers
@@ -226,3 +225,26 @@ fn approver_must_not_be_a_maker() {
 - **No regressions:** old tests still pass.
 
 **Limit:** tests prove only what they check. Hence the planned test categories (see [increment_2_plan.md](increment_2_plan.md)) and a second reviewer.
+
+TODO   
+
+requests screens and workflows
+
+requests can come from warehouse e.g when stock is low , once req is made turned into a purchase order 
+
+planning screens
+
+add photos functionlity when receiving
+
+notes - to explain why release , 
+
+
+director - held in quarantine for whatever reason
+
+should show more info , a bigger trail maybe on goods receipts
+
+warehouse- lets you see whats in inventory
+
+logged in as sales supervisor , feels complicated to have to create a customer and record details before recording the sale
+
+finance	Payments → M-Pesa matching 

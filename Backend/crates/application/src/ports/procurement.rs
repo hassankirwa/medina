@@ -94,6 +94,14 @@ pub struct SupplierItem {
     pub updated_at: OffsetDateTime,
 }
 
+/// A supplier item found by searching every supplier, with who sells it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SupplierOffer {
+    pub supplier_code: String,
+    pub supplier_name: String,
+    pub item: SupplierItem,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewSupplierItem {
     pub supplier: SupplierId,
@@ -169,6 +177,15 @@ pub trait ProcurementStore: Send + Sync {
         sku: Option<SkuId>,
         page: Page,
     ) -> impl Future<Output = AppResult<Paged<SupplierItem>>> + Send;
+
+    /// Active items, of suppliers that can be ordered from, holding every one of `words`
+    /// (lower case). A word that is a stock code (`sku-23`) matches that SKU only.
+    fn search_offers(
+        &self,
+        organization: OrganizationId,
+        words: &[String],
+        limit: u32,
+    ) -> impl Future<Output = AppResult<Vec<SupplierOffer>>> + Send;
 }
 
 /// Prices as exact text in replays and audit events, never through a float.

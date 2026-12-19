@@ -5,7 +5,7 @@ use medina_application::catalogue::invalid_uom;
 use medina_application::context::{CommandMeta, Page, Paged};
 use medina_application::ports::procurement::{
     NewSupplier, NewSupplierItem, ProcurementStore, Supplier, SupplierChanges, SupplierFilter,
-    SupplierItem, SupplierItemChanges,
+    SupplierItem, SupplierItemChanges, SupplierOffer,
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::procurement::Contact;
@@ -532,5 +532,53 @@ impl ProcurementStore for PgDirectory {
             None
         };
         Ok(Paged { items, next_cursor })
+    }
+
+    async fn search_offers(
+        &self,
+        organization: OrganizationId,
+        words: &[String],
+        limit: u32,
+    ) -> AppResult<Vec<SupplierOffer>> {
+        let columns = ITEM_COLUMNS
+            .split(", ")
+            .map(|c| format!("i.{c}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        // `strpos`, not LIKE: a typed % or _ is only itself.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT {columns}, s.code AS supplier_code, s.name AS supplier_name
+             FROM supplier_items i
+             JOIN suppliers s ON s.organization_id = i.organization_id AND s.id = i.supplier_id
+             JOIN skus k ON k.organization_id = i.organization_id AND k.id = i.sku_id
+             WHERE i.organization_id = $1 AND i.active AND s.active AND NOT s.blocked
+               AND k.status = 'approved'
+               AND NOT EXISTS (
+                   SELECT 1 FROM unnest($2::text[]) AS w
+                   WHERE NOT CASE
+                       WHEN w ~ '^sku-?[0-9]{{1,18}}$'
+                           THEN k.stock_code = substring(w FROM '[0-9]+$')::bigint
+                       ELSE strpos(lower(concat_ws(' ', k.display_label, i.supplier_item_code,
+                                                   i.unit_code)), w) > 0
+                   END)
+             ORDER BY starts_with(lower(k.display_label), array_to_string($2, ' ')) DESC,
+                      k.display_label, i.unit_code, i.preferred DESC, s.code
+             LIMIT $3"
+        )))
+        .bind(organization.as_uuid())
+        .bind(words)
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(db)?;
+        rows.iter()
+            .map(|row| {
+                Ok(SupplierOffer {
+                    supplier_code: row.try_get("supplier_code").map_err(db)?,
+                    supplier_name: row.try_get("supplier_name").map_err(db)?,
+                    item: item_row(row)?,
+                })
+            })
+            .collect()
     }
 }

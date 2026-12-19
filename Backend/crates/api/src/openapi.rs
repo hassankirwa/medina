@@ -64,7 +64,7 @@ impl Modify for BearerAuth {
         price_agreements::list, price_agreements::get, price_agreements::create,
         price_agreements::amend, price_agreements::customer_prices,
         suppliers::list, suppliers::create, suppliers::get, suppliers::update,
-        suppliers::list_items, suppliers::create_item, suppliers::update_item,
+        suppliers::list_items, suppliers::search_items, suppliers::create_item, suppliers::update_item,
         purchase_orders::list, purchase_orders::create, purchase_orders::get,
         purchase_orders::update, purchase_orders::step, purchase_orders::document,
         purchase_orders::pdf, purchase_orders::email_draft, purchase_orders::send_email,

@@ -150,6 +150,17 @@ The full permission matrix is generated from the database:
 
 ## 4. What changed recently
 
+### Product search on purchase orders (18 Dec)
+
+- Procurement → New order (and Edit on a draft): each **Item** is a search box. Type part of the
+  name, the `SKU-…` code or the supplier's own code, then pick with the mouse, or the arrow keys
+  and Enter.
+- Only the chosen supplier's items are listed, and now all of them, not just the first 200.
+- Zeros in a code don't matter: `sku-23` finds SKU-000023.
+- When this supplier doesn't sell it, the list says who does, with **Switch supplier** (new orders
+  only). Items already chosen are removed, after a question. Try DEMO-SUP-01 and `sku-23`.
+- The API changed: rebuild it (`docker compose up -d --build`).
+
 ### Eleven branches (17 Dec)
 
 - Run `dev seed` (or `dev demo-seed`) once. As `admin@`, the branch switcher lists eleven branches.
@@ -412,6 +423,8 @@ Use [sample-import.csv](sample-import.csv) (synthetic rows).
 1. As **`buyer@`** (MAIN) → Procurement → **New order** → supplier, lines, quantity, unit
    price → save draft. [ ] Decimals kept exactly. [ ] **Deliver to** shows Main Warehouse
    only, with the note that branches are supplied by transfer; there is no branch to pick.
+   [ ] **Item**: typing part of a name or code narrows the list; a word no item has says so,
+   and **Switch supplier** moves the order to one that sells it.
 2. [ ] Edit PO **6** (draft, MAIN) → **Submit**.
 3. As **`director@`** → PO **5** → [ ] **Approve**; on another submitted order
    [ ] **Return** with a comment → buyer sees it as draft with the comment.

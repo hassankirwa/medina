@@ -121,7 +121,7 @@ docker compose run --rm cli medina dev demo-seed
 
 | # | User | Find it by | Do | Say |
 | --- | --- | --- | --- | --- |
-| 1 | `buyer` | Procurement → **New order** | Pick a supplier, medicine, quantity and price. Submit. Note the `PO-…` and `SKU-…`. | "Only the main warehouse buys; branches are supplied from it." |
+| 1 | `buyer` | Procurement → **New order** | Pick a supplier. In **Item**, type part of the medicine's name and pick it (**Switch supplier** if another one sells it). Enter quantity and price. Submit. Note the `PO-…` and `SKU-…`. | "Only the main warehouse buys; branches are supplied from it." |
 | 2 | `buyer` | Same page | Point at the disabled **Approve**. | "I can't approve my own order." |
 | 3 | `director` | `PO-…` | Show **Return for changes**, then **Approve**. | "Sending it back needs a reason." |
 | 4 | `buyer` | `PO-…` | Show **View document**, send it with **Email**, then **Record as sent**. | "The supplier gets a proper PDF. Now we wait for the delivery." |

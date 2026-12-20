@@ -663,3 +663,108 @@ async fn typed_text_finds_suppliers_by_a_word_of_their_code_or_name(pool: PgPool
     let (status, _) = d.get(&d.seller, "/api/v1/suppliers?q=alpha").await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_search_says_which_suppliers_sell_an_item(pool: PgPool) {
+    let d = Desk::new(pool).await;
+    let catalogue = Catalogue::new(&d.w).await;
+    let (sku, _) = catalogue.boxed_sku("Synthetic Swab").await;
+    let mut suppliers = Vec::new();
+    let mut stock_code = String::new();
+    for code in ["SYN-A", "SYN-B", "SYN-C", "SYN-D"] {
+        let s = d.supplier(code).await;
+        let (status, item) = d
+            .post(
+                &d.officer,
+                &format!("/api/v1/suppliers/{}/items", s["id"].as_str().expect("id")),
+                &Uuid::new_v4().to_string(),
+                json!({"sku_id": sku, "unit_code": "box",
+                       "supplier_item_code": format!("{code}-100%")}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{item}");
+        stock_code = item["stock_code"].as_str().expect("stock code").to_owned();
+        suppliers.push((s, item));
+    }
+    // C is blocked and D no longer sells it: neither can be ordered from.
+    let (status, body) = d
+        .patch(
+            &d.officer,
+            &format!(
+                "/api/v1/suppliers/{}",
+                suppliers[2].0["id"].as_str().expect("id")
+            ),
+            json!({"expected_version": 1, "blocked": true, "blocked_reason": "Licence expired"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = d
+        .patch(
+            &d.officer,
+            &format!(
+                "/api/v1/suppliers/{}/items/{}",
+                suppliers[3].0["id"].as_str().expect("id"),
+                suppliers[3].1["id"].as_str().expect("id")
+            ),
+            json!({"expected_version": 1, "active": false}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let short = format!(
+        "sku-{}",
+        stock_code
+            .trim_start_matches("SKU-")
+            .trim_start_matches('0')
+    );
+    let both = ["SYN-A", "SYN-B"];
+    for (q, expected) in [
+        ("swab", &both[..]),
+        ("BOX%20synthetic", &both[..]),
+        (stock_code.as_str(), &both[..]),
+        (short.as_str(), &both[..]),
+        ("syn-b-100", &both[1..]),
+        // Typed wildcards are only themselves.
+        ("a-100%25", &both[..1]),
+        ("sw_b", &[][..]),
+        ("sku-999999", &[][..]),
+        ("swab%20missing", &[][..]),
+    ] {
+        let (status, body) = d
+            .get(&d.director, &format!("/api/v1/supplier-items?q={q}"))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{q}: {body}");
+        let found: Vec<&str> = body["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|o| o["supplier_code"].as_str().expect("code"))
+            .collect();
+        assert_eq!(found, expected, "{q}");
+    }
+    let (_, body) = d
+        .get(&d.officer, "/api/v1/supplier-items?q=swab&limit=1")
+        .await;
+    assert_eq!(body["items"].as_array().expect("items").len(), 1);
+    assert_eq!(body["items"][0]["item"]["id"], suppliers[0].1["id"]);
+
+    for q in ["", "q=a", "q=swab&limit=0", "q=swab&limit=51"] {
+        let (status, body) = d
+            .get(&d.officer, &format!("/api/v1/supplier-items?{q}"))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{q}: {body}");
+    }
+    let (status, _) = d.get(&d.seller, "/api/v1/supplier-items?q=swab").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Another organization finds nothing of ours.
+    let elsewhere =
+        d.w.user_in(
+            &d.w.other_org,
+            "buyer@elsewhere.test",
+            &["procurement_officer"],
+            &[d.w.other_branch.id],
+        )
+        .await;
+    let (status, body) = d.get(&elsewhere, "/api/v1/supplier-items?q=swab").await;
+    assert_eq!((status, &body["items"]), (StatusCode::OK, &json!([])));
+}

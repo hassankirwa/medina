@@ -727,6 +727,50 @@ On 16 December Braison walked through the app again as each dev user and reporte
 > **Where in the code:** the time fields in `crates/api/src/dto/payment_runs.rs`, `supplier_bills.rs` and `finance.rs`; the `textarea` rules in `Frontend/src/styles.css` and the fallback `Frontend/src/lib/growingNotes.ts`; `BRANCHES` and `run` in `crates/cli/src/seed.rs`.
 > **How it was tested:** `a_payment_run_is_approved_by_a_second_person_and_pays_each_supplier_once` checks that the times of a run, a bill and an entry are standard date text; `seed_renames_only_branches_with_their_old_seeded_name` covers the renaming; `growingNotes.test.ts` covers the fallback.
 
+# Part 11: The real branches
+
+## The big picture
+
+Until now the system had three made-up branches. On 17 December Braison brought the real list of eleven. All of them are now in the project. Garissa is listed under a different name, Medina Pharmacy Ltd; Hassan confirmed that this is only the name of the branch, so it works like the others: Nairobi buys from suppliers and sends it stock by transfer.
+
+- **A file and a command.** The eleven branches are in a small file. One command reads it and creates each branch with a place to hold its stock. The whole file is checked first, so a mistake in it stops the import before anything is saved.
+- **Safe to run again.** A branch that already exists is left alone, even if an administrator has renamed it. If a run stopped halfway, the next one adds only what is missing.
+- **The demo data shows eleven branches.** They have the real town names, marked "(dev)". Branch A is now Kakamega instead of Kisumu, which is not on the list. Only Nairobi, Kakamega and Mombasa have stock and staff.
+
+> **Where in the code:** `crates/cli/src/branch_import.rs`; the file `deploy/branches/medina.csv`; `BRANCHES` in `crates/cli/src/seed.rs`. Decisions BD-18 and BD-20 in `docs/BUSINESS_DECISIONS.md`.
+> **How it was tested:** `branches_are_created_once_and_edited_names_are_kept` imports the file twice; `a_file_that_disagrees_with_the_system_writes_nothing` and `a_file_is_refused_with_the_row_that_is_wrong` cover the checks; `seed_renames_only_branches_with_their_old_seeded_name` covers the new demo names.
+
+# Part 12: Product search on purchase orders
+
+## The big picture
+
+A buyer used to find a medicine on a new purchase order by scrolling through one long list. Now each item is a search box.
+
+- **Type any part.** Part of the name, the stock code or the supplier's own code all work, and the words can be in any order. Names that start with the typed text come first.
+- **Only what this supplier sells.** An order can only contain items set up for its supplier, so the search covers just those.
+- **Nothing is missing.** The old list stopped at a supplier's first 200 items. The form now loads all of them, then searches without asking the server again for each letter.
+- **Zeros don't matter.** `sku-23` and `sku-00023` both find SKU-000023.
+- **It says who does sell it.** If this supplier doesn't have the medicine, the list names the suppliers that do, with a **Switch supplier** button. Blocked and inactive suppliers are never offered. An order goes to one supplier, so switching removes the other items, and the form asks first. A saved order cannot change supplier, so there the form only gives the name.
+- **Works without a mouse.** The arrow keys move through the list, Enter picks and Escape closes it, keeping the item chosen before.
+
+> **Where in the code:** `SupplierItemPicker.tsx` and `supplierItems.ts` in `Frontend/src/features/procurement/`; `useAllSupplierItems` and `useSupplierOffers` in `api.ts`; used by `OrderForm` in `OrdersPage.tsx`. The search across suppliers is `GET /api/v1/supplier-items`: `search_offers` in `crates/application/src/procurement.rs` and `crates/infrastructure/src/postgres/procurement.rs`.
+> **How it was tested:** `supplierItemPicker.test.tsx` covers the matching, the keyboard and reading every page; the browser test `an order item is found by typing` drafts an order at phone, tablet and desktop sizes. `a_search_says_which_suppliers_sell_an_item` checks the search across suppliers, and `switches a new order to the supplier that sells the item, asking first` checks the button.
+
+# Part 13: Small fixes from the Saturday walkthrough
+
+## The big picture
+
+On Saturday 19 December Braison walked through the system again and wrote down what was wrong or confusing. Five small items were fixed first.
+
+- **The stock request button says what it does.** On a product's page and its stock page, "Transfer to branch" is now "Request stock from main".
+- **Fewer fields on a sales order.** "Received by" and "Entered by" are gone from the order form, the order page and the order list, for old orders too. The salesperson is whoever is signed in: the form shows the name and nobody can pick another. An order edited by someone else keeps its first salesperson.
+- **Sales staff see their own branch's stock only.** The table of every branch's stock is gone from the new order page. The medicine search and the chosen medicine show only what the order's source warehouse has; the search has no branch filter any more.
+- **Demo users are named after their towns.** "Dev Head of Branch A" is now "Dev Head of Kakamega", and the same for the Nairobi and Mombasa users. Loading the demo data again renames them; a name an administrator changed is kept.
+- **Long medicine names fit on a purchase order.** In the PDF a long name now goes onto a second line instead of being cut off.
+
+> **Where in the code:** `ProductStockPage.tsx` and `ProductDetailPage.tsx`; `OrderFormPage.tsx`, `OrderPage.tsx`, `OrdersPage.tsx` and `FindMedicines.tsx` in `Frontend/src/features/sales/`; `RENAMED` in `crates/cli/src/seed.rs` and `rename_seeded_user` in `crates/infrastructure/src/postgres/mod.rs`; `crates/api/src/purchase_order_pdf.rs`.
+> **How it was tested:** `a_long_item_name_takes_a_second_line` covers the PDF; the sales, inventory and transfers unit tests pass (105); the browser tests `sales-entry`, `sales-orders` and `transfers` pass at phone, tablet and desktop sizes.
+
 # Key concepts
 
 ### From 2a

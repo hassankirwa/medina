@@ -21,10 +21,8 @@ describe("purchase orders", () => {
     );
     // Blocked suppliers are not offered.
     expect(screen.queryByRole("option", { name: /Blocked Pharma/ })).toBeNull();
-    await userEvent.selectOptions(
-      await screen.findByLabelText("Item 1"),
-      await screen.findByRole("option", { name: /Amoxicillin/ }),
-    );
+    await userEvent.type(await screen.findByRole("combobox", { name: "Item 1" }), "amox");
+    await userEvent.click(await screen.findByRole("option", { name: /Amoxicillin/ }));
     await userEvent.type(screen.getByLabelText(/Quantity/), "8");
     await userEvent.type(screen.getByLabelText("Unit price (KES)"), "1200");
     await userEvent.click(screen.getByRole("button", { name: "Save draft" }));
@@ -35,6 +33,40 @@ describe("purchase orders", () => {
     expect(await screen.findByText("Awaiting approval")).toBeVisible();
     // The buyer cannot approve.
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+  });
+
+  it("switches a new order to the supplier that sells the item, asking first", async () => {
+    signInAs("buyer", "/procurement/orders/new");
+    const supplier = await screen.findByLabelText("Supplier");
+    await userEvent.selectOptions(
+      supplier,
+      await screen.findByRole("option", { name: /Synthetic Supplies Ltd/ }),
+    );
+    const box = await screen.findByRole("combobox", { name: "Item 1" });
+    await userEvent.type(box, "amox{Enter}");
+    await userEvent.click(screen.getByRole("button", { name: "Add item" }));
+    const second = screen.getByRole("combobox", { name: "Item 2" });
+    const find = async () => {
+      await userEvent.clear(second);
+      await userEvent.type(second, "sku-901");
+      await userEvent.click(await screen.findByRole("option", { name: /Switch supplier/ }));
+      return screen.findByRole("dialog");
+    };
+    let dialog = await find();
+    expect(dialog).toHaveTextContent("the item already chosen will be removed");
+    await userEvent.click(within(dialog).getByRole("button", { name: "Keep this supplier" }));
+    expect((box as HTMLInputElement).value).toMatch(/Amoxicillin/);
+
+    dialog = await find();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Switch supplier" }));
+    expect(await screen.findByText("Supplier changed to Other Medical (synthetic).")).toBeVisible();
+    expect(supplier).toHaveDisplayValue(/Other Medical/);
+    const only = await screen.findByRole<HTMLInputElement>("combobox", { name: "Item 1" });
+    expect(only.value).toMatch(/Cetirizine/);
+    expect(screen.queryByRole("combobox", { name: "Item 2" })).toBeNull();
+    await userEvent.type(screen.getByLabelText(/Quantity/), "3");
+    await userEvent.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "PO-00005" })).toBeVisible();
   });
 
   it("lets the director approve, then record the order as sent", async () => {

@@ -75,13 +75,13 @@ test("the branch receives with damaged and short, then requests from a product",
     "2 damaged",
   );
 
-  // "Transfer to branch" on a product opens a draft with its line.
+  // "Request stock from main" on a product opens a draft with its line.
   await page.goto("/products?q=para");
   await page
     .getByRole("table", { name: "Products" })
     .getByRole("link", { name: /Paracetamol/ })
     .click();
-  await page.getByRole("link", { name: /Transfer to branch/ }).click();
+  await page.getByRole("link", { name: /Request stock from main/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "New stock transfer" })).toBeVisible();
   const draft = page.getByRole("list", { name: "Transfer lines" });
   await expect(draft).toContainText("SKU-000101");

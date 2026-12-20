@@ -134,7 +134,8 @@ Keycloak signs you straight back in as the previous person.
 | `branch.b@medina.test` | Branch operator | BR-B | Sees BR-B only (no stock there) |
 | `outsider@medina.test` | *(none, Keycloak only)* | none | Should land on **"Your account isn't set up yet"** |
 
-Branches: **MAIN** (Main Warehouse), **BR-A** (Branch A), **BR-B** (Branch B).
+Branches: **MAIN** (Nairobi, the main warehouse), **BR-A** (Kisumu), **BR-B** (Mombasa). This guide
+still says Main Warehouse, Branch A and Branch B in places: they are the same branches.
 People with more than one branch work in one at a time: switch the **working branch** in
 the app bar. Receiving, quarantine, adjustments and transfers follow the working branch.
 
@@ -147,6 +148,14 @@ The full permission matrix is generated from the database:
 ---
 
 ## 4. What changed recently
+
+### Payment run and bill times, growing note boxes, branch names (16 Dec)
+
+- Finance → Bills → Payment runs: a run opens (it failed with "date value is not finite"), and
+  so do supplier bills and journal entries, with their dates and times.
+- Every note box grows as you type, then scrolls.
+- The dev branches are called Nairobi, Kisumu and Mombasa; their codes are unchanged. Run
+  `dev seed` (or `dev demo-seed`) once to rename them on an existing database.
 
 ### Order totals, readable history, Branch A picking (16 Dec, PR #32)
 

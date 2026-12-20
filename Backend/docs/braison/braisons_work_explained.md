@@ -714,6 +714,19 @@ One thing does change on a later run, on purpose: an order waiting for approval 
 > **Where in the code:** the notes above `CUSTOMERS` and `ORDERS` in `demo_seed.rs`, the module note of `demo_finance.rs`, and the `no_catalogue` flag of `DemoSeed` in `main.rs`.
 > **How it was tested:** `demo_seed_works_without_the_product_list` runs the command with no product list on an empty database and checks the same stages.
 
+# Part 10: Fixes from a second walkthrough
+
+## The big picture
+
+On 16 December Braison walked through the app again as each dev user and reported what went wrong. Two of the points (heads of branch checking the packing, and the empty transfers page) were already fixed on `main`. The other three were fixed together.
+
+- **Payment runs would not open.** Clicking a run showed "date value is not finite". The API sent the run's times as a list of numbers instead of the usual date text, and the browser could not read them. Supplier bills and journal entries had the same fault, so all three were corrected.
+- **Note boxes stayed small.** A long note scrolled inside a small box. Every note box now grows with its text until it fills 60% of the screen height, and only then scrolls. One rule covers every screen.
+- **Branches were called Main, A and B.** The development branches are now Nairobi, Kisumu and Mombasa, still marked "(dev)". Their codes did not change, because the demo data and tests refer to them. Running the seed again renames a branch only if it still has its old seeded name, so a name an administrator chose is kept. Store locations created by an earlier seed keep their old names.
+
+> **Where in the code:** the time fields in `crates/api/src/dto/payment_runs.rs`, `supplier_bills.rs` and `finance.rs`; the `textarea` rules in `Frontend/src/styles.css` and the fallback `Frontend/src/lib/growingNotes.ts`; `BRANCHES` and `run` in `crates/cli/src/seed.rs`.
+> **How it was tested:** `a_payment_run_is_approved_by_a_second_person_and_pays_each_supplier_once` checks that the times of a run, a bill and an entry are standard date text; `seed_renames_only_branches_with_their_old_seeded_name` covers the renaming; `growingNotes.test.ts` covers the fallback.
+
 # Key concepts
 
 ### From 2a

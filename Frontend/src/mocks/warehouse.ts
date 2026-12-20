@@ -551,7 +551,76 @@ export function warehouseTaskSources(): TaskSource[] {
       decision: null,
       decidedAt: null,
     }));
-  return [...shorts, ...runs];
+  // Work for the warehouse, as the board counts it: to pick, to pack, packed and still here.
+  const work: TaskSource[] = orders().flatMap((o) => {
+    if (o.status === "draft" || o.status === "cancelled") return [];
+    const count = (k: keyof Line) => o.lines.filter((l) => (l[k] as number) > 0).length;
+    const picking = o.lines.filter((l) => onOpenList(o, l.line_no)).length;
+    const toPickLines = LIVE.includes(o.status)
+      ? o.lines.filter((l) => l.reserved_quantity > 0 && !onOpenList(o, l.line_no)).length
+      : 0;
+    const last = s.packs.get(o.id)?.at(-1);
+    const pickers = [...(s.pickers.get(o.id) ?? [])];
+    const row = (
+      type: "order_pick" | "order_pack" | "order_dispatch",
+      lines: number,
+      permission: string,
+      stage: Schemas["WorkStageDto"] | null,
+      makers: string[] = [],
+    ): TaskSource[] =>
+      lines === 0
+        ? []
+        : [
+            {
+              task: {
+                type,
+                document_id: o.id,
+                number: o.number,
+                title: o.customer_name,
+                collection: null,
+                agreement_id: null,
+                agreement_new: false,
+                line_no: null,
+                requested_by: o.salesperson_name ?? o.created_by_name ?? null,
+                requested_at: o.confirmed_at ?? o.created_at,
+                branch: { id: o.site.id, name: o.site.name },
+                stake: [
+                  { kind: "lines" as const, count: lines },
+                  ...(stage ? [{ kind: "progress" as const, stage }] : []),
+                ],
+              },
+              waiting: true,
+              makers,
+              permission,
+              checkedAt: o.site.id,
+              decidedBy: null,
+              decision: null,
+              decidedAt: null,
+            },
+          ];
+    return [
+      ...row(
+        "order_pick",
+        toPickLines + picking,
+        "inventory.pick",
+        picking ? "picking_started" : null,
+      ),
+      ...row(
+        "order_pack",
+        count("staged_quantity"),
+        "inventory.pick",
+        last?.outcome === "sent_back" ? "sent_back" : null,
+        pickers,
+      ),
+      ...row(
+        "order_dispatch",
+        count("packed_quantity"),
+        "inventory.dispatch.post",
+        plannedRunOf(o.id) ? "on_run" : o.fulfilment === "collect" ? "collect" : null,
+      ),
+    ];
+  });
+  return [...shorts, ...runs, ...work];
 }
 
 // ------------------------------------------------------------------- handlers

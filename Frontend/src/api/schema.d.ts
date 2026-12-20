@@ -14125,6 +14125,17 @@ export interface components {
           /** @enum {string} */
           kind: "reason";
           text: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "expected";
+          /** @example 2026-12-31 */
+          on?: string | null;
+        }
+      | {
+          /** @enum {string} */
+          kind: "progress";
+          stage: components["schemas"]["WorkStageDto"];
         };
     StartCallRequest: {
       /**
@@ -14999,7 +15010,12 @@ export interface components {
       | "broken_promise"
       | "write_off"
       | "vat_relief"
-      | "stock_count";
+      | "stock_count"
+      | "transfer_dispatch"
+      | "order_pick"
+      | "order_pack"
+      | "order_dispatch"
+      | "delivery_expected";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
     TaxCodeDto: {
@@ -15717,6 +15733,8 @@ export interface components {
       date: string;
       number: string;
     };
+    /** @enum {string} */
+    WorkStageDto: "picking_started" | "sent_back" | "on_run" | "collect";
     WorklistPageDto: {
       items: components["schemas"]["WorklistRowDto"][];
       /**

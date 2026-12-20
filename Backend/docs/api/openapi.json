@@ -48038,6 +48038,47 @@
                 "type": "string"
               }
             }
+          },
+          {
+            "type": "object",
+            "description": "When a delivery is due; null when the order has no date.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "expected"
+                ]
+              },
+              "on": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "example": "2026-12-31"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "How far the warehouse is with an order.",
+            "required": [
+              "stage",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "progress"
+                ]
+              },
+              "stage": {
+                "$ref": "#/components/schemas/WorkStageDto"
+              }
+            }
           }
         ],
         "description": "One part of what is at stake; the screen words it. Amounts are exact decimal strings."
@@ -50477,7 +50518,12 @@
           "broken_promise",
           "write_off",
           "vat_relief",
-          "stock_count"
+          "stock_count",
+          "transfer_dispatch",
+          "order_pick",
+          "order_pack",
+          "order_dispatch",
+          "delivery_expected"
         ]
       },
       "TaskViewDto": {
@@ -52385,6 +52431,15 @@
             "type": "string"
           }
         }
+      },
+      "WorkStageDto": {
+        "type": "string",
+        "enum": [
+          "picking_started",
+          "sent_back",
+          "on_run",
+          "collect"
+        ]
       },
       "WorklistPageDto": {
         "type": "object",

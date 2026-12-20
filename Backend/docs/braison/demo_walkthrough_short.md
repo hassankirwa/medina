@@ -150,7 +150,7 @@ Needs part A finished: only released stock can move. Stock only goes from Nairob
 | 1 | `head.a` | Inventory → **Transfers** → New | Request a few boxes of your medicine. Submit. | "The branch asks." |
 | 2 | `head.main` | Inventory → **Transfers** | **Approve**. | "Nairobi decides, because it's Nairobi's stock." |
 | 3 | `warehouse` | Inventory → **Transfers** | **Dispatch** the suggested lot. | "Earliest expiry goes first. Now it's in transit." |
-| 4 | `head.a` | Inventory → **Transfers** | **Confirm receipt**. | "Now it's Kakamega's stock." |
+| 4 | `head.a` | Inventory → **Transfers** | **Confirm received**. | "Now it's Kakamega's stock." |
 
 ## D. Selling
 

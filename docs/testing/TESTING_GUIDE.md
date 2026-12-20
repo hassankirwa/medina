@@ -301,7 +301,7 @@ Day-by-day detail: [Backend/docs/IMPLEMENTATION_STATUS.md](../../Backend/docs/IM
 | **Warehouse**: board, pick lists, packing check, delivery note | `/warehouse`, `/warehouse/pick-lists/:id`, `/warehouse/orders/:id/pack` |
 | **Dispatch & Delivery**: ready orders, delivery runs, outcomes and signed notes | `/dispatch`, `/dispatch/runs` |
 | **Finance**: invoices, credit notes, payments and matching, statements, credit control, bills (⚠1), month end, journals, settings | `/finance/...` |
-| **My Tasks**: everything waiting for your decision | `/tasks` |
+| **My Tasks**: everything waiting for you: approvals to decide, and work to do (transfers to dispatch, orders to pick, pack and send out, deliveries expected) | `/tasks` |
 | **Settings → Documents** | `/settings/documents` |
 | Planning, Reports, User administration, Audit trail, Quality (beyond quarantine) | Placeholder "planned" page |
 
@@ -792,7 +792,7 @@ The main workflow, with the right person at each step. About 15 minutes by hand.
 | 6 | `head.a@` | BR-A | Inventory → Transfers → **New**: 8 boxes → Save draft → Submit | *Awaiting approval* |
 | 7 | `head.main@` | MAIN | **Approve transfer** | *Ready to dispatch* |
 | 8 | `warehouse@` | MAIN | **Dispatch** | The earliest-expiry lot is suggested |
-| 9 | `head.a@` | BR-A | **Confirm receipt** of 8 | *Received* |
+| 9 | `head.a@` | BR-A | **Confirm received** of 8 | *Received* |
 | 10 | `agent.a@` | BR-A | Sales → **New order**: WhatsApp, Nyali Health Clinic, 20 strips → **Review order** → **Confirm order** | 1,440.00 + VAT 230.40 = **KES 1,670.40** |
 | 11 | `warehouse.a@` | BR-A | Warehouse → tick the order → make a pick list → type the lot → **Confirm pick** | "Took 20 strip" |
 | 12 | `head.a@` | BR-A | Warehouse → the pick list → **Check packing** → 20 → **Packed: counts match** | "Packed by …" |

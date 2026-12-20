@@ -1,6 +1,6 @@
 //! My Tasks (sales designs X1, X1p; plan `sales-customers` phase 4): everything waiting for the
 //! signed-in person's decision across modules, oldest first, and what they decided in the last
-//! 90 days. Rows open the existing approval pages. A document the person made is listed with
+//! 90 days, plus warehouse and receiving work to do. Rows open the existing pages. A document the person made is listed with
 //! the approve disabled: someone else must decide it. View, type and branch live in the URL.
 //! A table from tablet up; cards on a phone.
 
@@ -89,7 +89,7 @@ export function TasksPage(search: TasksSearch) {
           </h1>
           <p className="mt-1 max-w-3xl text-ink-subtle">
             {waiting
-              ? "Everything waiting for your decision, oldest first. Open a task to decide it on its own page."
+              ? "Everything waiting for you, oldest first: approvals to decide and work to do. Open a task to deal with it on its own page."
               : "What you approved, rejected, released or held in the last 90 days, newest first."}
           </p>
         </header>
@@ -148,7 +148,7 @@ export function TasksPage(search: TasksSearch) {
                 {filtered
                   ? "No tasks match these filters."
                   : waiting
-                    ? "Nothing waits for your decision."
+                    ? "Nothing is waiting for you."
                     : "You have decided nothing in the last 90 days."}
               </p>
               {filtered && (

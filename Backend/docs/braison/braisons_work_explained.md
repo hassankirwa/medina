@@ -771,6 +771,21 @@ On Saturday 19 December Braison walked through the system again and wrote down w
 > **Where in the code:** `ProductStockPage.tsx` and `ProductDetailPage.tsx`; `OrderFormPage.tsx`, `OrderPage.tsx`, `OrdersPage.tsx` and `FindMedicines.tsx` in `Frontend/src/features/sales/`; `RENAMED` in `crates/cli/src/seed.rs` and `rename_seeded_user` in `crates/infrastructure/src/postgres/mod.rs`; `crates/api/src/purchase_order_pdf.rs`.
 > **How it was tested:** `a_long_item_name_takes_a_second_line` covers the PDF; the sales, inventory and transfers unit tests pass (105); the browser tests `sales-entry`, `sales-orders` and `transfers` pass at phone, tablet and desktop sizes.
 
+# Part 14: Work in My Tasks for the warehouse and receiving
+
+## The big picture
+
+In the same walkthrough a warehouse user could see that a stock transfer was approved but could not find where to send it out. Until now My Tasks listed only approvals. It now also lists work to do, so warehouse and receiving staff open one screen and see what is waiting for them.
+
+- **Transfers to send.** A transfer the head of the supplying branch approved shows for the warehouse there as "Transfer to dispatch". Opening it goes to the transfer, where the dispatch is recorded.
+- **Orders to pick, pack and send out.** A sales order shows as "Order to pick", then "Order to pack", then "Order to send out", the same stages as the warehouse board. The person who picked an order does not get it as a packing task, because packing is the second check; the head of the branch still does.
+- **Deliveries expected.** A purchase order sent to its supplier shows for whoever receives goods at that branch once its date is today or past, or when no date was agreed. Opening it starts the receipt for that order.
+- **Work is not an approval.** These tasks have no Approve or Reject button and never show under "Done by me". A task leaves the list when the work is done on its own screen.
+- **Easier transfers list.** On the transfers list the whole row opens the transfer, and the number looks like a link. The button "Confirm receipt" is now "Confirm received".
+
+> **Where in the code:** the five new task types in `crates/application/src/ports/tasks.rs`, who gets them in `crates/application/src/tasks.rs`, and the queries `transfers_to_dispatch`, `warehouse_orders` and `deliveries_expected` in `crates/infrastructure/src/postgres/tasks.rs`. On the web: `Frontend/src/features/tasks/labels.ts`, `Frontend/src/features/workspace/modules.ts`, and `TransfersPage.tsx` and `TransferPage.tsx` in `Frontend/src/features/transfers/`.
+> **How it was tested:** `work_waits_for_the_people_who_do_it` follows a transfer from request to approval and checks who sees it, and checks purchase orders due today, later and with no date; the demo seed test checks that the order tasks match the orders at each warehouse stage. The browser test `my-tasks` signs in as the warehouse operator and opens an order to pick.
+
 # Key concepts
 
 ### From 2a

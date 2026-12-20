@@ -684,7 +684,7 @@ function Receive({ t }: { t: Transfer }) {
       className="glass flex flex-col gap-4 px-5 py-5 sm:px-7"
     >
       <h2 id="receive-heading" className="flex items-center gap-2 text-xl font-bold">
-        <PackageCheck aria-hidden className="size-5 text-brand-600" /> Confirm receipt at{" "}
+        <PackageCheck aria-hidden className="size-5 text-brand-600" /> Confirm received at{" "}
         {t.to_branch.name}
       </h2>
       <p className="text-sm">
@@ -774,7 +774,7 @@ function Receive({ t }: { t: Transfer }) {
           ) : (
             <PackageCheck aria-hidden className="size-5" />
           )}
-          Confirm receipt
+          Confirm received
         </button>
       </div>
     </section>

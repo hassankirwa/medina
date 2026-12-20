@@ -154,31 +154,6 @@ export function step(quantity: string, by: number): string {
   return String(Math.min(1_000_000, Math.max(1, next)));
 }
 
-// ------------------------------------------------------------------- people
-
-export interface Person {
-  id: string;
-  name: string;
-}
-
-/** The people a sale may be credited to or an order received by: the user first, then the
- *  organization's members when the user may list them, else the salespeople seen on orders.
- *  The chosen one is kept even when not in either list. */
-export function people(
-  me: Person,
-  members: Person[] | undefined,
-  seen: Array<{ id?: string | null; name?: string | null }>,
-  chosen: Array<{ id?: string | null; name?: string | null }> = [],
-): Person[] {
-  const out: Person[] = [me];
-  const add = (p: { id?: string | null; name?: string | null }) => {
-    if (p.id && p.name && !out.some((x) => x.id === p.id)) out.push({ id: p.id, name: p.name });
-  };
-  (members ?? seen).forEach(add);
-  chosen.forEach(add);
-  return [out[0]!, ...out.slice(1).sort((a, b) => a.name.localeCompare(b.name))];
-}
-
 // ------------------------------------------------------------------- after confirmation
 
 const DELIVERY_STATES: OrderStatus[] = ["awaiting_approval", "confirmed", "picking", "packed"];

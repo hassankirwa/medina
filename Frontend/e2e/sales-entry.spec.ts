@@ -140,6 +140,9 @@ test("an email order keeps its subject, PO, who received it and the customer's f
   await page.getByLabel("Email subject").fill("Weekly stock order");
   await page.getByLabel("Email reference").fill("EMAIL-01900");
   await page.getByLabel("Customer PO").fill("PO-2026-091");
+  // The sale is the signed-in user's: shown, not chosen.
+  await expect(page.getByTestId("salesperson")).toHaveText("Amina Yusuf");
+  await expect(page.getByRole("combobox", { name: "Salesperson" })).toHaveCount(0);
   await page.getByLabel("Attachment").setInputFiles({
     name: "weekly-po.pdf",
     mimeType: "application/pdf",

@@ -763,7 +763,7 @@ A buyer used to find a medicine on a new purchase order by scrolling through one
 On Saturday 19 December Braison walked through the system again and wrote down what was wrong or confusing. Five small items were fixed first.
 
 - **The stock request button says what it does.** On a product's page and its stock page, "Transfer to branch" is now "Request stock from main".
-- **Fewer fields on a sales order.** "Received by" and "Entered by" are gone from the order form, the order page and the order list, for old orders too. The salesperson is still shown.
+- **Fewer fields on a sales order.** "Received by" and "Entered by" are gone from the order form, the order page and the order list, for old orders too. The salesperson is whoever is signed in: the form shows the name and nobody can pick another. An order edited by someone else keeps its first salesperson.
 - **Sales staff see their own branch's stock only.** The table of every branch's stock is gone from the new order page. The medicine search and the chosen medicine show only what the order's source warehouse has; the search has no branch filter any more.
 - **Demo users are named after their towns.** "Dev Head of Branch A" is now "Dev Head of Kakamega", and the same for the Nairobi and Mombasa users. Loading the demo data again renames them; a name an administrator changed is kept.
 - **Long medicine names fit on a purchase order.** In the PDF a long name now goes onto a second line instead of being cut off.

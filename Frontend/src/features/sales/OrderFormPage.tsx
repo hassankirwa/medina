@@ -42,10 +42,8 @@ import { CallBar } from "../telesales/CallBar";
 import { telesalesAccess } from "../telesales/telesales";
 import {
   useCreateOrder,
-  useMembers,
   useReplaceOrder,
   useSalesOrder,
-  useSalesOrders,
   useUploadAttachment,
   useViewAttachment,
   type OrderChannel,
@@ -53,15 +51,7 @@ import {
 } from "./api";
 import { CurrentOrder } from "./CurrentOrder";
 import { FindMedicines, type AddedSku, type PickedProduct } from "./FindMedicines";
-import {
-  attachmentProblem,
-  entryChip,
-  entryMode,
-  entryTitle,
-  people,
-  type EntryMode,
-  type Person,
-} from "./orderEntry";
+import { attachmentProblem, entryChip, entryMode, entryTitle, type EntryMode } from "./orderEntry";
 import {
   apiOrderErrors,
   CHANNEL_LABEL,
@@ -235,21 +225,8 @@ function OrderFormView({
 
   const customer = useCustomer(form.customer?.id ?? "");
   const addresses = form.customer ? (customer.data?.addresses ?? []) : [];
-  const members = useMembers(me.organization_permissions.includes("identity.user.read"));
-  const seen = useSalesOrders({ limit: 100 }, access.read && !call);
-  const team = people(
-    { id: me.user_id, name: me.display_name },
-    members.data,
-    (seen.data?.items ?? []).map((o) => ({ id: o.salesperson_id, name: o.salesperson_name })),
-    [
-      { id: order?.received_by, name: order?.received_by_name },
-      { id: order?.salesperson_id, name: order?.salesperson_name },
-    ],
-  );
-  const nameOf = (id: string) => team.find((p) => p.id === id)?.name;
-  const salesperson = form.salesperson_id
-    ? (nameOf(form.salesperson_id) ?? order?.salesperson_name ?? "—")
-    : me.display_name;
+  // Whoever is signed in makes the sale; an order being edited keeps its salesperson.
+  const salesperson = order?.salesperson_name ?? me.display_name;
   const createdBy = order?.created_by_name ?? me.display_name;
 
   const updateLine = (key: string, patch: Partial<LineForm>) =>
@@ -361,7 +338,7 @@ function OrderFormView({
           order={order}
           errors={errors}
           customer={customer.data}
-          team={team}
+          salesperson={salesperson}
           pending={files}
           onChange={set}
           onPickFiles={pickFiles}
@@ -620,7 +597,7 @@ function ManualHeader({
   order,
   errors,
   customer,
-  team,
+  salesperson,
   pending,
   onChange,
   onPickFiles,
@@ -630,7 +607,7 @@ function ManualHeader({
   order?: SalesOrder;
   errors: OrderErrors;
   customer?: Customer;
-  team: Person[];
+  salesperson: string;
   pending: File[];
   onChange: (patch: Partial<OrderForm>) => void;
   onPickFiles: (files: FileList | null) => void;
@@ -791,19 +768,13 @@ function ManualHeader({
         </div>
 
         <div className="flex min-w-0 flex-col gap-2">
-          <Row icon={UserRound} label="Salesperson">
-            <select
-              className={small}
-              value={form.salesperson_id || team[0]?.id || ""}
-              onChange={(e) => onChange({ salesperson_id: e.target.value })}
-            >
-              {team.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </Row>
+          <div className="grid grid-cols-[1.25rem_8.5rem_minmax(0,1fr)] items-center gap-2 text-sm">
+            <UserRound aria-hidden className="size-4 text-ink-muted" />
+            <span className="text-ink">Salesperson:</span>
+            <span className="font-medium text-ink" data-testid="salesperson">
+              {salesperson}
+            </span>
+          </div>
         </div>
       </section>
     </>

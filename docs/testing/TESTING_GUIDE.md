@@ -727,7 +727,7 @@ Working branch **Main Warehouse**. Do the steps in order.
    [ ] The picker cannot do the packing check on that order.
 4. **Packing check.** As **`head.main@`** → Warehouse → PL-00011 → **Check packing** (SO-00012).
    [ ] There are no pick checkboxes on the board. Enter a wrong count → [ ] "does not match what was
-   picked". Enter 3 and 2 → **Packed: counts match** → [ ] "Packed by Dev Head of Main".
+   picked". Enter 3 and 2 → **Packed: counts match** → [ ] "Packed by Dev Head of Nairobi".
    **Send back…** on another order asks for a reason.
 5. **Record a delivery.** As **`warehouse@`** → **Dispatch & Delivery** → **Delivery runs** →
    DR-00003. Stop 1 → **Record outcome** → save with no name → [ ] "Say who signed for it." Enter a

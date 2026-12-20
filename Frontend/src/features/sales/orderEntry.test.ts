@@ -13,7 +13,6 @@ import {
   mayChangeDelivery,
   orderTotals,
   packLabel,
-  people,
   samePhone,
   step,
   unitCount,
@@ -99,25 +98,6 @@ describe("the current order", () => {
     expect(step("1", -1)).toBe("1");
     expect(step("", 1)).toBe("1");
     expect(step("1000000", 1)).toBe("1000000");
-  });
-  it("lists me first, then members or the salespeople seen, keeping the chosen one", () => {
-    const me = { id: "a1", name: "Amina Yusuf" };
-    expect(
-      people(
-        me,
-        undefined,
-        [
-          { id: "ac", name: "Daniel Ouma" },
-          { id: "a1", name: "Amina Yusuf" },
-          { id: null, name: "Nobody" },
-        ],
-        [{ id: "a5", name: "Mary Achieng" }],
-      ),
-    ).toEqual([me, { id: "ac", name: "Daniel Ouma" }, { id: "a5", name: "Mary Achieng" }]);
-    expect(people(me, [{ id: "zz", name: "Zed" }], [{ id: "ac", name: "Daniel Ouma" }])).toEqual([
-      me,
-      { id: "zz", name: "Zed" },
-    ]);
   });
 });
 

@@ -756,6 +756,21 @@ A buyer used to find a medicine on a new purchase order by scrolling through one
 > **Where in the code:** `SupplierItemPicker.tsx` and `supplierItems.ts` in `Frontend/src/features/procurement/`; `useAllSupplierItems` and `useSupplierOffers` in `api.ts`; used by `OrderForm` in `OrdersPage.tsx`. The search across suppliers is `GET /api/v1/supplier-items`: `search_offers` in `crates/application/src/procurement.rs` and `crates/infrastructure/src/postgres/procurement.rs`.
 > **How it was tested:** `supplierItemPicker.test.tsx` covers the matching, the keyboard and reading every page; the browser test `an order item is found by typing` drafts an order at phone, tablet and desktop sizes. `a_search_says_which_suppliers_sell_an_item` checks the search across suppliers, and `switches a new order to the supplier that sells the item, asking first` checks the button.
 
+# Part 13: Small fixes from the Saturday walkthrough
+
+## The big picture
+
+On Saturday 19 December Braison walked through the system again and wrote down what was wrong or confusing. Five small items were fixed first.
+
+- **The stock request button says what it does.** On a product's page and its stock page, "Transfer to branch" is now "Request stock from main".
+- **Fewer fields on a sales order.** "Received by" and "Entered by" are gone from the order form, the order page and the order list, for old orders too. The salesperson is whoever is signed in: the form shows the name and nobody can pick another. An order edited by someone else keeps its first salesperson.
+- **Sales staff see their own branch's stock only.** The table of every branch's stock is gone from the new order page. The medicine search and the chosen medicine show only what the order's source warehouse has; the search has no branch filter any more.
+- **Demo users are named after their towns.** "Dev Head of Branch A" is now "Dev Head of Kakamega", and the same for the Nairobi and Mombasa users. Loading the demo data again renames them; a name an administrator changed is kept.
+- **Long medicine names fit on a purchase order.** In the PDF a long name now goes onto a second line instead of being cut off.
+
+> **Where in the code:** `ProductStockPage.tsx` and `ProductDetailPage.tsx`; `OrderFormPage.tsx`, `OrderPage.tsx`, `OrdersPage.tsx` and `FindMedicines.tsx` in `Frontend/src/features/sales/`; `RENAMED` in `crates/cli/src/seed.rs` and `rename_seeded_user` in `crates/infrastructure/src/postgres/mod.rs`; `crates/api/src/purchase_order_pdf.rs`.
+> **How it was tested:** `a_long_item_name_takes_a_second_line` covers the PDF; the sales, inventory and transfers unit tests pass (105); the browser tests `sales-entry`, `sales-orders` and `transfers` pass at phone, tablet and desktop sizes.
+
 # Key concepts
 
 ### From 2a

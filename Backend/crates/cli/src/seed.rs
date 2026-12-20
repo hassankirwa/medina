@@ -128,7 +128,7 @@ const USERS: &[(&str, &str, &[&str], &[&str])] = &[
     ),
     (
         "agent.a@medina.test",
-        "Dev Telesales Agent A",
+        "Dev Telesales Agent Kakamega",
         &["telesales_agent"],
         &["BR-A"],
     ),
@@ -147,26 +147,26 @@ const USERS: &[(&str, &str, &[&str], &[&str])] = &[
     // Picks and dispatches Branch A's own sales; `head.a@` checks the packing (four eyes).
     (
         "warehouse.a@medina.test",
-        "Dev Warehouse Operator A",
+        "Dev Warehouse Operator Kakamega",
         &["warehouse_operator"],
         &["BR-A"],
     ),
     (
         "branch.b@medina.test",
-        "Dev Branch B Operator",
+        "Dev Mombasa Operator",
         &["branch_operator"],
         &["BR-B"],
     ),
     ("auditor@medina.test", "Dev Auditor", &["auditor"], &[]),
     (
         "head.a@medina.test",
-        "Dev Head of Branch A",
+        "Dev Head of Kakamega",
         &["branch_manager"],
         &["BR-A"],
     ),
     (
         "head.main@medina.test",
-        "Dev Head of Main",
+        "Dev Head of Nairobi",
         &["branch_manager"],
         &["MAIN"],
     ),
@@ -199,6 +199,37 @@ const USERS: &[(&str, &str, &[&str], &[&str])] = &[
         "Dev Receiving Verifier",
         &["receiving_verifier"],
         &["MAIN", "BR-A"],
+    ),
+];
+
+/// (email, the name an older seed gave, the name now): the users named after "Branch A",
+/// "Branch B" and "Main" carry the towns their branches have now. A name an administrator
+/// chose is kept, as for branches.
+const RENAMED: &[(&str, &str, &str)] = &[
+    (
+        "agent.a@medina.test",
+        "Dev Telesales Agent A",
+        "Dev Telesales Agent Kakamega",
+    ),
+    (
+        "warehouse.a@medina.test",
+        "Dev Warehouse Operator A",
+        "Dev Warehouse Operator Kakamega",
+    ),
+    (
+        "branch.b@medina.test",
+        "Dev Branch B Operator",
+        "Dev Mombasa Operator",
+    ),
+    (
+        "head.a@medina.test",
+        "Dev Head of Branch A",
+        "Dev Head of Kakamega",
+    ),
+    (
+        "head.main@medina.test",
+        "Dev Head of Main",
+        "Dev Head of Nairobi",
     ),
 ];
 
@@ -280,6 +311,11 @@ pub async fn run(store: &PgDirectory, actor: &Actor) -> anyhow::Result<()> {
             },
             roles.join(", ")
         );
+    }
+    for (email, old, new) in RENAMED {
+        if store.rename_seeded_user(email, old, new).await? {
+            println!("renamed  {email}: {new}");
+        }
     }
     crate::prototype::run(store, &org).await?;
     crate::customers_seed::run(store, &org).await?;

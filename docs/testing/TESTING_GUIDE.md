@@ -301,7 +301,7 @@ Day-by-day detail: [Backend/docs/IMPLEMENTATION_STATUS.md](../../Backend/docs/IM
 | **Warehouse**: board, pick lists, packing check, delivery note | `/warehouse`, `/warehouse/pick-lists/:id`, `/warehouse/orders/:id/pack` |
 | **Dispatch & Delivery**: ready orders, delivery runs, outcomes and signed notes | `/dispatch`, `/dispatch/runs` |
 | **Finance**: invoices, credit notes, payments and matching, statements, credit control, bills (⚠1), month end, journals, settings | `/finance/...` |
-| **My Tasks**: everything waiting for your decision | `/tasks` |
+| **My Tasks**: everything waiting for you: approvals to decide, and work to do (transfers to dispatch, orders to pick, pack and send out, deliveries expected) | `/tasks` |
 | **Settings → Documents** | `/settings/documents` |
 | Planning, Reports, User administration, Audit trail, Quality (beyond quarantine) | Placeholder "planned" page |
 
@@ -570,10 +570,22 @@ Yusuf** and choose **Nairobi HQ**.
    SO-… saved" appears and the call bar stays. → **End call**. [ ] The callback leaves the
    desk.
 4. **Email order.** Sales orders → **New order** → channel **Email**. Fill in the customer,
-   subject, email reference, customer PO and **Received by**, and attach a PDF. [ ] A `.txt`
-   file is refused. Add a line → **Save draft** → [ ] the file shows with **View**. → Review
-   → Confirm. [ ] Provenance shows the subject, PO, received by, entered by and the file.
-   [ ] Searching the list for the PO finds the order.
+   subject and email reference, and attach a PDF. [ ] **Delivery location** starts with the
+   customer's saved address; retype it for this order. [ ] A `.txt` file is refused. Add a
+   line → **Save draft** → [ ] the file shows with **View**. → Review → Confirm.
+   [ ] Provenance shows the subject and the file; Delivery shows the place typed.
+   [ ] Searching the list for the email reference finds the order. [ ] The customer's page
+   now lists the new place as an address. [ ] Ticking **Customer will collect** switches the
+   location box off.
+4a. **New pay-first customer.** Sales orders → **New order**. [ ] There is no "Walk-in sale"
+   button and no "Walk-in" channel. → **Add new customer** → name, type, phone, delivery
+   location → **Add customer**. [ ] The customer is on the order with that location. Add a
+   line → **Review order**. [ ] It says the customer pays first. → **Confirm & send to finance**.
+   [ ] The order shows **Awaiting payment** and holds its stock. As **`finance@`** → My Tasks
+   → the order → type a **Payment reference** → **Confirm paid in full**. [ ] The order is
+   confirmed, and only now does the warehouse see it as an order to pick. [ ] A head of
+   branch or the director cannot confirm the payment. [ ] A customer on credit terms
+   confirms as before.
 5. **Edit delivery.** Sales orders → the **⋯** menu on SO-00038 → **Edit delivery address**
    → pick "Mtwapa outlet". [ ] Delivery shows "Customer · Mtwapa outlet". [ ] Event history
    shows "Delivery changed". [ ] The menu item disappears once the order is on a delivery
@@ -792,7 +804,7 @@ The main workflow, with the right person at each step. About 15 minutes by hand.
 | 6 | `head.a@` | BR-A | Inventory → Transfers → **New**: 8 boxes → Save draft → Submit | *Awaiting approval* |
 | 7 | `head.main@` | MAIN | **Approve transfer** | *Ready to dispatch* |
 | 8 | `warehouse@` | MAIN | **Dispatch** | The earliest-expiry lot is suggested |
-| 9 | `head.a@` | BR-A | **Confirm receipt** of 8 | *Received* |
+| 9 | `head.a@` | BR-A | **Confirm received** of 8 | *Received* |
 | 10 | `agent.a@` | BR-A | Sales → **New order**: WhatsApp, Nyali Health Clinic, 20 strips → **Review order** → **Confirm order** | 1,440.00 + VAT 230.40 = **KES 1,670.40** |
 | 11 | `warehouse.a@` | BR-A | Warehouse → tick the order → make a pick list → type the lot → **Confirm pick** | "Took 20 strip" |
 | 12 | `head.a@` | BR-A | Warehouse → the pick list → **Check packing** → 20 → **Packed: counts match** | "Packed by …" |

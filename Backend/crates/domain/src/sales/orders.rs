@@ -64,10 +64,13 @@ catalogue_enum!(
     /// takes the customer over the credit limit (head of the selling branch,
     /// `sales.order.approve_exception`, or the director, `customers.credit.approve`; BD-06).
     /// `licence`: the customer's PPB licence has expired (head of the selling branch, BD-56).
+    /// `payment`: the customer pays first (cash terms), so finance confirms the order is paid
+    /// in full before it goes to the warehouse (`finance.manage`).
     ExceptionKind, "kind" {
         Price => "price",
         Credit => "credit",
         Licence => "licence",
+        Payment => "payment",
     }
 );
 

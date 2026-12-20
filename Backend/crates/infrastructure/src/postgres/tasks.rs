@@ -5,6 +5,7 @@
 use medina_application::AppResult;
 use medina_application::ports::tasks::{
     CreditTaskReach, OrderExceptionReach, StakePart, TaskDecision, TaskRow, TaskStore, TaskType,
+    WorkStage,
 };
 use medina_domain::shared::ids::{BranchId, OrganizationId, UserId};
 use sqlx::Row;
@@ -856,7 +857,8 @@ async fn order_exceptions(
                 "{ORDER_EXCEPTIONS} AND e.status = 'pending' AND o.status = 'awaiting_approval'
                    AND ((e.kind::text = ANY($4)
                          AND ($3::uuid[] IS NULL OR o.site_id = ANY($3)))
-                        OR (e.kind = 'credit' AND $5))
+                        OR (e.kind = 'credit' AND $5)
+                        OR (e.kind::text = 'payment' AND $6))
                  ORDER BY e.requested_at, e.id LIMIT $2"
             )))
             .bind(org.as_uuid())
@@ -864,6 +866,7 @@ async fn order_exceptions(
             .bind(site_ids(sites))
             .bind(&reach.at_sites)
             .bind(reach.credit_everywhere)
+            .bind(reach.payment_everywhere)
             .fetch_all(&store.pool)
             .await
         }
@@ -980,6 +983,208 @@ async fn overdue_runs(
             t.number = row.try_get("number").map_err(db)?;
             t.stake.push(StakePart::Lines {
                 count: row.try_get("pending").map_err(db)?,
+            });
+            Ok(t)
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------------------
+// Warehouse and receiving work: nothing to decide, it leaves the list once done
+// ---------------------------------------------------------------------------------------
+
+/// Approved transfers that have not left their supplying site.
+async fn transfers_to_dispatch(
+    store: &PgDirectory,
+    org: OrganizationId,
+    sites: Option<&[BranchId]>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = sqlx::query(
+        "SELECT t.id, t.number::bigint AS number, t.submitted_by AS requested_by,
+                u.display_name AS requested_by_name, t.decided_at AS requested_at,
+                t.from_branch_id AS branch_id, f.name AS branch_name, d.name AS to_name,
+                (SELECT count(*) FROM transfer_lines x WHERE x.transfer_id = t.id) AS line_count
+         FROM transfers t
+         JOIN branches f ON f.organization_id = t.organization_id AND f.id = t.from_branch_id
+         JOIN branches d ON d.organization_id = t.organization_id AND d.id = t.to_branch_id
+         LEFT JOIN users u ON u.id = t.submitted_by
+         WHERE t.organization_id = $1 AND t.status = 'approved'
+           AND ($3::uuid[] IS NULL OR t.from_branch_id = ANY($3))
+         ORDER BY t.decided_at, t.id LIMIT $2",
+    )
+    .bind(org.as_uuid())
+    .bind(WAITING_CAP)
+    .bind(site_ids(sites))
+    .fetch_all(&store.pool)
+    .await
+    .map_err(db)?;
+    rows.iter()
+        .map(|row| {
+            let from: String = row.try_get("branch_name").map_err(db)?;
+            let to: String = row.try_get("to_name").map_err(db)?;
+            let mut t = base(row, TaskType::TransferDispatch, format!("{from} → {to}"))?;
+            t.number = row.try_get("number").map_err(db)?;
+            t.stake.push(StakePart::Lines {
+                count: row.try_get("line_count").map_err(db)?,
+            });
+            t.stake.push(StakePart::Route { from, to });
+            Ok(t)
+        })
+        .collect()
+}
+
+/// Sales orders at the warehouse stages of the board (`FulfilmentStore::board`), one row per
+/// order and stage: an order picked in parts can wait at more than one.
+async fn warehouse_orders(
+    store: &PgDirectory,
+    org: OrganizationId,
+    sites: Option<&[BranchId]>,
+    wants: impl Fn(TaskType) -> bool,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = sqlx::query(
+        "WITH o AS (
+             SELECT o.id, o.number::bigint AS number, o.site_id AS branch_id,
+                    b.name AS branch_name, COALESCE(o.customer_name, c.name) AS customer_name,
+                    COALESCE(o.salesperson_id, o.created_by) AS requested_by,
+                    o.fulfilment::text = 'collect' AS collect,
+                    COALESCE(o.approved_at, o.confirmed_at, o.created_at) AS confirmed_at,
+                    (SELECT count(*) FROM sales_order_lines l
+                     WHERE l.order_id = o.id AND l.reserved_quantity > 0
+                       AND NOT EXISTS (
+                           SELECT 1 FROM pick_list_lines pl
+                           WHERE pl.order_id = o.id AND pl.order_line_no = l.line_no
+                             AND pl.status = 'pending')) AS to_pick,
+                    (SELECT count(*) FROM pick_list_lines pl
+                     WHERE pl.order_id = o.id AND pl.status = 'pending') AS picking,
+                    (SELECT count(*) FROM sales_order_lines l
+                     WHERE l.order_id = o.id AND l.staged_quantity > 0) AS to_pack,
+                    (SELECT count(*) FROM sales_order_lines l
+                     WHERE l.order_id = o.id AND l.packed_quantity > 0) AS ready,
+                    COALESCE((SELECT p.outcome = 'sent_back' FROM sales_order_packs p
+                              WHERE p.order_id = o.id
+                              ORDER BY p.packed_at DESC, p.id DESC LIMIT 1), false) AS sent_back,
+                    (SELECT max(pl.picked_at) FROM pick_list_lines pl
+                     WHERE pl.order_id = o.id) AS picked_at,
+                    (SELECT max(p.packed_at) FROM sales_order_packs p
+                     WHERE p.order_id = o.id AND p.outcome = 'packed') AS packed_at,
+                    ARRAY(SELECT DISTINCT pl.picked_by FROM pick_list_lines pl
+                          WHERE pl.order_id = o.id AND pl.picked_by IS NOT NULL
+                            AND pl.picked_quantity > 0) AS pickers,
+                    EXISTS (SELECT 1 FROM delivery_run_stops s
+                            WHERE s.order_id = o.id AND s.status = 'pending') AS on_run
+             FROM sales_orders o
+             JOIN customers c ON c.id = o.customer_id
+             JOIN branches b ON b.organization_id = o.organization_id AND b.id = o.site_id
+             WHERE o.organization_id = $1
+               AND o.status IN ('confirmed', 'picking', 'packed', 'dispatched',
+                                'partly_delivered')
+               AND ($3::uuid[] IS NULL OR o.site_id = ANY($3)))
+         SELECT o.*, w.stage, w.line_count, w.since AS requested_at,
+                u.display_name AS requested_by_name
+         FROM o
+         CROSS JOIN LATERAL (VALUES
+             ('order_pick', o.to_pick + o.picking, o.confirmed_at),
+             ('order_pack', o.to_pack, COALESCE(o.picked_at, o.confirmed_at)),
+             ('order_dispatch', o.ready, COALESCE(o.packed_at, o.confirmed_at))
+         ) AS w (stage, line_count, since)
+         LEFT JOIN users u ON u.id = o.requested_by
+         WHERE w.line_count > 0 AND w.stage = ANY($4)
+         ORDER BY w.since, o.id, w.stage LIMIT $2",
+    )
+    .bind(org.as_uuid())
+    .bind(WAITING_CAP)
+    .bind(site_ids(sites))
+    .bind(
+        WAREHOUSE_STAGES
+            .into_iter()
+            .filter(|t| wants(*t))
+            .map(|t| t.as_str().to_owned())
+            .collect::<Vec<_>>(),
+    )
+    .fetch_all(&store.pool)
+    .await
+    .map_err(db)?;
+    rows.iter()
+        .map(|row| {
+            let stage: String = row.try_get("stage").map_err(db)?;
+            let customer: String = row.try_get("customer_name").map_err(db)?;
+            let task_type = match stage.as_str() {
+                "order_pick" => TaskType::OrderPick,
+                "order_pack" => TaskType::OrderPack,
+                _ => TaskType::OrderDispatch,
+            };
+            let mut t = base(row, task_type, customer)?;
+            t.number = row.try_get("number").map_err(db)?;
+            t.stake.push(StakePart::Lines {
+                count: row.try_get("line_count").map_err(db)?,
+            });
+            let is = |column: &str| row.try_get::<bool, _>(column).map_err(db);
+            let progress = match task_type {
+                TaskType::OrderPick if row.try_get::<i64, _>("picking").map_err(db)? > 0 => {
+                    Some(WorkStage::PickingStarted)
+                }
+                TaskType::OrderPack if is("sent_back")? => Some(WorkStage::SentBack),
+                TaskType::OrderDispatch if is("on_run")? => Some(WorkStage::OnRun),
+                TaskType::OrderDispatch if is("collect")? => Some(WorkStage::Collect),
+                _ => None,
+            };
+            if let Some(stage) = progress {
+                t.stake.push(StakePart::Progress { stage });
+            }
+            if task_type == TaskType::OrderPack {
+                let pickers: Vec<Uuid> = row.try_get("pickers").map_err(db)?;
+                t.makers = pickers.into_iter().map(UserId::from_uuid).collect();
+            }
+            Ok(t)
+        })
+        .collect()
+}
+
+const WAREHOUSE_STAGES: [TaskType; 3] = [
+    TaskType::OrderPick,
+    TaskType::OrderPack,
+    TaskType::OrderDispatch,
+];
+
+/// Purchase orders with their supplier, due by today at their site or with no date.
+async fn deliveries_expected(
+    store: &PgDirectory,
+    org: OrganizationId,
+    sites: Option<&[BranchId]>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows = sqlx::query(
+        "SELECT po.id, po.number::bigint AS number, po.branch_id, b.name AS branch_name,
+                po.created_by AS requested_by, u.display_name AS requested_by_name,
+                COALESCE(po.issued_at, po.approved_at, po.created_at) AS requested_at,
+                s.name AS supplier_name, po.expected_on::text AS expected_on,
+                (SELECT count(*) FROM purchase_order_lines l
+                 WHERE l.purchase_order_id = po.id) AS line_count
+         FROM purchase_orders po
+         JOIN suppliers s ON s.id = po.supplier_id
+         JOIN branches b ON b.organization_id = po.organization_id AND b.id = po.branch_id
+         LEFT JOIN users u ON u.id = po.created_by
+         WHERE po.organization_id = $1 AND po.status IN ('issued', 'partially_received')
+           AND (po.expected_on IS NULL
+                OR po.expected_on <= (now() AT TIME ZONE b.timezone)::date)
+           AND ($3::uuid[] IS NULL OR po.branch_id = ANY($3))
+         ORDER BY po.expected_on NULLS LAST, requested_at, po.id LIMIT $2",
+    )
+    .bind(org.as_uuid())
+    .bind(WAITING_CAP)
+    .bind(site_ids(sites))
+    .fetch_all(&store.pool)
+    .await
+    .map_err(db)?;
+    rows.iter()
+        .map(|row| {
+            let supplier: String = row.try_get("supplier_name").map_err(db)?;
+            let mut t = base(row, TaskType::DeliveryExpected, supplier)?;
+            t.number = row.try_get("number").map_err(db)?;
+            t.stake.push(StakePart::Expected {
+                on: row.try_get("expected_on").map_err(db)?,
+            });
+            t.stake.push(StakePart::Lines {
+                count: row.try_get("line_count").map_err(db)?,
             });
             Ok(t)
         })
@@ -1704,6 +1909,15 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::StockCount) {
             out.extend(stock_counts(self, organization, None, sites).await?);
+        }
+        if wants(TaskType::TransferDispatch) {
+            out.extend(transfers_to_dispatch(self, organization, sites).await?);
+        }
+        if WAREHOUSE_STAGES.into_iter().any(wants) {
+            out.extend(warehouse_orders(self, organization, sites, wants).await?);
+        }
+        if wants(TaskType::DeliveryExpected) {
+            out.extend(deliveries_expected(self, organization, sites).await?);
         }
         Ok(out)
     }

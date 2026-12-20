@@ -123,7 +123,7 @@ test("a callback opens the callback order; a draft is saved under the call and t
   ).toHaveCount(0, { timeout: 15_000 });
 });
 
-test("an email order keeps its subject, PO, who received it and the customer's file", async ({
+test("an email order keeps its subject, where to deliver and the customer's file", async ({
   page,
 }) => {
   await signIn(page, "/sales/orders/new");
@@ -139,7 +139,12 @@ test("an email order keeps its subject, PO, who received it and the customer's f
   await page.getByRole("option", { name: /Coast Care Pharmacy/ }).click();
   await page.getByLabel("Email subject").fill("Weekly stock order");
   await page.getByLabel("Email reference").fill("EMAIL-01900");
-  await page.getByLabel("Customer PO").fill("PO-2026-091");
+  // The delivery location starts with the customer's saved address and can be retyped: a new
+  // place for this order (the Customer PO field and the Delivery list are gone).
+  await expect(page.getByLabel("Customer PO")).toHaveCount(0);
+  const place = page.getByLabel("Delivery location");
+  await expect(place).not.toHaveValue("", { timeout: 15_000 });
+  await place.fill("Bamburi road, gate 4");
   // The sale is the signed-in user's: shown, not chosen.
   await expect(page.getByTestId("salesperson")).toHaveText("Amina Yusuf");
   await expect(page.getByRole("combobox", { name: "Salesperson" })).toHaveCount(0);
@@ -172,19 +177,21 @@ test("an email order keeps its subject, PO, who received it and the customer's f
   const provenance = page.getByTestId("provenance");
   await expect(provenance).toContainText("Reference EMAIL-01900");
   await expect(provenance).toContainText("Subject Weekly stock order");
-  await expect(provenance).toContainText("Customer PO PO-2026-091");
+  await expect(main(page).getByRole("region", { name: "Delivery" })).toContainText(
+    "Bamburi road, gate 4",
+  );
   await expect(provenance).not.toContainText("Received by");
   await expect(provenance).not.toContainText("Entered by");
   await expect(provenance.getByTestId("attachment")).toContainText("weekly-po.pdf");
   await expect(page.getByTestId("activity")).toContainText("File attached · Amina Yusuf");
 
-  // The list finds it by the customer's PO (the API searches).
+  // The list finds it by its reference (the API searches).
   await page
     .getByRole("navigation", { name: "Sales sections" })
     .getByRole("link", { name: "Sales orders" })
     .click();
-  await page.getByRole("searchbox", { name: "Search orders" }).fill("PO-2026-091");
-  await expect(page).toHaveURL(/q=PO-2026-091/);
+  await page.getByRole("searchbox", { name: "Search orders" }).fill("EMAIL-01900");
+  await expect(page).toHaveURL(/q=EMAIL-01900/);
   await expect(main(page).getByTestId(/order-(row|card)/)).toHaveCount(1, { timeout: 15_000 });
 });
 
@@ -222,5 +229,46 @@ test("⋯ → Edit delivery address changes a confirmed order's delivery", async
   await dialog.getByRole("button", { name: "Save delivery" }).click();
   await expect(main(page).getByRole("region", { name: "Delivery" })).toContainText(
     "Customer · Main shop",
+  );
+});
+
+test("a new customer is added on the order, pays first and the order waits for payment", async ({
+  page,
+}) => {
+  await signIn(page, "/sales/orders");
+  // Medina is not a shop: no walk-in sale.
+  await expect(page.getByRole("link", { name: "Walk-in sale" })).toHaveCount(0);
+  await page.getByRole("link", { name: "New order" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "New order" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(page.getByRole("group", { name: "Channel" })).not.toContainText("Walk-in");
+
+  await page.getByRole("button", { name: "Add new customer" }).click();
+  const box = page.getByRole("group", { name: "Add new customer" });
+  await box.getByRole("button", { name: "Add customer" }).click();
+  await expect(box).toContainText("Enter the customer's name.");
+  await box.getByLabel("Name").fill("Lakeview Chemist");
+  await box.getByLabel("Customer type").selectOption("clinic");
+  await box.getByLabel("Phone").fill("0711 000 222");
+  await box.getByLabel("Delivery location").fill("Kenyatta Street, opposite the bus park");
+  await box.getByRole("button", { name: "Add customer" }).click();
+
+  // The customer is on the order with the place typed for it.
+  await expect(main(page).getByText("Lakeview Chemist").first()).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByLabel("Delivery location")).toHaveValue(
+    "Kenyatta Street, opposite the bus park",
+  );
+  await addMedicine(page, "Panadol", /Panadol 500 mg/, "2");
+  await expectNoHorizontalScroll(page);
+  await page.getByRole("button", { name: "Review order" }).click();
+  await expect(main(page)).toContainText("This customer pays first", { timeout: 15_000 });
+  await page.getByRole("button", { name: "Confirm & send to finance" }).click();
+
+  // Held for finance, not for the warehouse.
+  await expect(page).toHaveURL(/\/sales\/orders\/[0-9a-f-]+$/, { timeout: 15_000 });
+  await expect(main(page)).toContainText("Awaiting payment");
+  await expect(main(page).getByRole("region", { name: "Delivery" })).toContainText(
+    "Kenyatta Street, opposite the bus park",
   );
 });

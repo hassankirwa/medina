@@ -4,7 +4,7 @@
 
 import { Link, useNavigate } from "@tanstack/react-router";
 import clsx from "clsx";
-import { ArrowRight, Plus, Truck } from "lucide-react";
+import { ArrowRight, ChevronRight, Plus, Truck } from "lucide-react";
 import { useState } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { CheckboxField, SelectField } from "../../components/Form";
@@ -144,14 +144,20 @@ export function TransfersPage(search: TransfersSearch) {
                   </thead>
                   <tbody className="divide-y divide-line">
                     {items.map((t) => (
-                      <tr key={t.id} className="hover:bg-brand-50/40">
+                      // The whole row opens the transfer: the link's ::after covers it.
+                      <tr
+                        key={t.id}
+                        data-testid="transfer-row"
+                        className="relative cursor-pointer focus-within:bg-brand-50/60 hover:bg-brand-50/60"
+                      >
                         <td className="px-3 py-2.5">
                           <Link
                             to="/inventory/transfers/$transferId"
                             params={{ transferId: t.id }}
-                            className="font-semibold"
+                            className="inline-flex items-center gap-1 font-semibold text-brand-700 underline underline-offset-2 after:absolute after:inset-0"
                           >
                             {t.reference}
+                            <ChevronRight aria-hidden className="size-4" />
                           </Link>
                         </td>
                         <td className="px-3 py-2.5">

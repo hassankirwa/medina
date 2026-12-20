@@ -10,11 +10,13 @@ use medina_application::ports::pricing::PriceStore;
 use medina_application::ports::store::{IdentityStore, Organization, OrganizationStore};
 use medina_application::ports::tasks::{StakePart, TaskDecision, TaskType};
 use medina_application::ports::transfers::NewTransferLine;
+use medina_application::purchase_orders::{self, LineInput, OrderInput, StepInput};
 use medina_application::tasks::{self, Task, TaskFilter, TaskView};
 use medina_application::transfers;
 use medina_domain::identity::Permission;
 use medina_domain::inventory::transfers::TransferStep;
-use medina_domain::shared::ids::{BranchId, CreditLimitRequestId};
+use medina_domain::procurement::order::OrderAction;
+use medina_domain::shared::ids::{BranchId, CreditLimitRequestId, SkuId, SupplierId};
 use medina_infrastructure::postgres::PgDirectory;
 use sqlx::PgPool;
 
@@ -392,4 +394,219 @@ async fn quality_decisions_are_one_row_per_line_and_outcome(pool: PgPool) {
     }));
     // Nobody without the release decides it.
     assert!(of(&w.waiting(&w.finance, None).await, TaskType::QualityRelease).is_empty());
+}
+
+/// Warehouse and receiving work (walkthrough 2026-12-19): an approved transfer waits for the
+/// supplying site's warehouse, and a purchase order sent to its supplier waits for whoever
+/// receives goods there. Neither is an approval, so nobody is shut out as its maker.
+#[sqlx::test(migrations = "../../migrations")]
+async fn work_waits_for_the_people_who_do_it(pool: PgPool) {
+    let w = world(pool).await;
+    let members = w
+        .store
+        .list_members(
+            w.org.id,
+            Page::new(Some(Page::MAX_LIMIT), None).expect("page"),
+        )
+        .await
+        .expect("members")
+        .items;
+    let warehouse = act_as(&w.store, &w.org, &members, "warehouse@medina.test")
+        .await
+        .expect("warehouse");
+    let receiving = act_as(&w.store, &w.org, &members, "receiving@medina.test")
+        .await
+        .expect("receiving");
+
+    // Nothing is approved yet, so the warehouse has no transfer to send.
+    assert!(
+        w.waiting(&warehouse, Some(TaskType::TransferDispatch))
+            .await
+            .is_empty()
+    );
+
+    let found = search::search_products(&w.store, &w.finance, Some("Synthamox"), None)
+        .await
+        .expect("search");
+    let sku = found.items[0].skus[0].id;
+    let units = w.store.sale_units(w.org.id, sku).await.expect("units");
+    let unit = units.first().expect("a sale unit").unit_code.clone();
+    let t = transfers::create(
+        &w.store,
+        &w.head_a,
+        &w.head_a
+            .command(None, Some(prefixed_key("tasks-test", "work-transfer"))),
+        None,
+        w.branch_a,
+        Some("for the warehouse"),
+        vec![NewTransferLine {
+            sku,
+            unit_code: unit,
+            quantity: 2,
+        }],
+    )
+    .await
+    .expect("draft");
+    let submitted = transfers::step(
+        &w.store,
+        &w.head_a,
+        &w.head_a.command(None, None),
+        t.transfer.id,
+        TransferStep::Submit,
+        t.transfer.version,
+        None,
+    )
+    .await
+    .expect("submit");
+    // Submitted is the head's to approve, not the warehouse's to send.
+    assert!(
+        w.waiting(&warehouse, Some(TaskType::TransferDispatch))
+            .await
+            .is_empty()
+    );
+    transfers::step(
+        &w.store,
+        &w.head_main,
+        &w.head_main.command(None, None),
+        t.transfer.id,
+        TransferStep::Approve,
+        submitted.transfer.version,
+        None,
+    )
+    .await
+    .expect("approve");
+
+    let to_send = w
+        .waiting(&warehouse, Some(TaskType::TransferDispatch))
+        .await;
+    assert_eq!(to_send.len(), 1, "the main warehouse sends it");
+    assert_eq!(to_send[0].row.document_id, t.transfer.id.as_uuid());
+    assert_eq!(to_send[0].row.branch_id, Some(w.main));
+    assert!(!to_send[0].self_created);
+    assert!(
+        to_send[0]
+            .row
+            .stake
+            .iter()
+            .any(|s| matches!(s, StakePart::Route { .. }))
+    );
+    // The approval itself is no longer waiting.
+    assert!(
+        w.waiting(&w.head_main, Some(TaskType::Transfer))
+            .await
+            .is_empty()
+    );
+    // The requesting branch does not send from main, and an agent does no warehouse work.
+    assert!(
+        w.waiting(&w.head_a, Some(TaskType::TransferDispatch))
+            .await
+            .is_empty()
+    );
+    assert!(w.waiting(&w.agent, None).await.is_empty());
+
+    // The seed leaves purchase orders sent to suppliers with no date agreed: they wait for
+    // whoever receives goods at that branch. Orders not yet sent do not.
+    let expected = w
+        .waiting(&receiving, Some(TaskType::DeliveryExpected))
+        .await;
+    assert!(!expected.is_empty(), "sent orders wait for receiving");
+    assert!(expected.iter().all(|t| t.row.branch_id == Some(w.main)));
+    assert!(expected.iter().all(|t| !t.self_created));
+    assert!(expected.iter().all(|t| {
+        t.row
+            .stake
+            .iter()
+            .any(|s| matches!(s, StakePart::Expected { on: None }))
+    }));
+    let sent: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM purchase_orders \
+         WHERE status IN ('issued', 'partially_received')",
+    )
+    .fetch_one(&w.pool)
+    .await
+    .expect("sent orders");
+    assert_eq!(expected.len() as i64, sent);
+    // An order due today is work; one due on a later day is not yet.
+    let buyer = act_as(&w.store, &w.org, &members, "buyer@medina.test")
+        .await
+        .expect("buyer");
+    let (supplier, sku): (uuid::Uuid, uuid::Uuid) = sqlx::query_as(
+        "SELECT o.supplier_id, l.sku_id FROM purchase_orders o \
+         JOIN purchase_order_lines l ON l.purchase_order_id = o.id \
+         WHERE o.status = 'issued' LIMIT 1",
+    )
+    .fetch_one(&w.pool)
+    .await
+    .expect("a sent order's supplier and item");
+    let today = time::OffsetDateTime::now_utc().date();
+    let mut due = Vec::new();
+    for (step, on) in [
+        ("today", today),
+        ("later", today + time::Duration::days(30)),
+    ] {
+        let order = purchase_orders::create_order(
+            &w.store,
+            &buyer,
+            None,
+            prefixed_key("tasks-test", &format!("po-{step}.create")),
+            &OrderInput {
+                supplier_id: SupplierId::from_uuid(supplier),
+                branch_id: w.main,
+                expected_on: Some(on.to_string()),
+                notes: Some("Synthetic test order (dev)".into()),
+                lines: vec![LineInput {
+                    sku_id: SkuId::from_uuid(sku),
+                    unit_code: "box".into(),
+                    quantity: 1,
+                    unit_price: Some("470.00".into()),
+                }],
+            },
+        )
+        .await
+        .expect("create");
+        for (by, action, method) in [
+            (&buyer, OrderAction::Submit, None),
+            (&w.director, OrderAction::Approve, None),
+            (&buyer, OrderAction::Issue, Some("phone")),
+        ] {
+            purchase_orders::take_step(
+                &w.store,
+                by,
+                None,
+                prefixed_key("tasks-test", &format!("po-{step}.{action}")),
+                order.id,
+                action,
+                &StepInput {
+                    method: method.map(Into::into),
+                    ..StepInput::default()
+                },
+            )
+            .await
+            .expect("step");
+        }
+        due.push(order.id.as_uuid());
+    }
+    let expected = w
+        .waiting(&receiving, Some(TaskType::DeliveryExpected))
+        .await;
+    assert_eq!(expected.len() as i64, sent + 1);
+    let dated = expected
+        .iter()
+        .find(|t| t.row.document_id == due[0])
+        .expect("the order due today");
+    assert!(
+        dated
+            .row
+            .stake
+            .iter()
+            .any(|s| matches!(s, StakePart::Expected { on: Some(on) } if *on == today.to_string()))
+    );
+    assert!(expected.iter().all(|t| t.row.document_id != due[1]));
+    // Work is never listed as decided.
+    assert!(
+        w.done(&warehouse)
+            .await
+            .iter()
+            .all(|t| t.row.task_type != TaskType::TransferDispatch)
+    );
 }

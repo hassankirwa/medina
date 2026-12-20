@@ -428,6 +428,39 @@ export function procurementTaskSources(): TaskSource[] {
       decidedAt: o.approved_at ?? null,
     });
   }
+  // With the supplier and due by today, or with no date: work for whoever receives there.
+  const today = new Date().toISOString().slice(0, 10);
+  for (const o of db.orders.values()) {
+    if (o.status !== "issued" && o.status !== "partially_received") continue;
+    if (o.expected_on && o.expected_on > today) continue;
+    const site = siteName(o.branch_id);
+    out.push({
+      task: {
+        type: "delivery_expected",
+        document_id: o.id,
+        number: o.number,
+        title: o.supplier_name,
+        collection: null,
+        agreement_id: null,
+        agreement_new: false,
+        line_no: null,
+        requested_by: o.created_by_name ?? null,
+        requested_at: o.issued_at ?? o.submitted_at ?? o.created_at,
+        branch: { id: site.id, name: site.name },
+        stake: [
+          { kind: "expected", on: o.expected_on ?? null },
+          { kind: "lines", count: o.lines.length },
+        ],
+      },
+      waiting: true,
+      makers: [],
+      permission: "inventory.receive.post",
+      checkedAt: site.id,
+      decidedBy: null,
+      decision: null,
+      decidedAt: null,
+    });
+  }
   const skus = new Map(approvedSkuUnits().map((x) => [x.sku.id, x.sku]));
   for (const r of db.receipts.values()) {
     if (r.status !== "posted") continue;

@@ -63,12 +63,12 @@ test("the branch receives with damaged and short, then requests from a product",
     .getByRole("table", { name: /Stock transfers/ })
     .getByRole("link", { name: "TR-00002" })
     .click();
-  const receive = page.getByRole("region", { name: /Confirm receipt/ });
+  const receive = page.getByRole("region", { name: /Confirm received/ });
   await receive.getByLabel("Received of batch PCM-2406").fill("27");
   await receive.getByLabel("Damaged of batch PCM-2406").fill("2");
   await expect(receive).toContainText("Short: 1");
   await expectNoHorizontalScroll(page);
-  await receive.getByRole("button", { name: "Confirm receipt" }).click();
+  await receive.getByRole("button", { name: "Confirm received" }).click();
   await expect(page.locator(".chip", { hasText: "Received" })).toBeVisible();
   await expect(page.locator(".chip", { hasText: "1 short, not settled" })).toBeVisible();
   await expect(page.getByRole("table", { name: "Products on this transfer" })).toContainText(

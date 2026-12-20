@@ -460,6 +460,58 @@ pub async fn change_contact<S: CustomerStore>(
         .map_err(|e| contact_errors(e, at))
 }
 
+/// Adds one delivery address to a customer, leaving everything else as it is: for an order
+/// confirmed to a place the customer did not have (`sales_orders::remember_delivery`). The
+/// caller has already been allowed to sell to the customer; no `customers.manage` is asked.
+pub(crate) async fn add_address<S: CustomerStore>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    before: &Customer,
+    address: AddressInput,
+) -> AppResult<Customer> {
+    let mut addresses: Vec<AddressInput> = before
+        .addresses
+        .iter()
+        .map(|a| AddressInput {
+            label: a.label.clone(),
+            address: a.address.clone(),
+            town: a.town.clone(),
+            route_id: a.route_id,
+            delivery_days: a.delivery_days.clone(),
+            is_default: a.is_default,
+        })
+        .collect();
+    addresses.push(address);
+    let input = CustomerInput {
+        name: before.name.clone(),
+        customer_type: before.customer_type,
+        kra_pin: before.kra_pin.clone(),
+        ppb_licence: before.ppb_licence.clone(),
+        ppb_licence_expires_on: before.ppb_licence_expires_on.map(|d| d.to_string()),
+        home_branch_id: before.home_branch_id,
+        price_level: before.price_level,
+        payment_terms: before.payment_terms,
+        document_style: Some(before.document_style),
+        notes: before.notes.clone(),
+        legacy_code: before.legacy_code.clone(),
+        contacts: before.contacts.iter().map(Into::into).collect(),
+        addresses,
+        confirm_not_duplicate: true,
+    };
+    let mut fields = customer_fields(&input)?;
+    let stored: Vec<CustomerContactId> = before.contacts.iter().filter_map(|c| c.id).collect();
+    keep_contact_ids(&mut fields, &stored);
+    store
+        .update_customer(
+            &principal.command(request_id, None),
+            before.id,
+            before.version,
+            &fields,
+        )
+        .await
+}
+
 /// Field errors of the changed contact without their `contacts[i].` prefix.
 fn contact_errors(e: AppError, at: Option<usize>) -> AppError {
     match (e, at) {

@@ -1,6 +1,11 @@
 //! My Tasks (plan `sales-customers`, phase 4; design X1): everything waiting for the signed-in
 //! person's decision, across modules, and what they decided in the last 90 days.
 //!
+//! - Warehouse and receiving work is listed too, by the permission its own step checks at the
+//!   site: transfers to send (`transfers.dispatch`), orders to pick (`inventory.pick`), to pack
+//!   (`inventory.pick` or `sales.order.approve_exception`, never to the one who picked unless
+//!   they may override), packed orders to send (`inventory.dispatch.post`) and purchase orders
+//!   due (`inventory.receive.post`). Nobody decides these, so they never show under Done.
 //! - A document is listed when the caller holds the permission its own approve step checks,
 //!   where that step checks it: `pricing.approve` (price changes and agreements),
 //!   `customers.credit.approve` (credit limits), `procurement.po.approve` (purchase orders),
@@ -120,6 +125,11 @@ fn permission(t: TaskType) -> Permission {
         TaskType::BrokenPromise => Permission::FinanceCollections,
         TaskType::WriteOff | TaskType::VatRelief => Permission::FinanceApprove,
         TaskType::StockCount => Permission::CountApprove,
+        TaskType::TransferDispatch => Permission::TransferDispatch,
+        // Packing: or the head of branch (see `may_decide`).
+        TaskType::OrderPick | TaskType::OrderPack => Permission::Pick,
+        TaskType::OrderDispatch => Permission::DispatchPost,
+        TaskType::DeliveryExpected => Permission::ReceivePost,
     }
 }
 
@@ -142,6 +152,7 @@ fn order_reach(p: &Principal) -> OrderExceptionReach {
     OrderExceptionReach {
         at_sites,
         credit_everywhere: p.access.has(Permission::CustomersCreditApprove),
+        payment_everywhere: p.access.has(Permission::FinanceManage),
     }
 }
 
@@ -188,11 +199,23 @@ fn may_decide(p: &Principal, row: &TaskRow) -> bool {
             (Some(site), Some(kind)) => sales_orders::may_decide_kind(p, kind, site),
             _ => false,
         },
+        // Whoever picked it does not check it; a head of branch may, with a reason (G4).
+        TaskType::OrderPack => row.branch_id.is_some_and(|b| {
+            p.access
+                .require_at(Permission::OrderApproveException, b)
+                .is_ok()
+                || (p.access.require_at(Permission::Pick, b).is_ok()
+                    && !row.makers.contains(&p.user_id))
+        }),
         TaskType::Transfer
         | TaskType::QualityRelease
         | TaskType::ShortPick
         | TaskType::DeliveryRun
-        | TaskType::StockCount => row
+        | TaskType::StockCount
+        | TaskType::TransferDispatch
+        | TaskType::OrderPick
+        | TaskType::OrderDispatch
+        | TaskType::DeliveryExpected => row
             .branch_id
             .is_some_and(|b| p.access.require_at(needed, b).is_ok()),
         _ => p.access.has(needed),
@@ -206,6 +229,7 @@ pub fn decidable_types(p: &Principal) -> Vec<TaskType> {
         .filter(|t| match t {
             TaskType::SalesOrder => {
                 p.access.has(Permission::CustomersCreditApprove)
+                    || p.access.has(Permission::FinanceManage)
                     || p.access
                         .require_somewhere(Permission::OrderApproveException)
                         .is_ok()
@@ -215,6 +239,12 @@ pub fn decidable_types(p: &Principal) -> Vec<TaskType> {
             }
             TaskType::CreditHold => {
                 p.access.has(Permission::FinanceManage)
+                    || p.access
+                        .require_somewhere(Permission::OrderApproveException)
+                        .is_ok()
+            }
+            TaskType::OrderPack => {
+                p.access.require_somewhere(Permission::Pick).is_ok()
                     || p.access
                         .require_somewhere(Permission::OrderApproveException)
                         .is_ok()
@@ -285,7 +315,9 @@ where
                     .into_iter()
                     .filter(|r| may_decide(p, r))
                     .map(|row| Task {
-                        self_created: row.makers.contains(&p.user_id),
+                        // Packing's makers are its pickers, already applied by `may_decide`.
+                        self_created: row.task_type != TaskType::OrderPack
+                            && row.makers.contains(&p.user_id),
                         row,
                     })
                     .collect()
@@ -421,6 +453,12 @@ mod tests {
                     || (t == TaskType::CreditHold && p.code() == "finance.manage")
                     // A notice (broken promises): collections staff.
                     || (t == TaskType::BrokenPromise && p.code() == "finance.collections")
+                    // Work, not a decision: whoever does it at the site.
+                    || (t == TaskType::TransferDispatch && p.code() == "transfers.dispatch")
+                    || (t == TaskType::OrderPick && p.code() == "inventory.pick")
+                    || (t == TaskType::OrderPack && p.code() == "inventory.pick")
+                    || (t == TaskType::OrderDispatch && p.code() == "inventory.dispatch.post")
+                    || (t == TaskType::DeliveryExpected && p.code() == "inventory.receive.post")
             );
         }
     }

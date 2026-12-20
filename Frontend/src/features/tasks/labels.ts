@@ -1,9 +1,11 @@
 //! My Tasks wording (sales design X1, X1p): the type, the document's number, what is at stake,
-//! how long it has waited, and the page that decides it. Pure, so it is unit-tested.
+//! how long it has waited, and the page that decides it. Warehouse and receiving work (transfers
+//! to dispatch, orders to pick, pack and send out, deliveries expected) opens where it is done. Pure, so it is unit-tested.
 
 import type { Schemas } from "../../api/client";
 import { isCollection } from "../products/labels";
 import { formatKes } from "../products/priceMath";
+import { formatDate } from "../products/stockLabels";
 import { priceChangeNumber } from "../products/pricingLabels";
 import { orderNumber, receiptNumber } from "../procurement/labels";
 import { transferReference } from "../transfers/labels";
@@ -34,6 +36,20 @@ export const TASK_TYPES: TaskType[] = [
   "write_off",
   "vat_relief",
   "stock_count",
+  "transfer_dispatch",
+  "order_pick",
+  "order_pack",
+  "order_dispatch",
+  "delivery_expected",
+];
+
+/** Work to do, not a decision: listed until it is done, never under "Done by me". */
+export const WORK_TYPES: TaskType[] = [
+  "transfer_dispatch",
+  "order_pick",
+  "order_pack",
+  "order_dispatch",
+  "delivery_expected",
 ];
 
 export const TASK_TYPE_LABEL: Record<TaskType, string> = {
@@ -57,6 +73,11 @@ export const TASK_TYPE_LABEL: Record<TaskType, string> = {
   write_off: "Write-off",
   vat_relief: "VAT bad-debt relief",
   stock_count: "Stock count",
+  transfer_dispatch: "Transfer to dispatch",
+  order_pick: "Order to pick",
+  order_pack: "Order to pack",
+  order_dispatch: "Order to send out",
+  delivery_expected: "Delivery expected",
 };
 
 export function isTaskType(v: unknown): v is TaskType {
@@ -80,8 +101,10 @@ export function documentLabel(t: Task): string {
     case "credit_limit":
       return t.title;
     case "transfer":
+    case "transfer_dispatch":
       return n == null ? t.title : transferReference(n);
     case "purchase_order":
+    case "delivery_expected":
       return n == null ? t.title : orderNumber(n);
     case "quality_release":
       return n == null ? t.title : `${receiptNumber(n)} line ${t.line_no ?? 1}`;
@@ -98,6 +121,9 @@ export function documentLabel(t: Task): string {
       return t.title;
     case "deliveries_to_invoice":
     case "sales_order":
+    case "order_pick":
+    case "order_pack":
+    case "order_dispatch":
       return n == null ? t.title : `SO-${pad(n, 5)}`;
     case "short_pick":
       return n == null ? t.title : `SO-${pad(n, 5)} line ${t.line_no ?? 1}`;
@@ -114,6 +140,10 @@ export function documentDetail(t: Task): string | null {
     case "quality_release":
     case "short_pick":
     case "delivery_run":
+    case "order_pick":
+    case "order_pack":
+    case "order_dispatch":
+    case "delivery_expected":
       return t.title;
     case "credit_limit": {
       const n = t.number;
@@ -153,11 +183,24 @@ function stakePart(p: StakePart, type: TaskType): string {
     case "record":
       return p.record_type;
     case "order_exception":
-      return `${p.exception_kind} exception: ${p.reason}`;
+      return p.exception_kind === "payment"
+        ? "awaiting payment: finance confirms it is paid in full"
+        : `${p.exception_kind} exception: ${p.reason}`;
     case "reason":
       return p.text;
+    case "expected":
+      return p.on ? `due ${formatDate(p.on)}` : "no date set";
+    case "progress":
+      return STAGE_LABEL[p.stage];
   }
 }
+
+const STAGE_LABEL: Record<Schemas["WorkStageDto"], string> = {
+  picking_started: "picking started",
+  sent_back: "sent back by the checker",
+  on_run: "on a delivery run",
+  collect: "customer collects",
+};
 
 /** "KES 100,000.00 → 130,000.00", "3 lines · 1 below minimum", "KES 412,600.00 · GSK Kenya". */
 export function stakeText(t: Task): string {
@@ -200,7 +243,11 @@ export type TaskLink =
   | { to: "/finance/credit-notes/$creditNoteId"; params: { creditNoteId: string } }
   | { to: "/finance/write-offs/$writeOffId"; params: { writeOffId: string } }
   | { to: "/finance/invoices/ready" }
-  | { to: "/customers/$customerId"; params: { customerId: string } };
+  | { to: "/customers/$customerId"; params: { customerId: string } }
+  | { to: "/warehouse"; search: { site?: string } }
+  | { to: "/warehouse/orders/$orderId/pack"; params: { orderId: string } }
+  | { to: "/dispatch"; search: { site?: string } }
+  | { to: "/procurement/receipts/new"; search: { order: string } };
 
 export function taskLink(t: Task): TaskLink {
   switch (t.type) {
@@ -219,7 +266,18 @@ export function taskLink(t: Task): TaskLink {
     case "credit_limit":
       return { to: "/customers/credit/requests/$requestId", params: { requestId: t.document_id } };
     case "transfer":
+    case "transfer_dispatch":
       return { to: "/inventory/transfers/$transferId", params: { transferId: t.document_id } };
+    // Picking starts from the board (a pick list covers several orders); sending out, from
+    // the Ready list.
+    case "order_pick":
+      return { to: "/warehouse", search: { site: t.branch?.id } };
+    case "order_pack":
+      return { to: "/warehouse/orders/$orderId/pack", params: { orderId: t.document_id } };
+    case "order_dispatch":
+      return { to: "/dispatch", search: { site: t.branch?.id } };
+    case "delivery_expected":
+      return { to: "/procurement/receipts/new", search: { order: t.document_id } };
     case "stock_count":
       return { to: "/inventory/stock-take/$countId", params: { countId: t.document_id } };
     case "purchase_order":

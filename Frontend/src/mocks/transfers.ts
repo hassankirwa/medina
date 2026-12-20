@@ -511,7 +511,47 @@ export function transferCounts(branchIds: string[]) {
   };
 }
 
+/** Approved transfers waiting to leave: work for whoever dispatches at the supplying site. */
+function dispatchTaskSources(): TaskSource[] {
+  return state()
+    .transfers.filter((t) => t.status === "approved")
+    .map((t): TaskSource => {
+      const from = SITES.find((b) => b.id === t.from)!;
+      const to = SITES.find((b) => b.id === t.to)!;
+      return {
+        task: {
+          type: "transfer_dispatch",
+          document_id: t.id,
+          number: t.number,
+          title: `${from.name} → ${to.name}`,
+          collection: null,
+          agreement_id: null,
+          agreement_new: false,
+          line_no: null,
+          requested_by: nameOf(t.submitted_by),
+          requested_at: t.decided_at ?? t.submitted_at!,
+          branch: { id: from.id, name: from.name },
+          stake: [
+            { kind: "lines", count: t.lines.length },
+            { kind: "route", from: from.name, to: to.name },
+          ],
+        },
+        waiting: true,
+        makers: [],
+        permission: "transfers.dispatch",
+        checkedAt: t.from,
+        decidedBy: null,
+        decision: null,
+        decidedAt: null,
+      };
+    });
+}
+
 export function transferTaskSources(): TaskSource[] {
+  return [...approvalTaskSources(), ...dispatchTaskSources()];
+}
+
+function approvalTaskSources(): TaskSource[] {
   return state()
     .transfers.filter((t) => t.submitted_at)
     .map((t): TaskSource => {

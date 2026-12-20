@@ -2,8 +2,15 @@ import { describe, expect, it } from "vitest";
 import { personas } from "../../mocks/personas";
 import type { SalesOrder } from "./api";
 import {
+  ALL_CHANNELS,
   apiOrderErrors,
+  awaitingPayment,
   backordersSearch,
+  CHANNELS,
+  commentRequired,
+  onlyPayment,
+  placeText,
+  savedPlace,
   filterBackorders,
   checkOrder,
   confirmOutcome,
@@ -36,6 +43,7 @@ function form(patch: Partial<OrderForm> = {}): OrderForm {
   return {
     ...emptyForm(MAIN),
     customer: { id: "c1", code: "CUS-00118", name: "Coast Care Pharmacy", status: "active" },
+    delivery_address: "Moi Avenue, Mombasa",
     ...patch,
   };
 }
@@ -133,14 +141,19 @@ describe("the draft form", () => {
       override_price: "300.00",
       override_reason: " Competitor ",
     };
-    const f = form({ lines: [l], source_reference: " WA-02418 ", delivery_label: "Main shop" });
+    const f = form({
+      lines: [l],
+      source_reference: " WA-02418 ",
+      delivery_address: " Main shop, Nyali ",
+    });
     expect(hasErrors(checkOrder(f, "2026-12-08"))).toBe(false);
     expect(orderBody(f, 4)).toEqual({
       channel: "phone",
       customer_id: "c1",
       site_id: MAIN,
       fulfilment: "delivery",
-      delivery_label: "Main shop",
+      delivery_label: null,
+      delivery_address: "Main shop, Nyali",
       requested_delivery_on: null,
       source_reference: "WA-02418",
       source_subject: null,
@@ -182,12 +195,52 @@ describe("the draft form", () => {
     );
   });
 
-  it("starts a walk-in sale as a collection at the counter", () => {
-    expect(emptyForm(MAIN, "walk_in").fulfilment).toBe("collect");
+  it("offers no walk-in channel for a new order, but still reads old ones", () => {
+    expect(CHANNELS).not.toContain("walk_in");
+    expect(ALL_CHANNELS).toContain("walk_in");
+    expect(emptyForm(MAIN).fulfilment).toBe("delivery");
+  });
+
+  it("asks where to deliver unless the customer collects", () => {
+    expect(checkOrder(form({ delivery_address: "  " }), "2026-12-08").delivery).toMatch(
+      /where to deliver/,
+    );
+    const collect = form({ fulfilment: "collect", delivery_address: "left over" });
+    expect(hasErrors(checkOrder(collect, "2026-12-08"))).toBe(false);
+    expect(orderBody(collect).delivery_address).toBeNull();
+    expect(checkOrder(form({ delivery_address: "x".repeat(301) }), "2026-12-08").delivery).toMatch(
+      /300/,
+    );
+    // No customer yet: the customer is what is asked for first.
+    expect(checkOrder({ ...emptyForm(MAIN) }, "2026-12-08").delivery).toBeUndefined();
+  });
+
+  it("starts the delivery location from the saved address", () => {
+    const a = { address: "Moi Avenue", town: "Mombasa", is_default: false };
+    const b = { address: "Nyali road", town: null, is_default: true };
+    expect(placeText(a)).toBe("Moi Avenue, Mombasa");
+    expect(savedPlace([a, b])).toBe("Nyali road");
+    expect(savedPlace([a])).toBe("Moi Avenue, Mombasa");
+    expect(savedPlace([])).toBe("");
+  });
+
+  it("calls an order held only for payment awaiting payment", () => {
+    const exc = (kind: string, status = "pending") => ({ kind, status });
+    const order = (status: string, ...e: Array<{ kind: string; status: string }>) =>
+      ({ status, exceptions: e }) as unknown as SalesOrder;
+    expect(onlyPayment(["payment"])).toBe(true);
+    expect(onlyPayment(["payment", "price"])).toBe(false);
+    expect(onlyPayment([])).toBe(false);
+    expect(awaitingPayment(order("awaiting_approval", exc("payment")))).toBe(true);
+    // A price approval decided earlier does not change what is waited for now.
     expect(
-      orderBody({ ...form(), channel: "walk_in", fulfilment: "collect", delivery_label: "x" })
-        .delivery_label,
-    ).toBeNull();
+      awaitingPayment(order("awaiting_approval", exc("price", "approved"), exc("payment"))),
+    ).toBe(true);
+    expect(awaitingPayment(order("awaiting_approval", exc("credit"), exc("payment")))).toBe(false);
+    expect(awaitingPayment(order("confirmed", exc("payment", "approved")))).toBe(false);
+    // Finance gives the payment reference when confirming.
+    expect(commentRequired(["payment"], "approve")).toBe(true);
+    expect(commentRequired(["price"], "approve")).toBe(false);
   });
 
   it("puts the API's field errors on the right line", () => {

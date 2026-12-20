@@ -8319,7 +8319,10 @@ export interface components {
       unit_name: string;
     };
     DecisionRequest: {
-      /** @description Required to reject, and to approve a credit or licence exception. */
+      /**
+       * @description Required to reject, and to approve a credit, licence or payment exception (for a
+       *     payment: the payment reference).
+       */
       comment?: string | null;
       decision: components["schemas"]["ExceptionDecisionDto"];
       /** Format: int32 */
@@ -8552,6 +8555,12 @@ export interface components {
        * @example PO-2026-084
        */
       customer_po?: string | null;
+      /**
+       * @description Where to deliver, as typed (up to 300 characters); it wins over `delivery_label`. One
+       *     of the customer's addresses when the text matches it; otherwise a new place, saved to
+       *     the customer when the order is confirmed.
+       */
+      delivery_address?: string | null;
       /** @description The label of one of the customer's addresses; default its default address. */
       delivery_label?: string | null;
       /**
@@ -8870,7 +8879,7 @@ export interface components {
      * @description Why an order waits for a second person.
      * @enum {string}
      */
-    ExceptionKindDto: "price" | "credit" | "licence";
+    ExceptionKindDto: "price" | "credit" | "licence" | "payment";
     /** @enum {string} */
     ExceptionStatusDto: "pending" | "approved" | "rejected" | "void";
     ExemptCustomerDto: {
@@ -14125,6 +14134,17 @@ export interface components {
           /** @enum {string} */
           kind: "reason";
           text: string;
+        }
+      | {
+          /** @enum {string} */
+          kind: "expected";
+          /** @example 2026-12-31 */
+          on?: string | null;
+        }
+      | {
+          /** @enum {string} */
+          kind: "progress";
+          stage: components["schemas"]["WorkStageDto"];
         };
     StartCallRequest: {
       /**
@@ -14999,7 +15019,12 @@ export interface components {
       | "broken_promise"
       | "write_off"
       | "vat_relief"
-      | "stock_count";
+      | "stock_count"
+      | "transfer_dispatch"
+      | "order_pick"
+      | "order_pack"
+      | "order_dispatch"
+      | "delivery_expected";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
     TaxCodeDto: {
@@ -15717,6 +15742,8 @@ export interface components {
       date: string;
       number: string;
     };
+    /** @enum {string} */
+    WorkStageDto: "picking_started" | "sent_back" | "on_run" | "collect";
     WorklistPageDto: {
       items: components["schemas"]["WorklistRowDto"][];
       /**

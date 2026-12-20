@@ -1,9 +1,9 @@
 //! "Current order" on order entry (designs U2–U4): the lines with their pack, price × quantity,
 //! a stepper and remove; each line's options (unit, what to do if short, a hand-typed price
 //! that needs approval); Subtotal and Total (no discounts, BD-47), "Estimate · tax/delivery
-//! confirmed at review"; the source warehouse, the delivery (one of the customer's addresses
-//! or collect, straight from the source warehouse, editable after confirmation), the requested
-//! date and a note; Review order and Save draft.
+//! confirmed at review"; the source warehouse, the delivery location on a call's order (the
+//! hand-typed order has it in its header card), the requested date and a note; Review order
+//! and Save draft.
 
 import { useQueries } from "@tanstack/react-query";
 import clsx from "clsx";
@@ -13,6 +13,7 @@ import { Field, inputClass, SelectField, TextField } from "../../components/Form
 import { customerPricesQuery } from "../customers/agreementsApi";
 import { formatKes } from "../products/priceMath";
 import type { SalesOrder } from "./api";
+import { DeliveryLocation } from "./DeliveryLocation";
 import { Stepper } from "./FindMedicines";
 import { orderTotals, packLabel } from "./orderEntry";
 import {
@@ -38,7 +39,7 @@ export function CurrentOrder({
   order,
   errors,
   sites,
-  addresses,
+  deliveryHere,
   today,
   saving,
   open,
@@ -53,7 +54,8 @@ export function CurrentOrder({
   order?: SalesOrder;
   errors: OrderErrors;
   sites: Array<{ id: string; name: string }>;
-  addresses: Array<{ label: string; address: string; route_code?: string | null }>;
+  /** A call's order has no header card: the delivery location is asked here. */
+  deliveryHere: boolean;
   today: string;
   saving: boolean;
   /** Lines whose options are showing. */
@@ -78,7 +80,6 @@ export function CurrentOrder({
     return qty ? lineAmount(price, qty) : null;
   });
   const totals = orderTotals(amounts);
-  const walkIn = form.channel === "walk_in";
   const siteName = sites.find((s) => s.id === form.site_id)?.name ?? "the branch";
   const n = form.lines.length;
   const row = "grid grid-cols-[9.75rem_minmax(0,1fr)] items-center gap-3 whitespace-nowrap";
@@ -162,33 +163,15 @@ export function CurrentOrder({
           </select>
         </label>
         {errors.site && <p className="text-sm text-danger">{errors.site}</p>}
-        <label className={row}>
-          <span className="font-medium text-ink">Delivery:</span>
-          <select
-            className={clsx(inputClass, errors.delivery && "border-danger")}
-            value={walkIn || form.fulfilment === "collect" ? "__collect" : form.delivery_label}
-            disabled={walkIn || !form.customer}
-            onChange={(e) =>
-              e.target.value === "__collect"
-                ? onChange({ fulfilment: "collect", delivery_label: "" })
-                : onChange({ fulfilment: "delivery", delivery_label: e.target.value })
-            }
-          >
-            {!walkIn && (
-              <option value="">
-                {form.customer ? "Default address (can change later)" : "Choose the customer first"}
-              </option>
-            )}
-            {addresses.map((a) => (
-              <option key={a.label} value={a.label}>
-                {a.label} · {a.address}
-              </option>
-            ))}
-            <option value="__collect">Collect at {siteName}</option>
-          </select>
-        </label>
-        {errors.delivery && <p className="text-sm text-danger">{errors.delivery}</p>}
-        {!walkIn && (
+        {deliveryHere && (
+          <DeliveryLocation
+            form={form}
+            siteName={siteName}
+            error={errors.delivery}
+            onChange={onChange}
+          />
+        )}
+        {form.fulfilment === "delivery" && (
           <Field label="Requested delivery" error={errors.requested}>
             {(p) => (
               <input

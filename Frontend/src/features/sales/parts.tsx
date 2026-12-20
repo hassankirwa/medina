@@ -10,10 +10,19 @@ import type { ApiError } from "../../api/client";
 import type { OrderChannel, OrderStatus } from "./api";
 import { CHANNEL_LABEL, ORDER_ERROR, STATUS_LABEL, STATUS_TONE } from "./orders";
 
-export function OrderStatusPill({ status, hold }: { status: OrderStatus; hold?: boolean }) {
+export function OrderStatusPill({
+  status,
+  hold,
+  payment,
+}: {
+  status: OrderStatus;
+  hold?: boolean;
+  /** Held only until finance confirms a pay-first customer has paid (orders `awaitingPayment`). */
+  payment?: boolean;
+}) {
   return (
     <span className={clsx("chip shrink-0 px-2.5 py-0.5 text-xs", STATUS_TONE[status])}>
-      {STATUS_LABEL[status]}
+      {payment ? "Awaiting payment" : STATUS_LABEL[status]}
       {hold ? " · hold ran out" : ""}
     </span>
   );

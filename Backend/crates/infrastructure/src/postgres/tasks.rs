@@ -857,7 +857,8 @@ async fn order_exceptions(
                 "{ORDER_EXCEPTIONS} AND e.status = 'pending' AND o.status = 'awaiting_approval'
                    AND ((e.kind::text = ANY($4)
                          AND ($3::uuid[] IS NULL OR o.site_id = ANY($3)))
-                        OR (e.kind = 'credit' AND $5))
+                        OR (e.kind = 'credit' AND $5)
+                        OR (e.kind::text = 'payment' AND $6))
                  ORDER BY e.requested_at, e.id LIMIT $2"
             )))
             .bind(org.as_uuid())
@@ -865,6 +866,7 @@ async fn order_exceptions(
             .bind(site_ids(sites))
             .bind(&reach.at_sites)
             .bind(reach.credit_everywhere)
+            .bind(reach.payment_everywhere)
             .fetch_all(&store.pool)
             .await
         }

@@ -21,10 +21,12 @@ import { Loading } from "../products/ProductsShell";
 import { formatDate } from "../products/stockLabels";
 import { useDecideException, useSalesOrder, type OrderException, type SalesOrder } from "./api";
 import {
+  awaitingPayment,
   commentRequired,
   detailOf,
   EXCEPTION_LABEL,
   holdTime,
+  onlyPayment,
   ORDER_ERROR,
   pending,
   percentChange,
@@ -88,13 +90,18 @@ function Approval({ order: o, onReload }: { order: SalesOrder; onReload: () => v
   const canAct = open && mine.length > 0;
   const stale = error?.code === "VERSION_CONFLICT";
 
+  // Finance confirming a pay-first order: the comment is the payment reference.
+  const payment = mine.length > 0 && onlyPayment(mine.map((e) => e.kind));
+
   const run = async (decision: "approve" | "reject") => {
     const kinds = mine.map((e) => e.kind);
     if (commentRequired(kinds, decision) && !comment.trim()) {
       setCommentError(
         decision === "reject"
           ? "Say why: the requester reads it."
-          : "Approving a credit or licence exception needs a comment.",
+          : payment
+            ? "Enter the payment reference (M-Pesa code, cheque or bank reference)."
+            : "Approving a credit or licence exception needs a comment.",
       );
       return;
     }
@@ -129,17 +136,22 @@ function Approval({ order: o, onReload }: { order: SalesOrder; onReload: () => v
     }
   };
 
-  const approveLabel =
-    mine.length > 1 ? (mine.length === 2 ? "Approve both" : "Approve all") : "Approve";
+  const approveLabel = payment
+    ? "Confirm paid in full"
+    : mine.length > 1
+      ? mine.length === 2
+        ? "Approve both"
+        : "Approve all"
+      : "Approve";
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-5">
       <header className="glass flex flex-col gap-2 px-5 py-5 sm:px-7">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-            Approve {o.reference}
+            {awaitingPayment(o) ? "Confirm payment for" : "Approve"} {o.reference}
           </h1>
-          <OrderStatusPill status={o.status} hold={o.hold_expired} />
+          <OrderStatusPill status={o.status} hold={o.hold_expired} payment={awaitingPayment(o)} />
         </div>
         <p className="text-sm text-ink-muted">
           Requested by {waiting[0]?.requested_by_name ?? o.created_by_name}
@@ -246,7 +258,7 @@ function Approval({ order: o, onReload }: { order: SalesOrder; onReload: () => v
           ) : null}
           <div className="flex flex-col gap-1.5">
             <label htmlFor="decision-comment" className="text-sm font-semibold">
-              Comment
+              {payment ? "Payment reference" : "Comment"}
             </label>
             <textarea
               id="decision-comment"
@@ -327,6 +339,15 @@ function ExceptionDetail({
         </p>
         <p>
           Over by <strong>{formatKes(s("over_by") ?? "0.00")}</strong>
+        </p>
+      </div>
+    );
+  if (e.kind === "payment")
+    return (
+      <div className="text-sm tabular-nums">
+        <p>
+          To be paid in full before delivery:{" "}
+          <strong>{formatKes(s("amount_due") ?? "0.00")}</strong> (incl. VAT)
         </p>
       </div>
     );

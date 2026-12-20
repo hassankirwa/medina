@@ -47,7 +47,7 @@ use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
 use crate::ports::costing::CostStore;
 use crate::ports::credit::{CreditFigures, CreditStore};
-use crate::ports::customers::{Customer, CustomerStore};
+use crate::ports::customers::{Address, Customer, CustomerStore};
 use crate::ports::pricing::{PriceSource, PriceStore};
 use crate::ports::reservations::ReservationStore;
 use crate::ports::sales_orders::{
@@ -98,6 +98,8 @@ const READ: [Permission; 4] = [
 /// Whether the principal reads orders sold from `site`.
 pub fn reads_at(principal: &Principal, site: BranchId) -> bool {
     principal.access.has(Permission::CustomersCreditApprove)
+        // Finance confirms pay-first orders are paid, at every site.
+        || principal.access.has(Permission::FinanceManage)
         || READ.iter().any(|p| principal.require_at(*p, site).is_ok())
 }
 
@@ -165,7 +167,7 @@ pub struct Assessment {
     pub credit: Option<CreditAssessment>,
     pub customer_status: CustomerStatus,
     pub licence_status: LicenceStatus,
-    /// Exceptions confirmation would raise, in order: prices, credit, licence.
+    /// Exceptions confirmation would raise, in order: prices, credit, licence, payment.
     pub exceptions: Vec<ExceptionKind>,
     /// Codes that stop confirmation outright: `NO_PRICE`, `NOT_GENERAL_SALE`,
     /// `CUSTOMER_ON_HOLD`, `CUSTOMER_BLOCKED`.
@@ -347,6 +349,10 @@ async fn assess<S: OrderStores>(
     {
         exceptions.push(ExceptionKind::Licence);
     }
+    // A pay-first customer: finance confirms the money is in before the order goes out.
+    if customer.payment_terms == PaymentTerms::Cash {
+        exceptions.push(ExceptionKind::Payment);
+    }
     match customer.status {
         CustomerStatus::OnHold => blockers.push("CUSTOMER_ON_HOLD"),
         CustomerStatus::Blocked => blockers.push("CUSTOMER_BLOCKED"),
@@ -440,6 +446,7 @@ pub fn may_decide_kind(principal: &Principal, kind: ExceptionKind, site: BranchI
         ExceptionKind::Licence => principal
             .require_at(Permission::OrderApproveException, site)
             .is_ok(),
+        ExceptionKind::Payment => principal.access.has(Permission::FinanceManage),
     }
 }
 
@@ -609,9 +616,125 @@ pub struct DraftInput {
     pub fulfilment: Fulfilment,
     /// The customer's address label; default: its default address.
     pub delivery_label: Option<String>,
+    /// Where to deliver, as typed; wins over the label (see `delivery_at`).
+    pub delivery_address: Option<String>,
     pub requested_delivery_on: Option<Date>,
     pub note: Option<String>,
     pub lines: Vec<DraftLineInput>,
+}
+
+/// Letters and digits in lower case, single spaces: two spellings of one place compare equal.
+fn place_key(text: &str) -> String {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The customer's address a typed place is: the address alone, or with its town.
+fn known_place<'a>(customer: &'a Customer, typed: &str) -> Option<&'a Address> {
+    let key = place_key(typed);
+    customer.addresses.iter().find(|a| {
+        place_key(&a.address) == key
+            || a.town
+                .as_deref()
+                .is_some_and(|t| place_key(&format!("{} {t}", a.address)) == key)
+    })
+}
+
+/// The first of "Address 2", "Address 3" … no address of the customer is called.
+fn new_place_label(customer: &Customer) -> String {
+    (customer.addresses.len() + 1..)
+        .map(|n| format!("Address {n}"))
+        .find(|l| {
+            !customer
+                .addresses
+                .iter()
+                .any(|a| a.label.eq_ignore_ascii_case(l))
+        })
+        .unwrap_or_else(|| "Address".into())
+}
+
+/// The delivery snapshot when the place may be typed (walkthrough 2026-12-19): typed text that
+/// is one of the customer's addresses takes that address with its town and route; other text
+/// is a new place, kept on the order as typed and saved to the customer at confirmation
+/// (`remember_delivery`). With no text, `delivery_for` decides by label.
+pub fn delivery_at(
+    customer: &Customer,
+    fulfilment: Fulfilment,
+    label: Option<&str>,
+    typed: Option<&str>,
+) -> Result<Option<DeliverySnapshot>, FieldError> {
+    let typed = typed.map(str::trim).filter(|t| !t.is_empty());
+    let (Fulfilment::Delivery, Some(typed)) = (fulfilment, typed) else {
+        return delivery_for(customer, fulfilment, label);
+    };
+    if let Some(a) = known_place(customer, typed) {
+        return Ok(Some(DeliverySnapshot {
+            label: a.label.clone(),
+            address: a.address.clone(),
+            town: a.town.clone(),
+            route_id: a.route_id,
+        }));
+    }
+    if typed.chars().count() > 300 {
+        return Err(FieldError {
+            field: "delivery_address".into(),
+            message: "must be 300 characters at most".into(),
+        });
+    }
+    Ok(Some(DeliverySnapshot {
+        label: new_place_label(customer),
+        address: typed.to_owned(),
+        town: None,
+        route_id: None,
+    }))
+}
+
+/// Saves the place a confirmed order goes to as an address of the customer when it is not one
+/// yet, so the next order offers it. The salesperson decided the place on the order, so this
+/// needs no `customers.manage`. Best effort: a full address list or a customer edited at the
+/// same moment leaves the order as it is and the customer unchanged.
+async fn remember_delivery<S: OrderStores>(
+    store: &S,
+    principal: &Principal,
+    request_id: Option<String>,
+    customer: &Customer,
+    delivery: &DeliverySnapshot,
+) {
+    if known_place(customer, &delivery.address).is_some()
+        || customer.addresses.len() >= medina_domain::sales::customers::MAX_ADDRESSES
+    {
+        return;
+    }
+    let taken = customer
+        .addresses
+        .iter()
+        .any(|a| a.label.eq_ignore_ascii_case(&delivery.label));
+    let label = if taken {
+        new_place_label(customer)
+    } else {
+        delivery.label.clone()
+    };
+    let saved = crate::customers::add_address(
+        store,
+        principal,
+        request_id,
+        customer,
+        crate::customers::AddressInput {
+            label,
+            address: delivery.address.clone(),
+            town: delivery.town.clone(),
+            route_id: delivery.route_id,
+            delivery_days: Vec::new(),
+            is_default: customer.addresses.is_empty(),
+        },
+    )
+    .await;
+    if let Err(error) = saved {
+        tracing::warn!(customer = %customer.code, %error, "delivery place not saved to the customer");
+    }
 }
 
 /// The delivery address snapshot for `fulfilment`: collect has none; delivery takes the
@@ -726,8 +849,12 @@ async fn checked_draft<S: OrderStores>(
             message: "does not take orders at this site (sales.order.create)".into(),
         });
     }
-    let delivery = match delivery_for(&customer, input.fulfilment, input.delivery_label.as_deref())
-    {
+    let delivery = match delivery_at(
+        &customer,
+        input.fulfilment,
+        input.delivery_label.as_deref(),
+        input.delivery_address.as_deref(),
+    ) {
         Ok(d) => d,
         Err(e) => {
             errors.push(e);
@@ -1046,6 +1173,25 @@ pub async fn confirm<S: OrderStores>(
             }),
         });
     }
+    if a.exceptions.contains(&ExceptionKind::Payment) {
+        let due = a.total + a.vat;
+        exceptions.push(NewException {
+            kind: ExceptionKind::Payment,
+            line_no: None,
+            reason: format!(
+                "{} pays first: finance confirms KES {due} is paid in full before the order goes out",
+                customer.name
+            )
+            .chars()
+            .take(500)
+            .collect(),
+            detail: json!({
+                "amount_due": due.to_string(),
+                "total": a.total.to_string(),
+                "vat": a.vat.to_string(),
+            }),
+        });
+    }
     let credit = match &a.credit {
         None => None,
         Some(c) => Some(CreditCheck {
@@ -1066,6 +1212,16 @@ pub async fn confirm<S: OrderStores>(
         hold_until: now + AWAITING_APPROVAL_HOLD,
     };
     let o = store.confirm_order(meta, id, &plan).await?;
+    if let Some(delivery) = &o.delivery {
+        remember_delivery(
+            store,
+            principal,
+            meta.request_id.clone(),
+            &customer,
+            delivery,
+        )
+        .await;
+    }
     view(store, principal, o).await
 }
 
@@ -1093,6 +1249,7 @@ pub async fn decide<S: OrderStores>(
             ExceptionKind::Price => "deciding a price exception needs pricing.override at the selling site".into(),
             ExceptionKind::Credit => "a credit exception is decided by the head of the selling branch (sales.order.approve_exception) or the director (customers.credit.approve)".into(),
             ExceptionKind::Licence => "an expired licence is overridden by the head of the selling branch (sales.order.approve_exception)".into(),
+            ExceptionKind::Payment => "finance confirms a pay-first order is paid (finance.manage)".into(),
         }));
     }
     if o.is_maker(principal.user_id) {
@@ -1103,10 +1260,19 @@ pub async fn decide<S: OrderStores>(
     let needs_comment = input.decision == ExceptionDecision::Reject
         || matches!(
             exception.kind,
-            ExceptionKind::Credit | ExceptionKind::Licence
+            ExceptionKind::Credit | ExceptionKind::Licence | ExceptionKind::Payment
         );
     if needs_comment && comment.is_none() {
-        return Err(AppError::field("comment", "say why"));
+        return Err(AppError::field(
+            "comment",
+            if exception.kind == ExceptionKind::Payment
+                && input.decision == ExceptionDecision::Approve
+            {
+                "give the payment reference (the M-Pesa code, cheque or bank reference)"
+            } else {
+                "say why"
+            },
+        ));
     }
     if input.decision == ExceptionDecision::Approve {
         let customer = get_customer(store, principal, o.customer_id).await?;
@@ -1553,6 +1719,56 @@ mod tests {
             created_at: now,
             updated_at: now,
         }
+    }
+
+    #[test]
+    fn a_typed_place_is_a_known_address_or_a_new_one() {
+        let c = customer(&[("Shop", false), ("Store", true)]);
+        // The address as typed, in any case and spacing, or with its town: that address.
+        for typed in ["shop  STREET", "Shop street, Mombasa"] {
+            let known = delivery_at(&c, Fulfilment::Delivery, None, Some(typed))
+                .unwrap()
+                .unwrap();
+            assert_eq!(known.label, "Shop");
+            assert_eq!(known.town.as_deref(), Some("Mombasa"));
+        }
+        // Anything else is a new place, kept as typed under the next free label.
+        let new = delivery_at(
+            &c,
+            Fulfilment::Delivery,
+            Some("Store"),
+            Some(" Kilifi road, gate 4 "),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(new.label, "Address 3");
+        assert_eq!(new.address, "Kilifi road, gate 4");
+        assert_eq!(new.town, None);
+        // A customer with no address can still be delivered to a typed place.
+        let none = customer(&[]);
+        let first = delivery_at(&none, Fulfilment::Delivery, None, Some("Gate 4"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(first.label, "Address 1");
+        // Blank text falls back to the label rule; collect has no place.
+        assert_eq!(
+            delivery_at(&c, Fulfilment::Delivery, None, Some("  "))
+                .unwrap()
+                .unwrap()
+                .label,
+            "Store"
+        );
+        assert_eq!(
+            delivery_at(&c, Fulfilment::Collect, None, Some("Gate 4")).unwrap(),
+            None
+        );
+        let long = "x".repeat(301);
+        assert_eq!(
+            delivery_at(&c, Fulfilment::Delivery, None, Some(&long))
+                .unwrap_err()
+                .field,
+            "delivery_address"
+        );
     }
 
     #[test]

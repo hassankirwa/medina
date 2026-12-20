@@ -53,7 +53,11 @@ export const STATUS_TONE: Record<OrderStatus, string> = {
   cancelled: "bg-danger-50 text-danger",
 };
 
-export const CHANNELS: OrderChannel[] = ["phone", "whatsapp", "email", "walk_in", "other"];
+/** The ways a new order arrives. Medina is not a shop: nobody walks in (walkthrough
+ *  2026-12-19), so `walk_in` is only a label of older orders. */
+export const CHANNELS: OrderChannel[] = ["phone", "whatsapp", "email", "other"];
+/** Every channel an order may carry, for reading and filtering old ones. */
+export const ALL_CHANNELS: OrderChannel[] = [...CHANNELS, "walk_in"];
 export const CHANNEL_LABEL: Record<OrderChannel, string> = {
   phone: "Phone",
   whatsapp: "WhatsApp",
@@ -74,12 +78,14 @@ export const EXCEPTION_LABEL: Record<ExceptionKind, string> = {
   price: "Price override",
   credit: "Over credit limit",
   licence: "Licence expired",
+  payment: "Payment before delivery",
 };
 /** Who decides each exception (BD-06, BD-56). */
 export const EXCEPTION_APPROVER: Record<ExceptionKind, string> = {
   price: "a sales supervisor or head of branch",
   credit: "the head of the selling branch or the director",
   licence: "the head of the selling branch",
+  payment: "finance, once it is paid in full",
 };
 
 export const PRICE_SOURCE_LABEL: Record<string, string> = {
@@ -105,7 +111,7 @@ export function isOrderStatus(v: unknown): v is OrderStatus {
   return typeof v === "string" && (ORDER_STATUSES as string[]).includes(v);
 }
 export function isOrderChannel(v: unknown): v is OrderChannel {
-  return typeof v === "string" && (CHANNELS as string[]).includes(v);
+  return typeof v === "string" && (ALL_CHANNELS as string[]).includes(v);
 }
 
 /** "SO-00042". */
@@ -165,7 +171,9 @@ export function salesAccess(me: Me): SalesAccess {
   return {
     read:
       SALES_READ.some(branchHas) ||
-      me.organization_permissions.includes("customers.credit.approve"),
+      me.organization_permissions.includes("customers.credit.approve") ||
+      // Finance confirms pay-first orders are paid.
+      me.organization_permissions.includes("finance.manage"),
     createSites,
     create: (site) => canAt(me, site, "sales.order.create"),
     confirm: (site) => canAt(me, site, "sales.order.confirm"),
@@ -249,7 +257,9 @@ export interface OrderForm {
   customer: OrderCustomer | null;
   site_id: string;
   fulfilment: Fulfilment;
-  delivery_label: string;
+  /** Where to deliver, as typed: the customer's saved address until changed. A new place is
+   *  saved to the customer when the order is confirmed. Unused when the customer collects. */
+  delivery_address: string;
   requested_delivery_on: string;
   note: string;
   lines: LineForm[];
@@ -282,12 +292,25 @@ export function emptyForm(siteId: string, channel: OrderChannel = "phone"): Orde
     salesperson_id: "",
     customer: null,
     site_id: siteId,
-    fulfilment: channel === "walk_in" ? "collect" : "delivery",
-    delivery_label: "",
+    fulfilment: "delivery",
+    delivery_address: "",
     requested_delivery_on: "",
     note: "",
     lines: [],
   };
+}
+
+/** An address as one line of text: "Moi Avenue, opposite the market, Mombasa". */
+export function placeText(a: { address: string; town?: string | null }): string {
+  return [a.address, a.town].filter(Boolean).join(", ");
+}
+
+/** The saved address a new order starts with: the default one, else the first. */
+export function savedPlace(
+  addresses: Array<{ address: string; town?: string | null; is_default: boolean }>,
+): string {
+  const a = addresses.find((x) => x.is_default) ?? addresses[0];
+  return a ? placeText(a) : "";
 }
 
 /** A saved draft back into the form. */
@@ -302,7 +325,7 @@ export function formFromOrder(o: SalesOrder): OrderForm {
     customer: { id: o.customer_id, code: o.customer_code, name: o.customer_name, status: "active" },
     site_id: o.site.id,
     fulfilment: o.fulfilment,
-    delivery_label: o.delivery?.label ?? "",
+    delivery_address: o.delivery ? placeText(o.delivery) : "",
     requested_delivery_on: o.requested_delivery_on ?? "",
     note: o.note ?? "",
     lines: o.lines.map((l) => {
@@ -349,6 +372,10 @@ export function checkOrder(f: OrderForm, today: string): OrderErrors {
   if (!f.site_id) e.site = "Choose the selling branch.";
   if (f.requested_delivery_on && f.requested_delivery_on < today)
     e.requested = "The delivery date can't be in the past.";
+  if (f.fulfilment === "delivery" && f.customer && !f.delivery_address.trim())
+    e.delivery = "Say where to deliver, or tick Customer will collect.";
+  if (f.delivery_address.trim().length > 300)
+    e.delivery = "Delivery location: 300 characters at most.";
   if (f.lines.length > 200) e.lines = "An order holds up to 200 lines.";
   if (f.customer_po.trim().length > 100) e.provenance = "Customer PO: 100 characters at most.";
   if (f.source_subject.trim().length > 200) e.provenance = "Subject: 200 characters at most.";
@@ -382,7 +409,8 @@ export function orderBody(f: OrderForm, expectedVersion?: number): DraftOrderReq
     customer_id: f.customer?.id ?? "",
     site_id: f.site_id,
     fulfilment: f.fulfilment,
-    delivery_label: f.fulfilment === "delivery" && f.delivery_label ? f.delivery_label : null,
+    delivery_label: null,
+    delivery_address: f.fulfilment === "delivery" ? f.delivery_address.trim() || null : null,
     requested_delivery_on: f.requested_delivery_on || null,
     source_reference: f.source_reference.trim() || null,
     source_subject: f.source_subject.trim() || null,
@@ -510,13 +538,28 @@ export function confirmOutcome(o: SalesOrder): Outcome | null {
         ...new Set(kinds.map((k) => EXCEPTION_APPROVER[k])),
       ].join("; ")}).`
     : null;
-  const hold = kinds.length
-    ? "Stock is held for 4 hours while it waits for approval; prices are frozen on each line."
-    : "Stock is held until the order is picked or cancelled; prices are frozen on each line.";
+  const hold = onlyPayment(kinds)
+    ? "This customer pays first: stock is held for 4 hours while finance confirms the payment in full; prices are frozen on each line."
+    : kinds.length
+      ? "Stock is held for 4 hours while it waits for approval; prices are frozen on each line."
+      : "Stock is held until the order is picked or cancelled; prices are frozen on each line.";
   return { stock, approvals, hold };
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Payment is all that is waited for: the order is "Awaiting payment". */
+export function onlyPayment(kinds: ExceptionKind[]): boolean {
+  return kinds.length > 0 && kinds.every((k) => k === "payment");
+}
+
+/** An order held only until finance confirms a pay-first customer has paid. */
+export function awaitingPayment(o: Pick<SalesOrder, "status" | "exceptions">): boolean {
+  return (
+    o.status === "awaiting_approval" &&
+    onlyPayment((o.exceptions ?? []).filter((e) => e.status === "pending").map((e) => e.kind))
+  );
+}
 
 /** The reasons confirming needs now (credit over limit, licence expired). */
 export function reasonsNeeded(o: SalesOrder): { credit: boolean; licence: boolean } {
@@ -657,9 +700,11 @@ export function detailOf(e: OrderException): Record<string, string | number | bo
   return (e.detail ?? {}) as unknown as Record<string, string | number | boolean | null>;
 }
 
-/** Rejecting needs a comment, and approving credit or licence too (API rule). */
+/** Rejecting needs a comment, and approving credit, licence or payment too (API rule). */
 export function commentRequired(kinds: ExceptionKind[], decision: "approve" | "reject"): boolean {
-  return decision === "reject" || kinds.some((k) => k === "credit" || k === "licence");
+  return (
+    decision === "reject" || kinds.some((k) => k === "credit" || k === "licence" || k === "payment")
+  );
 }
 
 // ------------------------------------------------------------------- backorders (O6)

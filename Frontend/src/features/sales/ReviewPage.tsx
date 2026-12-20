@@ -133,6 +133,7 @@ function Review({ order: o, onReload }: { order: SalesOrder; onReload: () => voi
   );
   const overBy = p.credit ? fromMicro(-(toMicro(p.credit.available_after) ?? 0n), 2) : null;
   const exceptions = p.exceptions.length > 0;
+  const paymentOnly = exceptions && p.exceptions.every((kind) => kind === "payment");
 
   return (
     <div className="mx-auto flex max-w-5xl flex-col gap-5">
@@ -395,7 +396,9 @@ function Review({ order: o, onReload }: { order: SalesOrder; onReload: () => voi
           {confirm.isPending
             ? "Confirming…"
             : exceptions
-              ? "Confirm & send for approval"
+              ? paymentOnly
+                ? "Confirm & send to finance"
+                : "Confirm & send for approval"
               : "Confirm order"}
         </button>
       </div>

@@ -183,7 +183,9 @@ function stakePart(p: StakePart, type: TaskType): string {
     case "record":
       return p.record_type;
     case "order_exception":
-      return `${p.exception_kind} exception: ${p.reason}`;
+      return p.exception_kind === "payment"
+        ? "awaiting payment: finance confirms it is paid in full"
+        : `${p.exception_kind} exception: ${p.reason}`;
     case "reason":
       return p.text;
     case "expected":

@@ -570,10 +570,22 @@ Yusuf** and choose **Nairobi HQ**.
    SO-… saved" appears and the call bar stays. → **End call**. [ ] The callback leaves the
    desk.
 4. **Email order.** Sales orders → **New order** → channel **Email**. Fill in the customer,
-   subject, email reference, customer PO and **Received by**, and attach a PDF. [ ] A `.txt`
-   file is refused. Add a line → **Save draft** → [ ] the file shows with **View**. → Review
-   → Confirm. [ ] Provenance shows the subject, PO, received by, entered by and the file.
-   [ ] Searching the list for the PO finds the order.
+   subject and email reference, and attach a PDF. [ ] **Delivery location** starts with the
+   customer's saved address; retype it for this order. [ ] A `.txt` file is refused. Add a
+   line → **Save draft** → [ ] the file shows with **View**. → Review → Confirm.
+   [ ] Provenance shows the subject and the file; Delivery shows the place typed.
+   [ ] Searching the list for the email reference finds the order. [ ] The customer's page
+   now lists the new place as an address. [ ] Ticking **Customer will collect** switches the
+   location box off.
+4a. **New pay-first customer.** Sales orders → **New order**. [ ] There is no "Walk-in sale"
+   button and no "Walk-in" channel. → **Add new customer** → name, type, phone, delivery
+   location → **Add customer**. [ ] The customer is on the order with that location. Add a
+   line → **Review order**. [ ] It says the customer pays first. → **Confirm & send to finance**.
+   [ ] The order shows **Awaiting payment** and holds its stock. As **`finance@`** → My Tasks
+   → the order → type a **Payment reference** → **Confirm paid in full**. [ ] The order is
+   confirmed, and only now does the warehouse see it as an order to pick. [ ] A head of
+   branch or the director cannot confirm the payment. [ ] A customer on credit terms
+   confirms as before.
 5. **Edit delivery.** Sales orders → the **⋯** menu on SO-00038 → **Edit delivery address**
    → pick "Mtwapa outlet". [ ] Delivery shows "Customer · Mtwapa outlet". [ ] Event history
    shows "Delivery changed". [ ] The menu item disappears once the order is on a delivery

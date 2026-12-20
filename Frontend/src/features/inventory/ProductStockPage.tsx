@@ -108,7 +108,7 @@ function Detail({ product: p }: { product: Product }) {
               search={{ sku: approved[0]!.id }}
               className="btn btn-outline"
             >
-              <Truck aria-hidden className="size-4" /> Transfer to branch
+              <Truck aria-hidden className="size-4" /> Request stock from main
             </Link>
           )}
         </div>

@@ -6,8 +6,7 @@
 //! - a callback or other outgoing call (U3): the call bar, "Callback order", the callback's
 //!   reason ("Callback completed when call outcome is saved");
 //! - an email or WhatsApp order typed in by hand (U4), and walk-in or other orders: the
-//!   provenance card (customer, subject, reference, customer PO, attachment, received by,
-//!   entered by, salesperson).
+//!   provenance card (customer, subject, reference, customer PO, attachment, salesperson).
 //! The body is the same: "Find medicines" (FindMedicines) and "Current order" (CurrentOrder).
 //! "Save draft" writes the draft and stays (the order number appears); attachments picked
 //! before the first save are uploaded once the draft exists. "Review order" saves and opens the
@@ -363,7 +362,6 @@ function OrderFormView({
           errors={errors}
           customer={customer.data}
           team={team}
-          createdBy={createdBy}
           pending={files}
           onChange={set}
           onPickFiles={pickFiles}
@@ -409,7 +407,7 @@ function OrderFormView({
         <FindMedicines
           customerId={form.customer?.id ?? null}
           siteId={form.site_id}
-          locations={me.branches.filter((b) => b.branch.active).map((b) => b.branch)}
+          siteName={me.branches.find((b) => b.branch.id === form.site_id)?.branch.name}
           selected={picked}
           onSelect={setPicked}
           onAdd={addLine}
@@ -623,7 +621,6 @@ function ManualHeader({
   errors,
   customer,
   team,
-  createdBy,
   pending,
   onChange,
   onPickFiles,
@@ -634,7 +631,6 @@ function ManualHeader({
   errors: OrderErrors;
   customer?: Customer;
   team: Person[];
-  createdBy: string;
   pending: File[];
   onChange: (patch: Partial<OrderForm>) => void;
   onPickFiles: (files: FileList | null) => void;
@@ -795,25 +791,6 @@ function ManualHeader({
         </div>
 
         <div className="flex min-w-0 flex-col gap-2">
-          <Row icon={UserRound} label="Received by">
-            <select
-              className={small}
-              value={form.received_by}
-              onChange={(e) => onChange({ received_by: e.target.value })}
-            >
-              <option value="">—</option>
-              {team.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </Row>
-          <div className="grid grid-cols-[1.25rem_8.5rem_minmax(0,1fr)] items-center gap-2 text-sm">
-            <UserRound aria-hidden className="size-4 text-ink-muted" />
-            <span className="text-ink">Entered by:</span>
-            <span className="font-medium text-ink">{createdBy}</span>
-          </div>
           <Row icon={UserRound} label="Salesperson">
             <select
               className={small}

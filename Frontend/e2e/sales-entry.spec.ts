@@ -140,7 +140,6 @@ test("an email order keeps its subject, PO, who received it and the customer's f
   await page.getByLabel("Email subject").fill("Weekly stock order");
   await page.getByLabel("Email reference").fill("EMAIL-01900");
   await page.getByLabel("Customer PO").fill("PO-2026-091");
-  await page.getByLabel("Received by").selectOption({ label: "Daniel Ouma" });
   await page.getByLabel("Attachment").setInputFiles({
     name: "weekly-po.pdf",
     mimeType: "application/pdf",
@@ -171,8 +170,8 @@ test("an email order keeps its subject, PO, who received it and the customer's f
   await expect(provenance).toContainText("Reference EMAIL-01900");
   await expect(provenance).toContainText("Subject Weekly stock order");
   await expect(provenance).toContainText("Customer PO PO-2026-091");
-  await expect(provenance).toContainText("Received by Daniel Ouma");
-  await expect(provenance).toContainText("Entered by Amina Yusuf");
+  await expect(provenance).not.toContainText("Received by");
+  await expect(provenance).not.toContainText("Entered by");
   await expect(provenance.getByTestId("attachment")).toContainText("weekly-po.pdf");
   await expect(page.getByTestId("activity")).toContainText("File attached · Amina Yusuf");
 

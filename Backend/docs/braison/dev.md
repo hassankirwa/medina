@@ -247,4 +247,45 @@ warehouse- lets you see whats in inventory
 
 logged in as sales supervisor , feels complicated to have to create a customer and record details before recording the sale
 
+
+
+
 finance	Payments → M-Pesa matching 
+
+
+
+
+
+
+TODAY saturday
+purchase order pdf after being downloaded line break at item row
+
+tasks-  receiving officer should have tasks module  with their pending tasks like purchase orders that have been sent and are supposed to be arriving today
+
+head of branch request stock form change name of button from transfer to branch to request stock from main
+
+2% transfer markup  -  rn we are using 2 decimal places, 
+vip consideration
+
+http://localhost:5173/inventory  
+page eror
+
+Dev Head of Branch A in transfers page should show kakamega  user names
+
+admin should see everything, should have roles of every other user 
+
+warehouse cant see dispatch confirmation after transfer products have been marked ready to dispatch
+
+as sales person when creating new sales order should pick that 
+remove this Received by:, Entered by:
+PO - change to SO and  auto generate on creation
+
+sales supervisor should only see stock available in own branch remove this Stock availability table 
+
+talk ab
+
+
+
+
+
+

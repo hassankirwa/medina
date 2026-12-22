@@ -1,0 +1,131 @@
+# UAT stack: synthetic data only, for user acceptance testing. Not production.
+#   cd /var/www/medina/deploy/uat && docker compose up -d --build
+#   first time, after it is up:  docker compose run --rm cli medina dev uat-seed
+# Every port is bound to 127.0.0.1; the host's nginx is the only public entry
+# (see host-nginx.conf). Hostnames and secrets come from .env (see .env.example).
+name: medina-uat
+
+x-backend: &backend
+  image: medina-backend:uat
+  build:
+    context: ../../Backend
+    dockerfile: deploy/Dockerfile
+  restart: unless-stopped
+  environment:
+    # development: the UAT seed commands and Mailpit (plain SMTP) are refused otherwise.
+    APP_ENV: development
+    DATABASE_URL: postgres://medina:${POSTGRES_PASSWORD}@postgres:5432/medina_uat
+    DATABASE_MAX_CONNECTIONS: "10"
+    DATABASE_ACQUIRE_TIMEOUT_SECS: "5"
+    API_BIND_ADDR: 0.0.0.0:8080
+    API_REQUEST_TIMEOUT_SECS: "30"
+    # Tokens are issued for the public Keycloak URL; keys are fetched inside Docker.
+    OIDC_ISSUER_URL: https://${AUTH_HOST}/realms/medina
+    OIDC_JWKS_URL: http://keycloak:8080/realms/medina/protocol/openid-connect/certs
+    OIDC_AUDIENCE: medina-api
+    OIDC_CLOCK_LEEWAY_SECS: "30"
+    WORKER_POLL_INTERVAL_SECS: "2"
+    WORKER_LEASE_SECS: "60"
+    WORKER_HEARTBEAT_SECS: "20"
+    SMTP_HOST: mailpit
+    SMTP_PORT: "1025"
+    SMTP_TLS: none
+    MAIL_FROM: "Medina UAT <no-reply@medina.test>"
+    LOG_FORMAT: json
+    RUST_LOG: info,sqlx=warn
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: medina
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: medina_uat
+    volumes:
+      - pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U medina -d medina_uat"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Realm imported once from realm.uat.json (made by prepare.sh) on first start.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.0
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+      KC_HOSTNAME: https://${AUTH_HOST}
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "127.0.0.1:8180:8080"
+    volumes:
+      - ./realm.uat.json:/opt/keycloak/data/import/medina-realm.json:ro
+      - ../../Backend/deploy/keycloak/themes/medina:/opt/keycloak/themes/medina:ro
+      - keycloak:/opt/keycloak/data
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  # Catches every email Medina sends. Web UI at https://${APP_HOST}/mailpit (login in .env).
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    environment:
+      MP_WEBROOT: /mailpit
+      MP_UI_AUTH: ${MAILPIT_UI_AUTH}
+    ports:
+      - "127.0.0.1:8025:8025"
+
+  # Applies migrations, then exits. Also runs one-off commands (uat-seed).
+  cli:
+    <<: *backend
+    restart: "no"
+    command: ["medina", "migrate", "run"]
+    working_dir: /work
+    volumes:
+      - ../../KB:/KB:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    command: ["medina-api"]
+    depends_on:
+      cli:
+        condition: service_completed_successfully
+      keycloak:
+        condition: service_healthy
+
+  worker:
+    <<: *backend
+    command: ["medina-worker"]
+    depends_on:
+      cli:
+        condition: service_completed_successfully
+
+  # Built web app, served by nginx; /api and /health go to the api service.
+  web:
+    build:
+      context: ../../Frontend
+      dockerfile: ../deploy/uat/web.Dockerfile
+      additional_contexts:
+        uat: .
+      args:
+        VITE_OIDC_AUTHORITY: https://${AUTH_HOST}/realms/medina
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8090:80"
+    depends_on:
+      - api
+
+volumes:
+  pg:
+  keycloak:

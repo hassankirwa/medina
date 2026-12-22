@@ -332,6 +332,336 @@
           "temporary": false
         }
       ]
+    },
+    {
+      "username": "margaret.wairimu@medinaremedies.test",
+      "email": "margaret.wairimu@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Margaret",
+      "lastName": "Wairimu",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "brian.otieno@medinaremedies.test",
+      "email": "brian.otieno@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Brian",
+      "lastName": "Otieno",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "faith.wambui@medinaremedies.test",
+      "email": "faith.wambui@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Faith",
+      "lastName": "Wambui",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "lucy.njeri@medinaremedies.test",
+      "email": "lucy.njeri@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Lucy",
+      "lastName": "Njeri",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "grace.achieng@medinaremedies.test",
+      "email": "grace.achieng@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Grace",
+      "lastName": "Achieng",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "samuel.kiprono@medinaremedies.test",
+      "email": "samuel.kiprono@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Samuel",
+      "lastName": "Kiprono",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "daniel.mutua@medinaremedies.test",
+      "email": "daniel.mutua@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Daniel",
+      "lastName": "Mutua",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "james.mwangi@medinaremedies.test",
+      "email": "james.mwangi@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "James",
+      "lastName": "Mwangi",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "kevin.ochieng@medinaremedies.test",
+      "email": "kevin.ochieng@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Kevin",
+      "lastName": "Ochieng",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "mercy.wanjiku@medinaremedies.test",
+      "email": "mercy.wanjiku@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Mercy",
+      "lastName": "Wanjiku",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "joseph.kariuki@medinaremedies.test",
+      "email": "joseph.kariuki@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Joseph",
+      "lastName": "Kariuki",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "esther.nyambura@medinaremedies.test",
+      "email": "esther.nyambura@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Esther",
+      "lastName": "Nyambura",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "moses.onyango@medinaremedies.test",
+      "email": "moses.onyango@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Moses",
+      "lastName": "Onyango",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "collins.omondi@medinaremedies.test",
+      "email": "collins.omondi@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Collins",
+      "lastName": "Omondi",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "beatrice.adhiambo@medinaremedies.test",
+      "email": "beatrice.adhiambo@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Beatrice",
+      "lastName": "Adhiambo",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "victor.ouma@medinaremedies.test",
+      "email": "victor.ouma@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Victor",
+      "lastName": "Ouma",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "diana.akinyi@medinaremedies.test",
+      "email": "diana.akinyi@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Diana",
+      "lastName": "Akinyi",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "halima.omar@medinaremedies.test",
+      "email": "halima.omar@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Halima",
+      "lastName": "Omar",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "zainab.said@medinaremedies.test",
+      "email": "zainab.said@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Zainab",
+      "lastName": "Said",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "rashid.mwinyi@medinaremedies.test",
+      "email": "rashid.mwinyi@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Rashid",
+      "lastName": "Mwinyi",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "mwanaisha.juma@medinaremedies.test",
+      "email": "mwanaisha.juma@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Mwanaisha",
+      "lastName": "Juma",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "salim.abdalla@medinaremedies.test",
+      "email": "salim.abdalla@medinaremedies.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Salim",
+      "lastName": "Abdalla",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "Medina-UAT-2026",
+          "temporary": false
+        }
+      ]
     }
   ]
 }

@@ -145,6 +145,7 @@ fn draft_request(collection: &str, body: Value) -> anyhow::Result<DraftRequest> 
     Ok(match collection {
         "ingredients" => DraftRequest::Ingredient(serde_json::from_value(body)?),
         "manufacturers" => DraftRequest::Manufacturer(serde_json::from_value(body)?),
+        "brands" => DraftRequest::Brand(serde_json::from_value(body)?),
         "formulations" => DraftRequest::Formulation(serde_json::from_value(body)?),
         "products" => DraftRequest::Product(serde_json::from_value(body)?),
         "skus" => DraftRequest::Sku(serde_json::from_value(body)?),
@@ -162,11 +163,40 @@ pub(crate) async fn act_as(
     let member = members
         .iter()
         .find(|m| m.email.eq_ignore_ascii_case(email))
-        .with_context(|| format!("dev user {email} missing"))?;
+        .with_context(|| format!("user {email} missing: run the seed that invites them"))?;
     Ok(identity::act_as_member(store, org, member.user_id).await?)
 }
 
-/// The dev users who take each step, and the prefix that keeps one seed's idempotency keys
+/// The emails of the people who take each step; see `Seed`'s fields.
+pub(crate) struct Cast {
+    pub(crate) maker: &'static str,
+    pub(crate) checker: &'static str,
+    pub(crate) buyer: &'static str,
+    pub(crate) director: &'static str,
+    pub(crate) clerk: &'static str,
+    pub(crate) verifier: &'static str,
+    pub(crate) finance: &'static str,
+    pub(crate) branch_head: &'static str,
+    pub(crate) dispatcher: &'static str,
+    pub(crate) admin: &'static str,
+    pub(crate) admin2: &'static str,
+}
+
+const DEV_CAST: Cast = Cast {
+    maker: MAKER,
+    checker: CHECKER,
+    buyer: BUYER,
+    director: DIRECTOR,
+    clerk: CLERK,
+    verifier: VERIFIER,
+    finance: FINANCE,
+    branch_head: BRANCH_HEAD,
+    dispatcher: DISPATCHER,
+    admin: ADMIN,
+    admin2: ADMIN2,
+};
+
+/// The users who take each step, and the prefix that keeps one seed's idempotency keys
 /// apart from another's.
 pub(crate) struct Seed<'a> {
     pub(crate) store: &'a PgDirectory,
@@ -192,6 +222,16 @@ impl<'a> Seed<'a> {
         org: &Organization,
         prefix: &'static str,
     ) -> anyhow::Result<Self> {
+        Self::with_cast(store, org, prefix, &DEV_CAST).await
+    }
+
+    /// The same, with `cast` taking the steps.
+    pub(crate) async fn with_cast(
+        store: &'a PgDirectory,
+        org: &Organization,
+        prefix: &'static str,
+        cast: &Cast,
+    ) -> anyhow::Result<Self> {
         let members = store
             .list_members(org.id, Page::new(Some(Page::MAX_LIMIT), None)?)
             .await?
@@ -199,17 +239,17 @@ impl<'a> Seed<'a> {
         Ok(Self {
             store,
             prefix,
-            maker: act_as(store, org, &members, MAKER).await?,
-            checker: act_as(store, org, &members, CHECKER).await?,
-            buyer: act_as(store, org, &members, BUYER).await?,
-            director: act_as(store, org, &members, DIRECTOR).await?,
-            clerk: act_as(store, org, &members, CLERK).await?,
-            verifier: act_as(store, org, &members, VERIFIER).await?,
-            finance: act_as(store, org, &members, FINANCE).await?,
-            branch_head: act_as(store, org, &members, BRANCH_HEAD).await?,
-            dispatcher: act_as(store, org, &members, DISPATCHER).await?,
-            admin: act_as(store, org, &members, ADMIN).await?,
-            admin2: act_as(store, org, &members, ADMIN2).await?,
+            maker: act_as(store, org, &members, cast.maker).await?,
+            checker: act_as(store, org, &members, cast.checker).await?,
+            buyer: act_as(store, org, &members, cast.buyer).await?,
+            director: act_as(store, org, &members, cast.director).await?,
+            clerk: act_as(store, org, &members, cast.clerk).await?,
+            verifier: act_as(store, org, &members, cast.verifier).await?,
+            finance: act_as(store, org, &members, cast.finance).await?,
+            branch_head: act_as(store, org, &members, cast.branch_head).await?,
+            dispatcher: act_as(store, org, &members, cast.dispatcher).await?,
+            admin: act_as(store, org, &members, cast.admin).await?,
+            admin2: act_as(store, org, &members, cast.admin2).await?,
         })
     }
 

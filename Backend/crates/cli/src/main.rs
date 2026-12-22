@@ -15,6 +15,8 @@ mod prototype;
 mod seed;
 #[cfg(test)]
 mod tasks_tests;
+mod uat_seed;
+mod uat_users;
 
 use std::path::PathBuf;
 
@@ -130,6 +132,16 @@ enum DevAction {
         #[arg(long)]
         no_catalogue: bool,
     },
+    /// For user acceptance testing: runs `uat-users`, then adds 50 real medicines as sold
+    /// in Kenya (composition, brand, pack, storage, PPB number where known) with TEST stock
+    /// and prices, recorded as the UAT staff's work. Safe to re-run.
+    UatSeed,
+    /// For user acceptance testing: runs `seed`, then invites the UAT staff (fictional
+    /// people at Nairobi, Mombasa, Kisumu and head office), names the branches after their
+    /// towns (BR-A Mombasa, BR-B Kisumu, as the sample customers are) and drops "(dev)" and
+    /// "(demo)" from the sample names. Their Keycloak accounts are in the dev realm. Safe to
+    /// re-run.
+    UatUsers,
 }
 
 fn operator() -> Actor {
@@ -231,8 +243,22 @@ async fn main() -> anyhow::Result<()> {
             }
             let store = directory().await?;
             seed::run(&store, &operator()).await?;
+            if matches!(action, DevAction::UatSeed | DevAction::UatUsers) {
+                let Some(org) = store.find_organization(seed::ORG_CODE).await? else {
+                    bail!("organization {} not found after seeding", seed::ORG_CODE);
+                };
+                let pool = postgres::connect(&DatabaseConfig::from_env()?)
+                    .await
+                    .context("cannot connect to database")?;
+                uat_users::run(&store, &pool, &org, &operator()).await?;
+                if matches!(action, DevAction::UatSeed) {
+                    println!("{}", uat_seed::run(&store, &org).await?);
+                }
+                println!("dev uat seed complete");
+                return Ok(());
+            }
             let (catalogue, sales) = match action {
-                DevAction::Seed => (None, false),
+                DevAction::Seed | DevAction::UatSeed | DevAction::UatUsers => (None, false),
                 DevAction::DemoData { catalogue } => (Some(catalogue), false),
                 DevAction::DemoSeed {
                     catalogue,

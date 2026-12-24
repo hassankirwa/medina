@@ -63,7 +63,60 @@ fn bin(r: &PgRow) -> AppResult<Bin> {
     })
 }
 
-async fn bin_by_id(
+/// The location a scanned or typed code names: an active location's code first, then an old
+/// code mapped to a bin, then a retired location's code.
+pub(crate) async fn lookup_in(
+    conn: &mut PgConnection,
+    organization: OrganizationId,
+    code: &str,
+) -> AppResult<Option<LocationMatch>> {
+    let direct = |active: bool| {
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{SELECT} AND l.code = $2 AND l.active = $3"
+        )))
+        .bind(organization.as_uuid())
+        .bind(code.to_owned())
+        .bind(active)
+    };
+    if let Some(r) = direct(true).fetch_optional(&mut *conn).await.map_err(db)? {
+        return Ok(Some(LocationMatch {
+            bin: bin(&r)?,
+            via_alias: None,
+        }));
+    }
+    let target: Option<Uuid> = sqlx::query_scalar(
+        "SELECT location_id FROM location_code_aliases WHERE organization_id = $1 AND alias = $2",
+    )
+    .bind(organization.as_uuid())
+    .bind(code)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    if let Some(id) = target {
+        return Ok(
+            bin_by_id(&mut *conn, organization, LocationId::from_uuid(id))
+                .await?
+                .map(|b| LocationMatch {
+                    bin: b,
+                    via_alias: Some(code.to_owned()),
+                }),
+        );
+    }
+    direct(false)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db)?
+        .map(|r| {
+            Ok(LocationMatch {
+                bin: bin(&r)?,
+                via_alias: None,
+            })
+        })
+        .transpose()
+}
+
+/// One location by id, with its bin fields.
+pub(crate) async fn bin_by_id(
     conn: &mut PgConnection,
     organization: OrganizationId,
     id: LocationId,
@@ -467,49 +520,7 @@ impl BinStore for PgDirectory {
         code: &str,
     ) -> AppResult<Option<LocationMatch>> {
         let mut conn = self.pool.acquire().await.map_err(db)?;
-        let direct = |active: bool| {
-            sqlx::query(sqlx::AssertSqlSafe(format!(
-                "{SELECT} AND l.code = $2 AND l.active = $3"
-            )))
-            .bind(organization.as_uuid())
-            .bind(code.to_owned())
-            .bind(active)
-        };
-        if let Some(r) = direct(true).fetch_optional(&mut *conn).await.map_err(db)? {
-            return Ok(Some(LocationMatch {
-                bin: bin(&r)?,
-                via_alias: None,
-            }));
-        }
-        let target: Option<Uuid> = sqlx::query_scalar(
-            "SELECT location_id FROM location_code_aliases WHERE organization_id = $1 AND alias = $2",
-        )
-        .bind(organization.as_uuid())
-        .bind(code)
-        .fetch_optional(&mut *conn)
-        .await
-        .map_err(db)?;
-        if let Some(id) = target {
-            return Ok(
-                bin_by_id(&mut conn, organization, LocationId::from_uuid(id))
-                    .await?
-                    .map(|b| LocationMatch {
-                        bin: b,
-                        via_alias: Some(code.to_owned()),
-                    }),
-            );
-        }
-        direct(false)
-            .fetch_optional(&mut *conn)
-            .await
-            .map_err(db)?
-            .map(|r| {
-                Ok(LocationMatch {
-                    bin: bin(&r)?,
-                    via_alias: None,
-                })
-            })
-            .transpose()
+        lookup_in(&mut conn, organization, code).await
     }
 
     async fn record_print(

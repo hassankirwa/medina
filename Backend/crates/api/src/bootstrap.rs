@@ -38,9 +38,9 @@ fn api_v1() -> Router<AppState> {
         customer_hub, customer_imports, customer_payments, customers, delivery_runs, finance,
         finance_settings, goods_receipts, imports, invoices, me, month_end, opening_invoices,
         payables, payment_accounts, payment_runs, pick_lists, price_agreements, prices, pricing,
-        products, purchase_orders, receivables, sales_orders, search, statement_runs, statements,
-        stock, supplier_bills, suppliers, tasks, telesales, transfers, users, vat_relief,
-        warehouse, write_offs,
+        products, purchase_orders, receivables, sales_orders, scanning, search, statement_runs,
+        statements, stock, supplier_bills, suppliers, tasks, telesales, transfers, users,
+        vat_relief, warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -257,6 +257,17 @@ fn api_v1() -> Router<AppState> {
             "/compliance/labels/{label_id}/pdf",
             get(bins::issued_label_pdf),
         )
+        .route(
+            "/products/{product_id}/handling",
+            get(scanning::get_handling).put(scanning::write_handling),
+        )
+        .route(
+            "/skus/{sku_id}/pack-levels",
+            get(scanning::get_pack_levels).put(scanning::write_pack_levels),
+        )
+        .route("/warehouse/product-gaps", get(scanning::gaps))
+        .route("/scans", post(scanning::scan))
+        .route("/branches/{branch_id}/scans", get(scanning::recent))
         .route(
             "/settings/branch-payment-accounts",
             get(payment_accounts::list_accounts),

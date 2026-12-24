@@ -32,6 +32,7 @@ pub mod products;
 pub mod purchase_orders;
 pub mod receivables;
 pub mod sales_orders;
+pub mod scanning;
 pub mod search;
 pub mod statement_runs;
 pub mod statements;

@@ -23,6 +23,7 @@ export const POSTING_KINDS: PostingKind[] = [
   "sales_delivery",
   "delivery_return",
   "pick_return",
+  "bin_move",
 ];
 
 export const KIND_LABEL: Record<PostingKind, string> = {
@@ -40,6 +41,7 @@ export const KIND_LABEL: Record<PostingKind, string> = {
   sales_delivery: "Delivered",
   delivery_return: "Delivery return",
   pick_return: "Pick returned",
+  bin_move: "Moved between bins",
 };
 
 /** Stock in: green; stock out: red; moves within the site: blue. */
@@ -55,6 +57,7 @@ export const KIND_TONE: Record<PostingKind, string> = {
   sales_delivery: "bg-danger-50 text-danger",
   sales_pick: "bg-info-50 text-brand-700",
   bucket_move: "bg-info-50 text-brand-700",
+  bin_move: "bg-info-50 text-brand-700",
   adjustment: "bg-warning-50 text-warning",
   count: "bg-warning-50 text-warning",
   reversal: "bg-line/60 text-ink-muted",

@@ -13,5 +13,6 @@ pub mod platform;
 pub mod pricing;
 pub mod procurement;
 pub mod sales;
+pub mod scanning;
 pub mod settings;
 pub mod shared;

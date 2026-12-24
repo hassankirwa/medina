@@ -46,6 +46,9 @@ catalogue_enum!(
         // A stock count's variances (ADR 0018): any sign, any bucket, approved by
         // `inventory.count.approve`; never reversed (a wrong count is fixed by a new count).
         Count => "count",
+        // Stock moved between two locations of one site by scan (warehouse plan Phase 3):
+        // the same SKU, batch and status leave one location and arrive in another.
+        BinMove => "bin_move",
     }
 );
 
@@ -294,6 +297,24 @@ pub fn check_lines<K: Ord + Clone>(
     Ok(())
 }
 
+/// A bin move's lines, keyed by SKU and batch: each SKU, batch and status keeps its quantity
+/// (what leaves one location arrives in another), and at least two locations take part.
+pub fn check_bin_move<K: Ord + Clone>(
+    lines: &[(K, StockBucket, i64)],
+) -> Result<(), InventoryError> {
+    let mut moved: BTreeMap<(K, StockBucket), i128> = BTreeMap::new();
+    for (key, bucket, quantity) in lines {
+        *moved.entry((key.clone(), *bucket)).or_default() += i128::from(*quantity);
+    }
+    if lines.len() < 2 || moved.values().any(|total| *total != 0) {
+        return Err(invalid(
+            "lines",
+            "a bin move keeps the quantity of each SKU, batch and status",
+        ));
+    }
+    Ok(())
+}
+
 /// The permission-relevant sides of a reason: required for adjustments, reversals and counts,
 /// at most 500 characters, never blank.
 pub fn check_reason(kind: PostingKind, reason: Option<&str>) -> Result<(), InventoryError> {
@@ -361,6 +382,27 @@ pub fn stock_status(available: i64, rule: Option<ReorderLevels>) -> StockStatus 
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_bin_move_keeps_each_sku_batch_and_status() {
+        use StockBucket::{Available, Quarantine};
+        let ok = [
+            (("sku", "b1"), Available, -5),
+            (("sku", "b1"), Available, 5),
+        ];
+        assert_eq!(check_bin_move(&ok), Ok(()));
+        let lost = [
+            (("sku", "b1"), Available, -5),
+            (("sku", "b1"), Available, 4),
+        ];
+        assert!(check_bin_move(&lost).is_err());
+        let changed = [
+            (("sku", "b1"), Available, -5),
+            (("sku", "b1"), Quarantine, 5),
+        ];
+        assert!(check_bin_move(&changed).is_err());
+        assert!(check_bin_move(&[(("sku", "b1"), Available, 0)]).is_err());
+    }
     use super::*;
 
     fn date(y: i32, m: u8, d: u8) -> Date {

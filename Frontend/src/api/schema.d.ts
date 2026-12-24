@@ -231,6 +231,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/branches/{branch_id}/scans": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The site's recent scans, newest first. */
+    get: operations["list_scans"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/branches/{branch_id}/stock/adjustments": {
     parameters: {
       query?: never;
@@ -4029,6 +4046,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/products/{product_id}/handling": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A product's warehouse facts. */
+    get: operations["get_product_handling"];
+    /**
+     * Replaces a product's warehouse facts. The pharmacist decides `is_controlled` (D22); Medina
+     *     never fills in temperature limits.
+     */
+    put: operations["write_product_handling"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/products/{product_id}/profile": {
     parameters: {
       query?: never;
@@ -4474,6 +4512,26 @@ export interface paths {
      *     allocate, oldest first suggested). Requires `sales.order.confirm` at the site.
      */
     post: operations["allocate_sales_order_line"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/scans": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Records a scan: what the code is (product, lot, expiry, serial, pallet or location) and,
+     *     for a move, the bin move it made. An expired pack is refused for every action.
+     */
+    post: operations["record_scan"];
     delete?: never;
     options?: never;
     head?: never;
@@ -5218,6 +5276,24 @@ export interface paths {
      */
     get: operations["list_sku_movements"];
     put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/skus/{sku_id}/pack-levels": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A SKU's pack, case and pallet, with each level's GTIN and pack count. */
+    get: operations["get_sku_pack_levels"];
+    /** Says which of the SKU's approved units is its pack, case and pallet. */
+    put: operations["write_sku_pack_levels"];
     post?: never;
     delete?: never;
     options?: never;
@@ -6061,6 +6137,23 @@ export interface paths {
      *     picked stock stays in staging for the picker to put right. Needs `inventory.pick`.
      */
     post: operations["send_back_order"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/warehouse/product-gaps": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Approved SKUs missing a GTIN, a case size or the pharmacist's flags (plan 15, Phase 3). */
+    get: operations["product_gaps"];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -9835,6 +9928,32 @@ export interface components {
      * @enum {string}
      */
     FulfilmentDto: "delivery" | "collect";
+    /** @description Approved SKUs missing a GTIN, a case size or the pharmacist's flags. */
+    GapReportDto: {
+      /**
+       * Format: int64
+       * @description Of those, with nothing missing.
+       */
+      complete: number;
+      rows: components["schemas"]["GapRowDto"][];
+      /**
+       * Format: int64
+       * @description Approved SKUs looked at.
+       */
+      skus: number;
+    };
+    GapRowDto: {
+      /** @description Any of `pack_level`, `pack_gtin`, `case_size`, `controlled_flag`, `temperature_limits`. */
+      missing: string[];
+      /** Format: uuid */
+      product_id: string;
+      product_name: string;
+      /** Format: uuid */
+      sku_id: string;
+      sku_label: string;
+      /** Format: int64 */
+      stock_code: number;
+    };
     GenerateBinsRequest: {
       /** @description Check and count only; nothing is made and no `Idempotency-Key` is needed. */
       dry_run?: boolean;
@@ -10696,6 +10815,11 @@ export interface components {
     };
     /** @enum {string} */
     LocationTypeDto: "warehouse" | "store" | "bin" | "transit" | "dispatch";
+    LookalikeDto: {
+      name: string;
+      /** Format: uuid */
+      product_id: string;
+    };
     ManualAdjustmentDto: {
       /** Format: uuid */
       branch_id: string;
@@ -11531,6 +11655,16 @@ export interface components {
       /** Format: int64 */
       quantity: number;
     };
+    PackLevelDto: {
+      /** @description The approved GTIN on this unit, as 14 digits. */
+      gtin?: string | null;
+      /**
+       * Format: int64
+       * @description Packs in one of this unit (1 for the pack); null when the conversions do not say.
+       */
+      packs?: number | null;
+      unit_code: string;
+    };
     PackLineRequest: {
       /** Format: int32 */
       line_no: number;
@@ -12040,7 +12174,8 @@ export interface components {
       | "sales_delivery"
       | "delivery_return"
       | "pick_return"
-      | "count";
+      | "count"
+      | "bin_move";
     PostingPage: {
       /** @description Newest first. */
       items: components["schemas"]["PostingSummaryDto"][];
@@ -12755,6 +12890,50 @@ export interface components {
       manufacturer_verified: boolean;
       name?: string | null;
       original_label?: string | null;
+    };
+    /** @description What the warehouse knows about a product beyond its profile. Version 0: never edited. */
+    ProductHandlingDto: {
+      /** @description From the product's profile; edit it there. */
+      cold_chain: boolean;
+      /** @description Null until the pharmacist decides. */
+      is_controlled?: boolean | null;
+      /** @description Products with the same group name are look-alikes: never placed side by side. */
+      lookalike_group?: string | null;
+      /** @description Other products in the same look-alike group. */
+      lookalikes: components["schemas"]["LookalikeDto"][];
+      /** Format: uuid */
+      product_id: string;
+      slow_mover: boolean;
+      /**
+       * Format: int32
+       * @example 80
+       */
+      storage_max_tenths_c?: number | null;
+      /**
+       * Format: int32
+       * @description Tenths of a degree Celsius (20 = 2.0 °C), typed from the manufacturer's label.
+       * @example 20
+       */
+      storage_min_tenths_c?: number | null;
+      /** Format: date-time */
+      updated_at?: string | null;
+      /** Format: int32 */
+      version: number;
+    };
+    /** @description The whole handling record, replacing what was there. */
+    ProductHandlingRequest: {
+      /**
+       * Format: int32
+       * @description The `version` last read (0 before the first write).
+       */
+      expected_version: number;
+      is_controlled?: boolean | null;
+      lookalike_group?: string | null;
+      slow_mover?: boolean;
+      /** Format: int32 */
+      storage_max_tenths_c?: number | null;
+      /** Format: int32 */
+      storage_min_tenths_c?: number | null;
     };
     ProductListItemDto: {
       atc_code?: string | null;
@@ -14348,6 +14527,112 @@ export interface components {
       unit?: string | null;
     };
     /**
+     * @description `identify` shows what a code is; `move` moves the scanned lot between two locations.
+     * @enum {string}
+     */
+    ScanActionDto: "identify" | "move";
+    /**
+     * @description `typed` when a person typed the code because it would not scan (plan 8.8).
+     * @enum {string}
+     */
+    ScanEntryDto: "scanned" | "typed";
+    ScanRefusalDto: {
+      /** @example PACK_EXPIRED */
+      code: string;
+      message: string;
+    };
+    ScanRequestDto: {
+      action: components["schemas"]["ScanActionDto"];
+      /** Format: uuid */
+      branch_id: string;
+      bucket?: components["schemas"]["StockBucketDto"] | null;
+      device?: string | null;
+      entry?: components["schemas"]["ScanEntryDto"];
+      /**
+       * Format: uuid
+       * @description A move: the location it leaves.
+       */
+      from_location_id?: string | null;
+      /**
+       * Format: int64
+       * @description A move: how many of the scanned unit.
+       */
+      quantity?: number | null;
+      /**
+       * @description What the scanner sent (group separators kept) or what was typed.
+       * @example (01)09521234001010(17)271130(10)PCM2611T(21)SN0001
+       */
+      raw: string;
+      /**
+       * Format: uuid
+       * @description A move: the location it goes to.
+       */
+      to_location_id?: string | null;
+    };
+    /** @description A recorded scan: what the code is, and whether it was accepted. */
+    ScanResultDto: {
+      accepted: boolean;
+      action: components["schemas"]["ScanActionDto"];
+      batch?: components["schemas"]["ScannedBatchDto"] | null;
+      /** Format: uuid */
+      branch_id: string;
+      /** @description `gs1`, `gtin`, `location`, `barcode` or `unknown`. */
+      code_kind: string;
+      entry: components["schemas"]["ScanEntryDto"];
+      /** Format: date-time */
+      event_time: string;
+      expires_on?: string | null;
+      /** @description As printed, `YYMMDD`. */
+      expiry_printed?: string | null;
+      gtin?: string | null;
+      /** Format: uuid */
+      id: string;
+      location?: components["schemas"]["ScannedLocationDto"] | null;
+      lot?: string | null;
+      /**
+       * Format: uuid
+       * @description The bin move an accepted move made.
+       */
+      posting_id?: string | null;
+      refusal?: components["schemas"]["ScanRefusalDto"] | null;
+      serial?: string | null;
+      sku?: components["schemas"]["ScannedSkuDto"] | null;
+      sscc?: string | null;
+    };
+    ScannedBatchDto: {
+      /** Format: uuid */
+      batch_id: string;
+      expired: boolean;
+      /** @example 2027-11-30 */
+      expires_on: string;
+      lot_number: string;
+    };
+    ScannedLocationDto: {
+      active: boolean;
+      /** Format: uuid */
+      branch_id: string;
+      code: string;
+      /** Format: uuid */
+      location_id: string;
+      /** @description The old code scanned, when it led here through an alias. */
+      via_alias?: string | null;
+      zone_type: string;
+    };
+    ScannedSkuDto: {
+      cold_chain: boolean;
+      is_controlled?: boolean | null;
+      label: string;
+      lookalike_group?: string | null;
+      /** Format: uuid */
+      product_id: string;
+      /** Format: uuid */
+      sku_id: string;
+      /** Format: int64 */
+      stock_code: number;
+      /** @description The unit the scanned barcode is printed on. */
+      unit_code: string;
+    };
+    /**
      * @description Over the counter or prescription only.
      * @enum {string}
      */
@@ -14641,6 +14926,27 @@ export interface components {
        * @example SKU-000123
        */
       stock_code: string;
+    };
+    /** @description A SKU's pack, case and pallet. Version 0: never set. */
+    SkuPackLevelsDto: {
+      case?: components["schemas"]["PackLevelDto"] | null;
+      pack?: components["schemas"]["PackLevelDto"] | null;
+      pallet?: components["schemas"]["PackLevelDto"] | null;
+      /** Format: uuid */
+      sku_id: string;
+      /** @description The SKU's approved units, to choose from. */
+      units: string[];
+      /** Format: int32 */
+      version: number;
+    };
+    SkuPackLevelsRequest: {
+      /** @example carton */
+      case_unit?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+      /** @example pack */
+      pack_unit: string;
+      pallet_unit?: string | null;
     };
     /** @description An approved price: of the organization's list, a branch's own list or an agreement. */
     SkuPriceDto: {
@@ -17434,6 +17740,38 @@ export interface operations {
         };
       };
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_scans: {
+    parameters: {
+      query?: {
+        /** @description 1-200; 50 when left out. */
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScanResultDto"][];
+        };
+      };
+      403: {
         headers: {
           [name: string]: unknown;
         };
@@ -28001,6 +28339,102 @@ export interface operations {
       };
     };
   };
+  get_product_handling: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        product_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProductHandlingDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  write_product_handling: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        product_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProductHandlingRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ProductHandlingDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   get_product_profile: {
     parameters: {
       query?: never;
@@ -29411,6 +29845,64 @@ export interface operations {
         };
       };
       /** @description VALIDATION_FAILED (quantity) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  record_scan: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description One per scan: a retry with the same key returns the first answer */
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ScanRequestDto"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ScanResultDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       422: {
         headers: {
           [name: string]: unknown;
@@ -31351,6 +31843,102 @@ export interface operations {
         };
       };
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_sku_pack_levels: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        sku_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SkuPackLevelsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  write_sku_pack_levels: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        sku_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SkuPackLevelsRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SkuPackLevelsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -33834,6 +34422,47 @@ export interface operations {
         };
       };
       /** @description VALIDATION_FAILED: reason */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  product_gaps: {
+    parameters: {
+      query?: {
+        /**
+         * @description Only SKUs missing this: `pack_level`, `pack_gtin`, `case_size`, `controlled_flag` or
+         *     `temperature_limits`.
+         */
+        missing?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GapReportDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
       422: {
         headers: {
           [name: string]: unknown;

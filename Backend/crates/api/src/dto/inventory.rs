@@ -70,6 +70,8 @@ pub enum PostingKindDto {
     PickReturn,
     /// A stock count's variances (ADR 0018); never reversed.
     Count,
+    /// Stock moved between two locations of one site by scan.
+    BinMove,
 }
 
 impl From<PostingKind> for PostingKindDto {
@@ -89,6 +91,7 @@ impl From<PostingKind> for PostingKindDto {
             PostingKind::DeliveryReturn => Self::DeliveryReturn,
             PostingKind::PickReturn => Self::PickReturn,
             PostingKind::Count => Self::Count,
+            PostingKind::BinMove => Self::BinMove,
         }
     }
 }
@@ -110,6 +113,7 @@ impl From<PostingKindDto> for PostingKind {
             PostingKindDto::DeliveryReturn => Self::DeliveryReturn,
             PostingKindDto::PickReturn => Self::PickReturn,
             PostingKindDto::Count => Self::Count,
+            PostingKindDto::BinMove => Self::BinMove,
         }
     }
 }

@@ -57,6 +57,7 @@ const telesales = [
   "sales.order.create",
 ];
 const warehouse = [
+  "warehouse.stock.move",
   "inventory.batch.read",
   "inventory.count.post",
   "inventory.dispatch.post",
@@ -69,6 +70,7 @@ const warehouse = [
   "warehouse.labels.print",
 ];
 const branchHead = [
+  "warehouse.stock.move",
   "customers.hold",
   "finance.counter",
   "finance.payment_accounts.manage",
@@ -95,6 +97,7 @@ const branchHead = [
 ];
 // Heads of branch draft and approve catalogue records (organization-wide permissions).
 const branchHeadOrg = [
+  "warehouse.products.flag",
   "catalogue.approve",
   "catalogue.draft",
   "catalogue.read",

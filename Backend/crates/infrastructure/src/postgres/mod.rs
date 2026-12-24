@@ -39,6 +39,7 @@ mod receivables;
 mod receiving;
 mod reservations;
 mod sales_orders;
+mod scanning;
 mod search;
 mod settings;
 mod statement_matching;

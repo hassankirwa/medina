@@ -33,6 +33,7 @@ import {
 } from "./ProductPricing";
 import { StockCard } from "../inventory/productStock";
 import { Panel } from "./panels";
+import { WarehouseHandling } from "./WarehouseHandling";
 import { Loading, PhasePlaceholder, ProductsShell, StatusBadge } from "./ProductsShell";
 import {
   skuStockQuery,
@@ -153,6 +154,7 @@ function Detail({ product: p, tab }: { product: Product; tab?: DetailTab }) {
               <StockCard productId={p.id} skus={approved} pending={skus.isPending} />
               <UnitsAndPackaging skus={skus.data ?? []} pending={skus.isPending} />
               <ProductFacts product={p} profile={profile} />
+              <WarehouseHandling productId={p.id} skus={approved} />
             </>
           )}
           {tab === "pricing" && (

@@ -7,23 +7,30 @@ import { AppShell, type Crumb } from "../../layout/AppShell";
 import { ModuleNav, ModuleTab } from "../../layout/ModuleNav";
 import { useCurrentMe } from "../me/MeContext";
 import { NoAccess } from "../products/ProductsShell";
+import { handlingAccess, scanAccess } from "./scanApi";
 import { warehouseAccess } from "./warehouse";
 
 export function WarehouseShell({
   crumbs,
   tab,
+  allow,
   children,
 }: {
   crumbs?: Crumb[];
-  tab?: "board" | "receiving";
+  tab?: "board" | "receiving" | "scan" | "gaps";
+  /** The screen's own access check, when it is not the board's (scanning, the gaps report). */
+  allow?: boolean;
   children: ReactNode;
 }) {
-  const access = warehouseAccess(useCurrentMe());
+  const me = useCurrentMe();
+  const access = warehouseAccess(me);
+  const scan = scanAccess(me);
+  const gaps = handlingAccess(me).read;
   const all: Crumb[] = [
     { label: "Workspace", to: "/workspace" },
     { label: "Warehouse", to: "/warehouse" },
   ];
-  const ok = access.sites.length > 0;
+  const ok = allow ?? access.sites.length > 0;
   const subnav = ok ? (
     <ModuleNav>
       <nav aria-label="Warehouse sections" className="min-w-0 shrink-0">
@@ -37,6 +44,16 @@ export function WarehouseShell({
           <ModuleTab to="/procurement/receipts" active={tab === "receiving"}>
             Goods receiving
           </ModuleTab>
+          {scan.sites.length > 0 && (
+            <ModuleTab to="/warehouse/scan" active={tab === "scan"}>
+              Scan and do
+            </ModuleTab>
+          )}
+          {gaps && (
+            <ModuleTab to="/warehouse/product-gaps" active={tab === "gaps"}>
+              Product gaps
+            </ModuleTab>
+          )}
         </ul>
       </nav>
     </ModuleNav>

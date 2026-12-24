@@ -1360,6 +1360,36 @@ const warehouseBoard = createRoute({
     );
   },
 });
+// Warehouse plan Phase 3: scan and do, and the product gaps report.
+const warehouseScan = createRoute({
+  getParentRoute: () => app,
+  path: "/warehouse/scan",
+  component: function WarehouseScanRoute() {
+    return (
+      <Loading>
+        <WarehouseLazy.ScanPage />
+      </Loading>
+    );
+  },
+});
+const productGaps = createRoute({
+  getParentRoute: () => app,
+  path: "/warehouse/product-gaps",
+  validateSearch: (s: Record<string, unknown>): { missing?: string } =>
+    typeof s.missing === "string" && s.missing ? { missing: s.missing } : {},
+  component: function ProductGapsRoute() {
+    const { missing } = productGaps.useSearch();
+    const navigate = productGaps.useNavigate();
+    return (
+      <Loading>
+        <WarehouseLazy.ProductGapsPage
+          missing={missing ?? null}
+          onMissing={(m) => void navigate({ search: m ? { missing: m } : {}, replace: true })}
+        />
+      </Loading>
+    );
+  },
+});
 const pickList = createRoute({
   getParentRoute: () => app,
   path: "/warehouse/pick-lists/$listId",
@@ -2406,6 +2436,8 @@ const routeTree = root.addChildren([
     printSalesOrder,
     salesBackorders,
     warehouseBoard,
+    warehouseScan,
+    productGaps,
     pickList,
     packOrder,
     deliveryNote,

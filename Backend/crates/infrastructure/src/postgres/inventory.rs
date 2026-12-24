@@ -21,7 +21,9 @@ use medina_application::ports::inventory::{
 };
 use medina_application::{AppError, AppResult};
 use medina_domain::catalogue::naming::StockCode;
-use medina_domain::inventory::{ExpiryPrecision, PostingKind, StockBucket, check_lines};
+use medina_domain::inventory::{
+    ExpiryPrecision, PostingKind, StockBucket, check_bin_move, check_lines,
+};
 use medina_domain::shared::ids::{
     BatchId, BranchId, GoodsReceiptId, LocationId, OrganizationId, PostingId, SkuId, SkuUomId,
     UserId,
@@ -828,6 +830,13 @@ pub(crate) async fn post_in(
         })
         .collect::<AppResult<_>>()?;
     check_lines(posting.kind, &keyed).map_err(|e| AppError::field(e.field, e.message))?;
+    if posting.kind == PostingKind::BinMove {
+        let by_batch: Vec<_> = keyed
+            .iter()
+            .map(|((_, sku, batch), bucket, quantity)| ((*sku, *batch), *bucket, *quantity))
+            .collect();
+        check_bin_move(&by_batch).map_err(|e| AppError::field(e.field, e.message))?;
+    }
     let expiry: Vec<_> = lines
         .iter()
         .zip(&keyed)

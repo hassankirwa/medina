@@ -6,6 +6,7 @@ import type { Me } from "../api/client";
 import { catalogueHandlers, resetCatalogue } from "./catalogue";
 import { complianceHandlers, resetCompliance } from "./compliance";
 import { locationHandlers, resetLocations } from "./locations";
+import { resetScanning, scanningHandlers } from "./scanning";
 import { paymentAccountHandlers, resetPaymentAccounts } from "./paymentAccounts";
 import {
   customerCreditHandlers,
@@ -49,6 +50,7 @@ export function resetMockState(): void {
   resetCompliance();
   resetPaymentAccounts();
   resetLocations();
+  resetScanning();
   resetCustomers();
   resetFinance();
   resetFinanceSettings();
@@ -137,6 +139,7 @@ export const handlers = [
   ...complianceHandlers,
   ...paymentAccountHandlers,
   ...locationHandlers,
+  ...scanningHandlers,
   ...importHandlers,
   ...procurementHandlers,
   ...productsModuleHandlers,

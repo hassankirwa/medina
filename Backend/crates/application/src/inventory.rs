@@ -48,6 +48,7 @@ pub fn posting_permission(kind: PostingKind) -> Permission {
             Permission::DispatchPost
         }
         PostingKind::Count => Permission::CountApprove,
+        PostingKind::BinMove => Permission::WarehouseStockMove,
     }
 }
 

@@ -577,9 +577,10 @@ Each phase ends with a demo to the owner and an approved PR.
 **Done when:** the generator produces exactly the counts in section 6; no code repeats; printed samples scan correctly on the real scanner; an old bin label finds its new bin; stock totals are unchanged.
 
 ### Phase 3: Products and scanning
-- [ ] GTIN per pack level; cold, controlled and look-alike flags; temperature limits.
-- [ ] Scan endpoint with idempotency and scan log.
-- [ ] Report of products missing a GTIN, case size or flags.
+- [x] GTIN per pack level; cold, controlled and look-alike flags; temperature limits.
+- [x] Scan endpoint with idempotency and scan log.
+- [x] Report of products missing a GTIN, case size or flags.
+- [ ] Owner: switch on the `scanning` flag at a pilot site, then have the pharmacist fill in the controlled flags and storage limits the gaps report lists.
 
 **Done when:** scanning a pack fills product, lot, expiry and serial; the same scan sent twice creates one movement; an expired pack is refused everywhere.
 

@@ -1141,6 +1141,64 @@
         ]
       }
     },
+    "/api/v1/branches/{branch_id}/scans": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "The site's recent scans, newest first.",
+        "operationId": "list_scans",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200; 50 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ScanResultDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/branches/{branch_id}/stock/adjustments": {
       "post": {
         "tags": [
@@ -17915,6 +17973,148 @@
         ]
       }
     },
+    "/api/v1/products/{product_id}/handling": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "A product's warehouse facts.",
+        "operationId": "get_product_handling",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductHandlingDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Replaces a product's warehouse facts. The pharmacist decides `is_controlled` (D22); Medina\nnever fills in temperature limits.",
+        "operationId": "write_product_handling",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductHandlingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductHandlingDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/products/{product_id}/profile": {
       "get": {
         "tags": [
@@ -20121,6 +20321,88 @@
           },
           "422": {
             "description": "VALIDATION_FAILED (quantity)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/scans": {
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Records a scan: what the code is (product, lot, expiry, serial, pallet or location) and,\nfor a move, the bin move it made. An expired pack is refused for every action.",
+        "operationId": "record_scan",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "One per scan: a retry with the same key returns the first answer",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScanRequestDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanResultDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -23042,6 +23324,148 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/skus/{sku_id}/pack-levels": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "A SKU's pack, case and pallet, with each level's GTIN and pack count.",
+        "operationId": "get_sku_pack_levels",
+        "parameters": [
+          {
+            "name": "sku_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkuPackLevelsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Says which of the SKU's approved units is its pack, case and pallet.",
+        "operationId": "write_sku_pack_levels",
+        "parameters": [
+          {
+            "name": "sku_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkuPackLevelsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkuPackLevelsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
             "content": {
               "application/json": {
                 "schema": {
@@ -26927,6 +27351,60 @@
           },
           "422": {
             "description": "VALIDATION_FAILED: reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/warehouse/product-gaps": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Approved SKUs missing a GTIN, a case size or the pharmacist's flags (plan 15, Phase 3).",
+        "operationId": "product_gaps",
+        "parameters": [
+          {
+            "name": "missing",
+            "in": "query",
+            "description": "Only SKUs missing this: `pack_level`, `pack_gtin`, `case_size`, `controlled_flag` or\n`temperature_limits`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GapReportDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -37384,6 +37862,71 @@
           "collect"
         ]
       },
+      "GapReportDto": {
+        "type": "object",
+        "description": "Approved SKUs missing a GTIN, a case size or the pharmacist's flags.",
+        "required": [
+          "skus",
+          "complete",
+          "rows"
+        ],
+        "properties": {
+          "complete": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Of those, with nothing missing."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GapRowDto"
+            }
+          },
+          "skus": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Approved SKUs looked at."
+          }
+        }
+      },
+      "GapRowDto": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "product_name",
+          "sku_id",
+          "sku_label",
+          "stock_code",
+          "missing"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Any of `pack_level`, `pack_gtin`, `case_size`, `controlled_flag`, `temperature_limits`."
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_label": {
+            "type": "string"
+          },
+          "stock_code": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "GenerateBinsRequest": {
         "type": "object",
         "required": [
@@ -39745,6 +40288,22 @@
           "dispatch"
         ]
       },
+      "LookalikeDto": {
+        "type": "object",
+        "required": [
+          "product_id",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "ManualAdjustmentDto": {
         "type": "object",
         "required": [
@@ -42103,6 +42662,32 @@
           }
         }
       },
+      "PackLevelDto": {
+        "type": "object",
+        "required": [
+          "unit_code"
+        ],
+        "properties": {
+          "gtin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The approved GTIN on this unit, as 14 digits."
+          },
+          "packs": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Packs in one of this unit (1 for the pack); null when the conversions do not say."
+          },
+          "unit_code": {
+            "type": "string"
+          }
+        }
+      },
       "PackLineRequest": {
         "type": "object",
         "required": [
@@ -43493,7 +44078,8 @@
           "sales_delivery",
           "delivery_return",
           "pick_return",
-          "count"
+          "count",
+          "bin_move"
         ]
       },
       "PostingPage": {
@@ -45554,6 +46140,122 @@
             }
           }
         ]
+      },
+      "ProductHandlingDto": {
+        "type": "object",
+        "description": "What the warehouse knows about a product beyond its profile. Version 0: never edited.",
+        "required": [
+          "product_id",
+          "slow_mover",
+          "cold_chain",
+          "lookalikes",
+          "version"
+        ],
+        "properties": {
+          "cold_chain": {
+            "type": "boolean",
+            "description": "From the product's profile; edit it there."
+          },
+          "is_controlled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Null until the pharmacist decides."
+          },
+          "lookalike_group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Products with the same group name are look-alikes: never placed side by side."
+          },
+          "lookalikes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LookalikeDto"
+            },
+            "description": "Other products in the same look-alike group."
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "slow_mover": {
+            "type": "boolean"
+          },
+          "storage_max_tenths_c": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "example": 80
+          },
+          "storage_min_tenths_c": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Tenths of a degree Celsius (20 = 2.0 °C), typed from the manufacturer's label.",
+            "example": 20
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ProductHandlingRequest": {
+        "type": "object",
+        "description": "The whole handling record, replacing what was there.",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` last read (0 before the first write)."
+          },
+          "is_controlled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "lookalike_group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slow_mover": {
+            "type": "boolean"
+          },
+          "storage_max_tenths_c": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "storage_min_tenths_c": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
       },
       "ProductListItemDto": {
         "type": "object",
@@ -49511,6 +50213,337 @@
         },
         "additionalProperties": false
       },
+      "ScanActionDto": {
+        "type": "string",
+        "description": "`identify` shows what a code is; `move` moves the scanned lot between two locations.",
+        "enum": [
+          "identify",
+          "move"
+        ]
+      },
+      "ScanEntryDto": {
+        "type": "string",
+        "description": "`typed` when a person typed the code because it would not scan (plan 8.8).",
+        "enum": [
+          "scanned",
+          "typed"
+        ]
+      },
+      "ScanRefusalDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "PACK_EXPIRED"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "ScanRequestDto": {
+        "type": "object",
+        "required": [
+          "branch_id",
+          "raw",
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ScanActionDto"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "bucket": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StockBucketDto",
+                "description": "A move: the stock's status; `available` when left out."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "device": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "entry": {
+            "$ref": "#/components/schemas/ScanEntryDto"
+          },
+          "from_location_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A move: the location it leaves."
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A move: how many of the scanned unit."
+          },
+          "raw": {
+            "type": "string",
+            "description": "What the scanner sent (group separators kept) or what was typed.",
+            "example": "(01)09521234001010(17)271130(10)PCM2611T(21)SN0001"
+          },
+          "to_location_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A move: the location it goes to."
+          }
+        }
+      },
+      "ScanResultDto": {
+        "type": "object",
+        "description": "A recorded scan: what the code is, and whether it was accepted.",
+        "required": [
+          "id",
+          "branch_id",
+          "action",
+          "entry",
+          "code_kind",
+          "accepted",
+          "event_time"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "action": {
+            "$ref": "#/components/schemas/ScanActionDto"
+          },
+          "batch": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScannedBatchDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code_kind": {
+            "type": "string",
+            "description": "`gs1`, `gtin`, `location`, `barcode` or `unknown`."
+          },
+          "entry": {
+            "$ref": "#/components/schemas/ScanEntryDto"
+          },
+          "event_time": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_on": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiry_printed": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As printed, `YYMMDD`."
+          },
+          "gtin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "location": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScannedLocationDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lot": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "posting_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The bin move an accepted move made."
+          },
+          "refusal": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScanRefusalDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "serial": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sku": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScannedSkuDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sscc": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ScannedBatchDto": {
+        "type": "object",
+        "required": [
+          "batch_id",
+          "lot_number",
+          "expires_on",
+          "expired"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "expires_on": {
+            "type": "string",
+            "example": "2027-11-30"
+          },
+          "lot_number": {
+            "type": "string"
+          }
+        }
+      },
+      "ScannedLocationDto": {
+        "type": "object",
+        "required": [
+          "location_id",
+          "branch_id",
+          "code",
+          "zone_type",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "via_alias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The old code scanned, when it led here through an alias."
+          },
+          "zone_type": {
+            "type": "string"
+          }
+        }
+      },
+      "ScannedSkuDto": {
+        "type": "object",
+        "required": [
+          "sku_id",
+          "product_id",
+          "label",
+          "stock_code",
+          "unit_code",
+          "cold_chain"
+        ],
+        "properties": {
+          "cold_chain": {
+            "type": "boolean"
+          },
+          "is_controlled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "label": {
+            "type": "string"
+          },
+          "lookalike_group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "product_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "stock_code": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "unit_code": {
+            "type": "string",
+            "description": "The unit the scanned barcode is printed on."
+          }
+        }
+      },
       "ScheduleDto": {
         "type": "string",
         "description": "Over the counter or prescription only.",
@@ -50221,6 +51254,92 @@
             }
           }
         ]
+      },
+      "SkuPackLevelsDto": {
+        "type": "object",
+        "description": "A SKU's pack, case and pallet. Version 0: never set.",
+        "required": [
+          "sku_id",
+          "units",
+          "version"
+        ],
+        "properties": {
+          "case": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PackLevelDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pack": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PackLevelDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pallet": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PackLevelDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The SKU's approved units, to choose from."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SkuPackLevelsRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "pack_unit"
+        ],
+        "properties": {
+          "case_unit": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "carton"
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pack_unit": {
+            "type": "string",
+            "example": "pack"
+          },
+          "pallet_unit": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "SkuPriceDto": {
         "type": "object",

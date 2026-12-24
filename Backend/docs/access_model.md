@@ -112,6 +112,7 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `procurement.po.draft` | organization |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
 | `procurement.po.read` | organization |  | ✓ |  |  |  |  | ✓ | ✓ |  | ✓ | ✓ |  |  | ✓ | ✓ | ✓ |
 | `procurement.supplier.manage` | organization |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |
+| `warehouse.products.flag` | organization |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |  |  |  | ✓ |
 | `customers.hold` | branch |  |  | ✓ |  |  | ✓ |  | ✓ |  |  |  |  |  |  |  | ✓ |
 | `customers.manage` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
 | `customers.read` | branch |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |  |  |  | ✓ | ✓ |
@@ -143,6 +144,7 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `transfers.request` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  | ✓ |
 | `warehouse.bins.manage` | branch | ✓ |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `warehouse.labels.print` | branch | ✓ |  | ✓ |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  | ✓ |
+| `warehouse.stock.move` | branch |  |  | ✓ |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  | ✓ |
 
 ### Unassigned permissions
 

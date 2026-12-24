@@ -13,3 +13,7 @@ export const DeliveryNotePage = lazy(() =>
 export const ReadyPage = lazy(() => import("./ReadyPage").then((m) => ({ default: m.ReadyPage })));
 export const RunsPage = lazy(() => import("./ReadyPage").then((m) => ({ default: m.RunsPage })));
 export const RunPage = lazy(() => import("./RunPage").then((m) => ({ default: m.RunPage })));
+export const ScanPage = lazy(() => import("./ScanPage").then((m) => ({ default: m.ScanPage })));
+export const ProductGapsPage = lazy(() =>
+  import("./ProductGapsPage").then((m) => ({ default: m.ProductGapsPage })),
+);

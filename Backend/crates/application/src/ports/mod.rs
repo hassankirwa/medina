@@ -38,6 +38,7 @@ pub mod receivables;
 pub mod receiving;
 pub mod reservations;
 pub mod sales_orders;
+pub mod scanning;
 pub mod search;
 pub mod settings;
 pub mod statement_matching;

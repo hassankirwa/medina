@@ -12,8 +12,8 @@ use medina_domain::shared::amount::Decimal;
 
 use crate::pdf_image::Image;
 use crate::pdf_layout::{
-    BOLD, Brand, HEIGHT, LEFT, Page, REGULAR, RIGHT, assemble_with, branded_header, fit, grouped,
-    number_pages, wrap,
+    BOLD, Brand, HEIGHT, LEFT, Page, REGULAR, RIGHT, assemble_with, branded_header, demo_mark, fit,
+    grouped, number_pages, wrap,
 };
 
 const ROWS_FIRST: usize = 26;
@@ -101,6 +101,11 @@ fn block(p: &mut Page, x: i16, mut y: i16, max: i16, title: &str, lines: &[Strin
 
 /// The order for the supplier.
 pub fn render(doc: &PurchaseOrderDocument) -> Vec<u8> {
+    render_marked(doc, None)
+}
+
+/// [`render`], with the demo mark on every page when `mark` is set.
+pub fn render_marked(doc: &PurchaseOrderDocument, mark: Option<&str>) -> Vec<u8> {
     let o = &doc.order;
     let details = doc.documents.as_ref();
     let brand = Brand::of(details);
@@ -274,6 +279,7 @@ pub fn render(doc: &PurchaseOrderDocument) -> Vec<u8> {
     p.text(REGULAR, 9, LEFT, y, &approved_by);
     let footer = format!("{} \u{2013} {}", doc.organization_name, doc.number);
     number_pages(&mut pages, &footer);
+    demo_mark(&mut pages, mark);
     assemble_with(pages, logo.as_ref(), brand.watermark)
 }
 

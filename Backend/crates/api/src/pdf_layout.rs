@@ -257,6 +257,18 @@ pub fn number_pages(pages: &mut [Page], footer: &str) {
     }
 }
 
+/// Red for the demo mark.
+const DEMO_RED: [f32; 3] = [0.75, 0.1, 0.1];
+
+/// The demo mark (plan 9.5), in bold red under the footer of every page, when `mark` is set.
+pub fn demo_mark(pages: &mut [Page], mark: Option<&str>) {
+    let Some(mark) = mark else { return };
+    let x = (WIDTH - width(mark, 9)) / 2;
+    for p in pages.iter_mut() {
+        p.colored(BOLD, 9, x, 20, mark, DEMO_RED);
+    }
+}
+
 /// The finished PDF of `pages`.
 pub fn assemble(pages: Vec<Page>) -> Vec<u8> {
     assemble_with(pages, None, false)

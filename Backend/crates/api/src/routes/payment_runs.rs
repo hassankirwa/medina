@@ -217,7 +217,11 @@ pub async fn remittance(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    let bytes = remittance_pdf::render(&run, &s);
+    let mark = medina_application::compliance::status(&state.directory, &p)
+        .await
+        .map_err(|e| ctx.err(e))?
+        .watermark;
+    let bytes = remittance_pdf::render_marked(&run, &s, mark);
     let name = format!(
         "attachment; filename=\"remittance-{}-{}.pdf\"",
         run.code, s.supplier_code

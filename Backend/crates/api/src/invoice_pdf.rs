@@ -19,8 +19,8 @@ use medina_domain::sales::customers::DocumentStyle;
 
 use crate::pdf_image::Image;
 use crate::pdf_layout::{
-    BOLD, Brand, HEIGHT, LEFT, Page, REGULAR, RIGHT, assemble_with, branded_header, fit, grouped,
-    number_pages,
+    BOLD, Brand, HEIGHT, LEFT, Page, REGULAR, RIGHT, assemble_with, branded_header, demo_mark, fit,
+    grouped, number_pages,
 };
 
 const ROWS_FIRST: usize = 22;
@@ -89,6 +89,11 @@ fn row(p: &mut Page, brand: Option<&Brand>, y: i16, l: &SalesInvoiceLine) {
 
 /// The invoice in the customer's style.
 pub fn render(doc: &InvoiceDocument) -> Vec<u8> {
+    render_marked(doc, None)
+}
+
+/// [`render`], with the demo mark on every page when `mark` is set.
+pub fn render_marked(doc: &InvoiceDocument, mark: Option<&str>) -> Vec<u8> {
     let i = &doc.invoice;
     let branded = i.document_style == DocumentStyle::Branded;
     let number = match (&i.code, i.status) {
@@ -247,6 +252,7 @@ pub fn render(doc: &InvoiceDocument) -> Vec<u8> {
         number
     };
     number_pages(&mut pages, &footer);
+    demo_mark(&mut pages, mark);
     assemble_with(pages, logo.as_ref(), brand.is_some_and(|b| b.watermark))
 }
 
@@ -393,6 +399,20 @@ mod tests {
         let mut content = pdf_writer::Content::new();
         content.set_fill_rgb(r, g, b);
         String::from_utf8_lossy(&content.finish()).trim().to_owned()
+    }
+
+    #[test]
+    fn demo_mode_marks_every_page() {
+        let doc = with_logo(DocumentStyle::Plain);
+        let mark = medina_domain::compliance::DEMO_WATERMARK;
+        // The en dash is outside ASCII, so the writer stores the string as hex.
+        let hex: String = crate::pdf_layout::win_ansi(mark)
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect();
+        let has = |pdf: &[u8]| String::from_utf8_lossy(pdf).to_uppercase().contains(&hex);
+        assert!(has(&render_marked(&doc, Some(mark))), "the mark is drawn");
+        assert!(!has(&render(&doc)), "no mark when live");
     }
 
     #[test]

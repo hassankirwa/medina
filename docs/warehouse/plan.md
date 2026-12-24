@@ -561,10 +561,10 @@ Each phase ends with a demo to the owner and an approved PR.
 **Done when:** the owner has approved the current-state report. No feature code in this phase.
 
 ### Phase 1: Settings and demo codes
-- [ ] Settings tables, history and admin screen.
-- [ ] GS1 module: check digits, parse, build.
-- [ ] Demo seed for 12 sites.
-- [ ] Demo banner, watermark and blocks.
+- [x] Settings tables, history and admin screen.
+- [x] GS1 module: check digits, parse, build.
+- [x] Demo seed for 12 sites.
+- [x] Demo banner, watermark and blocks.
 
 **Done when:** an admin changes a GLN and sees history; a wrong check digit is refused; a non-admin gets a refusal from the API; go-live is refused while any 952 or `DEMO` value remains; a label issued earlier still shows its original code.
 

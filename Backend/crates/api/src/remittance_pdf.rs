@@ -3,7 +3,7 @@
 //! as many pages as the bills need; the layout is shared (`pdf_layout`).
 
 use crate::pdf_layout::{
-    BOLD, HEIGHT, LEFT, Page, REGULAR, RIGHT, assemble, fit, grouped, number_pages,
+    BOLD, HEIGHT, LEFT, Page, REGULAR, RIGHT, assemble, demo_mark, fit, grouped, number_pages,
 };
 use medina_application::ports::payment_runs::{PaymentRun, RunSupplier};
 
@@ -28,6 +28,11 @@ fn table_head(p: &mut Page, y: i16) {
 
 /// The remittance advice for one supplier of a paid run.
 pub fn render(run: &PaymentRun, supplier: &RunSupplier) -> Vec<u8> {
+    render_marked(run, supplier, None)
+}
+
+/// [`render`], with the demo mark on every page when `mark` is set.
+pub fn render_marked(run: &PaymentRun, supplier: &RunSupplier, mark: Option<&str>) -> Vec<u8> {
     let mut pages = vec![Page::new()];
     let p = pages.last_mut().expect("a first page");
     let mut y = HEIGHT - 60;
@@ -127,6 +132,7 @@ pub fn render(run: &PaymentRun, supplier: &RunSupplier) -> Vec<u8> {
             run.organization_name
         ),
     );
+    demo_mark(&mut pages, mark);
     assemble(pages)
 }
 

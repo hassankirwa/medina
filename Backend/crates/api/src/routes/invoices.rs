@@ -282,7 +282,11 @@ pub async fn pdf(
     let doc = invoicing::invoice_document(&state.directory, &p, SalesInvoiceId::from_uuid(id))
         .await
         .map_err(|e| ctx.err(e))?;
-    let bytes = invoice_pdf::render(&doc);
+    let mark = medina_application::compliance::status(&state.directory, &p)
+        .await
+        .map_err(|e| ctx.err(e))?
+        .watermark;
+    let bytes = invoice_pdf::render_marked(&doc, mark);
     let label = doc
         .invoice
         .code

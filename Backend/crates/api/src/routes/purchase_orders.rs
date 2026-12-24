@@ -283,7 +283,11 @@ pub async fn pdf(
     )
     .await
     .map_err(|e| ctx.err(e))?;
-    let bytes = purchase_order_pdf::render(&doc);
+    let mark = medina_application::compliance::status(&state.directory, &p)
+        .await
+        .map_err(|e| ctx.err(e))?
+        .watermark;
+    let bytes = purchase_order_pdf::render_marked(&doc, mark);
     let name = format!("attachment; filename=\"{}.pdf\"", doc.number);
     Ok((
         StatusCode::OK,
@@ -312,12 +316,18 @@ pub async fn email_draft(
     Auth(p): Auth,
     ApiPath(id): ApiPath<Uuid>,
 ) -> Result<Json<OrderEmailDraftDto>, ApiError> {
+    let mark = medina_application::compliance::status(&state.directory, &p)
+        .await
+        .map_err(|e| ctx.err(e))?
+        .watermark;
     let draft = purchase_order_emails::email_draft(
         &state.directory,
         state.mailer.as_ref(),
         &p,
         PurchaseOrderId::from_uuid(id),
-        purchase_order_pdf::render,
+        |d: &purchase_order_documents::PurchaseOrderDocument| {
+            purchase_order_pdf::render_marked(d, mark)
+        },
     )
     .await
     .map_err(|e| ctx.err(e))?;
@@ -355,6 +365,10 @@ pub async fn send_email(
         &id.to_string(),
         &req,
     )?;
+    let mark = medina_application::compliance::status(&state.directory, &p)
+        .await
+        .map_err(|e| ctx.err(e))?
+        .watermark;
     let email = purchase_order_emails::send_email(
         &state.directory,
         state.mailer.as_ref(),
@@ -363,7 +377,9 @@ pub async fn send_email(
         key,
         PurchaseOrderId::from_uuid(id),
         &EmailInput::from(&req),
-        purchase_order_pdf::render,
+        |d: &purchase_order_documents::PurchaseOrderDocument| {
+            purchase_order_pdf::render_marked(d, mark)
+        },
     )
     .await
     .map_err(|e| ctx.err(e))?;

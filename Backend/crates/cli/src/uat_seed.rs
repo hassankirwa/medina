@@ -1378,9 +1378,17 @@ mod tests {
             names,
             [
                 "Medina Remedies",
+                "BOMET Bomet",
                 "BR-A Mombasa",
                 "BR-B Kisumu",
-                "MAIN Nairobi"
+                "GARISSA Garissa",
+                "KERICHO Kericho",
+                "MAIN Nairobi",
+                "MALINDI Malindi",
+                "MIGORI Migori",
+                "NAKURU Nakuru",
+                "NANDI Nandi",
+                "NAROK Narok"
             ],
             "the company, the branches, and no sample marks left"
         );

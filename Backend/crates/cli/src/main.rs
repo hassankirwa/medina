@@ -12,6 +12,7 @@ mod demo_finance;
 mod demo_seed;
 #[cfg(test)]
 mod demo_seed_tests;
+mod gs1_demo;
 mod prototype;
 mod seed;
 #[cfg(test)]
@@ -55,6 +56,11 @@ enum Command {
     User {
         #[command(subcommand)]
         action: UserAction,
+    },
+    /// GS1 warehouse plan helpers (`GS1-Medina`).
+    Gs1 {
+        #[command(subcommand)]
+        action: Gs1Action,
     },
     /// Development-only helpers. Refused unless APP_ENV=development.
     Dev {
@@ -114,6 +120,25 @@ enum UserAction {
         /// Branch scope: `all` branches or `none` (grant branches later through the API).
         #[arg(long, value_enum, default_value = "none")]
         branches: BranchScopeArg,
+    },
+}
+
+#[derive(Subcommand)]
+enum Gs1Action {
+    /// Give the 12 sites of warehouse plan section 5 their demo codes (prefix 952, DEMO-
+    /// licences). Compliance details only: no stock, users or sample data. Sites already set
+    /// are kept. Refused once the organization is live. Safe to re-run.
+    DemoSeed {
+        /// Organization code.
+        #[arg(long, default_value = "MEDINA")]
+        org: String,
+        /// Which branch is which site where the codes differ, such as `--map BR-A=MSA`.
+        #[arg(long)]
+        map: Vec<String>,
+        /// Create a branch for each site that has none (code and name of
+        /// deploy/branches/medina.csv; NAIROBI for the Nairobi branch).
+        #[arg(long)]
+        create_missing: bool,
     },
 }
 
@@ -279,6 +304,22 @@ async fn main() -> anyhow::Result<()> {
                 member.roles.join(", "),
                 member.user_id
             );
+        }
+        Command::Gs1 {
+            action:
+                Gs1Action::DemoSeed {
+                    org,
+                    map,
+                    create_missing,
+                },
+        } => {
+            let map = gs1_demo::parse_map(&map)?;
+            let store = directory().await?;
+            let Some(found) = store.find_organization(&org).await? else {
+                bail!("organization {org} not found");
+            };
+            let report = gs1_demo::run(&store, &found, &operator(), &map, create_missing).await?;
+            println!("{report}");
         }
         Command::Dev { action } => {
             if AppEnv::from_env()? != AppEnv::Development {

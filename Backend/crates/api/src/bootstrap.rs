@@ -34,12 +34,13 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, collections, counts, credit, credit_notes, customer_hub,
-        customer_imports, customer_payments, customers, delivery_runs, finance, finance_settings,
-        goods_receipts, imports, invoices, me, month_end, opening_invoices, payables, payment_runs,
-        pick_lists, price_agreements, prices, pricing, products, purchase_orders, receivables,
-        sales_orders, search, statement_runs, statements, stock, supplier_bills, suppliers, tasks,
-        telesales, transfers, users, vat_relief, warehouse, write_offs,
+        audit, branches, catalogue, collections, compliance, counts, credit, credit_notes,
+        customer_hub, customer_imports, customer_payments, customers, delivery_runs, finance,
+        finance_settings, goods_receipts, imports, invoices, me, month_end, opening_invoices,
+        payables, payment_runs, pick_lists, price_agreements, prices, pricing, products,
+        purchase_orders, receivables, sales_orders, search, statement_runs, statements, stock,
+        supplier_bills, suppliers, tasks, telesales, transfers, users, vat_relief, warehouse,
+        write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -270,6 +271,35 @@ fn api_v1() -> Router<AppState> {
             "/finance/write-offs/{write_off_id}/{step}",
             post(write_offs::step),
         )
+        .route("/compliance/status", get(compliance::status))
+        .route(
+            "/compliance/settings",
+            get(compliance::get_settings).patch(compliance::update_settings),
+        )
+        .route("/compliance/sites", get(compliance::list_sites))
+        .route(
+            "/compliance/sites/{branch_id}",
+            get(compliance::get_site).patch(compliance::update_site),
+        )
+        .route(
+            "/compliance/sites/{branch_id}/features/{flag}",
+            put(compliance::set_feature),
+        )
+        .route("/compliance/history", get(compliance::history))
+        .route(
+            "/compliance/labels",
+            get(compliance::list_labels).post(compliance::issue_label),
+        )
+        .route("/compliance/labels/{label_id}", get(compliance::get_label))
+        .route(
+            "/compliance/go-live",
+            get(compliance::go_live_checklist).post(compliance::request_go_live),
+        )
+        .route(
+            "/compliance/go-live/{request_id}/{step}",
+            post(compliance::step_go_live),
+        )
+        .route("/gs1/parse", post(compliance::parse_gs1))
         .route("/finance/vat-relief/{claim_id}", get(vat_relief::get_one))
         .route(
             "/finance/vat-relief/{claim_id}/{step}",

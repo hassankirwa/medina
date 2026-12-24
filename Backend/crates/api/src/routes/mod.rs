@@ -2,6 +2,7 @@ pub mod audit;
 pub mod branches;
 pub mod catalogue;
 pub mod collections;
+pub mod compliance;
 pub mod counts;
 pub mod credit;
 pub mod credit_notes;

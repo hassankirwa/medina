@@ -60,6 +60,8 @@ permissions! {
     UserManage => ("identity.user.manage", Organization),
     SessionRevoke => ("identity.session.revoke", Organization),
     AuditRead => ("audit.read", Organization),
+    ComplianceRead => ("compliance.read", Organization),
+    ComplianceManage => ("compliance.manage", Organization),
     CatalogueRead => ("catalogue.read", Organization),
     CatalogueDraft => ("catalogue.draft", Organization),
     CatalogueApprove => ("catalogue.approve", Organization),

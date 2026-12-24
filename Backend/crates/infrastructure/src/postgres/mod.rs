@@ -3,6 +3,7 @@
 mod audit;
 mod catalogue;
 mod collections;
+mod compliance;
 mod costing;
 mod counts;
 mod credit;

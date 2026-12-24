@@ -2,6 +2,7 @@
 
 pub mod catalogue;
 pub mod collections;
+pub mod compliance;
 pub mod costing;
 pub mod counts;
 pub mod credit;

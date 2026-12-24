@@ -405,19 +405,9 @@ pub fn barcode_key(raw: &str) -> String {
     }
 }
 
-/// GS1 mod-10: weights 3 and 1 alternate from the digit left of the check digit.
+/// GS1 mod-10, from the one GS1 module (warehouse plan section 7, rule 1).
 fn gtin_check_digit_ok(digits: &str) -> bool {
-    let values: Vec<u32> = digits.bytes().map(|b| u32::from(b - b'0')).collect();
-    let Some((check, body)) = values.split_last() else {
-        return false;
-    };
-    let sum: u32 = body
-        .iter()
-        .rev()
-        .enumerate()
-        .map(|(i, d)| if i % 2 == 0 { d * 3 } else { *d })
-        .sum();
-    (10 - sum % 10) % 10 == *check
+    crate::gs1::check_digit_ok(digits)
 }
 
 catalogue_enum!(

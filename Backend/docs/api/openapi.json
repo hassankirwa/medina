@@ -2900,6 +2900,871 @@
         ]
       }
     },
+    "/api/v1/compliance/go-live": {
+      "get": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "The go-live checklist and any open request. Requires `compliance.read`.",
+        "operationId": "get_go_live_checklist",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoLiveChecklistDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Asks to go live. Refused while any checklist item fails: a 952 prefix or GLN, a `DEMO`\ncode, a site without GLN or licence, a selling site without eTIMS ID, an unconfirmed\nlayout. Another admin decides. Requires `compliance.manage`.",
+        "operationId": "request_go_live",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoLiveRequestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoLiveRequestDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "GO_LIVE_BLOCKED, GO_LIVE_PENDING, INVALID_STATE (already live) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `reason`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/compliance/go-live/{request_id}/{step}": {
+      "post": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Approves (another admin, never the requester: the checklist runs again and the mode\nbecomes live), rejects (with a comment), or withdraws (the requester). Requires\n`compliance.manage`.",
+        "operationId": "step_go_live",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/GoLiveStepDto"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoLiveStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GoLiveRequestDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE, GO_LIVE_BLOCKED or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `comment`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/compliance/history": {
+      "get": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Every change to settings, site details and flags, newest first. Requires `compliance.read`.",
+        "operationId": "list_compliance_history",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "setting",
+            "in": "query",
+            "description": "Exact key, such as `site.gln` or `gs1.company_prefix`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceHistoryPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/compliance/labels": {
+      "get": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Issued labels, newest first. Requires `compliance.read`.",
+        "operationId": "list_compliance_labels",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "demo_only",
+            "in": "query",
+            "description": "Only labels issued in demo mode (the reprint list after go-live).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedLabelPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Issues a ship-to label, a zone sign or an SSCC from the codes in force; it keeps them\nwhatever changes later. An SSCC takes the next serial. Requires `compliance.manage`.",
+        "operationId": "issue_compliance_label",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueLabelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedLabelDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `kind`, `zone`, `branch_id` (no GLN or details yet)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/compliance/labels/{label_id}": {
+      "get": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "One issued label, exactly as issued. Requires `compliance.read`.",
+        "operationId": "get_compliance_label",
+        "parameters": [
+          {
+            "name": "label_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedLabelDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/compliance/settings": {
+      "get": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "The organization's compliance and code settings. Requires `compliance.read`.",
+        "operationId": "get_compliance_settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceSettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Changes settings by key, each recorded in the history with the reason. Demo mode refuses\nPPB reporting and production eTIMS. Requires `compliance.manage`.",
+        "operationId": "update_compliance_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateComplianceSettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceSettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `changes.<key>`, `reason`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/compliance/sites": {
+      "get": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Every branch with its codes, licences and feature flags. Requires `compliance.read`.",
+        "operationId": "list_compliance_sites",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SiteComplianceDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/compliance/sites/{branch_id}": {
+      "get": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "One branch's codes, licences and flags. Requires `compliance.read`.",
+        "operationId": "get_compliance_site",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteComplianceDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Changes a branch's codes and licences by key (`site.gln`…). A GLN needs 13 digits and a\nvalid check digit; no two sites share a GLN, eTIMS ID or site code; a branch that sells\nneeds an eTIMS ID. Requires `compliance.manage`.",
+        "operationId": "update_compliance_site",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSiteComplianceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteComplianceDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, DUPLICATE_GLN, DUPLICATE_ETIMS_ID or DUPLICATE_SITE_CODE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `changes.<key>`, `reason`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/compliance/sites/{branch_id}/features/{flag}": {
+      "put": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Switches one warehouse-plan feature on or off at a branch. Requires `compliance.manage`.",
+        "operationId": "set_compliance_feature",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "flag",
+            "in": "path",
+            "description": "bins, scanning, receiving_qa, putaway, pick_pack, dispatch, returns_recalls or temperature",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFeatureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteComplianceDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `flag`, `reason`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/compliance/status": {
+      "get": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Demo or live, and the watermark to show while in demo. Any member.",
+        "operationId": "get_compliance_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComplianceStatusDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/credit-limit-requests": {
       "get": {
         "tags": [
@@ -13067,6 +13932,51 @@
             }
           },
           "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/gs1/parse": {
+      "post": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "Reads a scan or a typed GS1 string through the one GS1 module: each field, with dates\nresolved. A wrong check digit is `GS1_INVALID` with the expected digit. Any member.",
+        "operationId": "parse_gs1",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseBarcodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ParsedBarcodeDto"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "GS1_INVALID: `text`",
             "content": {
               "application/json": {
                 "schema": {
@@ -28926,6 +29836,136 @@
           }
         }
       },
+      "ComplianceHistoryDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "setting",
+          "reason",
+          "changed_at"
+        ],
+        "properties": {
+          "branch_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "changed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "new_value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "old_value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "setting": {
+            "type": "string"
+          }
+        }
+      },
+      "ComplianceHistoryPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ComplianceHistoryDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "ComplianceSettingsDto": {
+        "type": "object",
+        "description": "The organization's settings by key, such as `gs1.company_prefix` → `9521234`.\n`gs1.mode` and `gs1.sscc_next_serial` are read-only.",
+        "required": [
+          "values",
+          "version",
+          "updated_at"
+        ],
+        "properties": {
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ComplianceStatusDto": {
+        "type": "object",
+        "description": "Shown on every screen: `demo` means the banner and the \"DEMO – NOT FOR REAL STOCK\" mark.",
+        "required": [
+          "mode"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string",
+            "description": "`demo` or `live`."
+          },
+          "watermark": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "ConfirmRequest": {
         "type": "object",
         "required": [
@@ -34954,6 +35994,156 @@
           }
         }
       },
+      "GoLiveBlockerDto": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable code, such as `DEMO_PREFIX`, `DEMO_GLN`, `LICENCE_MISSING`."
+          },
+          "message": {
+            "type": "string"
+          },
+          "site": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The branch code it is about, if any."
+          }
+        }
+      },
+      "GoLiveChecklistDto": {
+        "type": "object",
+        "description": "The go-live checklist: going live is refused while `blockers` is not empty.",
+        "required": [
+          "mode",
+          "blockers"
+        ],
+        "properties": {
+          "blockers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GoLiveBlockerDto"
+            }
+          },
+          "mode": {
+            "type": "string"
+          },
+          "pending": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GoLiveRequestDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "GoLiveRequestBody": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "GoLiveRequestDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "reason",
+          "requested_by",
+          "requested_by_name",
+          "requested_at",
+          "version"
+        ],
+        "properties": {
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decision_comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requested_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_by_name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "`pending`, `approved`, `rejected` or `withdrawn`."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "GoLiveStepDto": {
+        "type": "string",
+        "description": "A decision on a go-live request.",
+        "enum": [
+          "approve",
+          "reject",
+          "withdraw"
+        ]
+      },
+      "GoLiveStepRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required to reject."
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "GoodsReceiptDto": {
         "type": "object",
         "required": [
@@ -36423,6 +37613,30 @@
         },
         "additionalProperties": false
       },
+      "IssueLabelRequest": {
+        "type": "object",
+        "required": [
+          "branch_id",
+          "kind"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`ship_to`, `zone` or `sscc`."
+          },
+          "zone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The zone for a zone sign, such as `H1-QUAR`."
+          }
+        }
+      },
       "IssueMethodDto": {
         "type": "string",
         "description": "How the order reached the supplier.",
@@ -36434,6 +37648,90 @@
           "portal",
           "other"
         ]
+      },
+      "IssuedLabelDto": {
+        "type": "object",
+        "description": "A label as issued: its codes never change afterwards.",
+        "required": [
+          "id",
+          "branch_id",
+          "kind",
+          "element_string",
+          "site_code",
+          "town",
+          "demo",
+          "issued_at"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "demo": {
+            "type": "boolean",
+            "description": "Issued in demo mode: printed with \"DEMO – NOT FOR REAL STOCK\"."
+          },
+          "element_string": {
+            "type": "string",
+            "description": "Human-readable element string, such as `(410)9521234000112`."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "issued_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "site_code": {
+            "type": "string"
+          },
+          "sscc": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "town": {
+            "type": "string"
+          },
+          "zone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "IssuedLabelPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IssuedLabelDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
       },
       "JournalSummaryDto": {
         "type": "object",
@@ -39444,6 +40742,18 @@
           }
         }
       },
+      "ParseBarcodeRequest": {
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "What the scanner sent (FNC1 as ASCII 29) or a human-readable string with brackets."
+          }
+        }
+      },
       "ParseSummaryDto": {
         "type": "object",
         "required": [
@@ -39478,6 +40788,50 @@
               "$ref": "#/components/schemas/UnmappedFormDto"
             },
             "description": "Dosage-form wordings with no approved mapping, most rows first: what to map next."
+          }
+        }
+      },
+      "ParsedBarcodeDto": {
+        "type": "object",
+        "required": [
+          "element_string",
+          "fields"
+        ],
+        "properties": {
+          "element_string": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ParsedFieldDto"
+            }
+          }
+        }
+      },
+      "ParsedFieldDto": {
+        "type": "object",
+        "required": [
+          "ai",
+          "title",
+          "value"
+        ],
+        "properties": {
+          "ai": {
+            "type": "string"
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For dates, the day meant (a `00` day is the month's last), as YYYY-MM-DD."
+          },
+          "title": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
           }
         }
       },
@@ -47032,6 +48386,23 @@
           }
         }
       },
+      "SetFeatureRequest": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "ShortActionDto": {
         "type": "string",
         "description": "What happens to the part of a line not in stock at confirmation.",
@@ -47080,6 +48451,73 @@
           "debit",
           "credit"
         ]
+      },
+      "SiteComplianceDto": {
+        "type": "object",
+        "required": [
+          "branch_id",
+          "branch_code",
+          "branch_name",
+          "kind",
+          "active",
+          "values",
+          "version",
+          "features"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "branch_code": {
+            "type": "string"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Feature flags switched on at this site."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`main_warehouse` (does not sell) or `branch`."
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "values": {
+            "type": "object",
+            "description": "Site fields by key, such as `site.gln`; empty until details are saved.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 until details are saved: send it as `expected_version` on the first save."
+          }
+        }
       },
       "SiteDto": {
         "type": "object",
@@ -51815,6 +53253,36 @@
           }
         }
       },
+      "UpdateComplianceSettingsRequest": {
+        "type": "object",
+        "description": "Settings to change, by key, with why. All are checked before any is saved.",
+        "required": [
+          "expected_version",
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why (required, 1-1000 characters). Kept with every change in the history."
+          }
+        }
+      },
       "UpdateCreditNoteRequest": {
         "type": "object",
         "required": [
@@ -51843,6 +53311,35 @@
           }
         },
         "additionalProperties": false
+      },
+      "UpdateSiteComplianceRequest": {
+        "type": "object",
+        "description": "Site fields to change, by key (`site.gln`…); a blank value clears an optional field.",
+        "required": [
+          "expected_version",
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "UserStatusDto": {
         "type": "string",
@@ -52852,6 +54349,10 @@
     {
       "name": "organization",
       "description": "Branches and stock locations"
+    },
+    {
+      "name": "compliance",
+      "description": "Compliance and codes: GS1, PPB and eTIMS settings, site details, labels, going live"
     },
     {
       "name": "users",

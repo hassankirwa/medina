@@ -4,6 +4,7 @@
 pub mod audit;
 pub mod catalogue;
 pub mod collections;
+pub mod compliance;
 pub mod context;
 pub mod costing;
 pub mod counts;

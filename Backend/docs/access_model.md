@@ -88,6 +88,8 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `catalogue.approve` | organization |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `catalogue.draft` | organization |  |  | ✓ |  |  |  | ✓ |  | ✓ |  |  |  |  |  |  | ✓ |
 | `catalogue.read` | organization |  | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `compliance.manage` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `compliance.read` | organization | ✓ | ✓ |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  | ✓ | ✓ |
 | `customers.block` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `customers.credit.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `customers.credit.manage` | organization |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |

@@ -1,8 +1,10 @@
 //! Medina business types and pure rules. No I/O, no Axum, no SQLx.
 
 pub mod catalogue;
+pub mod compliance;
 pub mod costing;
 pub mod finance;
+pub mod gs1;
 pub mod identity;
 pub mod inventory;
 pub mod organization;

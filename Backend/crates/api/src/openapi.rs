@@ -6,12 +6,13 @@ use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
 use crate::routes::{
-    audit, branches, catalogue, collections, counts, credit, credit_notes, customer_hub,
-    customer_imports, customer_payments, customers, delivery_runs, finance, finance_settings,
-    goods_receipts, health, imports, invoices, me, month_end, opening_invoices, payables,
-    payment_runs, pick_lists, price_agreements, prices, pricing, products, purchase_orders,
-    receivables, sales_orders, search, statement_runs, statements, stock, supplier_bills,
-    suppliers, tasks, telesales, transfers, users, vat_relief, warehouse, write_offs,
+    audit, branches, catalogue, collections, compliance, counts, credit, credit_notes,
+    customer_hub, customer_imports, customer_payments, customers, delivery_runs, finance,
+    finance_settings, goods_receipts, health, imports, invoices, me, month_end, opening_invoices,
+    payables, payment_runs, pick_lists, price_agreements, prices, pricing, products,
+    purchase_orders, receivables, sales_orders, search, statement_runs, statements, stock,
+    supplier_bills, suppliers, tasks, telesales, transfers, users, vat_relief, warehouse,
+    write_offs,
 };
 
 struct BearerAuth;
@@ -131,6 +132,11 @@ impl Modify for BearerAuth {
         write_offs::list, write_offs::create, write_offs::get_one, write_offs::step,
         write_offs::upload_evidence, write_offs::download_evidence,
         vat_relief::request, vat_relief::get_one, vat_relief::step,
+        compliance::status, compliance::get_settings, compliance::update_settings,
+        compliance::list_sites, compliance::get_site, compliance::update_site,
+        compliance::set_feature, compliance::history, compliance::issue_label,
+        compliance::list_labels, compliance::get_label, compliance::go_live_checklist,
+        compliance::request_go_live, compliance::step_go_live, compliance::parse_gs1,
         supplier_bills::list_bills, supplier_bills::unbilled_receipts,
         supplier_bills::create_bill, supplier_bills::get_bill, supplier_bills::update_bill,
         supplier_bills::step_bill,
@@ -155,7 +161,7 @@ impl Modify for BearerAuth {
         month_end::step_adjustment,
     ),
     components(schemas(
-        ErrorBody, crate::dto::credit_notes::CreditNoteStepDto, crate::dto::write_offs::WriteOffStepDto, crate::dto::vat_relief::VatReliefStepDto, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, crate::dto::opening_invoices::OpeningImportStepDto, crate::dto::statements::ChequeStepDto, crate::dto::month_end::PeriodStepDto, crate::dto::month_end::ExportFormatDto, crate::dto::month_end::ManualAdjustmentStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
+        ErrorBody, crate::dto::credit_notes::CreditNoteStepDto, crate::dto::write_offs::WriteOffStepDto, crate::dto::vat_relief::VatReliefStepDto, crate::dto::compliance::GoLiveStepDto, crate::dto::supplier_bills::BillStepDto, crate::dto::payment_runs::RunStepDto, crate::dto::opening_invoices::OpeningImportStepDto, crate::dto::statements::ChequeStepDto, crate::dto::month_end::PeriodStepDto, crate::dto::month_end::ExportFormatDto, crate::dto::month_end::ManualAdjustmentStepDto, catalogue::Collection, catalogue::ReviewStep, imports::BatchStep,
         imports::MappingStep, crate::dto::purchase_orders::OrderStepPath,
         crate::dto::products::ExpiryWindowDto, crate::dto::products::ProductStockStatusDto,
         crate::dto::products::ScheduleDto, crate::dto::pricing::ProposalStepPath,
@@ -172,6 +178,7 @@ impl Modify for BearerAuth {
         (name = "health", description = "Liveness and readiness"),
         (name = "me", description = "The signed-in user's workspace"),
         (name = "organization", description = "Branches and stock locations"),
+        (name = "compliance", description = "Compliance and codes: GS1, PPB and eTIMS settings, site details, labels, going live"),
         (name = "users", description = "Roles, user invitations, access and sessions"),
         (name = "audit", description = "Audit evidence"),
         (name = "catalogue", description = "Medicines and products, their units, barcodes and aliases: drafts, maker-checker review, duplicate flags"),

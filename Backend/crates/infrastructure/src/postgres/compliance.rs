@@ -13,6 +13,9 @@ use medina_domain::compliance::{
     Blocker, FeatureFlag, Gs1Mode, LabelKind, OrgCompliance, SiteCompliance, SiteForCheck,
     build_label, go_live_blockers,
 };
+use medina_domain::finance::payment_accounts::{
+    PaymentAccountKind, PaymentAccounts, PaymentAccountsInput,
+};
 use medina_domain::organization::BranchKind;
 use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{BranchId, OrganizationId};
@@ -273,11 +276,39 @@ async fn blockers_in(
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
+    // The branch payment accounts in force (plan `finance-revision` F1), if approved.
+    let value: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT value FROM setting_proposals
+         WHERE organization_id = $1 AND key = 'branch_payment_accounts' AND status = 'approved'
+         ORDER BY effective_from DESC LIMIT 1",
+    )
+    .bind(id.as_uuid())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db)?;
+    let accounts = match value {
+        Some(v) => {
+            let input: PaymentAccountsInput = serde_json::from_value(v)
+                .map_err(|e| AppError::internal(format!("stored payment accounts: {e}")))?;
+            PaymentAccounts::parse("", &input).map_err(|e| {
+                AppError::internal(format!("stored payment accounts are invalid: {e:?}"))
+            })?
+        }
+        None => PaymentAccounts::default(),
+    };
+    let number = |branch: BranchId, kind: PaymentAccountKind| {
+        accounts
+            .of_branch(branch.as_uuid())
+            .find(|a| a.kind == kind && a.active)
+            .map(|a| a.number.clone())
+    };
     let sites = rows
         .iter()
         .map(|r| {
             let s = site_row(r)?;
             Ok(SiteForCheck {
+                till: number(s.branch_id, PaymentAccountKind::MpesaTill),
+                gulf: number(s.branch_id, PaymentAccountKind::GulfBank),
                 branch_code: s.branch_code,
                 active: s.active,
                 // D15: the main warehouse does not sell; every branch does.

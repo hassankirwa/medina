@@ -500,6 +500,10 @@ pub struct SiteForCheck {
     pub sells: bool,
     /// `None` when the site has no compliance details at all.
     pub compliance: Option<SiteCompliance>,
+    /// The number of its approved, active M-Pesa till, if any (plan `finance-revision` F1).
+    pub till: Option<String>,
+    /// The number of its approved, active Gulf account, if any.
+    pub gulf: Option<String>,
 }
 
 /// One reason going live is refused, with the site it is about.
@@ -558,6 +562,21 @@ pub fn go_live_blockers(org: &OrgCompliance, sites: &[SiteForCheck]) -> Vec<Bloc
                 at,
                 "has no PPB premises licence number and expiry",
             ));
+        }
+        for (what, number) in [("M-Pesa till", &s.till), ("Gulf account", &s.gulf)] {
+            match number {
+                None if s.sells => out.push(blocker(
+                    "PAYMENT_ACCOUNT_MISSING",
+                    at,
+                    format!("sells but has no approved {what}"),
+                )),
+                Some(n) if n.starts_with("DEMO") => out.push(blocker(
+                    "DEMO_PAYMENT_ACCOUNT",
+                    at,
+                    format!("{what} is still a DEMO number"),
+                )),
+                _ => {}
+            }
         }
         if s.sells && c.etims_branch_id.is_none() {
             out.push(blocker(
@@ -762,18 +781,24 @@ mod tests {
                 active: true,
                 sells: false,
                 compliance: Some(demo_site("HQ", "9521234000013", None)),
+                till: None,
+                gulf: None,
             },
             SiteForCheck {
                 branch_code: "NAKURU".into(),
                 active: true,
                 sells: true,
                 compliance: Some(demo_site("NKU", "9521234000112", None)),
+                till: Some("DEMO-TILL-NAKURU".into()),
+                gulf: None,
             },
             SiteForCheck {
                 branch_code: "OLD".into(),
                 active: false,
                 sells: true,
                 compliance: None,
+                till: None,
+                gulf: None,
             },
         ];
         let codes: Vec<_> = go_live_blockers(&org(), &sites)
@@ -788,6 +813,8 @@ mod tests {
                 ("DEMO_GLN", Some("MAIN".into())),
                 ("DEMO_VALUE", Some("MAIN".into())),
                 ("DEMO_GLN", Some("NAKURU".into())),
+                ("DEMO_PAYMENT_ACCOUNT", Some("NAKURU".into())),
+                ("PAYMENT_ACCOUNT_MISSING", Some("NAKURU".into())),
                 ("ETIMS_MISSING", Some("NAKURU".into())),
                 ("DEMO_VALUE", Some("NAKURU".into())),
             ]
@@ -808,6 +835,8 @@ mod tests {
             active: true,
             sells: false,
             compliance: Some(real("HQ", &real_gln, None)),
+            till: None,
+            gulf: None,
         }];
         assert_eq!(go_live_blockers(&live, &ok), []);
     }

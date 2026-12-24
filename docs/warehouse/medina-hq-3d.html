@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Medina HQ warehouse in 3D</title>
+<meta name="claude:search" content="Interactive 3D model of a three-hall pharmaceutical warehouse: receiving, quarantine, cold room and dispatch, a pallet rack hall, and an upstairs picking hall. Rotate, zoom and click any pallet, bin or carton to see its location code, test product, lot, expiry, status and example GS1 barcodes. Also a warehouse map, digital twin or rack layout viewer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#17191b);--ink:light-dark(#16191c,#f1f0ec);--soft:light-dark(#565c61,#aeb3b6);--line:light-dark(#d5d6d4,#3a3e41);--sky:light-dark(#e4e2dc,#23272a);--hot:#f26a1b;--blue:light-dark(#174a9c,#8db6ff);--fill:light-dark(#f1f0ec,#24282b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;display:grid;grid-template:auto minmax(0,1fr)/minmax(0,1fr) 390px;overflow:hidden}
+h1,h2,h3{font-family:"Barlow Semi Condensed",Barlow,sans-serif;line-height:1.1;margin:0}
+button,input,select{font:inherit;color:inherit}
+button,select{min-height:44px;border:1px solid var(--line);background:var(--bg);border-radius:4px;padding:0 14px;cursor:pointer}
+button[aria-pressed=true]{background:#174a9c;border-color:#174a9c;color:#fff}
+:focus-visible{outline:3px solid var(--hot);outline-offset:1px}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<style>
+header{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:10px 16px;border-bottom:4px solid var(--hot)}
+h1{font-size:26px;font-weight:700}
+.views{display:flex;gap:6px;flex-wrap:wrap}
+.find{position:relative;flex:1 1 230px;max-width:380px;margin-left:auto}
+.find input{width:100%;height:44px;border:1px solid var(--line);border-radius:4px;background:var(--bg);padding:0 12px;font-size:16px}
+#hits{position:absolute;z-index:9;top:48px;left:0;right:0;background:var(--bg);border:1px solid var(--line);border-radius:4px;box-shadow:0 8px 24px #0004;max-height:320px;overflow:auto}
+#hits:empty{display:none}
+#hits button{display:block;width:100%;border:0;text-align:left;border-radius:0;padding:7px 12px;line-height:1.3}
+#hits button:hover{background:var(--fill)}#hits small{display:block;color:var(--soft);font-size:14px}#hits p{margin:0;padding:12px}
+</style>
+<header><h1>Medina HQ warehouse</h1>
+<div class="views" id="views" role="group" aria-label="Choose a view"><button data-v="all" aria-pressed="true">All halls</button><button data-v="h1" aria-pressed="false">Hall 1</button><button data-v="h2" aria-pressed="false">Hall 2</button><button data-v="h3" aria-pressed="false">Hall 3, upstairs</button></div>
+<div class="find"><input id="find" type="search" autocomplete="off" aria-label="Find a bin, product or lot" placeholder="Find a bin, product or lot"><div id="hits"></div></div></header>
+<style>
+#stage{position:relative;background:var(--sky);overflow:hidden;touch-action:none}
+#stage canvas{display:block;width:100%;height:100%;cursor:grab}
+#stage canvas:active{cursor:grabbing}
+#tags{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+#tags button{position:absolute;left:0;top:0;min-height:0;padding:3px 9px;font:600 14px/1.25 "Barlow Semi Condensed",Barlow,sans-serif;white-space:nowrap;pointer-events:auto;background:#fff;color:#16191c;border:0;box-shadow:0 1px 4px #0005}
+#tags .hall{background:#174a9c;color:#fff;font-size:17px;padding:5px 12px}
+.tools{position:absolute;left:12px;bottom:12px;display:flex;gap:6px;flex-wrap:wrap;right:12px;pointer-events:none}
+.tools>*{pointer-events:auto}.tools .sq{width:44px;padding:0;font-size:22px}
+#wait{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--ink)}
+</style>
+<main id="stage" aria-label="3D warehouse model"><div id="wait">Building the three halls…</div><div id="tags"></div>
+<div class="tools"><button class="sq" id="zin" aria-label="Zoom in">+</button><button class="sq" id="zout" aria-label="Zoom out">−</button><button id="lift" aria-pressed="true">Raise upstairs</button><select id="paint" aria-label="Colour the stock by"><option value="box">Colour: real boxes</option><option value="status">Colour: stock status</option></select></div></main>
+<style>
+aside{overflow:auto;border-left:1px solid var(--line);padding:16px 18px 28px}
+aside h2{font-size:32px;font-weight:700;overflow-wrap:anywhere}
+.sub{color:var(--soft);margin:4px 0 12px}
+.st{display:inline-block;font-weight:600;padding:3px 10px;border-radius:3px;color:#fff;margin:0 0 10px}
+dl{display:grid;grid-template-columns:104px minmax(0,1fr);gap:5px 12px;margin:0 0 14px}dt{color:var(--soft)}dd{margin:0;font-weight:500;overflow-wrap:anywhere}
+.lab{background:#fff;color:#111;border:1px solid #bbb;border-radius:4px;padding:12px;margin:8px 0 16px}
+.lab b{display:block;font-size:15px;margin-bottom:8px}.lab canvas{display:block;max-width:100%;height:auto;margin:0 auto 4px}.lab p{margin:0 0 10px;font-size:14px;line-height:1.35;text-align:center;overflow-wrap:anywhere}.lab p:last-child{margin:0}
+aside h3{font-size:19px;margin:16px 0 4px}
+.parts{display:flex;gap:4px;margin:0 0 14px;flex-wrap:wrap}.parts span{background:var(--fill);padding:5px 7px;border-radius:3px;font-weight:600;line-height:1.2}.parts small{display:block;font-weight:400;color:var(--soft);font-size:13px}
+#tour{background:#174a9c;color:#fff;margin:-16px -18px 16px;padding:14px 18px}
+#tour p{margin:4px 0 10px}#tour h3{margin:0;font-size:20px}#tour div{display:flex;gap:8px}
+#tour button{background:#fff;color:#16191c;border:0}#tour button.q{background:transparent;color:#fff;border:1px solid #fff8}
+.note{font-size:14px;color:var(--soft);border-top:1px solid var(--line);padding-top:12px;margin:20px 0 0}
+@media(max-width:860px){body{grid-template:auto minmax(0,54fr) minmax(0,46fr)/minmax(0,1fr)}aside{border-left:0;border-top:1px solid var(--line)}h1{font-size:22px}.find{margin-left:0;max-width:none}header{padding:8px 12px;gap:8px}}
+@media(max-width:520px){.views button{padding:0 9px;font-size:15px}h1{display:none}.tools .sq{display:none}.tools button,.tools select{font-size:15px;padding:0 9px}#tags .hall{font-size:14px;padding:3px 8px}aside h2{font-size:27px}}
+</style>
+<aside aria-live="polite"><section id="tour"><h3 id="th"></h3><p id="tp"></p><div><button id="tb" class="q">Back</button><button id="tn">Next step</button></div></section><div id="info"></div>
+<p class="note">Everything on the shelves is test data. The numbers start with 952, the prefix GS1 keeps for examples, so never print them for real stock. Sizes follow the 28 × 15 m plan; measure your halls before ordering racks.</p></aside>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bwip-js@4.11.4/dist/bwip-js-min.js"></script>
+<script>
+{
+const $=i=>document.getElementById(i);
+if(!window.THREE){$('wait').textContent='The 3D library did not load. Check your connection and reload the page.'}
+else try{main()}catch(e){console.error(e);$('wait').style.display='grid';$('wait').textContent='This browser could not start the 3D view. Try Chrome, Edge or Safari with graphics acceleration on.'}
+
+function main(){
+const T=THREE,stage=$('stage');
+/* ---------- test catalogue and GS1 numbers ---------- */
+const cd=s=>{let t=0;[...s].reverse().forEach((c,i)=>t+=+c*(i%2?1:3));return s+(10-t%10)%10};
+const PRE='9521234',gln=n=>cd(PRE+String(n).padStart(5,'0'));
+let ser=1000;const sscc=()=>cd('3'+PRE+String(++ser).padStart(9,'0'));
+const SITE=gln(1);
+const raw=[['Amlodipine 5 mg tablets','AML5','#5b8fd6',30],['Paracetamol 500 mg tablets','PCM','#e2574c',100],['Amoxicillin 500 mg capsules','AMX','#e9b23c',21],['Metformin 500 mg tablets','MET','#4fa58a',56],['Omeprazole 20 mg capsules','OMP','#9b6fc4',28],['Ibuprofen 400 mg tablets','IBU','#ef8a3c',24],['ORS sachets','ORS','#58b7c9',20],['Amlodipine 10 mg tablets','AML10','#2f5fae',30],['Cetirizine 10 mg tablets','CET','#8bbf4d',10],['Azithromycin 500 mg tablets','AZI','#d9729c',3],['Losartan 50 mg tablets','LOS','#b9563f',28],['Salbutamol inhaler','SAL','#3f8fb5',1],['Zinc sulfate 20 mg tablets','ZNC','#a8a29a',10],['Folic acid 5 mg tablets','FOL','#d8c25a',28],
+['Insulin, soluble 100 IU/ml','INS','#7fc3e8',1,'cold'],['Hepatitis B vaccine','HBV','#a9d8ef',10,'cold'],['Oxytocin 10 IU/ml','OXY','#c6e4f2',10,'cold'],
+['Morphine 10 mg tablets','MOR','#8b3a3a',60,'ctrl'],['Diazepam 5 mg tablets','DZP','#a25a5a',28,'ctrl'],['Pethidine 50 mg/ml','PET','#74414d',10,'ctrl']];
+const P=raw.map((r,i)=>({name:r[0],abbr:r[1],col:r[2],pack:r[3],cls:r[4]||'amb',i,pk:'0'+cd(PRE+String(100+i).padStart(5,'0')),cs:cd('1'+PRE+String(100+i).padStart(5,'0'))}));
+const amb=P.filter(p=>p.cls=='amb'),cold=P.filter(p=>p.cls=='cold'),ctrl=P.filter(p=>p.cls=='ctrl');
+const exp=(p,later)=>{const m=p.i*3%12+later,d=new Date(2027,2+m,0);return d},ymd=d=>String(d.getFullYear()).slice(2)+String(d.getMonth()+1).padStart(2,'0')+String(d.getDate()).padStart(2,'0'),nice=d=>d.toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
+const ST={Receiving:['#6b7075','Count it, scan it, then move it into the quarantine cage. It cannot be sold yet.'],Quarantine:['#b56a00','Waiting for QA. Nobody can reserve or pick it until an authorised person releases it.'],Released:['#1c7a4c','QA has released it. It can now be stored, refilled or picked.'],'Ready to ship':['#174a9c','Checked by a second person. Scan the SSCC as it goes onto the truck.'],'On hold':['#8a4fa8','Waiting for a decision. Keep it out of sellable stock.'],Returned:['#8a4fa8','Came back from a customer. It stays apart until a pharmacist decides.'],Expired:['#a82121','Never pick this. Keep it locked up for return or witnessed destruction.'],Rejected:['#a82121','QA refused it. Keep it locked up for return or destruction.'],Recalled:['#a82121','Find every branch that received this lot, and keep this stock locked and labelled.'],'Suspected fake':['#a82121','Lock it away, tell PPB and the genuine manufacturer, and never return it to sale.']};
+/* ---------- zones ---------- */
+const Z={RECV:['h1','Receiving',0,0,6,15,'Suppliers unload here. Staff count, scan and check for damage.','Nothing leaves this area for a shelf. It all goes to quarantine first.',1],QUAR:['h1','Quarantine cage',6,0,10,7,'Delivered stock waits here for the QA decision.','Locked. Only QA can release stock, and a second person signs.',1],COLD:['h1','Cold room 2–8 °C',16,0,5,7,'Vaccines, insulin and other cold-chain stock. The first pallet spot is its own quarantine shelf.','Needs an alarm, a standby generator and calibrated loggers.',1],RELS:['h1','Released',6,10,3,5,'QA has said yes. Stock waits here for the trip to Hall 2.','Keep it moving: put away the same day.'],UNEX:['h1','Unexpected goods',9,10,4,5,'Wrong product, not ordered, or a barcode nobody recognises.','Stays on hold until someone decides.'],RETN:['h1','Returns',13,10,4,5,'Stock sent back by customers or branches.','Never goes straight back to a shelf.'],REJT:['h1','Rejected, expired, recalled',17,10,4,5,'Four locked sections: rejected, expired, recalled and suspected fakes.','Can never be picked.'],DISP:['h1','Dispatch lanes',21,0,7,15,'One lane per route, one spot per branch: A North Rift, B South Rift, C Coast, D North East, E Nairobi next door.','Scan every SSCC onto the truck.',1],
+BULK:['h2','Bulk pallet racks',4,0,17,15,'Full pallets, one product and lot in each position. Three aisles, 14 bays each, three levels.','Refills the pick shelves, earliest expiry first.'],LFT2:['h2','Goods lift',25,11,3,4,'Takes refill cases up and packed orders down.','Scan stock in and out so nothing is lost between floors.'],
+PICK:['h3','Pick shelves',0,0,19,7,'Loose packs for orders, one product in each bin. Nine aisles, five levels.','Scan the bin, then the pack. Fast sellers sit on levels 3 and 4.'],PACK:['h3','Pack and check',19,0,9,7,'A second person checks each order before it is sealed.','The packer must not be the picker.'],CTRL:['h3','Controlled drugs',0,10,7,5,'Locked room with cabinets, cameras and a register.','Two people sign for every movement.'],QAOF:['h3','QA office',7,10,5,5,'Pharmacist, batch records and temperature logs.','Records stay here, safe and easy to find.'],SLOW:['h3','Slow movers',12,10,7,5,'Light products that sell rarely.','Check expiry dates every month.'],REFL:['h3','Refill drop',19,10,6,5,'Cases from Hall 2 land here before going onto the pick shelves.','Clear it every day.'],LFT3:['h3','Goods lift',25,11,3,4,'Takes refill cases up and packed orders down.','Scan stock in and out so nothing is lost between floors.']};
+const H={h1:{x:0,y:0,z:0},h2:{x:0,y:0,z:19},h3:{x:0,y:13,z:19}},HN={h1:'Hall 1, ground: receive and dispatch',h2:'Hall 2, ground: bulk racks',h3:'Hall 3, upstairs: pick and pack'};
+/* ---------- scene ---------- */
+const R=new T.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap;R.shadowMap.autoUpdate=false;
+stage.prepend(R.domElement);const cv=R.domElement;cv.tabIndex=0;cv.setAttribute('aria-label','Drag to turn, scroll to zoom, click stock for details. Arrow keys turn, plus and minus zoom.');
+const S=new T.Scene(),cam=new T.PerspectiveCamera(38,1,.1,400);
+S.add(new T.HemisphereLight('#ffffff','#a59f95',1.9));const sun=new T.DirectionalLight('#fff4e2',2.3);sun.position.set(-18,48,-22);sun.target.position.set(14,0,18);S.add(sun,sun.target);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-38,right:38,top:38,bottom:-38,near:5,far:120});sun.shadow.bias=-.0006;sun.shadow.normalBias=.04;
+const G={};for(const h in H){G[h]=new T.Group();G[h].position.set(H[h].x,H[h].y,H[h].z);S.add(G[h])}
+const mk=(w,h,f)=>{const c=document.createElement('canvas');c.width=w;c.height=h;f(c.getContext('2d'),w,h);const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t};
+const bars=(g,x,y,w,h,s)=>{g.fillStyle='#111';for(let i=0,p=x;p<x+w;i++){const b=1+(i*7+s*3)%3;g.fillRect(p,y,b,h);p+=b+1+(i*5+s)%3}};
+const cartonT=mk(256,256,(g,w)=>{g.fillStyle='#fff';g.fillRect(0,0,w,w);for(let r=0;r<4;r++)for(let c=0;c<3;c++){const x=c*w/3+(r%2?0:0),y=r*w/4;g.fillStyle=(r+c)%2?'#f2f2f2':'#ffffff';g.fillRect(x,y,w/3,w/4);g.fillStyle='#0000001c';g.fillRect(x,y+w/8-4,w/3,8);g.strokeStyle='#0006';g.lineWidth=3;g.strokeRect(x,y,w/3,w/4);g.fillStyle='#fffd';g.fillRect(x+w/3-34,y+w/4-24,26,15)}});
+const packT=mk(128,96,(g,w,h)=>{g.fillStyle='#fff';g.fillRect(0,0,w,h);g.fillStyle='#ffffffee';g.fillRect(0,0,w,h);g.fillStyle='#0003';g.fillRect(0,h*.62,w,h*.38);g.fillStyle='#fff';g.fillRect(8,14,70,9);g.fillStyle='#0007';g.fillRect(10,30,62,8);g.fillRect(10,44,40,5);g.strokeStyle='#0005';g.lineWidth=4;g.strokeRect(0,0,w,h)});
+const labT=mk(128,180,(g,w,h)=>{g.fillStyle='#fff';g.fillRect(0,0,w,h);g.fillStyle='#111';g.font='700 17px sans-serif';g.fillText('TEST SSCC',12,24);g.fillRect(8,32,w-16,2);for(let i=0;i<4;i++)g.fillRect(12,42+i*9,40+i*14%50,4);bars(g,12,82,104,40,1);bars(g,12,130,104,38,4)});
+const M={};const mat=(o)=>new T.MeshStandardMaterial({roughness:.85,...o});
+M.box=mat({map:cartonT});M.pack=mat({map:packT});M.wood=mat({});M.steel=mat({roughness:.5,metalness:.15});M.lab=mat({map:labT});M.plain=mat({});M.glass=mat({transparent:true,opacity:.2,depthWrite:false});M.mesh=mat({transparent:true,opacity:.24,depthWrite:false});
+const buf={},items=[],byCode={};
+const add=(h,k,x,y,z,sx,sy,sz,c,it=-1)=>{const b=(buf[h+'|'+k]??=[]);b.push([x,y,z,sx,sy,sz,c,it])};
+const box=(h,x,y,z,sx,sy,sz,c)=>add(h,'plain',x,y+sy/2,z,sx,sy,sz,c);
+const item=(o)=>{o.id=items.length;items.push(o);byCode[o.code]=o;return o};
+const labs={big:[],small:[]};
+const lotOf=(p,n)=>p.abbr+'26'+String(10+n%80)+'T';
+const TOURLOT='PCM2611T',TOURP=P[1],TS=sscc();
+const tourCode={'H1-RECV-A01-1A':1,'H1-QUAR-A01-1A':1,'H1-RELS-A01-1A':1,'H2-BULK-A03-2B':1,'H3-REFL-A01-1A':1,'H3-PICK-C05-3B':1,'H1-DISP-A01-1A':1};
+function pallet(h,zone,code,x,y,z,p,status,later,ht=1.05,rot=0,extra={}){
+ const tour=tourCode[code];if(tour)p=TOURP;const n=items.length,cases=Math.round(ht/.26)*9;
+ const it=item({code,h,zone,kind:'pallet',p,status,lot:tour?TOURLOT:lotOf(p,n),exp:extra.exp||exp(p,tour?6:later),sscc:tour&&zone!='DISP'&&zone!='REFL'?TS:sscc(),cases,x,y:y+.07+ht/2,z,sx:rot?1.2:1,sy:ht+.16,sz:rot?1:1.2,...extra});
+ const w=it.sx,d=it.sz;for(const q of[-.42,0,.42])add(h,'wood',x+(rot?q*1.2*.9:q),y+.05,z,rot?.12:.12,.1,d,'#a97b46',it.id);add(h,'wood',x,y+.12,z,w,.04,d,'#c79a60',it.id);
+ add(h,'box',x,y+.14+ht/2,z,w*.95,ht,d*.93,p.col,it.id);
+ return it}
+const front=(h,x,y,z,nx,nz,s=.3)=>add(h,'lab',x,y,z,nx?.012:s,s*1.35,nz?.012:s,'#ffffff');
+/* pallet racks */
+const RB='#1f55b0',RO='#f26a1b';
+const faces=[['A',.8,1],['A',4.4,0],['B',5.7,1],['B',9.3,0],['C',10.6,1],['C',14.2,0]];
+faces.forEach(([a,z,odd],f)=>{const r=odd?1:-1,fz=odd?1:-1;
+ for(let k=0;k<=7;k++)for(const q of[-.5,.5]){add('h2','steel',4.1+k*2.4,2.35,z+q,.09,4.7,.09,RB)}
+ for(let k=0;k<=7;k++)for(let l=0;l<4;l++)add('h2','steel',4.1+k*2.4,.5+l*1.15,z,.05,.05,1,RB);
+ for(let k=0;k<7;k++){const cx=5.3+k*2.4,no=String(k*2+(odd?1:2)).padStart(2,'0');
+  for(let l=0;l<3;l++){const y=l*1.6;if(l)for(const q of[-.5,.5])add('h2','steel',cx,y-.06,z+q,2.32,.12,.06,RO);
+   for(let s=0;s<2;s++){const code=`H2-BULK-${a}${no}-${l+1}${'AB'[s]}`,x=cx+r*(s?.57:-.57),n=f*42+k*6+l*2+s;
+    labs.big.push([x,l?y-.06:.05,z+fz*.545,r,0,code.slice(8),'h2',.42,.115]);
+    if(!tourCode[code]&&(n*7+f)%9==0){item({code,h:'h2',zone:'BULK',kind:'empty',x,y:y+.6,z,sx:1,sy:1.2,sz:1.1});continue}
+    const ht=[1.05,.8,1.3][n%3];pallet('h2','BULK',code,x,y,z,amb[(n*5+3)%14],'Released',12+n%5,ht);front('h2',x+.2,y+.14+ht*.55,z+fz*.565,0,1)}}}});
+/* shelves: right-hand axis (rx,rz) when you face the bay */
+function shelf(h,zone,al,no,ox,oz,rx,rz,o){const{levels=5,pos=3,w=1,y0=.18,gap=.4,dep=.4,list=amb,later=0,step=5,sz='small'}=o;const nx=-rz,nz=rx,ax=(a,b)=>rx?a:b;
+ for(const e of[0,w])for(const q of[-1,1])add(h,'steel',ox+rx*e+nx*q*dep/2,(y0+gap*levels)/2,oz+rz*e+nz*q*dep/2,.035,y0+gap*levels,.035,'#8d959b');
+ for(let l=0;l<levels;l++){const y=y0+l*gap;add(h,'steel',ox+rx*w/2,y,oz+rz*w/2,ax(w,dep),.03,ax(dep,w),'#c9ced1');
+  for(let s=0;s<pos;s++){const pw=w/pos,cx=ox+rx*pw*(s+.5),cz=oz+rz*pw*(s+.5),code=`${h.toUpperCase()}-${zone}-${al}${String(no).padStart(2,'0')}-${l+1}${'ABCD'[s]}`,n=items.length,tour=tourCode[code];
+   const p=tour?TOURP:list[(n*step+2)%list.length],q=4+n*7%19;
+   const it=item({code,h,zone,kind:'bin',p,status:'Released',lot:tour?TOURLOT:lotOf(p,n),exp:exp(p,tour?6:later),qty:q,serial:'T'+String(100000+n),x:cx,y:y+.18,z:cz,sx:ax(pw,dep),sy:gap*.86,sz:ax(dep,pw)});
+   labs[sz].push([cx+nx*(dep/2+.012),y,cz+nz*(dep/2+.012),rx,rz,`${al}${String(no).padStart(2,'0')}-${l+1}${'ABCD'[s]}`,h,pw*.72,pw*.3]);
+   const c=1+n%3,ph=[.13,.17,.21][n%3];for(let k=0;k<2;k++){const f=(k?.25:-.22)*pw,hh=k<c?ph:ph*.6;add(h,'pack',cx+rx*f,y+.015+hh/2,cz+rz*f,ax(pw*.4,dep*.8),hh,ax(dep*.8,pw*.4),p.col,it.id)}}}}
+'ABCDEFGHJ'.split('').forEach((a,k)=>{const x0=.1+2.1*k;for(let i=0;i<6;i++){const zt=6.8-i*1.05;shelf('h3','PICK',a,i*2+1,x0+.2,zt,0,-1,{});shelf('h3','PICK',a,i*2+2,x0+1.85,zt-1,0,1,{})}});
+for(let i=0;i<5;i++){shelf('h3','CTRL','A',i+1,.8+i*1.05,14.4,-1&&1,0,{levels:4,list:ctrl,step:1})}
+for(let i=0;i<5;i++){shelf('h3','SLOW','A',i*2+1,12.8+i*1.05,11.2,1,0,{levels:4,later:9});shelf('h3','SLOW','A',i*2+2,13.8+i*1.05,14.3,-1,0,{levels:4,later:9})}
+/* floor stock */
+const fl=(zone,n,i)=>`H1-${zone}-${'ABCD'[n]}${String(i+1).padStart(2,'0')}-1A`;
+const grid=(zone,cols,rows,x0,z0,dx,dz,fn)=>{for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)fn(fl(zone,r,c),x0+c*dx,z0+r*dz,r*cols+c)};
+const tag=(h,x,z,ht,c)=>add(h,'plain',x,ht,z-.57,.34,.24,.014,c);
+grid('RECV',2,3,3,2.2,1.7,2.1,(c,x,z,n)=>{pallet('h1','RECV',c,x,0,z,amb[(n*3+4)%14],'Receiving',14,[1.05,.8,1.3][n%3]);front('h1',x,.8,z-.57,0,1)});
+grid('QUAR',5,2,7.5,1.6,1.8,3.2,(c,x,z,n)=>{if(n==4)return;pallet('h1','QUAR',c,x,0,z,amb[(n*5+1)%14],'Quarantine',14,[1.05,1.3,.8][n%3]);tag('h1',x-.2,z,.85,'#ffc21a');front('h1',x+.25,.75,z-.57,0,1)});
+grid('COLD',2,2,17.3,1.7,2.1,2.9,(c,x,z,n)=>{pallet('h1','COLD',c,x,0,z,cold[n%3],n?'Released':'Quarantine',5,.8);if(!n)tag('h1',x-.2,z,.65,'#ffc21a');front('h1',x+.25,.6,z-.57,0,1)});
+grid('RELS',1,2,7.5,11.2,1,2.1,(c,x,z,n)=>{pallet('h1','RELS',c,x,0,z,amb[(n*4+3)%14],'Released',14,1.05);tag('h1',x-.2,z,.8,'#2f9e63');front('h1',x+.25,.75,z-.57,0,1)});
+grid('UNEX',2,1,10.2,12.4,1.6,1,(c,x,z,n)=>pallet('h1','UNEX',c,x,0,z,amb[8+n],'On hold',10,.55));
+grid('RETN',2,1,14.2,12.4,1.6,1,(c,x,z,n)=>pallet('h1','RETN',c,x,0,z,amb[11+n],'Returned',4,.55));
+grid('REJT',2,2,18,11.3,2,2.4,(c,x,z,n)=>{const s=['Rejected','Expired','Recalled','Suspected fake'][n];pallet('h1','REJT',c,x,0,z,amb[(n*3+2)%14],s,3,.55,0,s=='Expired'?{exp:new Date(2026,9,31)}:{});tag('h1',x,z,.5,'#c62828')});
+const ROUTES=[['North Rift',['Nakuru','Kericho','Nandi','Kakamega']],['South Rift',['Narok','Bomet','Migori']],['Coast',['Mombasa','Malindi']],['North East',['Garissa']],['Next door',['Nairobi']]],BR=ROUTES.flatMap(q=>q[1]);
+ROUTES.forEach(([route,bs],k)=>{bs.forEach((b,i)=>{const z=1.6+k*2.9,x=22+i*1.62,n=BR.indexOf(b);pallet('h1','DISP',`H1-DISP-${'ABCDE'[k]}0${i+1}-1A`,x,0,z,b=='Mombasa'?cold[0]:amb[(n*5+2)%14],'Ready to ship',0,[.8,1.05,.55][n%3],0,{branch:b,route});front('h1',x,.5,z-.57,0,1)});if(k<4)box('h1',24.5,.004,3.05+k*2.9,6.6,.012,.1,'#f4c21f')});
+for(let i=0;i<3;i++){const c=`H3-REFL-A0${i+1}-1A`;pallet('h3','REFL',c,20+i*1.7,0,12.6,amb[(i*5+1)%14],'Released',12,.55)}
+/* furniture, people, machines */
+const table=(h,x,z,w,d)=>{box(h,x,.86,z,w,.06,d,'#d9b27c');for(const a of[-1,1])for(const b of[-1,1])box(h,x+a*(w/2-.06),0,z+b*(d/2-.06),.05,.86,.05,'#777d82')};
+const man=(h,x,z,c='#f4c21f')=>{box(h,x-.1,0,z,.14,.8,.18,'#2c3b52');box(h,x+.1,0,z,.14,.8,.18,'#2c3b52');box(h,x,.8,z,.44,.62,.26,c);box(h,x,.98,z,.45,.08,.27,'#f5f5f0');for(const s of[-1,1])box(h,x+s*.28,.82,z,.11,.55,.16,c);const m=new T.Mesh(new T.SphereGeometry(.14,14,10),mat({color:'#7a4a30'}));m.position.set(x,1.6,z);m.castShadow=true;G[h].add(m);box(h,x,1.66,z,.27,.09,.27,'#ffffff')};
+table('h1',3.6,10.5,2.4,.9);box('h1',3.1,.92,10.5,.4,.28,.3,'#e2574c');box('h1',4.1,.92,10.5,.42,.3,.05,'#22282c');man('h1',3.6,11.4);man('h1',9.2,3.4,'#ffffff');table('h1',14.7,5.6,1.4,.7);box('h1',14.7,.92,5.6,.45,.3,.05,'#22282c');man('h1',25.4,13.4);man('h1',19.4,8.5);
+for(let i=0;i<3;i++){table('h3',20.8+i*2.7,3.2,1.9,.9);box('h3',20.4+i*2.7,.92,3.2,.45,.32,.4,'#c89c64');box('h3',21.2+i*2.7,.92,3.2,.42,.3,.05,'#22282c');man('h3',20.8+i*2.7,4.1,i==1?'#f4c21f':'#ffffff')}
+table('h3',9.5,12.4,2.2,.9);box('h3',9.5,.92,12.4,.5,.32,.05,'#22282c');box('h3',11.4,0,14.2,.6,1.7,1,'#8d959b');man('h3',9.5,13.4,'#ffffff');man('h3',5.95,1.6+2);
+const stacker=(h,x,z,c)=>{box(h,x,.12,z,.75,.85,.6,c);for(const s of[-.24,.24]){box(h,x+s,0,z-.95,.14,.08,1.3,'#30363a');box(h,x+s,.1,z-.32,.07,2.3,.07,'#30363a')}box(h,x,.97,z+.32,.4,.06,.3,'#30363a')};
+stacker('h2',2.1,8.6,RO);man('h2',2.1,9.6);stacker('h1',11.4,8.9,RO);man('h2',22.8,6.4);
+const truck=(x,z,d,c)=>{box('h1',x,.55,z,6.2,2.4,2.4,'#f7f7f4');box('h1',x,.35,z,6.2,.22,2.3,'#30363a');box('h1',x-d*4,.45,z,1.5,2,2.3,c);box('h1',x-d*4.62,1.35,z,.3,.8,2,'#22303c');for(const a of[-2.1,2.1,-d*4])for(const b of[-1,1])box('h1',x+a,0,z+b,.8,.8,.3,'#1a1c1e')};
+truck(-5,5,1,'#174a9c');truck(33,7.5,-1,'#f26a1b');
+/* shells */
+const floorTex=h=>mk(1680,900,(g,w,q)=>{const s=60;g.fillStyle=h=='h3'?'#cfcac0':'#c6c4be';g.fillRect(0,0,w,q);g.strokeStyle='#0000000f';g.lineWidth=2;for(let i=0;i<=28;i+=4){g.beginPath();g.moveTo(i*s,0);g.lineTo(i*s,q);g.stroke()}for(let i=0;i<=15;i+=5){g.beginPath();g.moveTo(0,i*s);g.lineTo(w,i*s);g.stroke()}
+ for(const k in Z){const[z,,x,y,a,b]=Z[k];if(z!=h||k=='BULK'||k=='PICK')continue;const hold=/QUAR|UNEX|RETN/.test(k),bad=k=='REJT';g.fillStyle=hold?'#ffc21a38':bad?'#c6282830':k=='COLD'?'#58b7e840':k=='CTRL'?'#c6282822':'#ffffff30';g.fillRect(x*s,y*s,a*s,b*s);g.strokeStyle=bad||k=='CTRL'?'#c62828':k=='COLD'?'#2b87b8':'#f2b600';g.lineWidth=7;g.strokeRect(x*s+6,y*s+6,a*s-12,b*s-12)}});
+for(const h in H){const m=new T.Mesh(new T.BoxGeometry(28.4,.3,15.4),[mat({color:'#8f8c86'}),mat({color:'#8f8c86'}),mat({map:floorTex(h)}),mat({color:'#8f8c86'}),mat({color:'#8f8c86'}),mat({color:'#8f8c86'})]);m.position.set(14,-.16,7.5);m.receiveShadow=true;m.castShadow=h=='h3';G[h].add(m);
+ const wl=(x,z,a,b)=>box(h,x,0,z,a,1.1,b,'#efeeea');const t=.16;
+ if(h=='h1'){wl(14,-.1,28.3,t);wl(-.1,1.5,t,3.2);wl(-.1,11.2,t,7.6);wl(28.1,2.6,t,5.4);wl(28.1,12.4,t,5.2);wl(3,15.1,6.2,t);wl(15.5,15.1,12.8,t);wl(26.6,15.1,3,t)}
+ if(h=='h2'){wl(3,-.1,1,t);wl(12.5,-.1,18,t);wl(26.6,-.1,3,t);wl(-.1,7.5,t,15.2);wl(28.1,7.5,t,15.2);wl(14,15.1,28.3,t)}
+ if(h=='h3'){wl(14,-.1,28.3,t);wl(-.1,7.5,t,15.2);wl(28.1,7.5,t,15.2);wl(14,15.1,28.3,t);box(h,7,0,12.5,.1,2.2,5,'#e8dada');box(h,3.6,0,10,6.8,.02,.1,'#c62828');add(h,'mesh',2.4,1.1,10,4.6,2.2,.05,'#c62828');box(h,12,0,12.5,.1,1.1,5,'#efeeea')}}
+const fence=(x,z,a,b,c='#d99a00',ht=2.1)=>{add('h1','mesh',x+a/2,ht/2,z+b/2,a||.04,ht,b||.04,c);const n=Math.round((a||b)/1.25);for(let i=0;i<=n;i++)add('h1','steel',x+a*i/n,ht/2,z+b*i/n,.05,ht,.05,c);add('h1','steel',x+a/2,ht,z+b/2,a||.05,.05,b||.05,c)};
+fence(6.1,.1,0,6.8);fence(6.1,6.9,7.4,0);fence(15.9,.1,0,6.8);
+fence(17.1,10.1,0,4.8,'#c62828',1.7);fence(20.9,10.1,0,4.8,'#c62828',1.7);fence(17.1,10.1,2.6,0,'#c62828',1.7);fence(19,10.1,0,4.8,'#c62828',1.7);fence(17.1,12.5,3.8,0,'#c62828',1.7);
+for(const[x,z,a,b]of[[18.5,.1,4.9,.12],[16.1,3.5,.12,6.8],[20.9,3.5,.12,6.8],[17.5,6.9,2.8,.12]])add('h1','glass',x,1.3,z,a,2.6,b,'#3fa5dc');for(const[x,z]of[[16.1,.1],[20.9,.1],[16.1,6.9],[20.9,6.9]])add('h1','steel',x,1.3,z,.12,2.6,.12,'#2b87b8');
+for(const h of['h2','h3']){for(const x of[25.1,27.9])for(const z of[11.1,14.9])add(h,'steel',x,1.5,z,.12,3,.12,'#30363a');add(h,'glass',26.5,1.5,13,2.8,3,3.8,'#59636b');box(h,26.5,0,13,2.7,.07,3.7,'#59636b')}
+/* build instances */
+const geo=new T.BoxGeometry(1,1,1),dm=new T.Object3D(),col=new T.Color(),pickable=[];
+for(const k in buf){const[h,t]=k.split('|'),a=buf[k],m=new T.InstancedMesh(geo,M[t],a.length);a.forEach((b,i)=>{dm.position.set(b[0],b[1],b[2]);dm.scale.set(b[3],b[4],b[5]);dm.updateMatrix();m.setMatrixAt(i,dm.matrix);m.setColorAt(i,col.set(b[6]))});m.castShadow=!/glass|mesh|lab/.test(t);m.receiveShadow=m.castShadow;m.userData={ids:a.map(b=>b[7]),cols:a.map(b=>b[6]),t,h};m.renderOrder=/glass|mesh/.test(t)?2:0;G[h].add(m);if(/box|pack|wood/.test(t))pickable.push(m)}
+/* printed bin labels, one atlas per size */
+for(const[k,cw,ch,cols]of[['big',256,64,8],['small',96,40,42]]){const a=labs[k],W=k=='big'?2048:4096,rows=Math.ceil(a.length/cols),hgt=rows*ch,tx=mk(W,hgt,g=>{g.textAlign='center';a.forEach((l,i)=>{const x=i%cols*cw,y=(i/cols|0)*ch;g.fillStyle='#fff';g.fillRect(x,y,cw,ch);g.fillStyle='#111';g.font=`700 ${ch*.56}px "Barlow Semi Condensed",Arial,sans-serif`;g.fillText(l[5],x+cw/2,y+ch*.56);bars(g,x+cw*.14,y+ch*.67,cw*.72,ch*.25,i%5)})});
+ for(const h in H){const v=[],uv=[],nn=[],ix=[];a.forEach((l,i)=>{if(l[6]!=h)return;const[x,y,z,rx,rz,,,w,q]=l,o=v.length/3,u0=i%cols*cw/W,u1=u0+cw/W,v1=1-(i/cols|0)*ch/hgt,v0=v1-ch/hgt;for(const[s,t]of[[-1,-1],[1,-1],[1,1],[-1,1]]){v.push(x+rx*s*w/2,y+t*q/2,z+rz*s*w/2);uv.push(s<0?u0:u1,t<0?v0:v1);nn.push(-rz,0,rx)}ix.push(o,o+1,o+2,o,o+2,o+3)});if(!v.length)continue;const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(v,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setAttribute('normal',new T.Float32BufferAttribute(nn,3));g.setIndex(ix);G[h].add(new T.Mesh(g,new T.MeshBasicMaterial({map:tx})))}}
+const sign=(h,t,x,y,z,s,ry=0)=>{const m=new T.Mesh(new T.PlaneGeometry(s,s),new T.MeshBasicMaterial({side:T.DoubleSide,map:mk(128,128,(g,w)=>{g.fillStyle='#174a9c';g.fillRect(0,0,w,w);g.fillStyle='#fff';g.font='700 92px "Barlow Semi Condensed",Arial';g.textAlign='center';g.fillText(t,w/2,97)})}));m.position.set(x,y,z);m.rotation.y=ry;G[h].add(m)};
+[['A',2.6],['B',7.5],['C',12.4]].forEach(([t,z])=>{sign('h2',t,3.9,4.6,z,.9,-Math.PI/2);sign('h2',t,21.2,4.6,z,.9,Math.PI/2)});'ABCDEFGHJ'.split('').forEach((t,k)=>{sign('h3',t,1.15+2.1*k,2.5,7,.55);sign('h3',t,1.15+2.1*k,2.5,.3,.55,Math.PI)});
+/* selection marker */
+const sel=new T.LineSegments(new T.EdgesGeometry(geo),new T.LineBasicMaterial({color:'#ff3d00',depthTest:false}));sel.renderOrder=9;const halo=new T.Mesh(geo,new T.MeshBasicMaterial({color:'#ff5a1f',transparent:true,opacity:.22,depthTest:false}));halo.renderOrder=8;S.add(sel,halo);
+/* ---------- camera ---------- */
+let view='all',dirty=true,cur=null,raised=true,anim=null;const c={t:new T.Vector3(14,3,16),d:62,a:Math.PI-.45,e:.62};
+const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const V={all:()=>[14,raised?4.5:1,17,raised?59:50,Math.PI-.5,.6],h1:()=>[14,0,7.5,35,Math.PI-.28,.82],h2:()=>[14,1,26.5,36,Math.PI-.5,.72],h3:()=>[14,H.h3.y,26.5,34,Math.PI-.28,.82]};
+const go=(x,y,z,d,a,e)=>{let da=(a-c.a)%(2*Math.PI);if(da>Math.PI)da-=2*Math.PI;if(da<-Math.PI)da+=2*Math.PI;const f={t:c.t.clone(),d:c.d,a:c.a,e:c.e},to=new T.Vector3(x,y,z),s=performance.now();anim=n=>{const k=still?1:Math.min(1,(n-s)/800),q=k*k*(3-2*k);c.t.lerpVectors(f.t,to,q);c.d=f.d+(d-f.d)*q;c.a=f.a+da*q;c.e=f.e+(e-f.e)*q;if(k==1)anim=null;dirty=true};dirty=true};
+const fit=()=>Math.max(1,1.3/cam.aspect);
+function show(v,move=true){view=v;for(const h in H)G[h].visible=v=='all'||v==h;document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v==v));if(move){const[x,y,z,d,a,e]=V[v]();go(x,y,z,d*fit(),a,e)}R.shadowMap.needsUpdate=true;mark();dirty=true}
+const mark=()=>{const o=cur&&G[cur.h].visible;sel.visible=halo.visible=!!o;if(o){const p=H[cur.h];for(const m of[sel,halo]){m.position.set(cur.x+p.x,cur.y+p.y,cur.z+p.z);m.scale.set(cur.sx+.05,cur.sy+.05,cur.sz+.05)}}};
+const near=it=>{const p=H[it.h];let a=Math.PI-.35,e=.5,d=it.kind=='bin'?4.2:9;
+ if(it.zone=='BULK'){const odd=+it.code.slice(9,11)%2;a=odd?.55:Math.PI-.55;e=.08;d=3.3}
+ if(it.zone=='PICK'){const odd=+it.code.slice(9,11)%2;a=(odd?1:-1)*Math.PI/2+(odd?.35:-.35)*-1;e=.75;d=3.6}
+ if(it.zone=='CTRL')a=Math.PI,e=.4;if(it.zone=='SLOW')a=+it.code.slice(9,11)%2?0:Math.PI,e=.5;
+ go(it.x+p.x,it.y+p.y,it.z+p.z,it.zone=='BULK'?d:d*Math.max(1,.9/cam.aspect),a,e)};
+/* ---------- labels on screen ---------- */
+const tags=[];for(const h in HN)tags.push({h,hall:1,t:HN[h],p:h=='h3'?[14,0,15]:h=='h1'?[14,1,-.3]:[27,1.5,7]});for(const k in Z){const z=Z[k];tags.push({h:z[0],z:k,t:z[1],p:[z[2]+z[4]/2,k=='BULK'?5.6:k=='PICK'?3:2.3,z[3]+z[5]*(k=='RECV'||k=='DISP'?.5:.6)]})}
+for(const t of tags){const b=t.el=document.createElement('button');b.textContent=t.hall&&innerWidth<520?t.t.split(':')[0]:t.t;if(t.hall)b.className='hall';b.onclick=()=>t.hall?show(t.h):zone(t.z);$('tags').append(b)}
+const v3=new T.Vector3();
+function place(){const w=stage.clientWidth,h=stage.clientHeight,used=[];for(const t of tags){const on=t.hall?view=='all':view==t.h&&c.d>11;if(!on){t.el.style.display='none';continue}const p=H[t.h];v3.set(t.p[0]+p.x,t.p[1]+p.y,t.p[2]+p.z).project(cam);t.el.style.display='';const ew=t.el.offsetWidth,eh=t.el.offsetHeight;let x=(v3.x+1)/2*w-ew/2,y=(1-v3.y)/2*h-eh/2;x=t.hall?Math.max(6,Math.min(w-ew-6,x)):x;for(let i=0;i<6;i++){const o=used.find(u=>x<u[0]+u[2]+3&&x+ew+3>u[0]&&y<u[1]+u[3]+3&&y+eh+3>u[1]);if(!o)break;y=o[1]+o[3]+4}const off=v3.z>1||x<-ew||x>w||y<-eh||y>h-60;if(off){t.el.style.display='none';continue}used.push([x,y,ew,eh]);t.el.style.transform=`translate(${x|0}px,${y|0}px)`}}
+/* ---------- details panel ---------- */
+const lab=(title,codes)=>`<div class="lab"><b>${title}</b>${codes.map(([t,s])=>`<canvas data-b="${t}" data-s="${s}" role="img" aria-label="Barcode ${s}"></canvas><p>${s}</p>`).join('')}</div>`;
+const drawCodes=()=>{const bad=[];document.querySelectorAll('#info canvas[data-b]').forEach(e=>{try{const b=e.dataset.b,o={bcid:b,text:e.dataset.s,scale:2,paddingwidth:6,paddingheight:4,backgroundcolor:'FFFFFF',dontlint:true};if(b=='gs1datamatrix')o.scale=4;else o.height=13;bwipjs.toCanvas(e,o)}catch(x){bad.push(e.dataset.s+' '+x);e.style.display='none'}});return bad};
+const PART={RECV:'Receiving',QUAR:'Quarantine',COLD:'Cold room',RELS:'Released',UNEX:'Unexpected',RETN:'Returns',REJT:'Rejected',DISP:'Dispatch',BULK:'Bulk',PICK:'Pick',CTRL:'Controlled',SLOW:'Slow',REFL:'Refill'};
+function details(it){const[h,z,b,l]=it.code.split('-'),p=it.p,s=it.status;
+ const parts=`<div class="parts"><span>${h}<small>Hall</small></span><span>${z}<small>${PART[z]}</small></span><span>${b[0]}<small>${z=='DISP'?'Route lane':'Aisle'}</small></span><span>${b.slice(1)}<small>Bay</small></span><span>${l[0]}<small>Level</small></span><span>${l[1]}<small>Position</small></span></div>`;
+ const bin=lab('Bin label, fixed to the '+(it.kind=='bin'?'shelf':z=='BULK'?'rack':'floor or fence'),[['code128',it.code]]);
+ if(it.kind=='empty')return`<h2>${it.code}</h2><p class="sub">Empty pallet position, ready for put-away</p>${parts}${bin}`;
+ const e=ymd(it.exp),pal=it.kind=='pallet';
+ return`<h2>${it.code}</h2><p class="sub">${pal?'Pallet':'Pick bin'} holding ${p.name}</p>${parts}<span class="st" style="background:${ST[s][0]}">${s}</span><p style="margin:0 0 12px">${ST[s][1]}</p>
+<dl><dt>Product</dt><dd>${p.name}, pack of ${p.pack}</dd><dt>Lot (batch)</dt><dd>${it.lot}</dd><dt>Expiry</dt><dd>${nice(it.exp)}</dd><dt>Quantity</dt><dd>${pal?it.cases+' cases':it.qty+' packs'}</dd>${it.branch?`<dt>Going to</dt><dd>${it.branch} branch</dd><dt>Route</dt><dd>${it.route}, stop ${+it.code.slice(9,11)}</dd>`:''}<dt>${pal?'Case GTIN':'Pack GTIN'}</dt><dd>${pal?p.cs:p.pk}</dd>${pal?`<dt>SSCC</dt><dd>${it.sscc}</dd>`:`<dt>Serial</dt><dd>${it.serial}</dd>`}</dl>
+<h3>Labels here</h3>${pal?lab('Pallet label, GS1-128',[['gs1-128',`(00)${it.sscc}`],['gs1-128',`(02)${p.cs}(17)${e}(37)${it.cases}(10)${it.lot}`],...(it.branch?[['gs1-128',`(410)${gln(11+BR.indexOf(it.branch))}`]]:[])]):lab('Medicine pack, GS1 DataMatrix',[['gs1datamatrix',`(01)${p.pk}(17)${e}(10)${it.lot}(21)${it.serial}`]])}${bin}
+<h3>What the numbers mean</h3><dl>${(pal?[['(00)','SSCC: this one pallet'],['(02)','GTIN of the cases on it'],['(37)','How many cases'],...(it.branch?[['(410)','GLN of the branch it ships to']]:[])]:[['(01)','GTIN: which product'],['(21)','Serial: this one pack']]).concat([['(17)','Expiry, as year, month, day'],['(10)','Lot or batch']]).map(a=>`<dt>${a[0]}</dt><dd>${a[1]}</dd>`).join('')}</dl>`}
+function pick(it,move=true){cur=it;if(move&&view!=it.h)show(it.h,false);mark();$('info').innerHTML=details(it);drawCodes();if(move)near(it);dirty=true}
+function zone(k){const z=Z[k];cur=null;if(view!=z[0])show(z[0],false);mark();$('info').innerHTML=`<h2>${z[1]}</h2><p class="sub">${HN[z[0]].split(':')[0]}, ${z[4]} × ${z[5]} m</p><p>${z[6]}</p><p><strong>${z[7]}</strong></p>${z[8]?lab('Zone sign with GLN, GS1 DataMatrix',[['gs1datamatrix',`(414)${SITE}(254)H1-${k}`]])+'<dl><dt>(414)</dt><dd>GLN: which site this is</dd><dt>(254)</dt><dd>Which part of the site</dd></dl>':''}<p class="sub">Click any pallet or bin to see its labels.</p>`;drawCodes();const p=H[z[0]];go(z[2]+z[4]/2,p.y+.8,p.z+z[3]+z[5]/2,Math.max(13,Math.max(z[4],z[5])*1.7)*fit(),Math.PI-.3,.75);document.querySelector('aside').scrollTop=0}
+/* ---------- follow one batch ---------- */
+const TR=[['H1-RECV-A01-1A','Receive','The truck unloads. Scan the SSCC to bring up the whole pallet, then count and check it.'],['H1-QUAR-A01-1A','Quarantine','The pallet waits in the cage. The system blocks it from every order.'],['H1-RELS-A01-1A','QA releases it','QA approves the lot and a second person signs. The status turns to Released.'],['H2-BULK-A03-2B','Put away','Scan the pallet, then scan the rack label. The two scans record where it is.'],['H3-REFL-A01-1A','Refill upstairs','Cases go up in the lift when the pick shelf runs low.'],['H3-PICK-C05-3B','Pick','Scan the bin, then the pack. Lot and expiry come from the pack barcode.'],['H1-DISP-A01-1A','Dispatch','A second person has checked the order. It gets a new SSCC and goes to the Nakuru branch.']];
+let ti=0;const step=(n,move=true)=>{ti=(n+TR.length)%TR.length;$('th').textContent=`Follow a test batch: ${TR[ti][1]}`;$('tp').textContent=`Step ${ti+1} of ${TR.length}. ${TR[ti][2]}`;$('tn').textContent=ti==TR.length-1?'Start again':'Next step';$('tb').disabled=!ti;$('tb').style.opacity=ti?1:.45;pick(byCode[TR[ti][0]],move)};
+$('tn').onclick=()=>step(ti+1);$('tb').onclick=()=>step(ti-1);
+/* ---------- controls ---------- */
+$('views').onclick=e=>{const v=e.target.dataset.v;if(v)show(v)};
+$('lift').onclick=()=>{raised=!raised;H.h3.y=raised?13:5.6;G.h3.position.y=H.h3.y;$('lift').setAttribute('aria-pressed',raised);show(view=='all'||view=='h3'?view:'all')};
+$('paint').onchange=()=>{const s=$('paint').value=='status';for(const m of pickable){if(m.userData.t=='wood')continue;m.userData.ids.forEach((id,i)=>m.setColorAt(i,col.set(s&&id>=0?ST[items[id].status][0]:m.userData.cols[i])));m.instanceColor.needsUpdate=true}dirty=true};
+const zoom=f=>{anim=null;c.d=Math.max(1.6,Math.min(130,c.d*f));dirty=true};$('zin').onclick=()=>zoom(.75);$('zout').onclick=()=>zoom(1.33);
+const pan=(dx,dy)=>{const k=c.d*.0011,s=Math.sin(c.a),q=Math.cos(c.a);c.t.x-=(dx*q+dy*s)*k;c.t.z-=(-dx*s+dy*q)*k;c.t.x=Math.max(-8,Math.min(36,c.t.x));c.t.z=Math.max(-6,Math.min(40,c.t.z))};
+const pt=new Map;let moved=0,pinch=0;cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pt.set(e.pointerId,[e.clientX,e.clientY]);if(pt.size==1)moved=0;pinch=0;anim=null});
+cv.addEventListener('pointermove',e=>{const o=pt.get(e.pointerId);if(!o)return;const dx=e.clientX-o[0],dy=e.clientY-o[1];moved+=Math.abs(dx)+Math.abs(dy);pt.set(e.pointerId,[e.clientX,e.clientY]);if(pt.size==2){const[a,b]=[...pt.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)c.d=Math.max(1.6,Math.min(130,c.d*pinch/d));pinch=d;pan(dx/2,dy/2)}else if(e.buttons&2||e.shiftKey)pan(dx,dy);else{c.a-=dx*.006;c.e=Math.max(.06,Math.min(1.5,c.e+dy*.005))}dirty=true});
+const rc=new T.Raycaster(),mp=new T.Vector2();
+const up=e=>{const one=pt.size==1;pt.delete(e.pointerId);pinch=0;if(e.type=='pointerup'&&one&&moved<8){const r=cv.getBoundingClientRect();mp.set((e.clientX-r.left)/r.width*2-1,1-(e.clientY-r.top)/r.height*2);rc.setFromCamera(mp,cam);const hit=rc.intersectObjects(pickable.filter(m=>m.parent.visible),false).find(x=>x.object.userData.ids[x.instanceId]>=0);if(hit){pick(items[hit.object.userData.ids[hit.instanceId]],c.d>14);document.querySelector('aside').scrollTop=0}}};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(Math.max(-60,Math.min(60,e.deltaY))*.0022))},{passive:false});
+cv.addEventListener('keydown',e=>{const k={ArrowLeft:[.12,0],ArrowRight:[-.12,0],ArrowUp:[0,.08],ArrowDown:[0,-.08]}[e.key];if(k){e.preventDefault();anim=null;c.a+=k[0];c.e=Math.max(.06,Math.min(1.5,c.e+k[1]));dirty=true}if(e.key=='+'||e.key=='=')zoom(.8);if(e.key=='-')zoom(1.25)});
+$('find').addEventListener('input',()=>{const q=$('find').value.trim().toLowerCase(),b=$('hits');b.replaceChildren();if(!q)return;const r=items.filter(i=>(i.code+' '+(i.p?i.p.name+' '+i.lot+' '+i.status+' '+(i.sscc||''):'empty')).toLowerCase().includes(q)).slice(0,30);if(!r.length){const p=document.createElement('p');p.textContent='Nothing matches. Try a bin like C05-3B, or a product like insulin.';b.append(p)}for(const i of r){const x=document.createElement('button'),s=document.createElement('small');x.textContent=i.code;s.textContent=i.p?`${i.p.name}, ${i.lot}, ${i.status}`:'Empty';x.append(s);x.onclick=()=>{pick(i);b.replaceChildren()};b.append(x)}});
+$('find').addEventListener('keydown',e=>{if(e.key=='Enter')$('hits').querySelector('button')?.click();if(e.key=='Escape')$('hits').replaceChildren()});document.addEventListener('pointerdown',e=>{if(!e.target.closest('.find'))$('hits').replaceChildren()});
+/* ---------- run ---------- */
+const sky=()=>{S.background=new T.Color(getComputedStyle(stage).backgroundColor);dirty=true};const mo=new MutationObserver(sky);mo.observe(document.documentElement,{attributes:true});matchMedia('(prefers-color-scheme:dark)').addEventListener('change',sky);
+const size=()=>{const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;R.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();dirty=true};const ro=new ResizeObserver(size);ro.observe(stage);size();sky();
+const draw=n=>{if(anim)anim(n);if(!dirty)return;dirty=false;const q=Math.cos(c.e)*c.d;cam.position.set(c.t.x+Math.sin(c.a)*q,c.t.y+Math.sin(c.e)*c.d,c.t.z+Math.cos(c.a)*q);cam.lookAt(c.t);cam.updateMatrixWorld();R.render(S,cam);place()};
+const boot=d=>{step(d?.ti||0,false);show(d?.view||'all');if(d?.code&&byCode[d.code])pick(byCode[d.code],false);$('wait').style.display='none'};
+const hot=window.claude?.hot;hot?.snapshot?.(()=>({ti,view,code:cur?.code}));hot?.ready?hot.ready(boot):boot(hot?.data);
+window.wh={items,pick,show,byCode,step,zone,drawCodes,details,draw,stop:0,c};
+const loop=n=>{if(!window.wh.stop)draw(n);requestAnimationFrame(loop)};requestAnimationFrame(loop);
+}
+}
+</script></body></html>

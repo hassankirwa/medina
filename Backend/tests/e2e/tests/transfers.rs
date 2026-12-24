@@ -472,6 +472,60 @@ async fn a_transfer_is_dispatched_received_short_and_damaged_then_found(pool: Pg
     assert!(list["items"].as_array().expect("items").is_empty());
 }
 
+/// The company's view of the SKU: its organization average and every tablet it holds, at
+/// every site and in every bucket, transit included.
+async fn company_position(s: &Shop) -> (String, i64) {
+    let average: String =
+        sqlx::query_scalar("SELECT average_cost::text FROM sku_costs WHERE sku_id = $1")
+            .bind(s.sku)
+            .fetch_one(&s.w.pool)
+            .await
+            .expect("company average");
+    let tablets: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(sum(quantity), 0)::bigint FROM stock_balances
+          WHERE organization_id = $1 AND sku_id = $2",
+    )
+    .bind(s.w.org.id.as_uuid())
+    .bind(s.sku)
+    .fetch_one(&s.w.pool)
+    .await
+    .expect("company tablets");
+    (average, tablets)
+}
+
+// Locks in BD-07/BD-20 before the GS1 restructure (plan.md D5, section 10): a transfer at
+// cost plus markup moves only the receiving branch's cost; the company's stock value
+// (quantity times one organization average) is the same before, in transit and after.
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_transfer_never_changes_the_company_stock_value(pool: PgPool) {
+    let s = Shop::new(pool).await;
+    s.approve_settings().await;
+    s.set_cost("2.48").await;
+    s.stock(3).await;
+    let before = company_position(&s).await;
+    assert_eq!(before, ("2.480000".to_owned(), 300));
+
+    let t = s.approved(3).await;
+    let (status, t) = s.dispatch(&t, 3).await;
+    assert_eq!(status, StatusCode::OK, "{t}");
+    assert_eq!(s.tablets(s.w.main.id, true, "available").await, 300);
+    assert_eq!(company_position(&s).await, before, "in transit");
+
+    let (status, t) = s
+        .post(
+            &s.operator,
+            &format!("{TRANSFERS}/{}/receive", id(&t)),
+            json!({"expected_version": t["version"], "location_id": s.branch_store, "picks": [
+                {"line_no": 1, "pick_no": 1, "received": 3, "damaged": 0}]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{t}");
+    assert_eq!(s.tablets(s.w.br_a.id, false, "available").await, 300);
+    assert_eq!(company_position(&s).await, before, "after receipt");
+    // Only the branch's own average carries the 2% markup.
+    assert_eq!(s.branch_cost().await.as_deref(), Some("2.529600"));
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn a_second_person_decides_and_other_branches_never_see_it(pool: PgPool) {
     let s = Shop::new(pool).await;

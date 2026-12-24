@@ -36,13 +36,14 @@ fn unmarked(name: &str) -> Option<&str> {
     MARKS.iter().find_map(|m| name.strip_suffix(m))
 }
 
-/// `(code, name for UAT, name the dev seed gives it)`. Branch A is Mombasa: the customers,
-/// delivery routes (Mombasa Island, Nyali), agreements and orders the seeds make for it are
-/// all Mombasa's, and Branch B's are Kisumu's, whatever `dev seed` calls them.
-const BRANCH_NAMES: &[(&str, &str, &str)] = &[
-    ("MAIN", "Nairobi", "Nairobi (dev)"),
-    ("BR-A", "Mombasa", "Kisumu (dev)"),
-    ("BR-B", "Kisumu", "Mombasa (dev)"),
+/// `(code, name for UAT, names the dev seed has given it)`. Branch A is Mombasa: the
+/// customers, delivery routes (Mombasa Island, Nyali), agreements and orders the seeds make for
+/// it are all Mombasa's, and Branch B's are Kisumu's, whatever `dev seed` calls them (it calls
+/// BR-A Kakamega since the real-branches merge). Any other seeded branch just loses its mark.
+const BRANCH_NAMES: &[(&str, &str, &[&str])] = &[
+    ("MAIN", "Nairobi", &["Nairobi (dev)"]),
+    ("BR-A", "Mombasa", &["Kisumu (dev)", "Kakamega (dev)"]),
+    ("BR-B", "Kisumu", &["Mombasa (dev)"]),
 ];
 
 /// `(location code, name for UAT)`.
@@ -269,21 +270,24 @@ pub async fn run(
         idempotency: None,
     };
     let branches = store.list_branches(org.id).await?;
-    for (code, name, dev_name) in BRANCH_NAMES {
-        if let Some(found) = branches
-            .iter()
-            .find(|b| b.code == *code && b.name == *dev_name)
-        {
-            let changes = BranchChanges {
-                name: Some((*name).to_owned()),
-                timezone: None,
-                active: None,
-            };
-            store
-                .update_branch(&meta, found.id, found.version, &changes)
-                .await?;
-            println!("renamed  {code} to {name}");
-        }
+    for found in &branches {
+        let name = match BRANCH_NAMES.iter().find(|(code, ..)| found.code == *code) {
+            Some((_, name, dev_names)) if dev_names.contains(&found.name.as_str()) => *name,
+            Some(_) => continue,
+            None => match unmarked(&found.name) {
+                Some(name) => name,
+                None => continue,
+            },
+        };
+        let changes = BranchChanges {
+            name: Some(name.to_owned()),
+            timezone: None,
+            active: None,
+        };
+        store
+            .update_branch(&meta, found.id, found.version, &changes)
+            .await?;
+        println!("renamed  {} to {name}", found.code);
     }
     for u in USERS {
         let access = AccessInput {
@@ -342,7 +346,8 @@ async fn names(pool: &PgPool, org: &Organization) -> anyhow::Result<()> {
         let renamed = sqlx::query(
             "UPDATE locations SET name = $3, version = version + 1, updated_at = now()
               WHERE organization_id = $1 AND code = $2
-                AND name IN ('Branch A store', 'Branch B store', 'Kisumu store', 'Mombasa store')
+                AND name IN ('Branch A store', 'Branch B store', 'Kisumu store', 'Mombasa store',
+                             'Kakamega store')
                 AND name <> $3",
         )
         .bind(org.id.as_uuid())

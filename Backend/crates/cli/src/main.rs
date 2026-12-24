@@ -13,6 +13,7 @@ mod demo_seed;
 #[cfg(test)]
 mod demo_seed_tests;
 mod gs1_demo;
+mod hq_bins;
 mod prototype;
 mod seed;
 #[cfg(test)]
@@ -125,6 +126,16 @@ enum UserAction {
 
 #[derive(Subcommand)]
 enum Gs1Action {
+    /// Generate the plan's HQ planning layout (section 6: 2,101 bins) at the main warehouse.
+    /// Codes already there are kept; no stock moves. Safe to re-run.
+    HqBins {
+        /// Organization code.
+        #[arg(long, default_value = "MEDINA")]
+        org: String,
+        /// Count only; make nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Give the 12 sites of warehouse plan section 5 their demo codes (prefix 952, DEMO-
     /// licences). Compliance details only: no stock, users or sample data. Sites already set
     /// are kept. Refused once the organization is live. Safe to re-run.
@@ -320,6 +331,21 @@ async fn main() -> anyhow::Result<()> {
             };
             let report = gs1_demo::run(&store, &found, &operator(), &map, create_missing).await?;
             println!("{report}");
+        }
+        Command::Gs1 {
+            action: Gs1Action::HqBins { org, dry_run },
+        } => {
+            let store = directory().await?;
+            let Some(found) = store.find_organization(&org).await? else {
+                bail!("organization {org} not found");
+            };
+            let (outcome, total) = hq_bins::run(&store, &found, &operator(), dry_run).await?;
+            println!(
+                "HQ layout: {total} bins; created {}, already there {}{}",
+                outcome.created,
+                outcome.already_there,
+                if dry_run { " (dry run)" } else { "" }
+            );
         }
         Command::Dev { action } => {
             if AppEnv::from_env()? != AppEnv::Development {

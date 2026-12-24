@@ -305,8 +305,10 @@ async fn resolve(
         .map(|l| l.location_id.as_uuid())
         .collect();
     let locations: HashMap<Uuid, (Uuid, String, bool)> = sqlx::query(
+        // FOR SHARE: a location cannot be retired while a posting into it is under way
+        // (retiring takes FOR UPDATE and then checks the location is empty).
         "SELECT id, branch_id, location_type::text AS location_type, active
-         FROM locations WHERE organization_id = $1 AND id = ANY($2)",
+         FROM locations WHERE organization_id = $1 AND id = ANY($2) FOR SHARE",
     )
     .bind(org.as_uuid())
     .bind(&location_ids)

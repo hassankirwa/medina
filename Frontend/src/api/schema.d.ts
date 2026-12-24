@@ -143,6 +143,77 @@ export interface paths {
     patch: operations["update_branch"];
     trace?: never;
   };
+  "/api/v1/branches/{branch_id}/bins": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A site's locations, in the order they were made (walking order within a zone). */
+    get: operations["list_bins"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/branches/{branch_id}/bins/aisle-signs": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Aisle signs, one A4 page per aisle of the chosen bins. */
+    get: operations["print_aisle_signs"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/branches/{branch_id}/bins/generate": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Makes the site's bins from ranges. Codes already there are left untouched, so a run can be
+     *     repeated. With `dry_run`, only checks and counts.
+     */
+    post: operations["generate_bins"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/branches/{branch_id}/bins/labels": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Bin labels (Code 128, 14 to an A4 sheet of 99 × 38 mm stickers), in code order. */
+    get: operations["print_bin_labels"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/branches/{branch_id}/locations": {
     parameters: {
       query?: never;
@@ -239,6 +310,23 @@ export interface paths {
      *     `inventory.stock.read` at the site.
      */
     get: operations["reconciliation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/branches/{branch_id}/zones": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A site and its zones, with bin counts. Old locations show as their own zone. */
+    get: operations["list_site_zones"];
     put?: never;
     post?: never;
     delete?: never;
@@ -654,6 +742,27 @@ export interface paths {
     };
     /** One issued label, exactly as issued. Requires `compliance.read`. */
     get: operations["get_compliance_label"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/compliance/labels/{label_id}/pdf": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * An issued label as a PDF: zone signs as GS1 DataMatrix, ship-to and SSCC labels as GS1-128.
+     *     It prints the codes it was issued with, and the demo mark if it was issued in demo mode.
+     *     Requires `compliance.read`, or `warehouse.labels.print` at the label's site.
+     */
+    get: operations["print_compliance_label"];
     put?: never;
     post?: never;
     delete?: never;
@@ -3349,6 +3458,60 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/locations/lookup": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * What a scanned location code leads to: an open location, else the bin an old code maps
+     *     to, else a retired location (shown as retired).
+     */
+    get: operations["lookup_location"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/locations/{location_id}/active": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Retires a location (no stock may be in it) or reopens it, with a reason. Codes never change. */
+    patch: operations["set_location_active"];
+    trace?: never;
+  };
+  "/api/v1/locations/{location_id}/aliases": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Maps an old code (printed on an old label) to this location, so the old label still scans. */
+    post: operations["add_location_alias"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/me": {
     parameters: {
       query?: never;
@@ -5760,6 +5923,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/warehouse/bin-layouts/hq": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The plan's HQ planning layout (section 6): 2,101 bins, for the generator to start from.
+     *     Planning sizes, not a survey: edit before generating. Any member.
+     */
+    get: operations["hq_bin_layout"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/warehouse/board": {
     parameters: {
       query?: never;
@@ -6026,6 +6209,14 @@ export interface components {
      * @enum {string}
      */
     AccountSourceDto: "recorded";
+    AddLocationAliasRequest: {
+      /**
+       * @description The old code as printed on the old label.
+       * @example MAIN-BULK-A03-2B
+       */
+      alias: string;
+      reason: string;
+    };
     /** @description One line of an adjustment. */
     AdjustmentLineRequest: {
       /**
@@ -6758,6 +6949,96 @@ export interface components {
       supplier_invoice: string;
       supplier_name: string;
       total: string;
+    };
+    /** @description A location with its bin fields. */
+    BinDto: {
+      active: boolean;
+      aisle?: string | null;
+      /** @description Old codes that lead here. */
+      aliases: string[];
+      /** Format: int32 */
+      bay?: number | null;
+      /** Format: uuid */
+      branch_id: string;
+      /** @example H2-BULK-A03-2B */
+      code: string;
+      /** Format: int32 */
+      hall?: number | null;
+      has_stock: boolean;
+      /** Format: uuid */
+      id: string;
+      /** Format: int32 */
+      level?: number | null;
+      location_type: string;
+      /** Format: int32 */
+      max_units?: number | null;
+      name: string;
+      /** Format: int32 */
+      pick_sequence?: number | null;
+      position?: string | null;
+      single_sku: boolean;
+      /** Format: int32 */
+      version: number;
+      zone: string;
+      zone_code?: string | null;
+      zone_type: string;
+    };
+    BinPage: {
+      items: components["schemas"]["BinDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /** @description One range of the bin generator. Letters are lists and spans: `A-C`, `A-H,J`. */
+    BinRangeDto: {
+      /** @example A-H,J */
+      aisles: string;
+      /** Format: int32 */
+      bay_from: number;
+      /** Format: int32 */
+      bay_to: number;
+      /**
+       * Format: int32
+       * @description The hall at the main warehouse (1–9); none at a branch.
+       */
+      hall?: number | null;
+      /** @description Bins made inactive at once, by the end of their code: `A05-1A`. */
+      inactive?: string[];
+      /** Format: int32 */
+      level_from?: number | null;
+      /** Format: int32 */
+      level_to?: number | null;
+      /** Format: int32 */
+      max_units?: number | null;
+      /** @example A-C */
+      positions?: string | null;
+      single_sku?: boolean;
+      /** @example PICK */
+      zone: string;
+      /**
+       * @description `receiving`, `quarantine`, `cold`, `staging`, `hold`, `returns`, `blocked`, `dispatch`,
+       *     `bulk`, `transfer`, `pick`, `controlled` or `packing`.
+       * @example pick
+       */
+      zone_type: string;
+    };
+    /** @description A site as the bin screens need it. */
+    BinSiteDto: {
+      branch_code: string;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /**
+       * @description How this site's bin codes start: `H` and a hall at the main warehouse, the site code at
+       *     a branch; none while a branch has no site code.
+       * @example NBO
+       */
+      code_prefix?: string | null;
+      gln?: string | null;
+      /** @description `main_warehouse` or `branch`. */
+      kind: string;
+      /** @description The short label code: `HQ`, `NBO`. None until set in Compliance and codes. */
+      site_code?: string | null;
+      town?: string | null;
     };
     /** @description Order counts by stage for one site, in total and by route. */
     BoardDto: {
@@ -9554,6 +9835,26 @@ export interface components {
      * @enum {string}
      */
     FulfilmentDto: "delivery" | "collect";
+    GenerateBinsRequest: {
+      /** @description Check and count only; nothing is made and no `Idempotency-Key` is needed. */
+      dry_run?: boolean;
+      ranges: components["schemas"]["BinRangeDto"][];
+    };
+    GenerateBinsResult: {
+      /**
+       * Format: int32
+       * @description Codes already there, left exactly as they were.
+       */
+      already_there: number;
+      /** Format: int32 */
+      created: number;
+      dry_run: boolean;
+      /**
+       * Format: int32
+       * @description Bins the ranges describe.
+       */
+      total: number;
+    };
     /** @description Generating takes no input: every delivery not yet invoiced is drafted. */
     GenerateInvoicesRequest: Record<string, never>;
     GeneratedInvoicesDto: {
@@ -10386,6 +10687,12 @@ export interface components {
       parent_location_id?: string | null;
       /** Format: int32 */
       version: number;
+    };
+    /** @description What a scanned code leads to. */
+    LocationLookupDto: {
+      location: components["schemas"]["BinDto"];
+      /** @description The old code scanned, when it led here through an alias. */
+      via_alias?: string | null;
     };
     /** @enum {string} */
     LocationTypeDto: "warehouse" | "store" | "bin" | "transit" | "dispatch";
@@ -14210,6 +14517,12 @@ export interface components {
       enabled: boolean;
       reason?: string | null;
     };
+    SetLocationActiveRequest: {
+      active: boolean;
+      /** Format: int32 */
+      expected_version: number;
+      reason: string;
+    };
     /**
      * @description What happens to the part of a line not in stock at confirmation.
      * @enum {string}
@@ -14267,6 +14580,11 @@ export interface components {
       prices: components["schemas"]["SkuPriceDto"][];
       /** @description Whose costs `figures` are on. */
       seller: components["schemas"]["SellerDto"];
+    };
+    /** @description A site and its zones. */
+    SiteZonesDto: {
+      site: components["schemas"]["BinSiteDto"];
+      zones: components["schemas"]["ZoneDto"][];
     };
     /** @description A SKU's cost in the organization's one pool (BD-07). */
     SkuCostDto: {
@@ -16421,6 +16739,26 @@ export interface components {
      * @enum {string}
      */
     WriteOffVatDto: "gross" | "claim_relief";
+    /** @description One zone with its bin counts. */
+    ZoneDto: {
+      /** Format: int64 */
+      active: number;
+      /** Format: int64 */
+      bins: number;
+      /** Format: int32 */
+      hall?: number | null;
+      /** Format: int64 */
+      with_stock: number;
+      /**
+       * @description `H1-QUAR`, `NBO-PICK`; an old location's own code.
+       * @example H1-QUAR
+       */
+      zone: string;
+      zone_code?: string | null;
+      zone_type: string;
+      /** @description Plain words: "Quarantine". */
+      zone_type_label: string;
+    };
   };
   responses: never;
   parameters: never;
@@ -16831,6 +17169,191 @@ export interface operations {
       };
     };
   };
+  list_bins: {
+    parameters: {
+      query?: {
+        /** @description `H3-PICK`, `NBO-PICK`, or an old location's code. */
+        zone?: string;
+        /** @description One aisle letter. */
+        aisle?: string;
+        active?: boolean;
+        /** @description Part of the code. */
+        code?: string;
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BinPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  print_aisle_signs: {
+    parameters: {
+      query?: {
+        /** @description `H3-PICK`, `NBO-PICK`. */
+        zone?: string;
+        aisle?: string;
+        /** @description Part of the code; one exact code prints one label. */
+        code?: string;
+        /** @description Retired bins too. Default: open bins only. */
+        include_retired?: boolean;
+      };
+      header?: never;
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The signs (.pdf) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/pdf": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  generate_bins: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Required unless `dry_run` */
+        "Idempotency-Key"?: string | null;
+      };
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GenerateBinsRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GenerateBinsResult"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `ranges[i].…`, or `branch_id` (no site code) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  print_bin_labels: {
+    parameters: {
+      query?: {
+        /** @description `H3-PICK`, `NBO-PICK`. */
+        zone?: string;
+        aisle?: string;
+        /** @description Part of the code; one exact code prints one label. */
+        code?: string;
+        /** @description Retired bins too. Default: open bins only. */
+        include_retired?: boolean;
+      };
+      header?: never;
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The labels (.pdf) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/pdf": number[];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `zone` (nothing to print, or too many) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_locations: {
     parameters: {
       query?: never;
@@ -17117,6 +17640,43 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ReconciliationDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_site_zones: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SiteZonesDto"];
         };
       };
       403: {
@@ -18514,6 +19074,44 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["IssuedLabelDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  print_compliance_label: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        label_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The label (.pdf) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/pdf": number[];
         };
       };
       403: {
@@ -25890,6 +26488,154 @@ export interface operations {
       };
     };
   };
+  lookup_location: {
+    parameters: {
+      query: {
+        /** @description The code as scanned or typed. */
+        code: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["LocationLookupDto"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  set_location_active: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        location_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetLocationActiveRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BinDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT or BIN_HAS_STOCK */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason`, `active` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  add_location_alias: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        location_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AddLocationAliasRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BinDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description DUPLICATE_ALIAS, or ALIAS_IS_LIVE: an open location has that code */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `alias`, `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   me: {
     parameters: {
       query?: never;
@@ -32804,6 +33550,25 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  hq_bin_layout: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BinRangeDto"][];
         };
       };
     };

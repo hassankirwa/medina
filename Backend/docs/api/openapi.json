@@ -629,6 +629,382 @@
         ]
       }
     },
+    "/api/v1/branches/{branch_id}/bins": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "A site's locations, in the order they were made (walking order within a zone).",
+        "operationId": "list_bins",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "zone",
+            "in": "query",
+            "description": "`H3-PICK`, `NBO-PICK`, or an old location's code.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "aisle",
+            "in": "query",
+            "description": "One aisle letter.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "active",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "description": "Part of the code.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/branches/{branch_id}/bins/aisle-signs": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Aisle signs, one A4 page per aisle of the chosen bins.",
+        "operationId": "print_aisle_signs",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "zone",
+            "in": "query",
+            "description": "`H3-PICK`, `NBO-PICK`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "aisle",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "description": "Part of the code; one exact code prints one label.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "include_retired",
+            "in": "query",
+            "description": "Retired bins too. Default: open bins only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The signs (.pdf)",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/branches/{branch_id}/bins/generate": {
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Makes the site's bins from ranges. Codes already there are left untouched, so a run can be\nrepeated. With `dry_run`, only checks and counts.",
+        "operationId": "generate_bins",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Required unless `dry_run`",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateBinsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GenerateBinsResult"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `ranges[i].…`, or `branch_id` (no site code)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/branches/{branch_id}/bins/labels": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Bin labels (Code 128, 14 to an A4 sheet of 99 × 38 mm stickers), in code order.",
+        "operationId": "print_bin_labels",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "zone",
+            "in": "query",
+            "description": "`H3-PICK`, `NBO-PICK`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "aisle",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "description": "Part of the code; one exact code prints one label.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "include_retired",
+            "in": "query",
+            "description": "Retired bins too. Default: open bins only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The labels (.pdf)",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `zone` (nothing to print, or too many)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/branches/{branch_id}/locations": {
       "get": {
         "tags": [
@@ -1130,6 +1506,60 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReconciliationDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/branches/{branch_id}/zones": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "A site and its zones, with bin counts. Old locations show as their own zone.",
+        "operationId": "list_site_zones",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteZonesDto"
                 }
               }
             }
@@ -3358,6 +3788,66 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/IssuedLabelDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/compliance/labels/{label_id}/pdf": {
+      "get": {
+        "tags": [
+          "compliance"
+        ],
+        "summary": "An issued label as a PDF: zone signs as GS1 DataMatrix, ship-to and SSCC labels as GS1-128.\nIt prints the codes it was issued with, and the demo mark if it was issued in demo mode.\nRequires `compliance.read`, or `warehouse.labels.print` at the label's site.",
+        "operationId": "print_compliance_label",
+        "parameters": [
+          {
+            "name": "label_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The label (.pdf)",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
                 }
               }
             }
@@ -15020,6 +15510,219 @@
         ]
       }
     },
+    "/api/v1/locations/lookup": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "What a scanned location code leads to: an open location, else the bin an old code maps\nto, else a retired location (shown as retired).",
+        "operationId": "lookup_location",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "description": "The code as scanned or typed.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationLookupDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/{location_id}/active": {
+      "patch": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Retires a location (no stock may be in it) or reopens it, with a reason. Codes never change.",
+        "operationId": "set_location_active",
+        "parameters": [
+          {
+            "name": "location_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetLocationActiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or BIN_HAS_STOCK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `reason`, `active`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/locations/{location_id}/aliases": {
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Maps an old code (printed on an old label) to this location, so the old label still scans.",
+        "operationId": "add_location_alias",
+        "parameters": [
+          {
+            "name": "location_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddLocationAliasRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BinDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "DUPLICATE_ALIAS, or ALIAS_IS_LIVE: an open location has that code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `alias`, `reason`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -25793,6 +26496,34 @@
         ]
       }
     },
+    "/api/v1/warehouse/bin-layouts/hq": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "The plan's HQ planning layout (section 6): 2,101 bins, for the generator to start from.\nPlanning sizes, not a survey: edit before generating. Any member.",
+        "operationId": "hq_bin_layout",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BinRangeDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/warehouse/board": {
       "get": {
         "tags": [
@@ -26558,6 +27289,23 @@
         "enum": [
           "recorded"
         ]
+      },
+      "AddLocationAliasRequest": {
+        "type": "object",
+        "required": [
+          "alias",
+          "reason"
+        ],
+        "properties": {
+          "alias": {
+            "type": "string",
+            "description": "The old code as printed on the old label.",
+            "example": "MAIN-BULK-A03-2B"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
       },
       "AdjustmentLineRequest": {
         "type": "object",
@@ -28540,6 +29288,282 @@
           },
           "total": {
             "type": "string"
+          }
+        }
+      },
+      "BinDto": {
+        "type": "object",
+        "description": "A location with its bin fields.",
+        "required": [
+          "id",
+          "branch_id",
+          "code",
+          "name",
+          "location_type",
+          "zone_type",
+          "zone",
+          "single_sku",
+          "active",
+          "version",
+          "has_stock",
+          "aliases"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "aisle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Old codes that lead here."
+          },
+          "bay": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "string",
+            "example": "H2-BULK-A03-2B"
+          },
+          "hall": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "has_stock": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "level": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "location_type": {
+            "type": "string"
+          },
+          "max_units": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pick_sequence": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "position": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "single_sku": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "zone": {
+            "type": "string"
+          },
+          "zone_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "zone_type": {
+            "type": "string"
+          }
+        }
+      },
+      "BinPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BinDto"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "BinRangeDto": {
+        "type": "object",
+        "description": "One range of the bin generator. Letters are lists and spans: `A-C`, `A-H,J`.",
+        "required": [
+          "zone",
+          "zone_type",
+          "aisles",
+          "bay_from",
+          "bay_to"
+        ],
+        "properties": {
+          "aisles": {
+            "type": "string",
+            "example": "A-H,J"
+          },
+          "bay_from": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "bay_to": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "hall": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The hall at the main warehouse (1–9); none at a branch.",
+            "minimum": 0
+          },
+          "inactive": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Bins made inactive at once, by the end of their code: `A05-1A`."
+          },
+          "level_from": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "level_to": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "max_units": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "positions": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "A-C"
+          },
+          "single_sku": {
+            "type": "boolean"
+          },
+          "zone": {
+            "type": "string",
+            "example": "PICK"
+          },
+          "zone_type": {
+            "type": "string",
+            "description": "`receiving`, `quarantine`, `cold`, `staging`, `hold`, `returns`, `blocked`, `dispatch`,\n`bulk`, `transfer`, `pick`, `controlled` or `packing`.",
+            "example": "pick"
+          }
+        }
+      },
+      "BinSiteDto": {
+        "type": "object",
+        "description": "A site as the bin screens need it.",
+        "required": [
+          "branch_id",
+          "branch_code",
+          "branch_name",
+          "kind"
+        ],
+        "properties": {
+          "branch_code": {
+            "type": "string"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "code_prefix": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How this site's bin codes start: `H` and a hall at the main warehouse, the site code at\na branch; none while a branch has no site code.",
+            "example": "NBO"
+          },
+          "gln": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "description": "`main_warehouse` or `branch`."
+          },
+          "site_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The short label code: `HQ`, `NBO`. None until set in Compliance and codes."
+          },
+          "town": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       },
@@ -36360,6 +37384,55 @@
           "collect"
         ]
       },
+      "GenerateBinsRequest": {
+        "type": "object",
+        "required": [
+          "ranges"
+        ],
+        "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "description": "Check and count only; nothing is made and no `Idempotency-Key` is needed."
+          },
+          "ranges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BinRangeDto"
+            }
+          }
+        }
+      },
+      "GenerateBinsResult": {
+        "type": "object",
+        "required": [
+          "total",
+          "created",
+          "already_there",
+          "dry_run"
+        ],
+        "properties": {
+          "already_there": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Codes already there, left exactly as they were.",
+            "minimum": 0
+          },
+          "created": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Bins the ranges describe.",
+            "minimum": 0
+          }
+        }
+      },
       "GenerateInvoicesRequest": {
         "type": "object",
         "description": "Generating takes no input: every delivery not yet invoiced is drafted.",
@@ -38640,6 +39713,25 @@
           "version": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "LocationLookupDto": {
+        "type": "object",
+        "description": "What a scanned code leads to.",
+        "required": [
+          "location"
+        ],
+        "properties": {
+          "location": {
+            "$ref": "#/components/schemas/BinDto"
+          },
+          "via_alias": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The old code scanned, when it led here through an alias."
           }
         }
       },
@@ -48790,6 +49882,26 @@
           }
         }
       },
+      "SetLocationActiveRequest": {
+        "type": "object",
+        "required": [
+          "active",
+          "expected_version",
+          "reason"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "ShortActionDto": {
         "type": "string",
         "description": "What happens to the part of a line not in stock at confirmation.",
@@ -48953,6 +50065,25 @@
           "seller": {
             "$ref": "#/components/schemas/SellerDto",
             "description": "Whose costs `figures` are on."
+          }
+        }
+      },
+      "SiteZonesDto": {
+        "type": "object",
+        "description": "A site and its zones.",
+        "required": [
+          "site",
+          "zones"
+        ],
+        "properties": {
+          "site": {
+            "$ref": "#/components/schemas/BinSiteDto"
+          },
+          "zones": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ZoneDto"
+            }
           }
         }
       },
@@ -54763,6 +55894,57 @@
           "gross",
           "claim_relief"
         ]
+      },
+      "ZoneDto": {
+        "type": "object",
+        "description": "One zone with its bin counts.",
+        "required": [
+          "zone",
+          "zone_type",
+          "zone_type_label",
+          "bins",
+          "active",
+          "with_stock"
+        ],
+        "properties": {
+          "active": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bins": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hall": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          },
+          "with_stock": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "zone": {
+            "type": "string",
+            "description": "`H1-QUAR`, `NBO-PICK`; an old location's own code.",
+            "example": "H1-QUAR"
+          },
+          "zone_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "zone_type": {
+            "type": "string"
+          },
+          "zone_type_label": {
+            "type": "string",
+            "description": "Plain words: \"Quarantine\"."
+          }
+        }
       }
     },
     "securitySchemes": {
@@ -54845,7 +56027,7 @@
     },
     {
       "name": "warehouse",
-      "description": "Packing and delivery (sales module, slice 3 phase 2; ADR 0016): the packing check by someone other than the picker (G4), the dispatch board and Ready list, delivery runs of packed orders and dispatched transfers, dispatch (staging → transit, all or nothing), proof of delivery per stop (issue from transit; returns to staging, quarantine or damaged), the delivery note, and counter hand-over of collect orders"
+      "description": "Sites, zones, bins and labels (warehouse plan Phase 2): the bin generator, retiring bins, old codes that lead to new bins, location lookup, bin labels and aisle signs. Packing and delivery (sales module, slice 3 phase 2; ADR 0016): the packing check by someone other than the picker (G4), the dispatch board and Ready list, delivery runs of packed orders and dispatched transfers, dispatch (staging → transit, all or nothing), proof of delivery per stop (issue from transit; returns to staging, quarantine or damaged), the delivery note, and counter hand-over of collect orders"
     },
     {
       "name": "fulfilment",

@@ -34,7 +34,7 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, branches, catalogue, collections, compliance, counts, credit, credit_notes,
+        audit, bins, branches, catalogue, collections, compliance, counts, credit, credit_notes,
         customer_hub, customer_imports, customer_payments, customers, delivery_runs, finance,
         finance_settings, goods_receipts, imports, invoices, me, month_end, opening_invoices,
         payables, payment_accounts, payment_runs, pick_lists, price_agreements, prices, pricing,
@@ -240,6 +240,22 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/settings/finance-credit-control/proposals/{proposal_id}/{step}",
             post(finance_settings::step_credit_control),
+        )
+        .route("/branches/{branch_id}/zones", get(bins::zones))
+        .route("/branches/{branch_id}/bins", get(bins::list))
+        .route("/branches/{branch_id}/bins/generate", post(bins::generate))
+        .route("/branches/{branch_id}/bins/labels", get(bins::bin_labels))
+        .route(
+            "/branches/{branch_id}/bins/aisle-signs",
+            get(bins::aisle_signs),
+        )
+        .route("/warehouse/bin-layouts/hq", get(bins::hq_layout))
+        .route("/locations/lookup", get(bins::lookup))
+        .route("/locations/{location_id}/active", patch(bins::set_active))
+        .route("/locations/{location_id}/aliases", post(bins::add_alias))
+        .route(
+            "/compliance/labels/{label_id}/pdf",
+            get(bins::issued_label_pdf),
         )
         .route(
             "/settings/branch-payment-accounts",

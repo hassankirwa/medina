@@ -1,6 +1,7 @@
 //! PostgreSQL pool, migrations and adapters.
 
 mod audit;
+mod bins;
 mod catalogue;
 mod collections;
 mod compliance;

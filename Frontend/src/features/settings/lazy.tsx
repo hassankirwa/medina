@@ -16,3 +16,8 @@ export const BranchPaymentsPage = lazy(() =>
     default: m.BranchPaymentsPage,
   })),
 );
+export const SitesLocationsPage = lazy(() =>
+  import("./locations/SitesLocationsPage").then((m) => ({
+    default: m.SitesLocationsPage,
+  })),
+);

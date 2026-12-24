@@ -229,6 +229,22 @@ impl Page {
             .restore_state();
     }
 
+    /// Black boxes given in tenths of a point (`[x, y, w, h]`), above the watermark: barcode
+    /// bars and DataMatrix cells, which need finer steps than whole points.
+    pub fn boxes_tenths(&mut self, boxes: &[[i16; 4]]) {
+        if boxes.is_empty() {
+            return;
+        }
+        self.content
+            .save_state()
+            .transform([0.1, 0.0, 0.0, 0.1, 0.0, 0.0])
+            .set_fill_rgb(0.0, 0.0, 0.0);
+        for [x, y, w, h] in boxes {
+            self.content.rect(pt(*x), pt(*y), pt(*w), pt(*h));
+        }
+        self.content.fill_nonzero().restore_state();
+    }
+
     pub fn rule(&mut self, y: i16, weight: f32) {
         self.content
             .set_line_width(weight)

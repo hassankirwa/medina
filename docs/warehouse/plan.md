@@ -569,9 +569,10 @@ Each phase ends with a demo to the owner and an approved PR.
 **Done when:** an admin changes a GLN and sees history; a wrong check digit is refused; a non-admin gets a refusal from the API; go-live is refused while any 952 or `DEMO` value remains; a label issued earlier still shows its original code.
 
 ### Phase 2: Sites, zones, bins and labels
-- [ ] Zone type and new location fields, bin generator, aliases.
-- [ ] Bin, zone and aisle label printing.
-- [ ] Backfill existing locations.
+- [x] Zone type and new location fields, bin generator, aliases.
+- [x] Bin, zone and aisle label printing.
+- [x] Backfill existing locations.
+- [ ] Owner: print sample bin labels and a zone sign and scan them on the real scanner.
 
 **Done when:** the generator produces exactly the counts in section 6; no code repeats; printed samples scan correctly on the real scanner; an old bin label finds its new bin; stock totals are unchanged.
 

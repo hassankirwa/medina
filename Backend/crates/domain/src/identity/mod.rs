@@ -113,6 +113,8 @@ permissions! {
     TransferApprove => ("transfers.approve", Branch),
     TransferDispatch => ("transfers.dispatch", Branch),
     TransferReceive => ("transfers.receive", Branch),
+    WarehouseBinsManage => ("warehouse.bins.manage", Branch),
+    WarehouseLabelsPrint => ("warehouse.labels.print", Branch),
 }
 
 impl fmt::Display for Permission {

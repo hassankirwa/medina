@@ -66,6 +66,7 @@ const warehouse = [
   "inventory.stock.read",
   "transfers.dispatch",
   "transfers.receive",
+  "warehouse.labels.print",
 ];
 const branchHead = [
   "customers.hold",
@@ -89,6 +90,8 @@ const branchHead = [
   "transfers.approve",
   "transfers.receive",
   "transfers.request",
+  "warehouse.bins.manage",
+  "warehouse.labels.print",
 ];
 // Heads of branch draft and approve catalogue records (organization-wide permissions).
 const branchHeadOrg = [

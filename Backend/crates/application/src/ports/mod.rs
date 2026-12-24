@@ -1,5 +1,6 @@
 //! Contracts that infrastructure adapters implement.
 
+pub mod bins;
 pub mod catalogue;
 pub mod collections;
 pub mod compliance;

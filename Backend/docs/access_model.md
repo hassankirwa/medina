@@ -141,6 +141,8 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `transfers.dispatch` | branch |  |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  | ✓ |
 | `transfers.receive` | branch |  |  | ✓ |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  | ✓ |
 | `transfers.request` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ | ✓ |  | ✓ |
+| `warehouse.bins.manage` | branch | ✓ |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `warehouse.labels.print` | branch | ✓ |  | ✓ |  |  |  |  |  | ✓ |  |  |  | ✓ |  |  | ✓ |
 
 ### Unassigned permissions
 

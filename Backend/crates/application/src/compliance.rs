@@ -258,10 +258,17 @@ pub async fn issue_label<S: ComplianceStore>(
     kind: &str,
     zone: Option<&str>,
 ) -> AppResult<IssuedLabel> {
-    p.require(Permission::ComplianceManage)?;
     let kind: LabelKind = kind
         .parse()
         .map_err(|_| AppError::field("kind", "must be one of: ship_to, zone, sscc"))?;
+    // Zone signs are part of setting up a site's bins (plan 13): whoever manages the site's
+    // bins may issue them. Ship-to and SSCC labels stay with compliance.
+    if kind != LabelKind::Zone
+        || p.require_at(Permission::WarehouseBinsManage, branch)
+            .is_err()
+    {
+        p.require(Permission::ComplianceManage)?;
+    }
     store
         .issue_label(
             &p.command(request_id, Some(idempotency)),
@@ -282,6 +289,23 @@ pub async fn get_label<S: ComplianceStore>(
         .get_label(p.organization_id(), id)
         .await?
         .ok_or(AppError::NotFound("label"))
+}
+
+/// An issued label to print: for compliance readers, and for label printers at its site.
+pub async fn printable_label<S: ComplianceStore>(
+    store: &S,
+    p: &Principal,
+    id: Uuid,
+) -> AppResult<IssuedLabel> {
+    let label = store
+        .get_label(p.organization_id(), id)
+        .await?
+        .ok_or(AppError::NotFound("label"))?;
+    if require_reader(p).is_err() {
+        p.require_at(Permission::WarehouseLabelsPrint, label.branch_id)
+            .map_err(|_| AppError::NotFound("label"))?;
+    }
+    Ok(label)
 }
 
 pub async fn list_labels<S: ComplianceStore>(

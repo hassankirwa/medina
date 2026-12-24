@@ -1628,6 +1628,18 @@ const settingsCompliance = createRoute({
   },
 });
 
+const settingsLocations = createRoute({
+  getParentRoute: () => app,
+  path: "/settings/locations",
+  component: function SettingsLocationsRoute() {
+    return (
+      <Loading>
+        <SettingsLazy.SitesLocationsPage />
+      </Loading>
+    );
+  },
+});
+
 const settingsBranchPayments = createRoute({
   getParentRoute: () => app,
   path: "/settings/branch-payments",
@@ -2341,6 +2353,7 @@ const routeTree = root.addChildren([
     settingsDocuments,
     settingsCompliance,
     settingsBranchPayments,
+    settingsLocations,
     financeCreditControl,
     creditProfile,
     collections,

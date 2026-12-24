@@ -1,5 +1,6 @@
 //! HTTP request/response shapes. Kept separate from application and database types.
 
+pub mod bins;
 pub mod catalogue;
 pub mod collections;
 pub mod compliance;

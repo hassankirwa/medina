@@ -73,9 +73,14 @@ async fn all_branch_scope_includes_every_active_branch_main_first(pool: PgPool) 
         codes(&me["branches"], "branch"),
         vec!["MAIN", "BR-A", "BR-B"]
     );
-    // The administrator has no branch-scoped (stock/sales) permissions anywhere.
+    // The administrator has no stock or sales permissions anywhere: only setting up a site's
+    // bins and printing its labels (warehouse plan section 13), which move no stock.
     for b in me["branches"].as_array().unwrap() {
-        assert_eq!(b["permissions"], json!([]), "admin is not a bypass role");
+        assert_eq!(
+            b["permissions"],
+            json!(["warehouse.bins.manage", "warehouse.labels.print"]),
+            "admin is not a bypass role"
+        );
     }
 }
 

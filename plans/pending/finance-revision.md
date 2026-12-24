@@ -591,6 +591,7 @@ UAT supports all three classes, with rates by date and exceptions for single pro
 ### F1: Branch payment accounts
 - [x] Section 5.3 and 5.4, with `DEMO` values for 11 branches.
 - [x] Correct the "next invoice" text.
+- [x] Owner's change (24 Dec 2026): every branch starts with dummy (`DEMO`) till and Gulf numbers, and the branch's head or manager sets the real ones in Settings, Branch payments, with a reason and a kept history. This replaces the two-person approval below; go-live stays refused while any `DEMO` number is left.
 
 **Done when:** a Nakuru M-Pesa payment can only go to Nakuru's till; a missing account is refused, not redirected; old payments and totals are unchanged; one person cannot change a till number alone.
 

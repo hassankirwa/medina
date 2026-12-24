@@ -42,7 +42,7 @@ fn line<'a>(import: &'a Value, reference: &str) -> &'a Value {
 impl Desk {
     async fn new(pool: PgPool) -> Self {
         let w = World::new(pool).await;
-        let desk = Self {
+        Self {
             head: w
                 .user("head@example.test", &["branch_manager"], &[w.br_a.id])
                 .await,
@@ -55,9 +55,7 @@ impl Desk {
                 .user("clerk@example.test", &["sales_clerk"], &[w.br_a.id])
                 .await,
             w,
-        };
-        approve_payment_accounts(&desk.w.app, &desk.finance.token, &desk.director.token).await;
-        desk
+        }
     }
 
     /// A customer with an old-system code, a contact phone and one opening invoice.

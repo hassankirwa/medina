@@ -291,6 +291,9 @@ async fn pay(
         w.key(&format!("payment.{reference}")),
         PaymentInput {
             customer: Some(invoice.customer_id),
+            // Money arrives at a selling branch's own till or Gulf account (F1); the main
+            // warehouse has none, so the demo's payments come in at Branch A.
+            branch: input.branch.or(Some(w.branch_a)),
             allocations: Some(vec![(line.line_id, amount)]),
             ..input
         },

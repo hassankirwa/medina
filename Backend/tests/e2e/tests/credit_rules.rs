@@ -309,16 +309,15 @@ async fn overdue_holds_payment_releases_and_people_keep_their_holds(pool: PgPool
 async fn bounces_hold_mistakes_do_not_and_a_failed_day_queues_the_next(pool: PgPool) {
     let f = Floor::new(pool.clone()).await;
     f.credit_control("cc", &CreditControl::sample()).await;
-    // Cheques are banked in the branch's own Gulf account (plan `finance-revision` F1).
-    approve_payment_accounts(&f.w.app, &f.finance.token, &f.director.token).await;
     let a = f.customer("Example Pharmacy").await;
     let a_id = CustomerId::from_uuid(a.parse().expect("uuid"));
     let org = f.w.org.id;
     let dir = PgDirectory::new(pool.clone());
     let today = f.today().await;
     let pay = |key: &'static str, method: &'static str, reference: &'static str| {
+        // Banked at BR-A's own Gulf account: the warehouse takes no payments.
         let mut body = json!({"customer_id": a, "method": method, "amount": "5000.00",
-                              "date": today});
+                              "date": today, "branch_id": f.w.br_a.id});
         if method == "cheque" {
             body["reference"] = json!(reference);
             body["cheque_bank"] = json!("Synthetic Bank");

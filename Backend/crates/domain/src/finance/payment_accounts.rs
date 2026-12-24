@@ -21,9 +21,6 @@ use crate::settings::{SettingsError, invalid};
 /// money to the right branch (owner, plan `finance-revision` 5.1).
 pub const GULF_PAYBILL: &str = "985050";
 
-/// Nairobi's Gulf account number, confirmed by the owner (plan `finance-revision` 5.1).
-pub const NAIROBI_GULF_ACCOUNT: &str = "0900364801";
-
 /// Marks a value that cannot receive money.
 pub const DEMO_PREFIX: &str = "DEMO";
 
@@ -288,79 +285,51 @@ impl PaymentAccounts {
     }
 }
 
-/// A first proposal for these branches: a demo till and a demo Gulf account each, except
-/// Nairobi's Gulf account, which the owner confirmed. `branches` are `(id, code, name)`.
-pub fn sample(branches: &[(Uuid, String, String)], start_date: Date) -> PaymentAccountsInput {
-    let start = date_text(start_date);
-    let mut accounts = Vec::with_capacity(branches.len() * 2);
-    for (id, code, name) in branches {
-        let tag: String = code
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .take(12)
-            .collect::<String>()
-            .to_ascii_uppercase();
-        let nairobi = name.trim().eq_ignore_ascii_case("nairobi") || code == "NAIROBI";
-        accounts.push(PaymentAccountInput {
-            branch_id: *id,
-            kind: PaymentAccountKind::MpesaTill.as_str().into(),
-            label: format!("{} till", name.trim()),
-            number: format!("{DEMO_PREFIX}-TILL-{tag}"),
-            paybill: None,
-            active: true,
-            start_date: start.clone(),
-        });
-        accounts.push(PaymentAccountInput {
-            branch_id: *id,
-            kind: PaymentAccountKind::GulfBank.as_str().into(),
-            label: format!("{} Gulf account", name.trim()),
-            number: if nairobi {
-                NAIROBI_GULF_ACCOUNT.into()
-            } else {
-                format!("{DEMO_PREFIX}-GULF-{tag}")
-            },
-            paybill: Some(GULF_PAYBILL.into()),
-            active: true,
-            start_date: start.clone(),
-        });
-    }
-    PaymentAccountsInput { accounts }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use time::macros::date;
 
-    fn branches() -> Vec<(Uuid, String, String)> {
-        vec![
-            (Uuid::from_u128(1), "MAIN".into(), "Nairobi".into()),
-            (Uuid::from_u128(2), "NAKURU".into(), "Nakuru".into()),
-        ]
-    }
-
-    #[test]
-    fn the_sample_is_demo_except_nairobis_gulf_account() {
-        let input = sample(&branches(), date!(2026 - 12 - 24));
-        let parsed = PaymentAccounts::parse("", &input).expect("the sample is valid");
-        assert_eq!(parsed.accounts.len(), 4);
-        let real: Vec<_> = parsed.accounts.iter().filter(|a| !a.is_demo()).collect();
-        assert_eq!(real.len(), 1);
-        assert_eq!(real[0].number, NAIROBI_GULF_ACCOUNT);
-        assert_eq!(real[0].paybill.as_deref(), Some(GULF_PAYBILL));
-        assert_eq!(real[0].instructions(), "Paybill 985050, account 0900364801");
-        assert_eq!(PaymentAccounts::parse("", &parsed.to_input()), Ok(parsed));
+    fn account(
+        branch: u128,
+        kind: &str,
+        number: &str,
+        paybill: Option<&str>,
+    ) -> PaymentAccountInput {
+        PaymentAccountInput {
+            branch_id: Uuid::from_u128(branch),
+            kind: kind.into(),
+            label: "Account".into(),
+            number: number.into(),
+            paybill: paybill.map(Into::into),
+            active: true,
+            start_date: "2026-12-24".into(),
+        }
     }
 
     #[test]
     fn a_branch_takes_only_its_own_started_active_account() {
-        let input = sample(&branches(), date!(2026 - 12 - 24));
+        let input = PaymentAccountsInput {
+            accounts: vec![
+                account(1, "gulf_bank", "0900364801", Some(GULF_PAYBILL)),
+                account(2, "mpesa_till", "DEMO-TILL-NAKURU", None),
+            ],
+        };
         let parsed = PaymentAccounts::parse("", &input).unwrap();
+        assert_eq!(
+            PaymentAccounts::parse("", &parsed.to_input()),
+            Ok(parsed.clone())
+        );
+        assert_eq!(
+            parsed.accounts[0].instructions(),
+            "Paybill 985050, account 0900364801"
+        );
+        assert!(!parsed.accounts[0].is_demo());
         let nakuru = Uuid::from_u128(2);
         let till = parsed
             .taking(nakuru, PaymentAccountKind::MpesaTill, date!(2026 - 12 - 24))
             .unwrap();
-        assert_eq!(till.number, "DEMO-TILL-NAKURU");
+        assert!(till.is_demo());
         assert!(
             parsed
                 .taking(nakuru, PaymentAccountKind::MpesaTill, date!(2026 - 12 - 23))
@@ -378,7 +347,7 @@ mod tests {
             "no other branch's account"
         );
         let mut off = input.clone();
-        off.accounts[2].active = false;
+        off.accounts[1].active = false;
         let off = PaymentAccounts::parse("", &off).unwrap();
         assert!(
             off.taking(nakuru, PaymentAccountKind::MpesaTill, date!(2027 - 01 - 01))

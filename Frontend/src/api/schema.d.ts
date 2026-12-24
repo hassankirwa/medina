@@ -2201,11 +2201,11 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * A branch's own M-Pesa till and Gulf account in force, as staff at its counter see them
-     *     (empty until approved). Requires `finance.counter` at the branch, or `finance.read`,
-     *     `finance.manage` or `finance.approve`.
+     * A branch's own M-Pesa till and Gulf account, as staff at its counter see them. Requires
+     *     `finance.counter` or `finance.payment_accounts.manage` at the branch, or `finance.read`,
+     *     `.manage` or `.approve`.
      */
-    get: operations["list_branch_payment_accounts"];
+    get: operations["list_counter_payment_accounts"];
     put?: never;
     post?: never;
     delete?: never;
@@ -4325,11 +4325,11 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Each branch's M-Pesa till and Gulf account in force (`null` until approved: no branch takes
-     *     M-Pesa or bank payments), the proposal under way, and a sample to prefill the first one.
-     *     Requires `finance.read`, `finance.manage` or `finance.approve`.
+     * The branches' tills and Gulf accounts the caller may see: finance every branch's, a head
+     *     or manager the branches they manage (`editable`). Requires `finance.read`, `.manage`,
+     *     `.approve`, or `finance.payment_accounts.manage` somewhere.
      */
-    get: operations["get_branch_payment_accounts"];
+    get: operations["list_branch_payment_accounts"];
     put?: never;
     post?: never;
     delete?: never;
@@ -4345,8 +4345,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Every branch payment accounts proposal, newest first. Same permissions as reading it. */
-    get: operations["list_branch_payment_accounts_history"];
+    /** Changes to the branches' accounts, newest first. Same permissions as the list. */
+    get: operations["list_branch_payment_account_history"];
     put?: never;
     post?: never;
     delete?: never;
@@ -4355,7 +4355,7 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/api/v1/settings/branch-payment-accounts/proposals": {
+  "/api/v1/settings/branch-payment-accounts/{branch_id}/{kind}": {
     parameters: {
       query?: never;
       header?: never;
@@ -4363,59 +4363,16 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    put?: never;
-    /**
-     * Drafts a change to the branch payment accounts, with a comment: the whole list. Each
-     *     account names a branch; one till and one Gulf account per branch; no number twice.
-     *     Requires `finance.manage` and an `Idempotency-Key`; one change at a time.
-     */
-    post: operations["propose_branch_payment_accounts"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  "/api/v1/settings/branch-payment-accounts/proposals/{proposal_id}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** One branch payment accounts proposal. Same permissions as reading the setting. */
-    get: operations["get_branch_payment_accounts_proposal"];
     put?: never;
     post?: never;
     delete?: never;
     options?: never;
     head?: never;
     /**
-     * Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer
-     *     decide it.
+     * Changes a branch's till or Gulf account: its name, number, start date, or closes it, with
+     *     a reason. Requires `finance.payment_accounts.manage` at the branch and `expected_version`.
      */
-    patch: operations["update_branch_payment_accounts_proposal"];
-    trace?: never;
-  };
-  "/api/v1/settings/branch-payment-accounts/proposals/{proposal_id}/{step}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /**
-     * Submits, approves, rejects (sends back) or withdraws a branch payment accounts proposal:
-     *     finance proposes, someone else with `finance.approve` decides, never the maker. In force at
-     *     once.
-     */
-    post: operations["step_branch_payment_accounts_proposal"];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
+    patch: operations["update_branch_payment_account"];
     trace?: never;
   };
   "/api/v1/settings/finance-accounts": {
@@ -6867,22 +6824,59 @@ export interface components {
     };
     /** @enum {string} */
     BranchKindDto: "main_warehouse" | "branch";
+    /** @description One change, newest first. */
+    BranchPaymentAccountChangeDto: {
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** Format: date-time */
+      changed_at: string;
+      /** Format: uuid */
+      changed_by: string;
+      changed_by_name?: string | null;
+      /** @description `label`, `number`, `active` or `start_date`. */
+      field: string;
+      kind: string;
+      new_value?: string | null;
+      old_value?: string | null;
+      reason: string;
+    };
     /** @description A branch's account as counter staff see it. */
     BranchPaymentAccountDto: {
       active: boolean;
-      /** @description A demo value: it cannot receive money. */
+      /** @description A dummy (`DEMO-…`) number: it cannot receive money. */
       demo: boolean;
       /**
        * @description What the customer enters.
        * @example Paybill 985050, account 0900364801
        */
       instructions: string;
-      /** @example gulf_bank */
+      /**
+       * @description `mpesa_till` or `gulf_bank`.
+       * @example gulf_bank
+       */
       kind: string;
       label: string;
       number: string;
       paybill?: string | null;
+      /** @example 2026-12-24 */
       start_date: string;
+    };
+    /** @description A branch's account in Settings, with what the caller may do. */
+    BranchPaymentAccountSettingDto: components["schemas"]["BranchPaymentAccountDto"] & {
+      branch_code: string;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** @description The caller is this branch's head or manager and may change it. */
+      editable: boolean;
+      /** Format: date-time */
+      updated_at: string;
+      /**
+       * Format: int32
+       * @description Send it back as `expected_version`.
+       */
+      version: number;
     };
     /** @description A SKU's selling prices at every site, main warehouse first. */
     BranchPricesDto: {
@@ -11315,74 +11309,6 @@ export interface components {
       supplier_id: string;
       supplier_invoice: string;
       supplier_name: string;
-    };
-    /** @description One branch's M-Pesa till or Gulf account. */
-    PaymentAccountValueDto: {
-      active: boolean;
-      /** Format: uuid */
-      branch_id: string;
-      /**
-       * @description `mpesa_till` or `gulf_bank`.
-       * @example mpesa_till
-       */
-      kind: string;
-      /**
-       * @description The name staff see.
-       * @example Nakuru till
-       */
-      label: string;
-      /**
-       * @description The till number (5-7 digits) or the bank account number (6-20 digits); a value starting
-       *     `DEMO` cannot receive money.
-       * @example DEMO-TILL-NAKURU
-       */
-      number: string;
-      /** @description The paybill a bank account is paid through (`985050` for Gulf); none for a till. */
-      paybill?: string | null;
-      /**
-       * @description The first day it takes payments.
-       * @example 2026-12-24
-       */
-      start_date: string;
-    };
-    PaymentAccountsProposalDto: components["schemas"]["ProposalFieldsDto"] & {
-      value: components["schemas"]["PaymentAccountsValueDto"];
-    };
-    PaymentAccountsProposalPage: {
-      /** @description Newest first. */
-      items: components["schemas"]["PaymentAccountsProposalDto"][];
-      /** Format: uuid */
-      next_before?: string | null;
-    };
-    PaymentAccountsProposalPatch: {
-      comment?: string | null;
-      /**
-       * Format: int32
-       * @description The `version` you last read.
-       */
-      expected_version: number;
-      value?: components["schemas"]["PaymentAccountsValueDto"] | null;
-    };
-    PaymentAccountsProposalRequest: {
-      /**
-       * @description Why, 1-1000 characters (required).
-       * @example Nakuru's new till from Safaricom
-       */
-      comment: string;
-      value: components["schemas"]["PaymentAccountsValueDto"];
-    };
-    PaymentAccountsSettingsDto: {
-      effective?: components["schemas"]["PaymentAccountsProposalDto"] | null;
-      /** @description The draft or submitted proposal, if any (at most one at a time). */
-      pending: components["schemas"]["PaymentAccountsProposalDto"][];
-      /**
-       * @description A first proposal: a demo till and Gulf account for each active branch, except
-       *     Nairobi's Gulf account `0900364801` under paybill `985050`.
-       */
-      sample: components["schemas"]["PaymentAccountsValueDto"];
-    };
-    PaymentAccountsValueDto: {
-      accounts: components["schemas"]["PaymentAccountValueDto"][];
     };
     PaymentAllocationRequest: {
       amount: string;
@@ -16075,6 +16001,30 @@ export interface components {
       lines?: components["schemas"]["BillLineEdit"][];
       notes?: string | null;
       supplier_invoice?: string | null;
+    };
+    /** @description A change by the branch's head or manager; leave out what stays. */
+    UpdateBranchPaymentAccountRequest: {
+      /** @description `false` closes it: payments of that kind at the branch are then refused. */
+      active?: boolean | null;
+      /**
+       * Format: int32
+       * @description The `version` you last read.
+       */
+      expected_version: number;
+      /** @example Nakuru till */
+      label?: string | null;
+      /**
+       * @description A 5-7 digit till number, a 6-20 digit bank account number, or a `DEMO-…` value.
+       * @example 5123456
+       */
+      number?: string | null;
+      /**
+       * @description Why, 1-500 characters (required).
+       * @example Till number from Safaricom's letter
+       */
+      reason: string;
+      /** @example 2027-01-02 */
+      start_date?: string | null;
     };
     UpdateBranchRequest: {
       /** @description Deactivating hides the branch from workspaces; history is kept. */
@@ -22856,7 +22806,7 @@ export interface operations {
       };
     };
   };
-  list_branch_payment_accounts: {
+  list_counter_payment_accounts: {
     parameters: {
       query: {
         branch_id: string;
@@ -28725,7 +28675,7 @@ export interface operations {
       };
     };
   };
-  get_branch_payment_accounts: {
+  list_branch_payment_accounts: {
     parameters: {
       query?: never;
       header?: never;
@@ -28739,7 +28689,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["PaymentAccountsSettingsDto"];
+          "application/json": components["schemas"]["BranchPaymentAccountSettingDto"][];
         };
       };
       403: {
@@ -28752,13 +28702,13 @@ export interface operations {
       };
     };
   };
-  list_branch_payment_accounts_history: {
+  list_branch_payment_account_history: {
     parameters: {
       query?: {
+        /** @description One branch's changes only. */
+        branch_id?: string;
         /** @description 1-200, default 50. */
         limit?: number;
-        /** @description `next_before` from the previous page. */
-        before?: string;
       };
       header?: never;
       path?: never;
@@ -28771,7 +28721,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["PaymentAccountsProposalPage"];
+          "application/json": components["schemas"]["BranchPaymentAccountChangeDto"][];
         };
       };
       403: {
@@ -28782,116 +28732,22 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
     };
   };
-  propose_branch_payment_accounts: {
-    parameters: {
-      query?: never;
-      header: {
-        "Idempotency-Key": string;
-      };
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["PaymentAccountsProposalRequest"];
-      };
-    };
-    responses: {
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["PaymentAccountsProposalDto"];
-        };
-      };
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description PROPOSAL_PENDING or IDEMPOTENCY_CONFLICT */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description VALIDATION_FAILED naming each field (`value.accounts[0].number`), or a missing comment */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  get_branch_payment_accounts_proposal: {
+  update_branch_payment_account: {
     parameters: {
       query?: never;
       header?: never;
       path: {
-        proposal_id: string;
-      };
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["PaymentAccountsProposalDto"];
-        };
-      };
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  update_branch_payment_accounts_proposal: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path: {
-        proposal_id: string;
+        branch_id: string;
+        /** @description `mpesa_till` or `gulf_bank` */
+        kind: string;
       };
       cookie?: never;
     };
     requestBody: {
       content: {
-        "application/json": components["schemas"]["PaymentAccountsProposalPatch"];
+        "application/json": components["schemas"]["UpdateBranchPaymentAccountRequest"];
       };
     };
     responses: {
@@ -28900,7 +28756,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          "application/json": components["schemas"]["PaymentAccountsProposalDto"];
+          "application/json": components["schemas"]["BranchPaymentAccountSettingDto"];
         };
       };
       403: {
@@ -28919,7 +28775,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description VERSION_CONFLICT or INVALID_STATE */
+      /** @description VERSION_CONFLICT or DUPLICATE_ACCOUNT_NUMBER */
       409: {
         headers: {
           [name: string]: unknown;
@@ -28928,68 +28784,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-    };
-  };
-  step_branch_payment_accounts_proposal: {
-    parameters: {
-      query?: never;
-      header: {
-        "Idempotency-Key": string;
-      };
-      path: {
-        proposal_id: string;
-        step: components["schemas"]["ProposalStepPath"];
-      };
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        "application/json": components["schemas"]["ProposalStepRequest"];
-      };
-    };
-    responses: {
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["PaymentAccountsProposalDto"];
-        };
-      };
-      /** @description FORBIDDEN or SELF_APPROVAL */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      404: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
-      /** @description INVALID_STATE or IDEMPOTENCY_CONFLICT */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          "application/json": components["schemas"]["ErrorBody"];
-        };
-      };
+      /** @description VALIDATION_FAILED naming `number`, `label`, `start_date` or `reason` */
       422: {
         headers: {
           [name: string]: unknown;

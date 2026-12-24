@@ -30,8 +30,7 @@ pub fn permissions(key: SettingKey) -> (Permission, Permission) {
         | SettingKey::FinanceTax
         | SettingKey::FinanceInvoicing
         | SettingKey::OrganizationDocuments
-        | SettingKey::FinanceCreditControl
-        | SettingKey::BranchPaymentAccounts => {
+        | SettingKey::FinanceCreditControl => {
             (Permission::FinanceManage, Permission::FinanceApprove)
         }
     }
@@ -47,7 +46,6 @@ pub(crate) fn require_read(principal: &Principal, key: SettingKey) -> AppResult<
             | SettingKey::FinanceInvoicing
             | SettingKey::OrganizationDocuments
             | SettingKey::FinanceCreditControl
-            | SettingKey::BranchPaymentAccounts
     ) && principal.access.has(Permission::FinanceRead);
     if reader || principal.access.has(propose) || principal.access.has(approve) {
         Ok(())

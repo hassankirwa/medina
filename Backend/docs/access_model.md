@@ -117,6 +117,7 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `customers.read` | branch |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |  |  |  | ✓ | ✓ |
 | `finance.counter` | branch |  |  | ✓ |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `finance.credit_note.raise` | branch |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
+| `finance.payment_accounts.manage` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `inventory.adjust.post` | branch |  |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `inventory.batch.read` | branch |  | ✓ | ✓ |  |  | ✓ |  |  | ✓ |  | ✓ | ✓ | ✓ |  | ✓ | ✓ |
 | `inventory.count.approve` | branch |  | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |

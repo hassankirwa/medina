@@ -700,8 +700,8 @@ function ReceivingAccount({ branchId, method }: { branchId: string | null; metho
         role="alert"
         className="rounded-control bg-danger-50 px-4 py-3 text-sm font-semibold text-danger"
       >
-        This branch has no approved {kind === "mpesa_till" ? "M-Pesa till" : "Gulf account"}. The
-        payment will be refused: finance adds it in Settings, Branch payment accounts.
+        This branch's {kind === "mpesa_till" ? "M-Pesa till" : "Gulf account"} is closed. The
+        payment will be refused: the branch's head or manager opens it in Settings, Branch payments.
       </p>
     );
   return (

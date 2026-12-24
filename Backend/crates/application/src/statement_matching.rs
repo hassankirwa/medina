@@ -36,7 +36,7 @@ use crate::identity::Principal;
 use crate::opening_invoices::today;
 use crate::ports::customer_payments::{CustomerPaymentStore, StatementLink};
 use crate::ports::finance::FinanceStore;
-use crate::ports::settings::SettingsStore;
+use crate::ports::payment_accounts::PaymentAccountStore;
 use crate::ports::statement_matching::{
     CandidateCustomer, Candidates, Cheque, ChequeStep, LineFilter, LineStatus, MatchReason,
     NewStatementImport, NewStatementLine, StatementImport, StatementLine, StatementStore,
@@ -186,7 +186,11 @@ pub async fn import_statement<S>(
     bytes: &[u8],
 ) -> AppResult<ImportResult>
 where
-    S: StatementStore + CustomerPaymentStore + FinanceStore + SettingsStore + OrganizationStore,
+    S: StatementStore
+        + CustomerPaymentStore
+        + FinanceStore
+        + PaymentAccountStore
+        + OrganizationStore,
 {
     require_manage(principal)?;
     let org = principal.organization_id();
@@ -395,7 +399,11 @@ async fn record_from_line<S>(
     confirm_duplicate: bool,
 ) -> AppResult<()>
 where
-    S: StatementStore + CustomerPaymentStore + FinanceStore + SettingsStore + OrganizationStore,
+    S: StatementStore
+        + CustomerPaymentStore
+        + FinanceStore
+        + PaymentAccountStore
+        + OrganizationStore,
 {
     let paid_by = match (&line.payer_name, &line.payer_phone) {
         (Some(n), Some(p)) => Some(format!("{n} {p}")),
@@ -484,7 +492,11 @@ pub async fn match_line<S>(
     allocations: Option<Vec<(FinanceLineId, String)>>,
 ) -> AppResult<StatementLine>
 where
-    S: StatementStore + CustomerPaymentStore + FinanceStore + SettingsStore + OrganizationStore,
+    S: StatementStore
+        + CustomerPaymentStore
+        + FinanceStore
+        + PaymentAccountStore
+        + OrganizationStore,
 {
     require_manage(principal)?;
     let line = load_line(store, principal, id).await?;
@@ -581,7 +593,11 @@ pub async fn split_line<S>(
     parts: Vec<(CustomerId, String)>,
 ) -> AppResult<StatementLine>
 where
-    S: StatementStore + CustomerPaymentStore + FinanceStore + SettingsStore + OrganizationStore,
+    S: StatementStore
+        + CustomerPaymentStore
+        + FinanceStore
+        + PaymentAccountStore
+        + OrganizationStore,
 {
     require_manage(principal)?;
     let line = load_line(store, principal, id).await?;

@@ -37,10 +37,10 @@ fn api_v1() -> Router<AppState> {
         audit, branches, catalogue, collections, compliance, counts, credit, credit_notes,
         customer_hub, customer_imports, customer_payments, customers, delivery_runs, finance,
         finance_settings, goods_receipts, imports, invoices, me, month_end, opening_invoices,
-        payables, payment_runs, pick_lists, price_agreements, prices, pricing, products,
-        purchase_orders, receivables, sales_orders, search, statement_runs, statements, stock,
-        supplier_bills, suppliers, tasks, telesales, transfers, users, vat_relief, warehouse,
-        write_offs,
+        payables, payment_accounts, payment_runs, pick_lists, price_agreements, prices, pricing,
+        products, purchase_orders, receivables, sales_orders, search, statement_runs, statements,
+        stock, supplier_bills, suppliers, tasks, telesales, transfers, users, vat_relief,
+        warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -243,28 +243,19 @@ fn api_v1() -> Router<AppState> {
         )
         .route(
             "/settings/branch-payment-accounts",
-            get(finance_settings::get_payment_accounts),
+            get(payment_accounts::list_accounts),
         )
         .route(
             "/settings/branch-payment-accounts/history",
-            get(finance_settings::payment_accounts_history),
+            get(payment_accounts::history),
         )
         .route(
-            "/settings/branch-payment-accounts/proposals",
-            post(finance_settings::propose_payment_accounts),
-        )
-        .route(
-            "/settings/branch-payment-accounts/proposals/{proposal_id}",
-            get(finance_settings::get_payment_accounts_proposal)
-                .patch(finance_settings::update_payment_accounts_proposal),
-        )
-        .route(
-            "/settings/branch-payment-accounts/proposals/{proposal_id}/{step}",
-            post(finance_settings::step_payment_accounts),
+            "/settings/branch-payment-accounts/{branch_id}/{kind}",
+            patch(payment_accounts::update_account),
         )
         .route(
             "/finance/payment-accounts",
-            get(finance_settings::branch_payment_accounts),
+            get(payment_accounts::branch_accounts),
         )
         .route(
             "/organization/document-details",

@@ -11,3 +11,8 @@ export const ComplianceSettingsPage = lazy(() =>
     default: m.ComplianceSettingsPage,
   })),
 );
+export const BranchPaymentsPage = lazy(() =>
+  import("./payments/BranchPaymentsPage").then((m) => ({
+    default: m.BranchPaymentsPage,
+  })),
+);

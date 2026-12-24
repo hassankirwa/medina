@@ -56,7 +56,7 @@ fn amounts(payment: &Value) -> Vec<(String, String)> {
 impl Desk {
     async fn new(pool: PgPool) -> Self {
         let w = World::new(pool).await;
-        let desk = Self {
+        Self {
             head: w
                 .user(
                     "head@example.test",
@@ -76,9 +76,7 @@ impl Desk {
                 .user("agent@example.test", &["telesales_agent"], &[w.br_a.id])
                 .await,
             w,
-        };
-        approve_payment_accounts(&desk.w.app, &desk.finance.token, &desk.director.token).await;
-        desk
+        }
     }
 
     /// A customer at a branch on 30 days, with opening invoices `(number, date, due, amount)`
@@ -591,19 +589,16 @@ async fn each_branch_is_paid_into_its_own_accounts_only(pool: PgPool) {
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert!(body.to_string().contains("company-wide"), "{body}");
 
-    // BR-B's till taken out: refused, never sent to another branch's.
-    let (_, view) = Call::get("/api/v1/settings/branch-payment-accounts")
-        .token(&d.finance.token)
-        .send(&d.w.app)
-        .await;
-    let mut value = view["effective"]["value"].clone();
-    let br_b = d.w.br_b.id.as_uuid().to_string();
-    value["accounts"]
-        .as_array_mut()
-        .unwrap()
-        .retain(|a| !(a["branch_id"] == br_b.as_str() && a["kind"] == "mpesa_till"));
-    approve_payment_accounts_value(&d.w.app, &d.finance.token, &d.director.token, value.clone())
-        .await;
+    // BR-B's head closes BR-B's till: refused, never sent to another branch's.
+    let (st, body) = set_payment_account(
+        &d.w.app,
+        &d.head.token,
+        d.w.br_b.id,
+        "mpesa_till",
+        json!({"active": false}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
     let (s, body) = d
         .record(
             &d.finance,
@@ -646,45 +641,70 @@ async fn each_branch_is_paid_into_its_own_accounts_only(pool: PgPool) {
     .await;
     assert_eq!(s, StatusCode::FORBIDDEN, "not another branch's");
 
-    // One person cannot change a till number alone.
-    let (s, p) = Call::post("/api/v1/settings/branch-payment-accounts/proposals")
-        .token(&d.finance.token)
-        .idempotency(&Uuid::new_v4().to_string())
-        .json(json!({"value": value, "comment": "Try alone"}))
-        .send(&d.w.app)
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{p}");
-    let base = format!(
-        "/api/v1/settings/branch-payment-accounts/proposals/{}",
-        id(&p)
-    );
-    let (s, _) = Call::post(format!("{base}/submit"))
-        .token(&d.finance.token)
-        .idempotency(&Uuid::new_v4().to_string())
-        .json(json!({}))
-        .send(&d.w.app)
-        .await;
-    assert_eq!(s, StatusCode::OK);
-    let (s, body) = Call::post(format!("{base}/approve"))
-        .token(&d.finance.token)
-        .idempotency(&Uuid::new_v4().to_string())
-        .json(json!({}))
-        .send(&d.w.app)
-        .await;
-    assert_eq!(s, StatusCode::FORBIDDEN, "{body}");
-    // A bad number is refused before anything is saved.
-    let (s, body) = Call::post("/api/v1/settings/branch-payment-accounts/proposals")
-        .token(&d.finance.token)
-        .idempotency(&Uuid::new_v4().to_string())
-        .json(
-            json!({"value": {"accounts": [{"branch_id": d.w.br_a.id, "kind": "mpesa_till",
-            "label": "BR-A till", "number": "12a4", "active": true,
-            "start_date": "2026-12-24"}]}, "comment": "Typo"}),
-        )
-        .send(&d.w.app)
-        .await;
-    assert!(
-        s == StatusCode::UNPROCESSABLE_ENTITY || s == StatusCode::CONFLICT,
-        "{s} {body}"
-    );
+    // Only a branch's head or manager changes its accounts, and only their branches'.
+    let (st, _) = set_payment_account(
+        &d.w.app,
+        &d.clerk.token,
+        d.w.br_a.id,
+        "mpesa_till",
+        json!({"number": "5123456"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "a clerk");
+    let narrow =
+        d.w.user("heada@example.test", &["branch_manager"], &[d.w.br_a.id])
+            .await;
+    let (st, _) = set_payment_account(
+        &d.w.app,
+        &narrow.token,
+        d.w.br_b.id,
+        "mpesa_till",
+        json!({"number": "5123456"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "not another branch's");
+    // A real number, kept in the history; a bad one or another branch's is refused.
+    let (st, body) = set_payment_account(
+        &d.w.app,
+        &narrow.token,
+        d.w.br_a.id,
+        "mpesa_till",
+        json!({"number": "5123456"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{body}");
+    assert_eq!(body["demo"], false);
+    assert_eq!(body["instructions"], "Till 5123456");
+    let (st, body) = set_payment_account(
+        &d.w.app,
+        &narrow.token,
+        d.w.br_a.id,
+        "mpesa_till",
+        json!({"number": "12a4"}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(fields(&body), ["number"]);
+    let (st, body) = set_payment_account(
+        &d.w.app,
+        &d.head.token,
+        d.w.br_b.id,
+        "mpesa_till",
+        json!({"number": "5123456", "active": true}),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "DUPLICATE_ACCOUNT_NUMBER");
+    let (st, history) = Call::get(format!(
+        "/api/v1/settings/branch-payment-accounts/history?branch_id={}",
+        d.w.br_a.id
+    ))
+    .token(&d.finance.token)
+    .send(&d.w.app)
+    .await;
+    assert_eq!(st, StatusCode::OK, "{history}");
+    assert_eq!(history[0]["field"], "number");
+    assert_eq!(history[0]["old_value"], "DEMO-TILL-BR-A");
+    assert_eq!(history[0]["new_value"], "5123456");
+    assert_eq!(history[0]["reason"], "Number from the provider");
 }

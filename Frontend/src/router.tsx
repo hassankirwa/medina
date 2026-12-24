@@ -1628,6 +1628,18 @@ const settingsCompliance = createRoute({
   },
 });
 
+const settingsBranchPayments = createRoute({
+  getParentRoute: () => app,
+  path: "/settings/branch-payments",
+  component: function SettingsBranchPaymentsRoute() {
+    return (
+      <Loading>
+        <SettingsLazy.BranchPaymentsPage />
+      </Loading>
+    );
+  },
+});
+
 const financeCreditControl = createRoute({
   getParentRoute: () => app,
   path: "/finance/settings/credit-control",
@@ -1635,18 +1647,6 @@ const financeCreditControl = createRoute({
     return (
       <Loading>
         <FinanceLazy.CreditControlSettingsPage />
-      </Loading>
-    );
-  },
-});
-
-const financePaymentAccounts = createRoute({
-  getParentRoute: () => app,
-  path: "/finance/settings/payment-accounts",
-  component: function FinancePaymentAccountsRoute() {
-    return (
-      <Loading>
-        <FinanceLazy.PaymentAccountsPage />
       </Loading>
     );
   },
@@ -2340,8 +2340,8 @@ const routeTree = root.addChildren([
     settingsHome,
     settingsDocuments,
     settingsCompliance,
+    settingsBranchPayments,
     financeCreditControl,
-    financePaymentAccounts,
     creditProfile,
     collections,
     writeOffs,

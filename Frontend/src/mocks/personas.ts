@@ -70,6 +70,7 @@ const warehouse = [
 const branchHead = [
   "customers.hold",
   "finance.counter",
+  "finance.payment_accounts.manage",
   "customers.manage",
   "customers.read",
   "inventory.adjust.post",

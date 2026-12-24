@@ -13,9 +13,7 @@ use medina_domain::compliance::{
     Blocker, FeatureFlag, Gs1Mode, LabelKind, OrgCompliance, SiteCompliance, SiteForCheck,
     build_label, go_live_blockers,
 };
-use medina_domain::finance::payment_accounts::{
-    PaymentAccountKind, PaymentAccounts, PaymentAccountsInput,
-};
+use medina_domain::finance::payment_accounts::{PaymentAccountKind, PaymentAccounts};
 use medina_domain::organization::BranchKind;
 use medina_domain::shared::amount::Decimal;
 use medina_domain::shared::ids::{BranchId, OrganizationId};
@@ -276,25 +274,13 @@ async fn blockers_in(
         .fetch_all(&mut *conn)
         .await
         .map_err(db)?;
-    // The branch payment accounts in force (plan `finance-revision` F1), if approved.
-    let value: Option<serde_json::Value> = sqlx::query_scalar(
-        "SELECT value FROM setting_proposals
-         WHERE organization_id = $1 AND key = 'branch_payment_accounts' AND status = 'approved'
-         ORDER BY effective_from DESC LIMIT 1",
-    )
-    .bind(id.as_uuid())
-    .fetch_optional(&mut *conn)
-    .await
-    .map_err(db)?;
-    let accounts = match value {
-        Some(v) => {
-            let input: PaymentAccountsInput = serde_json::from_value(v)
-                .map_err(|e| AppError::internal(format!("stored payment accounts: {e}")))?;
-            PaymentAccounts::parse("", &input).map_err(|e| {
-                AppError::internal(format!("stored payment accounts are invalid: {e:?}"))
-            })?
-        }
-        None => PaymentAccounts::default(),
+    // Each branch's own till and Gulf account (plan `finance-revision` F1).
+    let accounts = PaymentAccounts {
+        accounts: super::payment_accounts::records_in(&mut *conn, id)
+            .await?
+            .into_iter()
+            .map(|r| r.account)
+            .collect(),
     };
     let number = |branch: BranchId, kind: PaymentAccountKind| {
         accounts

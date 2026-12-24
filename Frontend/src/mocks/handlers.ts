@@ -5,6 +5,7 @@ import { http, HttpResponse, delay } from "msw";
 import type { Me } from "../api/client";
 import { catalogueHandlers, resetCatalogue } from "./catalogue";
 import { complianceHandlers, resetCompliance } from "./compliance";
+import { paymentAccountHandlers, resetPaymentAccounts } from "./paymentAccounts";
 import {
   customerCreditHandlers,
   customerHandlers,
@@ -45,6 +46,7 @@ export function resetMockState(): void {
   working.clear();
   resetCatalogue();
   resetCompliance();
+  resetPaymentAccounts();
   resetCustomers();
   resetFinance();
   resetFinanceSettings();
@@ -131,6 +133,7 @@ export const handlers = [
   ...stockCountHandlers,
   ...catalogueHandlers,
   ...complianceHandlers,
+  ...paymentAccountHandlers,
   ...importHandlers,
   ...procurementHandlers,
   ...productsModuleHandlers,

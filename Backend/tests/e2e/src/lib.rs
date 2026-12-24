@@ -579,46 +579,32 @@ impl<'a> Catalogue<'a> {
     }
 }
 
-/// Approves the sample branch payment accounts (plan `finance-revision` F1): `maker` (with
-/// `finance.manage`) proposes and submits them, `checker` (with `finance.approve`) approves.
-/// Every branch then has a demo M-Pesa till and Gulf account taking payments from 2020.
-/// Returns the approved value.
-pub async fn approve_payment_accounts(app: &Router, maker: &str, checker: &str) -> Value {
-    const BASE: &str = "/api/v1/settings/branch-payment-accounts";
-    let (s, view) = Call::get(BASE).token(maker).send(app).await;
-    assert_eq!(s, axum::http::StatusCode::OK, "{view}");
-    // From 2020, so payments and statement lines dated in the past are taken too.
-    let mut value = view["sample"].clone();
-    for a in value["accounts"].as_array_mut().expect("accounts") {
-        a["start_date"] = json!("2020-01-01");
-    }
-    approve_payment_accounts_value(app, maker, checker, value).await
-}
-
-/// Proposes `value` as the branch payment accounts and has `checker` approve it.
-pub async fn approve_payment_accounts_value(
+/// Changes a branch's till (`mpesa_till`) or Gulf account (`gulf_bank`) as `token` (its head
+/// or manager): `changes` are the fields to set; the version is read first.
+pub async fn set_payment_account(
     app: &Router,
-    maker: &str,
-    checker: &str,
-    value: Value,
-) -> Value {
-    const BASE: &str = "/api/v1/settings/branch-payment-accounts/proposals";
-    let (s, p) = Call::post(BASE)
-        .token(maker)
-        .idempotency(&uuid::Uuid::new_v4().to_string())
-        .json(serde_json::json!({"value": value, "comment": "Branch tills and Gulf accounts"}))
-        .send(app)
-        .await;
-    assert_eq!(s, axum::http::StatusCode::CREATED, "{p}");
-    let id = p["id"].as_str().expect("proposal id").to_owned();
-    for (token, step) in [(maker, "submit"), (checker, "approve")] {
-        let (s, body) = Call::post(format!("{BASE}/{id}/{step}"))
-            .token(token)
-            .idempotency(&uuid::Uuid::new_v4().to_string())
-            .json(serde_json::json!({"comment": "Checked every digit"}))
-            .send(app)
-            .await;
-        assert_eq!(s, axum::http::StatusCode::OK, "{step}: {body}");
+    token: &str,
+    branch: BranchId,
+    kind: &str,
+    changes: Value,
+) -> (StatusCode, Value) {
+    const BASE: &str = "/api/v1/settings/branch-payment-accounts";
+    // Someone who may not see them gets version 1 and the refusal from the change itself.
+    let (_, all) = Call::get(BASE).token(token).send(app).await;
+    let version = all
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|a| a["branch_id"] == branch.as_uuid().to_string() && a["kind"] == kind)
+        .map(|a| a["version"].clone())
+        .unwrap_or(json!(1));
+    let mut body = json!({"expected_version": version, "reason": "Number from the provider"});
+    for (k, v) in changes.as_object().expect("changes") {
+        body[k] = v.clone();
     }
-    value
+    Call::patch(format!("{BASE}/{}/{kind}", branch.as_uuid()))
+        .token(token)
+        .json(body)
+        .send(app)
+        .await
 }

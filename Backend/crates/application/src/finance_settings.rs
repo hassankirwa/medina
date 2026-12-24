@@ -33,12 +33,12 @@ use crate::ports::invoicing::InvoiceStore;
 use crate::ports::settings::{NewProposal, ProposalChanges, SettingProposal, SettingsStore};
 use crate::settings::{get_proposal, permissions};
 
-pub(crate) fn stored<T: serde::de::DeserializeOwned>(what: &str, value: &Value) -> AppResult<T> {
+fn stored<T: serde::de::DeserializeOwned>(what: &str, value: &Value) -> AppResult<T> {
     serde_json::from_value(value.clone())
         .map_err(|e| AppError::internal(format!("stored {what} setting does not read: {e}")))
 }
 
-pub(crate) fn value_of<T: serde::Serialize>(input: &T) -> AppResult<Value> {
+fn value_of<T: serde::Serialize>(input: &T) -> AppResult<Value> {
     serde_json::to_value(input).map_err(AppError::internal)
 }
 
@@ -126,7 +126,7 @@ async fn tax_value<S: FinanceStore>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn propose<S: SettingsStore>(
+async fn propose<S: SettingsStore>(
     store: &S,
     principal: &Principal,
     request_id: Option<String>,
@@ -156,7 +156,7 @@ pub(crate) async fn propose<S: SettingsStore>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) async fn update<S: SettingsStore>(
+async fn update<S: SettingsStore>(
     store: &S,
     principal: &Principal,
     request_id: Option<String>,

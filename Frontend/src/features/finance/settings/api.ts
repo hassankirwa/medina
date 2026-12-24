@@ -9,15 +9,13 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tansta
 import { api, call, type ApiError, type Schemas } from "../../../api/client";
 import { financeKey } from "../api";
 
-export type SettingKind = "accounts" | "tax" | "invoicing" | "documents" | "credit" | "payments";
+export type SettingKind = "accounts" | "tax" | "invoicing" | "documents" | "credit";
 export type AccountMapping = Schemas["AccountMappingDto"];
 export type TaxValue = Schemas["TaxSettingsValueDto"];
 export type TaxCode = Schemas["TaxCodeDto"];
 export type InvoicingValue = Schemas["InvoicingValueDto"];
 export type DocumentsValue = Schemas["DocumentDetailsValueDto"];
 export type CreditControlValue = Schemas["CreditControlValueDto"];
-export type PaymentAccountsValue = Schemas["PaymentAccountsValueDto"];
-export type PaymentAccountValue = Schemas["PaymentAccountValueDto"];
 export type ValueOf<K extends SettingKind> = K extends "accounts"
   ? AccountMapping
   : K extends "invoicing"
@@ -26,9 +24,7 @@ export type ValueOf<K extends SettingKind> = K extends "accounts"
       ? DocumentsValue
       : K extends "credit"
         ? CreditControlValue
-        : K extends "payments"
-          ? PaymentAccountsValue
-          : TaxValue;
+        : TaxValue;
 export type Proposal<K extends SettingKind> = K extends "accounts"
   ? Schemas["AccountMappingProposalDto"]
   : K extends "invoicing"
@@ -37,16 +33,12 @@ export type Proposal<K extends SettingKind> = K extends "accounts"
       ? Schemas["DocumentDetailsProposalDto"]
       : K extends "credit"
         ? Schemas["CreditControlProposalDto"]
-        : K extends "payments"
-          ? Schemas["PaymentAccountsProposalDto"]
-          : Schemas["TaxProposalDto"];
+        : Schemas["TaxProposalDto"];
 export type ProposalStep = "submit" | "withdraw" | "approve" | "reject";
 
 interface Settings<K extends SettingKind> {
   effective?: Proposal<K> | null;
   pending: Proposal<K>[];
-  /** Branch payment accounts: the server's first proposal for the organization's branches. */
-  sample?: ValueOf<K>;
 }
 interface History<K extends SettingKind> {
   items: Proposal<K>[];
@@ -64,7 +56,6 @@ const BASE = {
   invoicing: "/api/v1/settings/finance-invoicing",
   documents: "/api/v1/settings/organization-documents",
   credit: "/api/v1/settings/finance-credit-control",
-  payments: "/api/v1/settings/branch-payment-accounts",
 } as const;
 type Base = typeof BASE.tax;
 const base = (kind: SettingKind) => BASE[kind] as Base;

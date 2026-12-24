@@ -505,42 +505,31 @@ async fn go_live_is_refused_while_demo_values_remain(pool: PgPool) {
             })
             .collect()
     };
+    // Each selling branch starts with dummy accounts: those block until its head sets real
+    // numbers (made up here, test only).
     let (_, checklist) = Call::get(GO_LIVE).token(&admin.token).send(&w.app).await;
-    let missing = |code: &str| {
-        ["BR-A", "BR-A", "BR-B", "BR-B"]
-            .map(|b| (code.to_owned(), b.to_owned()))
-            .to_vec()
-    };
-    assert_eq!(blockers(&checklist), missing("PAYMENT_ACCOUNT_MISSING"));
-    // Demo numbers block too. Finance proposes them, the director approves.
-    let finance = w.user("money@medina.test", &["finance_officer"], &[]).await;
-    let director = w.user("boss@medina.test", &["director"], &[]).await;
-    let demo = approve_payment_accounts(&w.app, &finance.token, &director.token).await;
-    let (_, checklist) = Call::get(GO_LIVE).token(&admin.token).send(&w.app).await;
-    let mut want = vec![
-        ("DEMO_PAYMENT_ACCOUNT".to_owned(), "MAIN".to_owned()),
-        ("DEMO_PAYMENT_ACCOUNT".to_owned(), "MAIN".to_owned()),
-    ];
-    want.extend(missing("DEMO_PAYMENT_ACCOUNT"));
-    let mut got = blockers(&checklist);
-    got.sort();
-    want.sort();
-    assert_eq!(got, want, "{checklist}");
-    // Real numbers (made up, test only): nothing left.
-    let mut real = demo.clone();
-    for (i, a) in real["accounts"]
-        .as_array_mut()
-        .expect("accounts")
-        .iter_mut()
-        .enumerate()
-    {
-        a["number"] = if a["kind"] == "mpesa_till" {
-            json!(format!("51234{i:02}"))
-        } else {
-            json!(format!("09003648{i:02}"))
-        };
+    let demo: Vec<(String, String)> = ["BR-A", "BR-A", "BR-B", "BR-B"]
+        .map(|b| ("DEMO_PAYMENT_ACCOUNT".to_owned(), b.to_owned()))
+        .to_vec();
+    assert_eq!(blockers(&checklist), demo, "{checklist}");
+    let head = w
+        .user(
+            "head@medina.test",
+            &["branch_manager"],
+            &[w.br_a.id, w.br_b.id],
+        )
+        .await;
+    for (branch, till, gulf) in [
+        (w.br_a.id, "5123401", "0900364802"),
+        (w.br_b.id, "5123402", "0900364803"),
+    ] {
+        for (kind, number) in [("mpesa_till", till), ("gulf_bank", gulf)] {
+            let (st, body) =
+                set_payment_account(&w.app, &head.token, branch, kind, json!({"number": number}))
+                    .await;
+            assert_eq!(st, StatusCode::OK, "{body}");
+        }
     }
-    approve_payment_accounts_value(&w.app, &finance.token, &director.token, real).await;
     // The other organization's branch is not ours: it never blocks us.
     let (_, checklist) = Call::get(GO_LIVE).token(&admin.token).send(&w.app).await;
     assert_eq!(checklist["blockers"], json!([]), "{checklist}");

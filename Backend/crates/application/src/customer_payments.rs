@@ -34,8 +34,8 @@ use crate::ports::customer_payments::{
     PaymentFilter, PaymentMethod, PaymentStatus, ReversalKind, Withholding,
 };
 use crate::ports::finance::FinanceStore;
+use crate::ports::payment_accounts::PaymentAccountStore;
 use crate::ports::payment_runs::PaymentJournal;
-use crate::ports::settings::SettingsStore;
 use crate::ports::store::OrganizationStore;
 use crate::supplier_bills::{fe, text};
 
@@ -267,7 +267,7 @@ fn pick_journal(
 /// Records a payment. Requires `finance.manage`, or at the counter `finance.counter` at the
 /// branch.
 pub async fn record_payment<
-    S: CustomerPaymentStore + FinanceStore + SettingsStore + OrganizationStore,
+    S: CustomerPaymentStore + FinanceStore + PaymentAccountStore + OrganizationStore,
 >(
     store: &S,
     principal: &Principal,
@@ -283,7 +283,7 @@ pub async fn record_payment<
 /// Checks a payment and drafts its entry and allocations, recording nothing: the payment as
 /// [`record_payment`] would record it. Statement splits record several at once (G3).
 pub(crate) async fn prepare_payment<
-    S: CustomerPaymentStore + FinanceStore + SettingsStore + OrganizationStore,
+    S: CustomerPaymentStore + FinanceStore + PaymentAccountStore + OrganizationStore,
 >(
     store: &S,
     principal: &Principal,

@@ -3,6 +3,7 @@
 
 #[cfg(test)]
 mod agreement_tests;
+mod branch_import;
 #[cfg(test)]
 mod branch_pricing_tests;
 mod customers_seed;
@@ -78,6 +79,15 @@ enum OrgAction {
         code: String,
         #[arg(long)]
         name: String,
+    },
+    /// Create branches, each with a location to hold stock, from a CSV file with the columns
+    /// `code,name,kind` (kind: `main_warehouse` or `branch`). Safe to re-run: branches
+    /// already there are left as they are. Codes cannot change later.
+    ImportBranches {
+        #[arg(long)]
+        org: String,
+        #[arg(long)]
+        file: PathBuf,
     },
 }
 
@@ -202,6 +212,39 @@ async fn main() -> anyhow::Result<()> {
             let name = medina_domain::organization::display_name("name", &name)?;
             let org = store.create_organization(&code, &name, &operator()).await?;
             println!("created organization {} ({})", org.code, org.id);
+        }
+        Command::Org {
+            action: OrgAction::ImportBranches { org, file },
+        } => {
+            let bytes =
+                std::fs::read(&file).with_context(|| format!("cannot read {}", file.display()))?;
+            let rows = branch_import::parse(&bytes)?;
+            let store = directory().await?;
+            let Some(org) = store.find_organization(&org).await? else {
+                bail!("organization {org} not found");
+            };
+            let meta = CommandMeta {
+                organization_id: org.id,
+                actor: operator(),
+                request_id: None,
+                idempotency: None,
+            };
+            let report = branch_import::run(&store, &meta, &rows).await?;
+            for code in &report.created {
+                println!("created  {code}");
+            }
+            for code in &report.existing {
+                println!("exists   {code}");
+            }
+            for code in &report.locations {
+                println!("location {code}");
+            }
+            println!(
+                "{} branches created, {} already there, {} locations created",
+                report.created.len(),
+                report.existing.len(),
+                report.locations.len()
+            );
         }
         Command::User {
             action:

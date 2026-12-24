@@ -602,6 +602,7 @@ fn api_v1() -> Router<AppState> {
             "/suppliers/{supplier_id}",
             get(suppliers::get).patch(suppliers::update),
         )
+        .route("/supplier-items", get(suppliers::search_items))
         .route(
             "/suppliers/{supplier_id}/items",
             get(suppliers::list_items).post(suppliers::create_item),

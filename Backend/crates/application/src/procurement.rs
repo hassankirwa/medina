@@ -12,13 +12,18 @@ use medina_domain::procurement::{
 use medina_domain::shared::ids::{SkuId, SupplierId, SupplierItemId};
 
 use crate::catalogue::list_text;
+use crate::catalogue::search::search_query;
 use crate::context::{IdempotencyKey, Page, Paged};
 use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
 use crate::ports::procurement::{
     NewSupplier, NewSupplierItem, ProcurementStore, Supplier, SupplierChanges, SupplierFilter,
-    SupplierItem, SupplierItemChanges,
+    SupplierItem, SupplierItemChanges, SupplierOffer,
 };
+
+/// Offers per search when the caller does not say, and the most.
+const DEFAULT_OFFERS: u32 = 10;
+const MAX_OFFERS: u32 = 50;
 
 /// A contact as typed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -342,6 +347,32 @@ pub async fn list_items<S: ProcurementStore>(
     }
     store
         .list_items(principal.organization_id(), supplier, sku, page)
+        .await
+}
+
+/// Who sells what is typed: items of every supplier that can be ordered from, by name, stock
+/// code, the supplier's own code or unit.
+pub async fn search_offers<S: ProcurementStore>(
+    store: &S,
+    principal: &Principal,
+    query: Option<&str>,
+    limit: Option<u32>,
+) -> AppResult<Vec<SupplierOffer>> {
+    require_read(principal)?;
+    let words: Vec<String> = search_query(query)?
+        .to_lowercase()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    let limit = limit.unwrap_or(DEFAULT_OFFERS);
+    if !(1..=MAX_OFFERS).contains(&limit) {
+        return Err(AppError::field(
+            "limit",
+            format!("must be between 1 and {MAX_OFFERS}"),
+        ));
+    }
+    store
+        .search_offers(principal.organization_id(), &words, limit)
         .await
 }
 

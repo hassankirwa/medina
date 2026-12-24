@@ -16,6 +16,7 @@ medina-domain.workspace = true
 medina-infrastructure.workspace = true
 anyhow.workspace = true
 clap.workspace = true
+csv.workspace = true
 dotenvy.workspace = true
 hex.workspace = true
 serde.workspace = true

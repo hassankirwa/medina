@@ -7,7 +7,7 @@
 //! dispatched and delivered units, the batches held, and per-line cancel. Right: the status
 //! summary with every action the status allows (edit, review & confirm, approval, extend the
 //! hold, edit the delivery address until the order is on a delivery run, hand over, cancel),
-//! source & provenance (reference, subject, customer PO, received by, salesperson, the files
+//! source & provenance (reference, subject, customer PO, salesperson, the files
 //! kept with the order and its calls), and the event history from the audit log. The agent's
 //! call in progress with this customer stays on top (OpenCallBar). No discounts (BD-47); no
 //! via-branch delivery.
@@ -921,12 +921,6 @@ function Provenance({ order: o }: { order: SalesOrder }) {
     },
     ...opt(o.source_subject, { icon: FileText, label: "Subject", value: o.source_subject }),
     ...opt(o.customer_po, { icon: FileText, label: "Customer PO", value: o.customer_po }),
-    ...opt(o.received_by_name, {
-      icon: UserRound,
-      label: "Received by",
-      value: o.received_by_name,
-    }),
-    { icon: UserRound, label: "Entered by", value: o.created_by_name },
     ...opt(o.salesperson_name, {
       icon: Briefcase,
       label: "Salesperson",

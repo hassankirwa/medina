@@ -7,6 +7,7 @@ import { WaveBackground } from "../components/WaveBackground";
 import { BranchSwitcher } from "../features/me/BranchSwitcher";
 import { useCurrentMe } from "../features/me/MeContext";
 import { UserMenu } from "../features/me/UserMenu";
+import { DemoBanner } from "../features/settings/compliance/DemoBanner";
 import { workingBranch } from "../features/me/access";
 
 export interface Crumb {
@@ -63,6 +64,7 @@ export function AppShell({
               : "border-b border-line bg-white/95 backdrop-blur",
         )}
       >
+        <DemoBanner />
         <div
           className={clsx(
             "flex items-center gap-3 sm:gap-5",

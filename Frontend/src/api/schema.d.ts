@@ -564,6 +564,198 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/compliance/go-live": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The go-live checklist and any open request. Requires `compliance.read`. */
+    get: operations["get_go_live_checklist"];
+    put?: never;
+    /**
+     * Asks to go live. Refused while any checklist item fails: a 952 prefix or GLN, a `DEMO`
+     *     code, a site without GLN or licence, a selling site without eTIMS ID, an unconfirmed
+     *     layout. Another admin decides. Requires `compliance.manage`.
+     */
+    post: operations["request_go_live"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/compliance/go-live/{request_id}/{step}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Approves (another admin, never the requester: the checklist runs again and the mode
+     *     becomes live), rejects (with a comment), or withdraws (the requester). Requires
+     *     `compliance.manage`.
+     */
+    post: operations["step_go_live"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/compliance/history": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Every change to settings, site details and flags, newest first. Requires `compliance.read`. */
+    get: operations["list_compliance_history"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/compliance/labels": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Issued labels, newest first. Requires `compliance.read`. */
+    get: operations["list_compliance_labels"];
+    put?: never;
+    /**
+     * Issues a ship-to label, a zone sign or an SSCC from the codes in force; it keeps them
+     *     whatever changes later. An SSCC takes the next serial. Requires `compliance.manage`.
+     */
+    post: operations["issue_compliance_label"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/compliance/labels/{label_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One issued label, exactly as issued. Requires `compliance.read`. */
+    get: operations["get_compliance_label"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/compliance/settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The organization's compliance and code settings. Requires `compliance.read`. */
+    get: operations["get_compliance_settings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Changes settings by key, each recorded in the history with the reason. Demo mode refuses
+     *     PPB reporting and production eTIMS. Requires `compliance.manage`.
+     */
+    patch: operations["update_compliance_settings"];
+    trace?: never;
+  };
+  "/api/v1/compliance/sites": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Every branch with its codes, licences and feature flags. Requires `compliance.read`. */
+    get: operations["list_compliance_sites"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/compliance/sites/{branch_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One branch's codes, licences and flags. Requires `compliance.read`. */
+    get: operations["get_compliance_site"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Changes a branch's codes and licences by key (`site.gln`…). A GLN needs 13 digits and a
+     *     valid check digit; no two sites share a GLN, eTIMS ID or site code; a branch that sells
+     *     needs an eTIMS ID. Requires `compliance.manage`.
+     */
+    patch: operations["update_compliance_site"];
+    trace?: never;
+  };
+  "/api/v1/compliance/sites/{branch_id}/features/{flag}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Switches one warehouse-plan feature on or off at a branch. Requires `compliance.manage`. */
+    put: operations["set_compliance_feature"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/compliance/status": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Demo or live, and the watermark to show while in demo. Any member. */
+    get: operations["get_compliance_status"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/credit-limit-requests": {
     parameters: {
       query?: never;
@@ -2882,6 +3074,26 @@ export interface paths {
      *     once.
      */
     post: operations["post"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/gs1/parse": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reads a scan or a typed GS1 string through the one GS1 module: each field, with dates
+     *     resolved. A wrong check digit is `GS1_INVALID` with the expected digit. Any member.
+     */
+    post: operations["parse_gs1"];
     delete?: never;
     options?: never;
     head?: never;
@@ -6997,6 +7209,45 @@ export interface components {
       next?: components["schemas"]["NextCallbackRequest"] | null;
       outcome: string;
     };
+    ComplianceHistoryDto: {
+      branch_code?: string | null;
+      /** Format: uuid */
+      branch_id?: string | null;
+      /** Format: date-time */
+      changed_at: string;
+      changed_by_name?: string | null;
+      /** Format: uuid */
+      id: string;
+      new_value?: string | null;
+      old_value?: string | null;
+      reason: string;
+      setting: string;
+    };
+    ComplianceHistoryPage: {
+      items: components["schemas"]["ComplianceHistoryDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
+    /**
+     * @description The organization's settings by key, such as `gs1.company_prefix` → `9521234`.
+     *     `gs1.mode` and `gs1.sscc_next_serial` are read-only.
+     */
+    ComplianceSettingsDto: {
+      /** Format: date-time */
+      updated_at: string;
+      updated_by_name?: string | null;
+      values: {
+        [key: string]: string;
+      };
+      /** Format: int32 */
+      version: number;
+    };
+    /** @description Shown on every screen: `demo` means the banner and the "DEMO – NOT FOR REAL STOCK" mark. */
+    ComplianceStatusDto: {
+      /** @description `demo` or `live`. */
+      mode: string;
+      watermark?: string | null;
+    };
     ConfirmRequest: {
       /** @description Asks for a credit exception when the order goes over the limit. */
       credit_reason?: string | null;
@@ -9176,6 +9427,51 @@ export interface components {
       /** @description The drafts made (none when every delivery is already on an invoice). */
       invoice_ids: string[];
     };
+    GoLiveBlockerDto: {
+      /** @description Stable code, such as `DEMO_PREFIX`, `DEMO_GLN`, `LICENCE_MISSING`. */
+      code: string;
+      message: string;
+      /** @description The branch code it is about, if any. */
+      site?: string | null;
+    };
+    /** @description The go-live checklist: going live is refused while `blockers` is not empty. */
+    GoLiveChecklistDto: {
+      blockers: components["schemas"]["GoLiveBlockerDto"][];
+      mode: string;
+      pending?: components["schemas"]["GoLiveRequestDto"] | null;
+    };
+    GoLiveRequestBody: {
+      reason?: string | null;
+    };
+    GoLiveRequestDto: {
+      /** Format: date-time */
+      decided_at?: string | null;
+      decided_by_name?: string | null;
+      decision_comment?: string | null;
+      /** Format: uuid */
+      id: string;
+      reason: string;
+      /** Format: date-time */
+      requested_at: string;
+      /** Format: uuid */
+      requested_by: string;
+      requested_by_name: string;
+      /** @description `pending`, `approved`, `rejected` or `withdrawn`. */
+      status: string;
+      /** Format: int32 */
+      version: number;
+    };
+    /**
+     * @description A decision on a go-live request.
+     * @enum {string}
+     */
+    GoLiveStepDto: "approve" | "reject" | "withdraw";
+    GoLiveStepRequest: {
+      /** @description Required to reject. */
+      comment?: string | null;
+      /** Format: int32 */
+      expected_version: number;
+    };
     GoodsReceiptDto: {
       /**
        * Format: uuid
@@ -9718,11 +10014,43 @@ export interface components {
        */
       expected_version: number;
     };
+    IssueLabelRequest: {
+      /** Format: uuid */
+      branch_id: string;
+      /** @description `ship_to`, `zone` or `sscc`. */
+      kind: string;
+      /** @description The zone for a zone sign, such as `H1-QUAR`. */
+      zone?: string | null;
+    };
     /**
      * @description How the order reached the supplier.
      * @enum {string}
      */
     IssueMethodDto: "email" | "phone" | "whatsapp" | "in_person" | "portal" | "other";
+    /** @description A label as issued: its codes never change afterwards. */
+    IssuedLabelDto: {
+      /** Format: uuid */
+      branch_id: string;
+      /** @description Issued in demo mode: printed with "DEMO – NOT FOR REAL STOCK". */
+      demo: boolean;
+      /** @description Human-readable element string, such as `(410)9521234000112`. */
+      element_string: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      issued_at: string;
+      issued_by_name?: string | null;
+      kind: string;
+      site_code: string;
+      sscc?: string | null;
+      town: string;
+      zone?: string | null;
+    };
+    IssuedLabelPage: {
+      items: components["schemas"]["IssuedLabelDto"][];
+      /** Format: uuid */
+      next_cursor?: string | null;
+    };
     JournalSummaryDto: {
       credits: string;
       debits: string;
@@ -10806,6 +11134,10 @@ export interface components {
       /** @description Only a head of branch packing what they picked (a one-person branch); needs a reason. */
       override_reason?: string | null;
     };
+    ParseBarcodeRequest: {
+      /** @description What the scanner sent (FNC1 as ASCII 29) or a human-readable string with brackets. */
+      text: string;
+    };
     ParseSummaryDto: {
       /** Format: int64 */
       candidates: number;
@@ -10817,6 +11149,17 @@ export interface components {
       };
       /** @description Dosage-form wordings with no approved mapping, most rows first: what to map next. */
       unmapped_forms: components["schemas"]["UnmappedFormDto"][];
+    };
+    ParsedBarcodeDto: {
+      element_string: string;
+      fields: components["schemas"]["ParsedFieldDto"][];
+    };
+    ParsedFieldDto: {
+      ai: string;
+      /** @description For dates, the day meant (a `00` day is the month's last), as YYYY-MM-DD. */
+      date?: string | null;
+      title: string;
+      value: string;
     };
     /** @description A posted bill still owed that a run can pay. */
     PayableBillDto: {
@@ -13730,6 +14073,10 @@ export interface components {
       expected_version: number;
       roles: string[];
     };
+    SetFeatureRequest: {
+      enabled: boolean;
+      reason?: string | null;
+    };
     /**
      * @description What happens to the part of a line not in stock at confirmation.
      * @enum {string}
@@ -13749,6 +14096,29 @@ export interface components {
     ShortReasonDto: "not_found" | "damaged" | "expired" | "count_short" | "other";
     /** @enum {string} */
     SideDto: "debit" | "credit";
+    SiteComplianceDto: {
+      active: boolean;
+      branch_code: string;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** @description Feature flags switched on at this site. */
+      features: string[];
+      /** @description `main_warehouse` (does not sell) or `branch`. */
+      kind: string;
+      /** Format: date-time */
+      updated_at?: string | null;
+      updated_by_name?: string | null;
+      /** @description Site fields by key, such as `site.gln`; empty until details are saved. */
+      values: {
+        [key: string]: string;
+      };
+      /**
+       * Format: int32
+       * @description 0 until details are saved: send it as `expected_version` on the first save.
+       */
+      version: number;
+    };
     SiteDto: {
       code: string;
       /** Format: uuid */
@@ -15510,6 +15880,16 @@ export interface components {
       name?: string | null;
       timezone?: string | null;
     };
+    /** @description Settings to change, by key, with why. All are checked before any is saved. */
+    UpdateComplianceSettingsRequest: {
+      changes: {
+        [key: string]: string;
+      };
+      /** Format: int32 */
+      expected_version: number;
+      /** @description Why (required, 1-1000 characters). Kept with every change in the history. */
+      reason?: string | null;
+    };
     UpdateCreditNoteRequest: {
       /**
        * Format: int32
@@ -15519,6 +15899,15 @@ export interface components {
       lines: components["schemas"]["CreditNoteLineRequest"][];
       note: string;
       reason: components["schemas"]["CreditReasonDto"];
+    };
+    /** @description Site fields to change, by key (`site.gln`…); a blank value clears an optional field. */
+    UpdateSiteComplianceRequest: {
+      changes: {
+        [key: string]: string;
+      };
+      /** Format: int32 */
+      expected_version: number;
+      reason?: string | null;
     };
     /** @enum {string} */
     UserStatusDto: "invited" | "active" | "disabled";
@@ -17681,6 +18070,579 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_go_live_checklist: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GoLiveChecklistDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  request_go_live: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GoLiveRequestBody"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GoLiveRequestDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description GO_LIVE_BLOCKED, GO_LIVE_PENDING, INVALID_STATE (already live) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  step_go_live: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        request_id: string;
+        step: components["schemas"]["GoLiveStepDto"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GoLiveStepRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GoLiveRequestDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE, GO_LIVE_BLOCKED or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `comment` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_compliance_history: {
+    parameters: {
+      query?: {
+        branch_id?: string;
+        /** @description Exact key, such as `site.gln` or `gs1.company_prefix`. */
+        setting?: string;
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComplianceHistoryPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_compliance_labels: {
+    parameters: {
+      query?: {
+        branch_id?: string;
+        /** @description Only labels issued in demo mode (the reprint list after go-live). */
+        demo_only?: boolean;
+        limit?: number;
+        after?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IssuedLabelPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  issue_compliance_label: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["IssueLabelRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IssuedLabelDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `kind`, `zone`, `branch_id` (no GLN or details yet) */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_compliance_label: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        label_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["IssuedLabelDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_compliance_settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComplianceSettingsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_compliance_settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateComplianceSettingsRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComplianceSettingsDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `changes.<key>`, `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_compliance_sites: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SiteComplianceDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_compliance_site: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SiteComplianceDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_compliance_site: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateSiteComplianceRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SiteComplianceDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, DUPLICATE_GLN, DUPLICATE_ETIMS_ID or DUPLICATE_SITE_CODE */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `changes.<key>`, `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  set_compliance_feature: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        branch_id: string;
+        /** @description bins, scanning, receiving_qa, putaway, pick_pack, dispatch, returns_recalls or temperature */
+        flag: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetFeatureRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SiteComplianceDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `flag`, `reason` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_compliance_status: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ComplianceStatusDto"];
         };
       };
     };
@@ -24078,6 +25040,38 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  parse_gs1: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ParseBarcodeRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ParsedBarcodeDto"];
+        };
+      };
+      /** @description GS1_INVALID: `text` */
       422: {
         headers: {
           [name: string]: unknown;

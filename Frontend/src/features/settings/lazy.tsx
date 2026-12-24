@@ -5,3 +5,9 @@ import { lazy } from "react";
 export const DocumentsSettingsPage = lazy(() =>
   import("./DocumentsSettingsPage").then((m) => ({ default: m.DocumentsSettingsPage })),
 );
+
+export const ComplianceSettingsPage = lazy(() =>
+  import("./compliance/ComplianceSettingsPage").then((m) => ({
+    default: m.ComplianceSettingsPage,
+  })),
+);

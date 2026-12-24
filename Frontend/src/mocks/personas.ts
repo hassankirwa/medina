@@ -128,6 +128,8 @@ const superBranch = [
 const superOrg = [
   "accounts.read",
   "audit.read",
+  "compliance.manage",
+  "compliance.read",
   "customers.block",
   "customers.credit.approve",
   "customers.credit.manage",
@@ -219,6 +221,7 @@ export const personas: Persona[] = [
         "accounts.read",
         "audit.read",
         "catalogue.read",
+        "compliance.read",
         "customers.block",
         "customers.credit.approve",
         "finance.approve",

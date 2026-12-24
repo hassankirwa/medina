@@ -56,7 +56,7 @@ fn amounts(payment: &Value) -> Vec<(String, String)> {
 impl Desk {
     async fn new(pool: PgPool) -> Self {
         let w = World::new(pool).await;
-        Self {
+        let desk = Self {
             head: w
                 .user(
                     "head@example.test",
@@ -76,7 +76,9 @@ impl Desk {
                 .user("agent@example.test", &["telesales_agent"], &[w.br_a.id])
                 .await,
             w,
-        }
+        };
+        approve_payment_accounts(&desk.w.app, &desk.finance.token, &desk.director.token).await;
+        desk
     }
 
     /// A customer at a branch on 30 days, with opening invoices `(number, date, due, amount)`
@@ -236,7 +238,7 @@ async fn a_payment_goes_oldest_first_is_reversed_and_reallocated(pool: PgPool) {
     assert_eq!(first["status"], "allocated");
     assert_eq!(first["allocated"], "30000.00");
     assert_eq!(first["on_account"], "0.00");
-    assert_eq!(first["journal_name"], "M-Pesa");
+    assert_eq!(first["journal_name"], "M-Pesa till: BR-A (test)");
     assert_eq!(
         first["branch_name"], "BR-A (test)",
         "the customer's home branch"
@@ -267,7 +269,7 @@ async fn a_payment_goes_oldest_first_is_reversed_and_reallocated(pool: PgPool) {
     assert_eq!(
         lines,
         [
-            ("1010".into(), "30000.00".into(), "0".into()),
+            ("1010-BR-A".into(), "30000.00".into(), "0".into()),
             ("1100".into(), "0".into(), "30000.00".into()),
         ]
     );
@@ -404,7 +406,7 @@ async fn a_withholding_certificate_and_the_counter(pool: PgPool) {
     assert_eq!(paid["status"], "allocated");
     assert_eq!(paid["allocated"], "11600.00");
     assert_eq!(paid["withholding"]["number"], "WHT-0007");
-    assert_eq!(paid["journal_name"], "Bank");
+    assert_eq!(paid["journal_name"], "Gulf account: BR-B (test)");
     let lines: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT a.code, l.debit::text, l.credit::text FROM finance_lines l
          JOIN finance_accounts a ON a.id = l.account_id
@@ -423,7 +425,7 @@ async fn a_withholding_certificate_and_the_counter(pool: PgPool) {
     assert_eq!(
         lines,
         [
-            ("1020".into(), "11400.00".into(), "0".into()),
+            ("1020-BR-B".into(), "11400.00".into(), "0".into()),
             ("1150".into(), "200.00".into(), "0".into()),
             ("1100".into(), "0".into(), "11600.00".into()),
         ]
@@ -514,4 +516,175 @@ async fn a_withholding_certificate_and_the_counter(pool: PgPool) {
         .get(&d.auditor, &format!("{PAYMENTS}?search=ft26345"))
         .await;
     assert_eq!(searched["items"][0]["id"], paid["id"]);
+}
+
+/// Plan `finance-revision` F1: a branch's M-Pesa money goes only to its own till; a branch
+/// without an approved till is refused, not redirected; the company-wide account takes no
+/// customer payment; one person cannot change a till number alone.
+#[sqlx::test(migrations = "../../migrations")]
+async fn each_branch_is_paid_into_its_own_accounts_only(pool: PgPool) {
+    let d = Desk::new(pool).await;
+    let coast = d
+        .customer(
+            "Synthetic Coast Pharmacy",
+            d.w.br_a.id.as_uuid(),
+            &[("OLD-301", "2025-12-01", "", "9000.00")],
+        )
+        .await;
+    // BR-B pays into BR-B's till, though the customer's home is BR-A.
+    let (s, paid) = d
+        .record(
+            &d.finance,
+            json!({"customer_id": coast, "branch_id": d.w.br_b.id, "method": "mpesa",
+                   "amount": "1000", "reference": "QF1BRB0001"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{paid}");
+    assert_eq!(paid["journal_name"], "M-Pesa till: BR-B (test)");
+    assert_eq!(paid["branch_name"], "BR-B (test)");
+
+    // Money arriving in BR-B's till is BR-B's, even with no branch given.
+    let journals: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, code FROM finance_journals WHERE organization_id = $1")
+            .bind(d.w.org.id.as_uuid())
+            .fetch_all(&d.w.pool)
+            .await
+            .unwrap();
+    let journal = |code: &str| {
+        journals
+            .iter()
+            .find(|(_, c)| c == code)
+            .map(|(id, _)| *id)
+            .unwrap_or_else(|| panic!("journal {code}"))
+    };
+    let (s, arrived) = d
+        .record(
+            &d.finance,
+            json!({"customer_id": coast, "journal_id": journal("TILL-BR-B"), "method": "mpesa",
+                   "amount": "500", "reference": "QF1BRB0002"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{arrived}");
+    assert_eq!(
+        arrived["branch_name"], "BR-B (test)",
+        "where the money arrived"
+    );
+    // Another branch's till with a branch given: refused.
+    let (s, body) = d
+        .record(
+            &d.finance,
+            json!({"customer_id": coast, "branch_id": d.w.br_a.id,
+                   "journal_id": journal("TILL-BR-B"), "method": "mpesa", "amount": "500",
+                   "reference": "QF1BRB0003"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(fields(&body), ["journal_id"]);
+    // The company-wide M-Pesa journal is closed to customer payments.
+    let (s, body) = d
+        .record(
+            &d.finance,
+            json!({"customer_id": coast, "journal_id": journal("MPESA"), "method": "mpesa",
+                   "amount": "500", "reference": "QF1OLD0001"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert!(body.to_string().contains("company-wide"), "{body}");
+
+    // BR-B's till taken out: refused, never sent to another branch's.
+    let (_, view) = Call::get("/api/v1/settings/branch-payment-accounts")
+        .token(&d.finance.token)
+        .send(&d.w.app)
+        .await;
+    let mut value = view["effective"]["value"].clone();
+    let br_b = d.w.br_b.id.as_uuid().to_string();
+    value["accounts"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|a| !(a["branch_id"] == br_b.as_str() && a["kind"] == "mpesa_till"));
+    approve_payment_accounts_value(&d.w.app, &d.finance.token, &d.director.token, value.clone())
+        .await;
+    let (s, body) = d
+        .record(
+            &d.finance,
+            json!({"customer_id": coast, "branch_id": d.w.br_b.id, "method": "mpesa",
+                   "amount": "500", "reference": "QF1BRB0004"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "PAYMENT_ACCOUNTS", "{body}");
+
+    // Earlier payments are untouched.
+    let (s, again) = Call::get(format!("{PAYMENTS}/{}", id(&paid)))
+        .token(&d.finance.token)
+        .send(&d.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{again}");
+    assert_eq!(again["amount"], paid["amount"]);
+    assert_eq!(again["journal_name"], "M-Pesa till: BR-B (test)");
+
+    // The counter sees only its own branch's accounts.
+    let (s, own) = Call::get(format!(
+        "/api/v1/finance/payment-accounts?branch_id={}",
+        d.w.br_a.id
+    ))
+    .token(&d.clerk.token)
+    .send(&d.w.app)
+    .await;
+    assert_eq!(s, StatusCode::OK, "{own}");
+    assert_eq!(own.as_array().unwrap().len(), 2, "{own}");
+    assert!(
+        own.as_array().unwrap().iter().all(|a| a["demo"] == true),
+        "{own}"
+    );
+    let (s, _) = Call::get(format!(
+        "/api/v1/finance/payment-accounts?branch_id={}",
+        d.w.br_b.id
+    ))
+    .token(&d.clerk.token)
+    .send(&d.w.app)
+    .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "not another branch's");
+
+    // One person cannot change a till number alone.
+    let (s, p) = Call::post("/api/v1/settings/branch-payment-accounts/proposals")
+        .token(&d.finance.token)
+        .idempotency(&Uuid::new_v4().to_string())
+        .json(json!({"value": value, "comment": "Try alone"}))
+        .send(&d.w.app)
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{p}");
+    let base = format!(
+        "/api/v1/settings/branch-payment-accounts/proposals/{}",
+        id(&p)
+    );
+    let (s, _) = Call::post(format!("{base}/submit"))
+        .token(&d.finance.token)
+        .idempotency(&Uuid::new_v4().to_string())
+        .json(json!({}))
+        .send(&d.w.app)
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, body) = Call::post(format!("{base}/approve"))
+        .token(&d.finance.token)
+        .idempotency(&Uuid::new_v4().to_string())
+        .json(json!({}))
+        .send(&d.w.app)
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{body}");
+    // A bad number is refused before anything is saved.
+    let (s, body) = Call::post("/api/v1/settings/branch-payment-accounts/proposals")
+        .token(&d.finance.token)
+        .idempotency(&Uuid::new_v4().to_string())
+        .json(
+            json!({"value": {"accounts": [{"branch_id": d.w.br_a.id, "kind": "mpesa_till",
+            "label": "BR-A till", "number": "12a4", "active": true,
+            "start_date": "2026-12-24"}]}, "comment": "Typo"}),
+        )
+        .send(&d.w.app)
+        .await;
+    assert!(
+        s == StatusCode::UNPROCESSABLE_ENTITY || s == StatusCode::CONFLICT,
+        "{s} {body}"
+    );
 }

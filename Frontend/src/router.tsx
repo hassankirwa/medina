@@ -1640,6 +1640,18 @@ const financeCreditControl = createRoute({
   },
 });
 
+const financePaymentAccounts = createRoute({
+  getParentRoute: () => app,
+  path: "/finance/settings/payment-accounts",
+  component: function FinancePaymentAccountsRoute() {
+    return (
+      <Loading>
+        <FinanceLazy.PaymentAccountsPage />
+      </Loading>
+    );
+  },
+});
+
 // Credit control live (plan `finance` phase 8.7-8.9, designs F10b, F11, F12).
 const creditProfile = createRoute({
   getParentRoute: () => app,
@@ -2329,6 +2341,7 @@ const routeTree = root.addChildren([
     settingsDocuments,
     settingsCompliance,
     financeCreditControl,
+    financePaymentAccounts,
     creditProfile,
     collections,
     writeOffs,

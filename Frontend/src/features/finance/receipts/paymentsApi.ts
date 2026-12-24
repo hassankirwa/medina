@@ -253,3 +253,20 @@ export function useDownloadOpeningTemplate() {
     },
   });
 }
+
+export type BranchPaymentAccount = Schemas["BranchPaymentAccountDto"];
+
+/** A branch's own M-Pesa till and Gulf account in force (plan `finance-revision` F1). */
+export function useBranchPaymentAccounts(branchId: string | null | undefined) {
+  return useQuery<BranchPaymentAccount[], ApiError>({
+    queryKey: ["finance", "payment-accounts", branchId ?? ""],
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/finance/payment-accounts", {
+          params: { query: { branch_id: branchId ?? "" } },
+        }),
+      ),
+    enabled: !!branchId,
+    staleTime: 60_000,
+  });
+}

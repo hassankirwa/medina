@@ -28,12 +28,15 @@ use crate::credit::parse_date;
 use crate::error::{AppError, AppResult, FieldError};
 use crate::identity::Principal;
 use crate::opening_invoices::today;
+use crate::payment_accounts;
 use crate::ports::customer_payments::{
     Allocation, CustomerOpen, CustomerPayment, CustomerPaymentStore, NewPayment, OpenInvoice,
     PaymentFilter, PaymentMethod, PaymentStatus, ReversalKind, Withholding,
 };
 use crate::ports::finance::FinanceStore;
 use crate::ports::payment_runs::PaymentJournal;
+use crate::ports::settings::SettingsStore;
+use crate::ports::store::OrganizationStore;
 use crate::supplier_bills::{fe, text};
 
 pub const RECEIVABLES_ACCOUNT: &str = "1100";
@@ -45,7 +48,8 @@ pub struct PaymentInput {
     pub customer: Option<CustomerId>,
     /// Blank: the customer's home branch (finance); required at the counter.
     pub branch: Option<BranchId>,
-    /// Blank: the method's journal (cash: the branch's till).
+    /// Blank: the branch's journal for the method (its cash till, M-Pesa till or Gulf
+    /// account). A branch's journal makes the payment that branch's.
     pub journal: Option<FinanceJournalId>,
     pub method: Option<String>,
     /// Blank: today. Never at the counter.
@@ -217,11 +221,10 @@ fn pick_journal(
     medina_domain::shared::ids::FinanceAccountId,
 )> {
     let kind = method.journal_kind();
+    // Every kind is the branch's own (plan `finance-revision` 5.4): the company-wide M-Pesa
+    // and bank journals take no customer payments, and another branch's never does.
     let fits = |j: &&PaymentJournal| {
-        j.active
-            && j.kind == kind
-            && j.account_id.is_some()
-            && (kind != "cash" || j.branch_id == Some(branch))
+        j.active && j.kind == kind && j.account_id.is_some() && j.branch_id == Some(branch)
     };
     let journal = match chosen {
         Some(id) => journals
@@ -231,11 +234,17 @@ fn pick_journal(
             .ok_or_else(|| {
                 AppError::field(
                     "journal_id",
-                    format!(
-                        "is not an active {} journal{}",
-                        kind.replace("mpesa", "M-Pesa"),
-                        if kind == "cash" { " of the branch" } else { "" }
-                    ),
+                    match journals.iter().find(|j| j.id == id) {
+                        Some(j) if j.branch_id.is_none() && j.kind == kind => format!(
+                            "{} is the company-wide account, closed to customer payments: use \
+                             the branch's own",
+                            j.name
+                        ),
+                        _ => format!(
+                            "is not an active {} journal of the branch",
+                            kind.replace("mpesa", "M-Pesa")
+                        ),
+                    },
                 )
             })?,
         None => journals
@@ -244,13 +253,8 @@ fn pick_journal(
             .ok_or_else(|| AppError::Precondition {
                 code: "PAYMENT_ACCOUNTS",
                 message: format!(
-                    "there is no active {} journal{} to receive the money",
+                    "there is no active {} journal for this branch to receive the money",
                     kind.replace("mpesa", "M-Pesa"),
-                    if kind == "cash" {
-                        " for this branch"
-                    } else {
-                        ""
-                    }
                 ),
             })?,
     };
@@ -262,7 +266,9 @@ fn pick_journal(
 
 /// Records a payment. Requires `finance.manage`, or at the counter `finance.counter` at the
 /// branch.
-pub async fn record_payment<S: CustomerPaymentStore + FinanceStore>(
+pub async fn record_payment<
+    S: CustomerPaymentStore + FinanceStore + SettingsStore + OrganizationStore,
+>(
     store: &S,
     principal: &Principal,
     request_id: Option<String>,
@@ -276,7 +282,9 @@ pub async fn record_payment<S: CustomerPaymentStore + FinanceStore>(
 
 /// Checks a payment and drafts its entry and allocations, recording nothing: the payment as
 /// [`record_payment`] would record it. Statement splits record several at once (G3).
-pub(crate) async fn prepare_payment<S: CustomerPaymentStore + FinanceStore>(
+pub(crate) async fn prepare_payment<
+    S: CustomerPaymentStore + FinanceStore + SettingsStore + OrganizationStore,
+>(
     store: &S,
     principal: &Principal,
     input: PaymentInput,
@@ -434,8 +442,24 @@ pub(crate) async fn prepare_payment<S: CustomerPaymentStore + FinanceStore>(
         .paying_customer(org, customer_id)
         .await?
         .ok_or_else(|| AppError::field("customer_id", "no such customer"))?;
+    let journals = store.money_journals(org).await?;
+    // Money that arrived in a branch's own account is that branch's, even when the customer
+    // paid the wrong branch's till (plan `finance-revision` 5.4 items 5 and 6).
+    let arrived_at = input
+        .journal
+        .and_then(|id| journals.iter().find(|j| j.id == id))
+        .and_then(|j| j.branch_id);
+    if let (Some(given), Some(arrived)) = (input.branch, arrived_at)
+        && given != arrived
+    {
+        return Err(AppError::field(
+            "journal_id",
+            "is another branch's account: the payment belongs where the money arrived",
+        ));
+    }
     let branch = input
         .branch
+        .or(arrived_at)
         .or(customer.home_branch)
         .ok_or_else(|| AppError::field("branch_id", "the customer has no home branch: give one"))?;
     if input.at_counter {
@@ -447,7 +471,12 @@ pub(crate) async fn prepare_payment<S: CustomerPaymentStore + FinanceStore>(
             .ok_or_else(|| AppError::field("amount", "is too large"))?,
         None => amount,
     };
-    let journals = store.money_journals(org).await?;
+    let place = store
+        .get_branch(org, branch)
+        .await?
+        .ok_or_else(|| AppError::field("branch_id", "no such branch"))?;
+    let accounts = payment_accounts::effective_payment_accounts(store, org).await?;
+    payment_accounts::account_for(&accounts, branch, &place.name, method.journal_kind(), date)?;
     let (journal, money_account) = pick_journal(&journals, method, branch, input.journal)?;
     if let Some(r) = &reference
         && !input.confirm_duplicate

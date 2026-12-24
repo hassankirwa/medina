@@ -426,6 +426,28 @@ impl<'a> Seed<'a> {
             SettingKey::FinanceCreditControl,
             credit.id,
         )
+        .await?;
+        // Each branch's till and Gulf account (plan `finance-revision` F1): demo numbers except
+        // Nairobi's Gulf account, so M-Pesa and bank payments have somewhere to go.
+        let org = self.finance.organization_id();
+        let sample = medina_application::payment_accounts::sample_payment_accounts(self.store, org)
+            .await
+            .context("branch payment accounts: sample")?;
+        let accounts = medina_application::payment_accounts::propose_payment_accounts(
+            self.store,
+            &self.finance,
+            self.request(),
+            self.key("settings.branch_payment_accounts.propose"),
+            &sample,
+            Some("Demo tills and Gulf accounts; Nairobi's Gulf account is real (dev seed)"),
+        )
+        .await
+        .context("branch payment accounts: propose")?;
+        self.approve_setting(
+            "branch_payment_accounts",
+            SettingKey::BranchPaymentAccounts,
+            accounts.id,
+        )
         .await
     }
 
@@ -1481,6 +1503,7 @@ mod tests {
         assert_eq!(
             proposals,
             [
+                "branch_payment_accounts",
                 "finance_accounts",
                 "finance_credit_control",
                 "finance_invoicing",

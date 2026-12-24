@@ -31,6 +31,7 @@ pub mod names;
 pub mod opening_invoices;
 pub mod organization;
 pub mod payables;
+pub mod payment_accounts;
 pub mod payment_runs;
 pub mod ports;
 pub mod price_agreements;

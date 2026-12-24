@@ -125,6 +125,12 @@ export const CreditControlSettingsPage = lazy(() =>
     default: m.CreditControlSettingsPage,
   })),
 );
+// Branch payment accounts (plan `finance-revision` F1).
+export const PaymentAccountsPage = lazy(() =>
+  import("./settings/PaymentAccountsPage").then((m) => ({
+    default: m.PaymentAccountsPage,
+  })),
+);
 export const CreditProfilePage = lazy(() =>
   import("./credit/CreditProfile").then((m) => ({ default: m.CreditProfilePage })),
 );

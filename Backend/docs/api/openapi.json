@@ -10172,6 +10172,54 @@
         ]
       }
     },
+    "/api/v1/finance/payment-accounts": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "A branch's own M-Pesa till and Gulf account in force, as staff at its counter see them\n(empty until approved). Requires `finance.counter` at the branch, or `finance.read`,\n`finance.manage` or `finance.approve`.",
+        "operationId": "list_branch_payment_accounts",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BranchPaymentAccountDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/payment-runs": {
       "get": {
         "tags": [
@@ -19386,6 +19434,415 @@
         ]
       }
     },
+    "/api/v1/settings/branch-payment-accounts": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Each branch's M-Pesa till and Gulf account in force (`null` until approved: no branch takes\nM-Pesa or bank payments), the proposal under way, and a sample to prefill the first one.\nRequires `finance.read`, `finance.manage` or `finance.approve`.",
+        "operationId": "get_branch_payment_accounts",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAccountsSettingsDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/branch-payment-accounts/history": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Every branch payment accounts proposal, newest first. Same permissions as reading it.",
+        "operationId": "list_branch_payment_accounts_history",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1-200, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "`next_before` from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAccountsProposalPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/branch-payment-accounts/proposals": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Drafts a change to the branch payment accounts, with a comment: the whole list. Each\naccount names a branch; one till and one Gulf account per branch; no number twice.\nRequires `finance.manage` and an `Idempotency-Key`; one change at a time.",
+        "operationId": "propose_branch_payment_accounts",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentAccountsProposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAccountsProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "PROPOSAL_PENDING or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED naming each field (`value.accounts[0].number`), or a missing comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/branch-payment-accounts/proposals/{proposal_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One branch payment accounts proposal. Same permissions as reading the setting.",
+        "operationId": "get_branch_payment_accounts_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAccountsProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer\ndecide it.",
+        "operationId": "update_branch_payment_accounts_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentAccountsProposalPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAccountsProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT or INVALID_STATE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/settings/branch-payment-accounts/proposals/{proposal_id}/{step}": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Submits, approves, rejects (sends back) or withdraws a branch payment accounts proposal:\nfinance proposes, someone else with `finance.approve` decides, never the maker. In force at\nonce.",
+        "operationId": "step_branch_payment_accounts_proposal",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "step",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProposalStepPath"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalStepRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentAccountsProposalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/settings/finance-accounts": {
       "get": {
         "tags": [
@@ -28464,6 +28921,52 @@
           "main_warehouse",
           "branch"
         ]
+      },
+      "BranchPaymentAccountDto": {
+        "type": "object",
+        "description": "A branch's account as counter staff see it.",
+        "required": [
+          "kind",
+          "label",
+          "number",
+          "active",
+          "start_date",
+          "demo",
+          "instructions"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "demo": {
+            "type": "boolean",
+            "description": "A demo value: it cannot receive money."
+          },
+          "instructions": {
+            "type": "string",
+            "description": "What the customer enters.",
+            "example": "Paybill 985050, account 0900364801"
+          },
+          "kind": {
+            "type": "string",
+            "example": "gulf_bank"
+          },
+          "label": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "paybill": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_date": {
+            "type": "string"
+          }
+        }
       },
       "BranchPricesDto": {
         "type": "object",
@@ -40882,6 +41385,189 @@
             "type": "string"
           }
         }
+      },
+      "PaymentAccountValueDto": {
+        "type": "object",
+        "description": "One branch's M-Pesa till or Gulf account.",
+        "required": [
+          "branch_id",
+          "kind",
+          "label",
+          "number",
+          "active",
+          "start_date"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`mpesa_till` or `gulf_bank`.",
+            "example": "mpesa_till"
+          },
+          "label": {
+            "type": "string",
+            "description": "The name staff see.",
+            "example": "Nakuru till"
+          },
+          "number": {
+            "type": "string",
+            "description": "The till number (5-7 digits) or the bank account number (6-20 digits); a value starting\n`DEMO` cannot receive money.",
+            "example": "DEMO-TILL-NAKURU"
+          },
+          "paybill": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The paybill a bank account is paid through (`985050` for Gulf); none for a till."
+          },
+          "start_date": {
+            "type": "string",
+            "description": "The first day it takes payments.",
+            "example": "2026-12-24"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PaymentAccountsProposalDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProposalFieldsDto"
+          },
+          {
+            "type": "object",
+            "required": [
+              "value"
+            ],
+            "properties": {
+              "value": {
+                "$ref": "#/components/schemas/PaymentAccountsValueDto"
+              }
+            }
+          }
+        ]
+      },
+      "PaymentAccountsProposalPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentAccountsProposalDto"
+            },
+            "description": "Newest first."
+          },
+          "next_before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "PaymentAccountsProposalPatch": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The `version` you last read."
+          },
+          "value": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaymentAccountsValueDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "PaymentAccountsProposalRequest": {
+        "type": "object",
+        "required": [
+          "value",
+          "comment"
+        ],
+        "properties": {
+          "comment": {
+            "type": "string",
+            "description": "Why, 1-1000 characters (required).",
+            "example": "Nakuru's new till from Safaricom"
+          },
+          "value": {
+            "$ref": "#/components/schemas/PaymentAccountsValueDto"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PaymentAccountsSettingsDto": {
+        "type": "object",
+        "required": [
+          "pending",
+          "sample"
+        ],
+        "properties": {
+          "effective": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PaymentAccountsProposalDto",
+                "description": "The approved version in force; `null` until one is approved (no branch then takes\nM-Pesa or bank payments)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentAccountsProposalDto"
+            },
+            "description": "The draft or submitted proposal, if any (at most one at a time)."
+          },
+          "sample": {
+            "$ref": "#/components/schemas/PaymentAccountsValueDto",
+            "description": "A first proposal: a demo till and Gulf account for each active branch, except\nNairobi's Gulf account `0900364801` under paybill `985050`."
+          }
+        }
+      },
+      "PaymentAccountsValueDto": {
+        "type": "object",
+        "required": [
+          "accounts"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentAccountValueDto"
+            }
+          }
+        },
+        "additionalProperties": false
       },
       "PaymentAllocationRequest": {
         "type": "object",

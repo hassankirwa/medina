@@ -36,7 +36,7 @@ fn texts(list: &Value, field: &str) -> Vec<String> {
 impl Desk {
     async fn new(pool: PgPool) -> Self {
         let w = World::new(pool).await;
-        Self {
+        let desk = Self {
             head: w
                 .user(
                     "head@example.test",
@@ -53,7 +53,9 @@ impl Desk {
                 .user("agent@example.test", &["telesales_agent"], &[w.br_a.id])
                 .await,
             w,
-        }
+        };
+        approve_payment_accounts(&desk.w.app, &desk.finance.token, &desk.director.token).await;
+        desk
     }
 
     async fn today(&self) -> Date {

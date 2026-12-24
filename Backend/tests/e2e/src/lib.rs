@@ -578,3 +578,47 @@ impl<'a> Catalogue<'a> {
         (id(&sku), id(&draft))
     }
 }
+
+/// Approves the sample branch payment accounts (plan `finance-revision` F1): `maker` (with
+/// `finance.manage`) proposes and submits them, `checker` (with `finance.approve`) approves.
+/// Every branch then has a demo M-Pesa till and Gulf account taking payments from 2020.
+/// Returns the approved value.
+pub async fn approve_payment_accounts(app: &Router, maker: &str, checker: &str) -> Value {
+    const BASE: &str = "/api/v1/settings/branch-payment-accounts";
+    let (s, view) = Call::get(BASE).token(maker).send(app).await;
+    assert_eq!(s, axum::http::StatusCode::OK, "{view}");
+    // From 2020, so payments and statement lines dated in the past are taken too.
+    let mut value = view["sample"].clone();
+    for a in value["accounts"].as_array_mut().expect("accounts") {
+        a["start_date"] = json!("2020-01-01");
+    }
+    approve_payment_accounts_value(app, maker, checker, value).await
+}
+
+/// Proposes `value` as the branch payment accounts and has `checker` approve it.
+pub async fn approve_payment_accounts_value(
+    app: &Router,
+    maker: &str,
+    checker: &str,
+    value: Value,
+) -> Value {
+    const BASE: &str = "/api/v1/settings/branch-payment-accounts/proposals";
+    let (s, p) = Call::post(BASE)
+        .token(maker)
+        .idempotency(&uuid::Uuid::new_v4().to_string())
+        .json(serde_json::json!({"value": value, "comment": "Branch tills and Gulf accounts"}))
+        .send(app)
+        .await;
+    assert_eq!(s, axum::http::StatusCode::CREATED, "{p}");
+    let id = p["id"].as_str().expect("proposal id").to_owned();
+    for (token, step) in [(maker, "submit"), (checker, "approve")] {
+        let (s, body) = Call::post(format!("{BASE}/{id}/{step}"))
+            .token(token)
+            .idempotency(&uuid::Uuid::new_v4().to_string())
+            .json(serde_json::json!({"comment": "Checked every digit"}))
+            .send(app)
+            .await;
+        assert_eq!(s, axum::http::StatusCode::OK, "{step}: {body}");
+    }
+    value
+}

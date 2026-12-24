@@ -10,7 +10,7 @@ import { FinanceShell } from "../FinanceShell";
 import { financeSettingsAccess } from "../finance";
 import { SampleBanner } from "./GovernedSetting";
 
-export type SettingsPage = "accounts" | "tax" | "invoicing" | "documents" | "credit";
+export type SettingsPage = "accounts" | "tax" | "invoicing" | "documents" | "credit" | "payments";
 
 const PAGES: Array<{ id: SettingsPage; label: string; to: string }> = [
   { id: "accounts", label: "Account mapping", to: "/finance/settings/accounts" },
@@ -19,6 +19,7 @@ const PAGES: Array<{ id: SettingsPage; label: string; to: string }> = [
   // Moved to Settings → Documents (plan purchase-order-documents E.3).
   { id: "documents", label: "Document details", to: "/settings/documents" },
   { id: "credit", label: "Credit control", to: "/finance/settings/credit-control" },
+  { id: "payments", label: "Branch payment accounts", to: "/finance/settings/payment-accounts" },
 ];
 
 export function SettingsFrame({

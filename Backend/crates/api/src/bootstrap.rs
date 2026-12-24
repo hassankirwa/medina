@@ -242,6 +242,31 @@ fn api_v1() -> Router<AppState> {
             post(finance_settings::step_credit_control),
         )
         .route(
+            "/settings/branch-payment-accounts",
+            get(finance_settings::get_payment_accounts),
+        )
+        .route(
+            "/settings/branch-payment-accounts/history",
+            get(finance_settings::payment_accounts_history),
+        )
+        .route(
+            "/settings/branch-payment-accounts/proposals",
+            post(finance_settings::propose_payment_accounts),
+        )
+        .route(
+            "/settings/branch-payment-accounts/proposals/{proposal_id}",
+            get(finance_settings::get_payment_accounts_proposal)
+                .patch(finance_settings::update_payment_accounts_proposal),
+        )
+        .route(
+            "/settings/branch-payment-accounts/proposals/{proposal_id}/{step}",
+            post(finance_settings::step_payment_accounts),
+        )
+        .route(
+            "/finance/payment-accounts",
+            get(finance_settings::branch_payment_accounts),
+        )
+        .route(
             "/organization/document-details",
             get(finance_settings::document_details),
         )

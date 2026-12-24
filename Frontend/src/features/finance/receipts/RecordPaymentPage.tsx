@@ -42,6 +42,7 @@ import {
   previewLines,
 } from "./payments";
 import {
+  useBranchPaymentAccounts,
   usePaymentsByReference,
   useRecordPayment,
   useCustomerOpen,
@@ -337,6 +338,10 @@ function PaymentForm({ presetId }: { presetId?: string }) {
               }}
             />
           </div>
+          <ReceivingAccount
+            branchId={branchId || customer?.home_branch_id || null}
+            method={method}
+          />
           {method === "cheque" && (
             <p className="text-sm text-ink-subtle">
               Cheques are allocated when recorded. If one bounces, reverse the payment: its invoices
@@ -522,7 +527,7 @@ function PaymentForm({ presetId }: { presetId?: string }) {
               {invoices.length > 0 && cents(total) > cents(owed)
                 ? "more than the open invoices."
                 : "is not allocated."}{" "}
-              It stays on account and is used against the next invoice.
+              It stays on the customer's account. Finance allocates it to an invoice later.
             </p>
           )}
         {(check.over || errors.allocations) && (
@@ -679,5 +684,30 @@ function Duplicate({
       />
       {error && <p className="text-danger">{error}</p>}
     </div>
+  );
+}
+
+/** The branch's own account the money goes into (plan `finance-revision` 5.4): never another
+ * branch's. Cash goes to the branch's cash till, which has no number. */
+function ReceivingAccount({ branchId, method }: { branchId: string | null; method: string }) {
+  const accounts = useBranchPaymentAccounts(method === "cash" ? null : branchId);
+  if (method === "cash" || !branchId || !accounts.data) return null;
+  const kind = method === "mpesa" ? "mpesa_till" : "gulf_bank";
+  const account = accounts.data.find((a) => a.kind === kind && a.active);
+  if (!account)
+    return (
+      <p
+        role="alert"
+        className="rounded-control bg-danger-50 px-4 py-3 text-sm font-semibold text-danger"
+      >
+        This branch has no approved {kind === "mpesa_till" ? "M-Pesa till" : "Gulf account"}. The
+        payment will be refused: finance adds it in Settings, Branch payment accounts.
+      </p>
+    );
+  return (
+    <p className="text-sm text-ink-subtle" data-testid="receiving-account">
+      Into {account.label}: {account.instructions}
+      {account.demo && <strong className="ml-2 text-warning">DEMO – cannot receive money</strong>}
+    </p>
   );
 }

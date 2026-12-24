@@ -43,6 +43,9 @@ catalogue_enum!(
         // Credit control: the auto-hold rules, exempt customers, the daily run, the grace after
         // a person's release, write-off VAT and the suggested limit (plan `finance` phase 8).
         FinanceCreditControl => "finance_credit_control",
+        // Each branch's own M-Pesa till and Gulf account under the shared paybill (plan
+        // `finance-revision` section 5).
+        BranchPaymentAccounts => "branch_payment_accounts",
     }
 );
 

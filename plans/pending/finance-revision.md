@@ -589,8 +589,8 @@ UAT supports all three classes, with rates by date and exceptions for single pro
 **Done when:** the owner approves the corrected facts.
 
 ### F1: Branch payment accounts
-- [ ] Section 5.3 and 5.4, with `DEMO` values for 11 branches.
-- [ ] Correct the "next invoice" text.
+- [x] Section 5.3 and 5.4, with `DEMO` values for 11 branches.
+- [x] Correct the "next invoice" text.
 
 **Done when:** a Nakuru M-Pesa payment can only go to Nakuru's till; a missing account is refused, not redirected; old payments and totals are unchanged; one person cannot change a till number alone.
 

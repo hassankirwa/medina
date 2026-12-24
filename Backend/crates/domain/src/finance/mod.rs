@@ -8,6 +8,7 @@ pub mod credit_note;
 pub mod entry;
 pub mod invoice;
 pub mod money;
+pub mod payment_accounts;
 pub mod payment_run;
 pub mod settings;
 pub mod vat_relief;

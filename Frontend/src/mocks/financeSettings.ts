@@ -8,9 +8,9 @@
 import { http, HttpResponse } from "msw";
 import type { Me, Schemas } from "../api/client";
 import { ACCOUNTS } from "./finance";
-import { personas } from "./personas";
+import { branches, personas } from "./personas";
 
-type Kind = "accounts" | "tax" | "invoicing" | "documents" | "credit-control";
+type Kind = "accounts" | "tax" | "invoicing" | "documents" | "credit-control" | "payment-accounts";
 type Status = Schemas["ProposalStatusDto"];
 type Mapping = Schemas["AccountMappingDto"];
 type Tax = Schemas["TaxSettingsValueDto"];
@@ -23,7 +23,7 @@ interface Proposal {
   id: string;
   number: number;
   status: Status;
-  value: Mapping | Tax | Invoicing | Documents | CreditControl;
+  value: Mapping | Tax | Invoicing | Documents | CreditControl | PaymentAccounts;
   comment: string;
   version: number;
   created_by: string;
@@ -68,7 +68,14 @@ export function resetFinanceSettings(): void {
   const finance = userOf("finance").user_id;
   const director = userOf("director").user_id;
   state = {
-    proposals: { accounts: [], tax: [], invoicing: [], documents: [], "credit-control": [] },
+    proposals: {
+      accounts: [],
+      tax: [],
+      invoicing: [],
+      documents: [],
+      "credit-control": [],
+      "payment-accounts": [],
+    },
     keys: new Map(),
     seq: 0,
   };
@@ -168,6 +175,11 @@ export function resetFinanceSettings(): void {
       "Sample thresholds until the director's numbers",
     ),
   );
+  // Each branch's till and Gulf account (plan `finance-revision` F1): demo numbers except the
+  // Nairobi Gulf account the owner confirmed.
+  state.proposals["payment-accounts"].push(
+    approvedSample(finance, director, paymentSample(), "Branch tills and Gulf accounts"),
+  );
   // What branded documents print under the name. Made up.
   state.proposals.documents.push(
     approvedSample(
@@ -190,7 +202,7 @@ export function resetFinanceSettings(): void {
 function approvedSample(
   by: string,
   director: string,
-  value: Invoicing | Documents | CreditControl,
+  value: Invoicing | Documents | CreditControl | PaymentAccounts,
   comment: string,
 ): Proposal {
   return {
@@ -332,8 +344,9 @@ function check(
   kind: Kind,
   value: unknown,
   e: FieldErr[],
-): Mapping | Tax | Invoicing | Documents | CreditControl | null {
+): Mapping | Tax | Invoicing | Documents | CreditControl | PaymentAccounts | null {
   if (kind === "credit-control") return checkCredit(value as CreditControl | undefined, e);
+  if (kind === "payment-accounts") return checkPayments(value as PaymentAccounts | undefined, e);
   if (kind === "invoicing") {
     const v = value as Invoicing | undefined;
     const codes = effectiveTax()?.codes.map((c) => c.code) ?? [];
@@ -447,7 +460,9 @@ function handlers(kind: Kind) {
   const base =
     kind === "documents"
       ? "*/api/v1/settings/organization-documents"
-      : `*/api/v1/settings/finance-${kind}`;
+      : kind === "payment-accounts"
+        ? "*/api/v1/settings/branch-payment-accounts"
+        : `*/api/v1/settings/finance-${kind}`;
   const list = () => state.proposals[kind];
   return [
     http.get(base, ({ request }) => {
@@ -461,6 +476,7 @@ function handlers(kind: Kind) {
           .filter((p) => p.status === "draft" || p.status === "submitted")
           .map(dto),
         ...(kind === "credit-control" ? { sample: CREDIT_SAMPLE } : {}),
+        ...(kind === "payment-accounts" ? { sample: paymentSample() } : {}),
       });
     }),
 
@@ -601,9 +617,80 @@ export const financeSettingsHandlers = [
   ...handlers("invoicing"),
   ...handlers("documents"),
   ...handlers("credit-control"),
+  ...handlers("payment-accounts"),
+  http.get("*/api/v1/branches", ({ request }) => {
+    if (!who(request)) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    return HttpResponse.json(Object.values(branches));
+  }),
+  // A branch's own accounts, as counter staff see them.
+  http.get("*/api/v1/finance/payment-accounts", ({ request }) => {
+    const me = who(request);
+    if (!me) return err(401, "UNAUTHENTICATED", "Sign in again.");
+    const branch = new URL(request.url).searchParams.get("branch_id");
+    const value = effective("payment-accounts")?.value as PaymentAccounts | undefined;
+    return HttpResponse.json(
+      (value?.accounts ?? [])
+        .filter((a) => a.branch_id === branch)
+        .map((a) => ({
+          kind: a.kind,
+          label: a.label,
+          number: a.number,
+          paybill: a.paybill ?? null,
+          active: a.active,
+          start_date: a.start_date,
+          demo: a.number.startsWith("DEMO"),
+          instructions:
+            a.kind === "gulf_bank" && a.paybill
+              ? `Paybill ${a.paybill}, account ${a.number}`
+              : `Till ${a.number}`,
+        })),
+    );
+  }),
   // Any signed-in user, for printing branded documents.
   http.get("*/api/v1/organization/document-details", ({ request }) => {
     if (!who(request)) return err(401, "UNAUTHENTICATED", "Sign in again.");
     return HttpResponse.json(effective("documents")?.value ?? null);
   }),
 ];
+
+type PaymentAccounts = Schemas["PaymentAccountsValueDto"];
+
+/** A demo till and Gulf account per branch; the Nairobi Gulf account is the owner's real one. */
+function paymentSample(): PaymentAccounts {
+  return {
+    accounts: Object.values(branches).flatMap((b) => [
+      {
+        branch_id: b.id,
+        kind: "mpesa_till",
+        label: `${b.name} till`,
+        number: `DEMO-TILL-${b.code}`,
+        paybill: null,
+        active: true,
+        start_date: "2026-12-01",
+      },
+      {
+        branch_id: b.id,
+        kind: "gulf_bank",
+        label: `${b.name} Gulf account`,
+        number: b.code === "MAIN" ? "0900364801" : `DEMO-GULF-${b.code}`,
+        paybill: "985050",
+        active: true,
+        start_date: "2026-12-01",
+      },
+    ]),
+  };
+}
+
+function checkPayments(v: PaymentAccounts | undefined, e: FieldErr[]): PaymentAccounts | null {
+  const seen = new Set<string>();
+  (v?.accounts ?? []).forEach((a, i) => {
+    const digits = a.kind === "gulf_bank" ? /^\d{6,20}$/ : /^\d{5,7}$/;
+    if (!digits.test(a.number) && !/^DEMO[A-Z0-9-]{0,26}$/.test(a.number))
+      e.push({ field: `value.accounts[${i}].number`, message: "is not a valid number" });
+    const k = `${a.kind}:${a.number}`;
+    if (seen.has(k))
+      e.push({ field: `value.accounts[${i}].number`, message: "is already another branch's" });
+    seen.add(k);
+  });
+  return e.length || !v ? null : v;
+}

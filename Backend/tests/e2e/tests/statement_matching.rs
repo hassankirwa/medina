@@ -42,7 +42,7 @@ fn line<'a>(import: &'a Value, reference: &str) -> &'a Value {
 impl Desk {
     async fn new(pool: PgPool) -> Self {
         let w = World::new(pool).await;
-        Self {
+        let desk = Self {
             head: w
                 .user("head@example.test", &["branch_manager"], &[w.br_a.id])
                 .await,
@@ -55,7 +55,9 @@ impl Desk {
                 .user("clerk@example.test", &["sales_clerk"], &[w.br_a.id])
                 .await,
             w,
-        }
+        };
+        approve_payment_accounts(&desk.w.app, &desk.finance.token, &desk.director.token).await;
+        desk
     }
 
     /// A customer with an old-system code, a contact phone and one opening invoice.
@@ -104,10 +106,11 @@ impl Desk {
     async fn journal(&self, kind: &str) -> Uuid {
         sqlx::query_scalar(
             "SELECT id FROM finance_journals WHERE organization_id = $1 AND kind::text = $2
-             AND active ORDER BY code LIMIT 1",
+             AND branch_id = $3 AND active",
         )
         .bind(self.w.org.id.as_uuid())
         .bind(kind)
+        .bind(self.w.br_a.id.as_uuid())
         .fetch_one(&self.w.pool)
         .await
         .expect("journal")
@@ -236,7 +239,7 @@ async fn statements_are_imported_matched_and_cheques_followed(pool: PgPool) {
         .await;
     assert_eq!(payment["amount"], "30000.00");
     assert_eq!(payment["reference"], "QL3M8XYZ1A");
-    assert_eq!(payment["journal_name"], "M-Pesa");
+    assert_eq!(payment["journal_name"], "M-Pesa till: BR-A (test)");
     assert_eq!(payment["date"], "2026-12-07");
     assert_eq!(payment["method"], "mpesa");
     // `cus 00087` is Uhuru's, typed loosely.

@@ -11,9 +11,10 @@ use medina_application::names;
 use medina_application::ports::names::Names;
 use medina_application::ports::settings::SettingProposal;
 use medina_application::settings::{self, SettingView};
-use medina_application::{AppResult, finance_settings};
+use medina_application::{AppResult, finance_settings, payment_accounts};
 use medina_domain::finance::credit_control::{CreditControl, CreditControlInput};
 use medina_domain::finance::invoice::InvoicingInput;
+use medina_domain::finance::payment_accounts::PaymentAccountsInput;
 use medina_domain::finance::settings::{AccountMappingInput, TaxSettingsInput};
 use medina_domain::organization::documents::DocumentDetailsInput;
 use medina_domain::settings::{ProposalAction, SettingKey};
@@ -23,14 +24,16 @@ use uuid::Uuid;
 use crate::bootstrap::AppState;
 use crate::dto::finance_settings::{
     AccountMappingProposalDto, AccountMappingProposalPage, AccountMappingProposalPatch,
-    AccountMappingProposalRequest, AccountMappingSettingsDto, CreditControlProposalDto,
-    CreditControlProposalPage, CreditControlProposalPatch, CreditControlProposalRequest,
-    CreditControlSettingsDto, CreditControlValueDto, DocumentDetailsProposalDto,
-    DocumentDetailsProposalPage, DocumentDetailsProposalPatch, DocumentDetailsProposalRequest,
-    DocumentDetailsSettingsDto, DocumentDetailsValueDto, InvoicingProposalDto,
-    InvoicingProposalPage, InvoicingProposalPatch, InvoicingProposalRequest, InvoicingSettingsDto,
-    ProposalFieldsDto, TaxProposalDto, TaxProposalPage, TaxProposalPatch, TaxProposalRequest,
-    TaxSettingsDto,
+    AccountMappingProposalRequest, AccountMappingSettingsDto, BranchPaymentAccountDto,
+    CreditControlProposalDto, CreditControlProposalPage, CreditControlProposalPatch,
+    CreditControlProposalRequest, CreditControlSettingsDto, CreditControlValueDto,
+    DocumentDetailsProposalDto, DocumentDetailsProposalPage, DocumentDetailsProposalPatch,
+    DocumentDetailsProposalRequest, DocumentDetailsSettingsDto, DocumentDetailsValueDto,
+    InvoicingProposalDto, InvoicingProposalPage, InvoicingProposalPatch, InvoicingProposalRequest,
+    InvoicingSettingsDto, PaymentAccountsProposalDto, PaymentAccountsProposalPage,
+    PaymentAccountsProposalPatch, PaymentAccountsProposalRequest, PaymentAccountsSettingsDto,
+    PaymentAccountsValueDto, ProposalFieldsDto, TaxProposalDto, TaxProposalPage, TaxProposalPatch,
+    TaxProposalRequest, TaxSettingsDto,
 };
 use crate::dto::pricing::{ProposalStepPath, ProposalStepRequest};
 use crate::errors::{ApiError, ErrorBody, RequestContext};
@@ -1042,4 +1045,232 @@ pub async fn step_credit_control(
     Ok(Json(
         one(&state, &ctx, &p, proposal, credit_control_dto).await?,
     ))
+}
+
+// ---------- branch payment accounts (plan `finance-revision` F1) ----------
+
+fn payment_accounts_dto(
+    p: SettingProposal,
+    names: &Names,
+) -> AppResult<PaymentAccountsProposalDto> {
+    let value = payment_accounts::payment_accounts_of(&p.value)?;
+    Ok(PaymentAccountsProposalDto {
+        value: PaymentAccountsValueDto::from_input(&value.to_input())
+            .map_err(medina_application::AppError::internal)?,
+        proposal: ProposalFieldsDto::named(p, names),
+    })
+}
+
+fn payment_accounts_input(
+    ctx: &RequestContext,
+    value: &PaymentAccountsValueDto,
+) -> Result<PaymentAccountsInput, ApiError> {
+    value
+        .to_input()
+        .map_err(|e| ctx.err(medina_application::AppError::field("value", e.to_string())))
+}
+
+/// Each branch's M-Pesa till and Gulf account in force (`null` until approved: no branch takes
+/// M-Pesa or bank payments), the proposal under way, and a sample to prefill the first one.
+/// Requires `finance.read`, `finance.manage` or `finance.approve`.
+#[utoipa::path(get, path = "/api/v1/settings/branch-payment-accounts", operation_id = "get_branch_payment_accounts", tag = "finance", security(("bearer" = [])),
+    responses((status = 200, body = PaymentAccountsSettingsDto), (status = 403, body = ErrorBody)))]
+pub async fn get_payment_accounts(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+) -> Result<Json<PaymentAccountsSettingsDto>, ApiError> {
+    let v = view(&state, &ctx, &p, SettingKey::BranchPaymentAccounts).await?;
+    let effective = match v.effective {
+        Some(e) => Some(one(&state, &ctx, &p, e, payment_accounts_dto).await?),
+        None => None,
+    };
+    let sample = payment_accounts::sample_payment_accounts(&state.directory, p.organization_id())
+        .await
+        .map_err(|e| ctx.err(e))?;
+    Ok(Json(PaymentAccountsSettingsDto {
+        effective,
+        pending: shaped(&state, &ctx, &p, v.pending, payment_accounts_dto).await?,
+        sample: PaymentAccountsValueDto::from_input(&sample)
+            .map_err(|e| ctx.err(medina_application::AppError::internal(e)))?,
+    }))
+}
+
+/// Every branch payment accounts proposal, newest first. Same permissions as reading it.
+#[utoipa::path(get, path = "/api/v1/settings/branch-payment-accounts/history", operation_id = "list_branch_payment_accounts_history", tag = "finance", security(("bearer" = [])),
+    params(HistoryQuery),
+    responses((status = 200, body = PaymentAccountsProposalPage), (status = 403, body = ErrorBody), (status = 422, body = ErrorBody)))]
+pub async fn payment_accounts_history(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<HistoryQuery>,
+) -> Result<Json<PaymentAccountsProposalPage>, ApiError> {
+    let (items, next_before) =
+        history_of(&state, &ctx, &p, SettingKey::BranchPaymentAccounts, q).await?;
+    let items = shaped(&state, &ctx, &p, items, payment_accounts_dto).await?;
+    Ok(Json(PaymentAccountsProposalPage { items, next_before }))
+}
+
+/// Drafts a change to the branch payment accounts, with a comment: the whole list. Each
+/// account names a branch; one till and one Gulf account per branch; no number twice.
+/// Requires `finance.manage` and an `Idempotency-Key`; one change at a time.
+#[utoipa::path(post, path = "/api/v1/settings/branch-payment-accounts/proposals", operation_id = "propose_branch_payment_accounts", tag = "finance", security(("bearer" = [])),
+    params(("Idempotency-Key" = String, Header)),
+    request_body = PaymentAccountsProposalRequest,
+    responses(
+        (status = 201, body = PaymentAccountsProposalDto),
+        (status = 403, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "PROPOSAL_PENDING or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody, description = "VALIDATION_FAILED naming each field (`value.accounts[0].number`), or a missing comment"),
+    ))]
+pub async fn propose_payment_accounts(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiJson(req): ApiJson<PaymentAccountsProposalRequest>,
+) -> Result<(StatusCode, Json<PaymentAccountsProposalDto>), ApiError> {
+    let key = idempotency_key(
+        &headers,
+        &ctx,
+        "settings.branch_payment_accounts.propose",
+        "",
+        &req,
+    )?;
+    let input = payment_accounts_input(&ctx, &req.value)?;
+    let proposal = payment_accounts::propose_payment_accounts(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        key,
+        &input,
+        Some(&req.comment),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok((
+        StatusCode::CREATED,
+        Json(one(&state, &ctx, &p, proposal, payment_accounts_dto).await?),
+    ))
+}
+
+/// One branch payment accounts proposal. Same permissions as reading the setting.
+#[utoipa::path(get, path = "/api/v1/settings/branch-payment-accounts/proposals/{proposal_id}", operation_id = "get_branch_payment_accounts_proposal", tag = "finance", security(("bearer" = [])),
+    params(("proposal_id" = Uuid, Path)),
+    responses((status = 200, body = PaymentAccountsProposalDto), (status = 403, body = ErrorBody), (status = 404, body = ErrorBody)))]
+pub async fn get_payment_accounts_proposal(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+) -> Result<Json<PaymentAccountsProposalDto>, ApiError> {
+    let proposal = get_one(&state, &ctx, &p, SettingKey::BranchPaymentAccounts, id).await?;
+    Ok(Json(
+        one(&state, &ctx, &p, proposal, payment_accounts_dto).await?,
+    ))
+}
+
+/// Edits a draft. Requires `finance.manage` and `expected_version`; the editor can no longer
+/// decide it.
+#[utoipa::path(patch, path = "/api/v1/settings/branch-payment-accounts/proposals/{proposal_id}", operation_id = "update_branch_payment_accounts_proposal", tag = "finance", security(("bearer" = [])),
+    params(("proposal_id" = Uuid, Path)),
+    request_body = PaymentAccountsProposalPatch,
+    responses(
+        (status = 200, body = PaymentAccountsProposalDto),
+        (status = 403, body = ErrorBody),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "VERSION_CONFLICT or INVALID_STATE"),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn update_payment_accounts_proposal(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(req): ApiJson<PaymentAccountsProposalPatch>,
+) -> Result<Json<PaymentAccountsProposalDto>, ApiError> {
+    let input = match &req.value {
+        Some(v) => Some(payment_accounts_input(&ctx, v)?),
+        None => None,
+    };
+    let proposal = payment_accounts::update_payment_accounts(
+        &state.directory,
+        &p,
+        ctx.request_id.clone(),
+        SettingProposalId::from_uuid(id),
+        req.expected_version,
+        input.as_ref(),
+        req.comment.as_deref(),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(
+        one(&state, &ctx, &p, proposal, payment_accounts_dto).await?,
+    ))
+}
+
+/// Submits, approves, rejects (sends back) or withdraws a branch payment accounts proposal:
+/// finance proposes, someone else with `finance.approve` decides, never the maker. In force at
+/// once.
+#[utoipa::path(post, path = "/api/v1/settings/branch-payment-accounts/proposals/{proposal_id}/{step}", operation_id = "step_branch_payment_accounts_proposal", tag = "finance", security(("bearer" = [])),
+    params(("proposal_id" = Uuid, Path), ("step" = ProposalStepPath, Path), ("Idempotency-Key" = String, Header)),
+    request_body = ProposalStepRequest,
+    responses(
+        (status = 200, body = PaymentAccountsProposalDto),
+        (status = 403, body = ErrorBody, description = "FORBIDDEN or SELF_APPROVAL"),
+        (status = 404, body = ErrorBody),
+        (status = 409, body = ErrorBody, description = "INVALID_STATE or IDEMPOTENCY_CONFLICT"),
+        (status = 422, body = ErrorBody),
+    ))]
+pub async fn step_payment_accounts(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    headers: HeaderMap,
+    ApiPath((id, step)): ApiPath<(Uuid, ProposalStepPath)>,
+    ApiJson(req): ApiJson<ProposalStepRequest>,
+) -> Result<Json<PaymentAccountsProposalDto>, ApiError> {
+    let proposal = step_one(
+        &state,
+        &ctx,
+        &p,
+        &headers,
+        SettingKey::BranchPaymentAccounts,
+        id,
+        step,
+        &req,
+    )
+    .await?;
+    Ok(Json(
+        one(&state, &ctx, &p, proposal, payment_accounts_dto).await?,
+    ))
+}
+
+#[derive(Debug, serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct BranchAccountsQuery {
+    pub branch_id: Uuid,
+}
+
+/// A branch's own M-Pesa till and Gulf account in force, as staff at its counter see them
+/// (empty until approved). Requires `finance.counter` at the branch, or `finance.read`,
+/// `finance.manage` or `finance.approve`.
+#[utoipa::path(get, path = "/api/v1/finance/payment-accounts", operation_id = "list_branch_payment_accounts", tag = "finance", security(("bearer" = [])),
+    params(BranchAccountsQuery),
+    responses((status = 200, body = Vec<BranchPaymentAccountDto>), (status = 403, body = ErrorBody)))]
+pub async fn branch_payment_accounts(
+    State(state): State<AppState>,
+    ctx: RequestContext,
+    Auth(p): Auth,
+    ApiQuery(q): ApiQuery<BranchAccountsQuery>,
+) -> Result<Json<Vec<BranchPaymentAccountDto>>, ApiError> {
+    let accounts = payment_accounts::branch_accounts(
+        &state.directory,
+        &p,
+        medina_domain::shared::ids::BranchId::from_uuid(q.branch_id),
+    )
+    .await
+    .map_err(|e| ctx.err(e))?;
+    Ok(Json(accounts.iter().map(Into::into).collect()))
 }

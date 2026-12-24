@@ -867,11 +867,17 @@ async fn payment_run(w: &World<'_>, bill: &Bill) -> anyhow::Result<Option<String
 /// guard.
 async fn statement(w: &World<'_>, report: &mut Report) -> anyhow::Result<()> {
     let f = &w.finance;
+    // The statement of the till the part payment went into (each branch has its own).
+    let part = customer_payments::with_reference(w.store, f, MPESA_RECEIPT)
+        .await?
+        .into_iter()
+        .next()
+        .context("the M-Pesa part payment is missing")?;
     let mpesa = finance::list_journals(w.store, f)
         .await?
         .into_iter()
-        .find(|j| j.code == "MPESA")
-        .context("the MPESA journal is missing")?;
+        .find(|j| j.id == part.journal_id)
+        .context("the part payment's till journal is missing")?;
     let imports = statement_matching::list_imports(w.store, f, Some(mpesa.id), page()?)
         .await?
         .items;
@@ -879,11 +885,6 @@ async fn statement(w: &World<'_>, report: &mut Report) -> anyhow::Result<()> {
         report.statement_lines = found.lines_new as usize;
         return Ok(());
     }
-    let part = customer_payments::with_reference(w.store, f, MPESA_RECEIPT)
-        .await?
-        .into_iter()
-        .next()
-        .context("the M-Pesa part payment is missing")?;
     let csv = format!(
         "Receipt No.,Completion Time,Details,Transaction Status,Paid In,Withdrawn,Other Party Info,A/C No.\n\
          {MPESA_RECEIPT},{day} 09:14:22,Pay Bill,Completed,{amount},,254700000502 - DEMO PAYER A,\n\

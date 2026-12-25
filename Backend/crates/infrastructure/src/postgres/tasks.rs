@@ -1580,6 +1580,107 @@ async fn stopped_sellers(
         .collect())
 }
 
+const BALANCE_HOLDS: &str = "
+    SELECT h.id, h.requested_by, u.display_name AS requested_by_name, h.requested_at,
+           h.approved_at AS decided_at, h.selling_branch_id AS branch_id, b.name AS branch_name,
+           c.name AS customer_name, o.number AS order_number,
+           (h.amount - h.applied_amount - h.released_amount)::text AS remaining_text,
+           h.amount::text AS amount_text, h.cross_branch, h.overdue, h.request_reason,
+           rb.name AS receiving_branch_name
+    FROM customer_balance_holds h
+    JOIN branches b ON b.id = h.selling_branch_id
+    LEFT JOIN branches rb ON rb.id = h.receiving_branch_id
+    JOIN users u ON u.id = h.requested_by
+    JOIN customers c ON c.id = h.customer_id
+    JOIN sales_orders o ON o.id = h.order_id
+    WHERE h.organization_id = $1";
+
+/// Balance holds waiting for a second person at the selling branch (plan `finance-revision`
+/// 4.4, 4.2.9); done: the ones the user confirmed.
+async fn balance_holds(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+    sites: Option<&[BranchId]>,
+) -> AppResult<Vec<TaskRow>> {
+    let site_ids: Option<Vec<Uuid>> = sites.map(|s| s.iter().map(|b| b.as_uuid()).collect());
+    let rows = match decided {
+        None => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{BALANCE_HOLDS} AND h.status = 'awaiting_approval'
+               AND ($2::uuid[] IS NULL OR h.selling_branch_id = ANY($2))
+             ORDER BY h.requested_at, h.id LIMIT $3"
+            )))
+            .bind(org.as_uuid())
+            .bind(site_ids)
+            .bind(WAITING_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+        Some((by, since)) => {
+            sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{BALANCE_HOLDS} AND h.approved_by = $2 AND h.approved_at >= $3
+             ORDER BY h.approved_at DESC, h.id LIMIT $4"
+            )))
+            .bind(org.as_uuid())
+            .bind(by.as_uuid())
+            .bind(since)
+            .bind(DONE_CAP)
+            .fetch_all(&store.pool)
+            .await
+        }
+    }
+    .map_err(db)?;
+    rows.iter()
+        .map(|r| {
+            let customer: String = r.try_get("customer_name").map_err(db)?;
+            let number: i32 = r.try_get("order_number").map_err(db)?;
+            let mut t = base(
+                r,
+                TaskType::BalanceHold,
+                format!(
+                    "{customer}: {}",
+                    medina_domain::sales::orders::order_code(number)
+                ),
+            )?;
+            let cross: bool = r.try_get("cross_branch").map_err(db)?;
+            let overdue: bool = r.try_get("overdue").map_err(db)?;
+            let mut kinds = Vec::new();
+            if cross {
+                kinds.push("cross_branch");
+            }
+            if overdue {
+                kinds.push("overdue");
+                // Never one's own request.
+                t.makers = makers(r, &["requested_by"])?;
+            }
+            t.collection = Some(kinds.join(","));
+            t.stake.push(StakePart::Total {
+                amount: r.try_get("remaining_text").map_err(db)?,
+            });
+            t.stake.push(StakePart::Party { name: customer });
+            if cross {
+                let from: Option<String> = r.try_get("receiving_branch_name").map_err(db)?;
+                t.stake.push(StakePart::Route {
+                    from: from.unwrap_or_else(|| "Unknown branch".into()),
+                    to: t.branch_name.clone().unwrap_or_default(),
+                });
+            }
+            if let Some(text) = r
+                .try_get::<Option<String>, _>("request_reason")
+                .map_err(db)?
+            {
+                t.stake.push(StakePart::Reason { text });
+            }
+            if decided.is_some() {
+                t.decision = Some(TaskDecision::Approved);
+                t.decided_at = decided_at(r)?;
+            }
+            Ok(t)
+        })
+        .collect()
+}
+
 const WRITE_OFFS: &str = "
     SELECT w.id, w.requested_by, u.display_name AS requested_by_name,
            w.requested_at, w.decided_at, w.branch_id, b.name AS branch_name,
@@ -1798,6 +1899,9 @@ impl TaskStore for PgDirectory {
         if wants(TaskType::StoppedSeller) {
             out.extend(stopped_sellers(self, organization, sites).await?);
         }
+        if wants(TaskType::BalanceHold) {
+            out.extend(balance_holds(self, organization, None, sites).await?);
+        }
         Ok(out)
     }
 
@@ -1872,6 +1976,9 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::PaymentPhone) {
             out.extend(payment_phones(self, organization, by).await?);
+        }
+        if wants(TaskType::BalanceHold) {
+            out.extend(balance_holds(self, organization, by, None).await?);
         }
         Ok(out)
     }

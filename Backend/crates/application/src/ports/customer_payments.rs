@@ -286,7 +286,8 @@ pub trait CustomerPaymentStore: Send + Sync {
         reason: &str,
     ) -> impl Future<Output = AppResult<CustomerPayment>> + Send;
 
-    /// Undoes the live matches and posts the mirror entry on `date`.
+    /// Undoes the live matches and posts the mirror entry on `date`. Live balance holds on the
+    /// payment refuse it (`PAYMENT_HAS_HOLDS`) unless `release_holds`, which ends them first.
     #[allow(clippy::too_many_arguments)]
     fn reverse_payment(
         &self,
@@ -296,6 +297,7 @@ pub trait CustomerPaymentStore: Send + Sync {
         date: Date,
         reason: &str,
         kind: ReversalKind,
+        release_holds: bool,
     ) -> impl Future<Output = AppResult<CustomerPayment>> + Send;
 
     fn get_payment(

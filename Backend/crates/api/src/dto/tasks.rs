@@ -67,6 +67,10 @@ pub enum TaskTypeDto {
     /// A seller stopped after five wrong payment codes today, for the head of their branch
     /// (the id is the seller's user id).
     StoppedSeller,
+    /// A customer's balance to be used on an order: money from another branch (a Balance
+    /// approver at the selling branch) or a customer with overdue invoices (someone else with
+    /// `customers.balance.override`). The id is the hold's.
+    BalanceHold,
 }
 
 impl From<TaskType> for TaskTypeDto {
@@ -94,6 +98,7 @@ impl From<TaskType> for TaskTypeDto {
             TaskType::StockCount => Self::StockCount,
             TaskType::PaymentPhone => Self::PaymentPhone,
             TaskType::StoppedSeller => Self::StoppedSeller,
+            TaskType::BalanceHold => Self::BalanceHold,
         }
     }
 }
@@ -123,6 +128,7 @@ impl From<TaskTypeDto> for TaskType {
             TaskTypeDto::StockCount => Self::StockCount,
             TaskTypeDto::PaymentPhone => Self::PaymentPhone,
             TaskTypeDto::StoppedSeller => Self::StoppedSeller,
+            TaskTypeDto::BalanceHold => Self::BalanceHold,
         }
     }
 }

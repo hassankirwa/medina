@@ -509,7 +509,8 @@ async fn roles_catalogue_lists_permissions(pool: PgPool) {
         .iter()
         .map(|r| r["code"].as_str().unwrap())
         .collect();
-    assert_eq!(codes.len(), 16);
+    // Finance F3 added `balance_approver`.
+    assert_eq!(codes.len(), 17);
     assert!(
         !codes.contains(&"accounts_user"),
         "replaced by finance_officer"
@@ -528,6 +529,7 @@ async fn roles_catalogue_lists_permissions(pool: PgPool) {
         "branch_manager",
         "director",
         "auditor",
+        "balance_approver",
     ] {
         assert!(codes.contains(&expected));
     }

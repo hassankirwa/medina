@@ -699,7 +699,9 @@ pub async fn reallocate<S: CustomerPaymentStore>(
 /// Reverses a payment: its matches are undone (the invoices owe again) and the mirror entry is
 /// posted on `date` (blank: today), with a reason and why: `bounced` (a cheque returned unpaid)
 /// or `entered_in_error`. A cheque must say which, since only a bounce counts for the
-/// bounced-cheque credit rule; anything else is entered in error. Requires `finance.manage`.
+/// bounced-cheque credit rule; anything else is entered in error. Money of the payment held for
+/// orders (finance F3, 4.2.8) is released only when `release_holds` confirms it, else
+/// `PAYMENT_HAS_HOLDS` names the orders. Requires `finance.manage`.
 #[allow(clippy::too_many_arguments)]
 pub async fn reverse_payment<S: CustomerPaymentStore>(
     store: &S,
@@ -711,6 +713,7 @@ pub async fn reverse_payment<S: CustomerPaymentStore>(
     date_raw: Option<&str>,
     reason: Option<&str>,
     kind_raw: Option<&str>,
+    release_holds: bool,
 ) -> AppResult<CustomerPayment> {
     require_manage(principal)?;
     let payment = load(store, principal, id).await?;
@@ -733,7 +736,15 @@ pub async fn reverse_payment<S: CustomerPaymentStore>(
     };
     let meta = principal.command(request_id, Some(idempotency));
     store
-        .reverse_payment(&meta, id, expected_version, on, &reason, kind)
+        .reverse_payment(
+            &meta,
+            id,
+            expected_version,
+            on,
+            &reason,
+            kind,
+            release_holds,
+        )
         .await
 }
 

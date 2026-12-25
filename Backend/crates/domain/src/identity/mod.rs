@@ -121,6 +121,9 @@ permissions! {
     FinancePaymentCheckerApprove => ("finance.payment_checker.approve", Organization),
     CustomersPaymentConfirm => ("customers.payment.confirm", Branch),
     CustomersPaymentCheck => ("customers.payment.check", Branch),
+    CustomersBalanceUse => ("customers.balance.use", Branch),
+    CustomersBalanceApprove => ("customers.balance.approve", Branch),
+    CustomersBalanceOverride => ("customers.balance.override", Branch),
 }
 
 impl fmt::Display for Permission {

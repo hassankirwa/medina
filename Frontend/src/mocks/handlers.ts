@@ -9,6 +9,7 @@ import { locationHandlers, resetLocations } from "./locations";
 import { resetScanning, scanningHandlers } from "./scanning";
 import { paymentAccountHandlers, resetPaymentAccounts } from "./paymentAccounts";
 import { paymentCheckerHandlers, resetPaymentChecker } from "./paymentChecker";
+import { balanceHoldHandlers, resetBalanceHolds } from "./balanceHolds";
 import {
   customerCreditHandlers,
   customerHandlers,
@@ -51,6 +52,7 @@ export function resetMockState(): void {
   resetCompliance();
   resetPaymentAccounts();
   resetPaymentChecker();
+  resetBalanceHolds();
   resetLocations();
   resetScanning();
   resetCustomers();
@@ -140,6 +142,7 @@ export const handlers = [
   ...catalogueHandlers,
   ...complianceHandlers,
   ...paymentCheckerHandlers,
+  ...balanceHoldHandlers,
   ...paymentAccountHandlers,
   ...locationHandlers,
   ...scanningHandlers,

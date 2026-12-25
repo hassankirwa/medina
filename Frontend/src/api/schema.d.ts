@@ -21,6 +21,98 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/balance-holds": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Balance holds, newest first (at most 500): finance sees all; others those selling or
+     *     received at their branches.
+     */
+    get: operations["list_balance_holds"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/balance-holds/other-branch-report": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Balances used at another branch in a month, by the invoices that took them (4.4): finance. */
+    get: operations["balance_used_at_other_branch"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/balance-holds/{hold_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One balance hold, with its uses on invoices. */
+    get: operations["get_balance_hold"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/balance-holds/{hold_id}/confirm": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Confirms a waiting hold: money from another branch (a Balance approver at the selling
+     *     branch), or a customer with overdue invoices (someone else with
+     *     `customers.balance.override`).
+     */
+    post: operations["confirm_balance_hold"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/balance-holds/{hold_id}/release": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Gives back what is left of a hold (a waiting one: refuses it), with a reason. */
+    post: operations["release_balance_hold"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/balance-uploads": {
     parameters: {
       query?: never;
@@ -2208,6 +2300,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/finance/invoices/{invoice_id}/use-balance": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Uses the customer's available balance on an unpaid issued invoice now (4.3): a normal
+     *     match. Another branch's money needs the user to be a Balance approver at the invoice's
+     *     branch (logged as self-confirmed).
+     */
+    post: operations["use_balance_on_invoice"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/finance/journals": {
     parameters: {
       query?: never;
@@ -2575,8 +2688,9 @@ export interface paths {
     /**
      * Reverses a payment with a reason and why (`kind`: `bounced` or `entered_in_error`; required
      *     for a cheque, since only a bounce counts for the bounced-cheque credit rule): its matches are
-     *     undone, so the invoices owe again, and the mirror entry is posted on `date`. Requires
-     *     `finance.manage` and an `Idempotency-Key`.
+     *     undone, so the invoices owe again, and the mirror entry is posted on `date`. Money of the
+     *     payment held for orders is released only with `release_holds` (else `PAYMENT_HAS_HOLDS`,
+     *     naming the orders). Requires `finance.manage` and an `Idempotency-Key`.
      */
     post: operations["reverse_customer_payment"];
     delete?: never;
@@ -4660,6 +4774,46 @@ export interface paths {
     get: operations["download_sales_order_attachment"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}/balance": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The order's money: still to pay, the customer's available balance and its credits, overdue
+     *     invoices and the order's balance holds.
+     */
+    get: operations["get_order_balance"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/sales-orders/{order_id}/balance-holds": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Use the customer's confirmed balance on the order: the money is held for it and goes onto
+     *     its invoice when the invoice is issued.
+     */
+    post: operations["use_balance_on_order"];
     delete?: never;
     options?: never;
     head?: never;
@@ -6929,6 +7083,83 @@ export interface components {
       /** @description Can be sold: `available` and not expired. */
       usable: boolean;
     };
+    /** @description A customer's confirmed money set aside for one order. */
+    BalanceHoldDto: {
+      /** @description Who at the customer agreed. */
+      agreed_by: string;
+      amount: string;
+      applied: string;
+      /** Format: date-time */
+      approved_at?: string | null;
+      /** Format: uuid */
+      approved_by_id?: string | null;
+      approved_by_name?: string | null;
+      /** @description Received at another branch: confirmed by a Balance approver at the selling branch. */
+      cross_branch: boolean;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** Format: uuid */
+      id: string;
+      /** @example SO-00042 */
+      order_code: string;
+      /** Format: uuid */
+      order_id: string;
+      /**
+       * @description The customer had overdue invoices: confirmed by someone else with
+       *     `customers.balance.override`.
+       */
+      overdue: boolean;
+      /**
+       * Format: uuid
+       * @description Where the money was received; null when not known.
+       */
+      receiving_branch_id?: string | null;
+      receiving_branch_name?: string | null;
+      release_reason?: string | null;
+      released: string;
+      /** Format: date-time */
+      released_at?: string | null;
+      released_by_name?: string | null;
+      /** @description Still set aside. */
+      remaining: string;
+      request_reason?: string | null;
+      /** Format: date-time */
+      requested_at: string;
+      /** Format: uuid */
+      requested_by_id: string;
+      requested_by_name: string;
+      /** @description Confirmed by the person who asked (shown on the head of branch's list). */
+      self_approved?: boolean | null;
+      /** Format: uuid */
+      selling_branch_id: string;
+      selling_branch_name: string;
+      /** @example 2026-12-12 */
+      source_date: string;
+      /**
+       * @description The receipt or entry the money comes from.
+       * @example RCP-2026-00877
+       */
+      source_document: string;
+      /** Format: uuid */
+      source_line_id: string;
+      status: components["schemas"]["BalanceHoldStatusDto"];
+      uses: components["schemas"]["BalanceHoldUseDto"][];
+      /** Format: int32 */
+      version: number;
+    };
+    /** @enum {string} */
+    BalanceHoldStatusDto: "awaiting_approval" | "held" | "applied" | "released";
+    /** @description One use of a hold on an issued invoice. */
+    BalanceHoldUseDto: {
+      amount: string;
+      /** @example INV-2026-00012 */
+      invoice_code: string;
+      /** Format: uuid */
+      invoice_id: string;
+      /** Format: date-time */
+      used_at: string;
+    };
     BalancePage: {
       items: components["schemas"]["BalanceDto"][];
       /** @description Pass as `after` for the next page; null on the last page. */
@@ -8158,6 +8389,10 @@ export interface components {
       mode: string;
       watermark?: string | null;
     };
+    ConfirmHoldRequest: {
+      /** Format: int32 */
+      expected_version: number;
+    };
     ConfirmRequest: {
       /** @description Asks for a credit exception when the order goes over the limit. */
       credit_reason?: string | null;
@@ -8559,6 +8794,12 @@ export interface components {
      *     (Nairobi), the grace after a person releases an auto-hold, write-off VAT, the suggested limit.
      */
     CreditControlValueDto: {
+      /**
+       * @description Using a customer's balance received at another branch must be confirmed by someone
+       *     other than who asked. Off (default): a Balance approver may confirm their own request,
+       *     logged as self-confirmed.
+       */
+      balance_approver_must_differ?: boolean;
       bounced_cheque: components["schemas"]["BouncedChequeRuleDto"];
       broken_promise: components["schemas"]["BrokenPromiseRuleDto"];
       exempt?: components["schemas"]["ExemptCustomerDto"][];
@@ -8863,6 +9104,28 @@ export interface components {
        */
       used_percent?: string | null;
     };
+    /** @description One line of "Balances used at another branch". */
+    CrossBranchUseDto: {
+      amount: string;
+      /** Format: uuid */
+      customer_id: string;
+      customer_name: string;
+      /** Format: uuid */
+      hold_id: string;
+      invoice_code: string;
+      /** Format: uuid */
+      invoice_id: string;
+      order_code: string;
+      /** Format: uuid */
+      receiving_branch_id?: string | null;
+      receiving_branch_name?: string | null;
+      /** Format: uuid */
+      selling_branch_id: string;
+      selling_branch_name: string;
+      source_document: string;
+      /** @example 2026-12-20 */
+      used_on: string;
+    };
     CustomerAddressDto: {
       address: string;
       delivery_days: components["schemas"]["WeekdayDto"][];
@@ -8984,7 +9247,7 @@ export interface components {
     CustomerCreditDto: {
       /**
        * Format: uuid
-       * @description The branch the payment belongs to: where the money arrived.
+       * @description Where the money arrived: the payment's branch, else its entry's.
        */
       branch_id?: string | null;
       branch_name?: string | null;
@@ -8993,6 +9256,13 @@ export interface components {
       /** @example 2026-12-24 */
       date: string;
       document: string;
+      /** @description Of `open`, what balance holds set aside for orders. */
+      held: string;
+      /**
+       * Format: uuid
+       * @description The credit's open item: what a balance hold names as its source.
+       */
+      line_id: string;
       /** @description `mpesa`, `bank_transfer`, `cash` or `cheque`; blank for other credits. */
       method?: string | null;
       /** @description What is left of it on account. */
@@ -11732,6 +12002,30 @@ export interface components {
       uploaded_by: string;
       uploaded_by_name: string;
     };
+    /** @description What an order needs to use the customer's balance. */
+    OrderBalanceDto: {
+      /** Format: uuid */
+      customer_id: string;
+      /** @description Live holds on the order. */
+      held: string;
+      /** @description Awaiting approval and its 4-hour hold ran out: confirm it again first. */
+      hold_over: boolean;
+      holds: components["schemas"]["BalanceHoldDto"][];
+      money: components["schemas"]["CustomerMoneyDto"];
+      order_code: string;
+      /** Format: uuid */
+      order_id: string;
+      /** @description Show these before using a balance on a new order. */
+      overdue: components["schemas"]["OverdueItemDto"][];
+      /** Format: uuid */
+      site_id: string;
+      /** @description The order's status. */
+      status: string;
+      /** @description Uninvoiced less held: what the customer still pays. */
+      still_to_pay: string;
+      /** @description Still to be invoiced, VAT included. */
+      uninvoiced: string;
+    };
     /** @description A call that took or followed up the order (linked when the call was ended with it). */
     OrderCallDto: {
       /** Format: uuid */
@@ -12123,6 +12417,17 @@ export interface components {
      * @enum {string}
      */
     OverdueBandDto: "1_30" | "31_60" | "61_90" | "over_90";
+    /** @description An unpaid invoice of the customer past its due date. */
+    OverdueItemDto: {
+      balance_due: string;
+      document: string;
+      /** @example 2026-11-30 */
+      due_date: string;
+      /** Format: uuid */
+      invoice_id?: string | null;
+      /** Format: uuid */
+      line_id: string;
+    };
     OverdueRuleDto: {
       /**
        * Format: int64
@@ -12356,6 +12661,12 @@ export interface components {
       kind?: string | null;
       /** @description Why, for example a bounced cheque. */
       reason?: string | null;
+      /**
+       * @description The payment's money is held for orders (balance holds): `true` confirms ending those
+       *     holds, so the orders go back to their credit or payment check. Without it the reversal
+       *     is refused with `PAYMENT_HAS_HOLDS`, naming the orders.
+       */
+      release_holds?: boolean;
     };
     PaymentRunDto: {
       /** Format: date-time */
@@ -14407,6 +14718,12 @@ export interface components {
       expected_version: number;
       /** @description The lines to count again, blind. */
       line_ids: string[];
+    };
+    ReleaseHoldRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      /** @description Why, 1-500 characters. */
+      reason?: string | null;
     };
     /**
      * @description Why the VAT is relieved: the invoices are older than the setting's `relief_years`, or the
@@ -16722,7 +17039,8 @@ export interface components {
       | "vat_relief"
       | "stock_count"
       | "payment_phone"
-      | "stopped_seller";
+      | "stopped_seller"
+      | "balance_hold";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
     TaxCodeDto: {
@@ -17303,6 +17621,23 @@ export interface components {
       expected_version: number;
       reason?: string | null;
     };
+    /** @description Use the customer's balance on this order or invoice. */
+    UseBalanceRequest: {
+      /**
+       * @description Who at the customer agreed, 1-200 characters.
+       * @example Jane, the chemist's owner, by phone
+       */
+      agreed_by?: string | null;
+      /** @example 2000.00 */
+      amount?: string | null;
+      /** @description Required when the customer has overdue invoices: why the money goes here instead. */
+      reason?: string | null;
+      /**
+       * Format: uuid
+       * @description Take it from this credit only; blank: the branch's own money first, oldest first.
+       */
+      source_line_id?: string | null;
+    };
     /** @enum {string} */
     UserStatusDto: "invited" | "active" | "disabled";
     VatReliefDto: {
@@ -17714,6 +18049,235 @@ export interface operations {
         };
       };
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_balance_holds: {
+    parameters: {
+      query?: {
+        customer_id?: string;
+        order_id?: string;
+        status?: components["schemas"]["BalanceHoldStatusDto"];
+        selling_branch_id?: string;
+        receiving_branch_id?: string;
+        cross_branch?: boolean;
+        /** @description Confirmed by the person who asked: the head of branch's daily list. */
+        self_approved?: boolean;
+        /** @description Asked on or after (`YYYY-MM-DD`, Nairobi). */
+        from?: string;
+        /** @description Asked before (`YYYY-MM-DD`, Nairobi). */
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BalanceHoldDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  balance_used_at_other_branch: {
+    parameters: {
+      query?: {
+        /** @description `YYYY-MM`; blank: this month. */
+        month?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CrossBranchUseDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_balance_hold: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        hold_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BalanceHoldDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  confirm_balance_hold: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        hold_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ConfirmHoldRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BalanceHoldDto"];
+        };
+      };
+      /** @description FORBIDDEN or SELF_APPROVAL */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (not waiting) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  release_balance_hold: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        hold_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ReleaseHoldRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["BalanceHoldDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VERSION_CONFLICT, INVALID_STATE (finished) or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `reason` */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -24119,6 +24683,67 @@ export interface operations {
       };
     };
   };
+  use_balance_on_invoice: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        invoice_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UseBalanceRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerMoneyDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description NOT_ENOUGH_BALANCE, NEEDS_BALANCE_APPROVER, BALANCE_HELD, MATCH_TOO_LARGE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `amount` or `agreed_by` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_finance_journals: {
     parameters: {
       query?: never;
@@ -25020,7 +25645,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorBody"];
         };
       };
-      /** @description VERSION_CONFLICT, INVALID_STATE (reversed), PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
+      /** @description VERSION_CONFLICT, INVALID_STATE (reversed), PAYMENT_HAS_HOLDS, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT */
       409: {
         headers: {
           [name: string]: unknown;
@@ -30905,6 +31530,104 @@ export interface operations {
         };
       };
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_order_balance: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrderBalanceDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  use_balance_on_order: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        order_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UseBalanceRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["OrderBalanceDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description INVALID_STATE (draft or cancelled), HOLD_EXPIRED, NOT_ENOUGH_BALANCE, BALANCE_TAKEN (someone used it at the same moment), HOLD_TOO_LARGE or IDEMPOTENCY_CONFLICT */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description VALIDATION_FAILED: `amount`, `agreed_by` or `reason` (required with overdue invoices) */
+      422: {
         headers: {
           [name: string]: unknown;
         };

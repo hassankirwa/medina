@@ -257,6 +257,11 @@ function CreditControlEditor({ value: v, onChange, errors }: ValueEditor<"credit
           checked={v.release_when_clear}
           onChange={(b) => set({ release_when_clear: b })}
         />
+        <CheckboxField
+          label="A balance from another branch is confirmed by someone other than who asked"
+          checked={v.balance_approver_must_differ ?? false}
+          onChange={(b) => set({ balance_approver_must_differ: b })}
+        />
       </fieldset>
 
       <fieldset className="flex flex-col gap-4">

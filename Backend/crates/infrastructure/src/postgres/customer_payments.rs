@@ -651,6 +651,7 @@ impl CustomerPaymentStore for PgDirectory {
         date: Date,
         reason: &str,
         kind: ReversalKind,
+        release_holds: bool,
     ) -> AppResult<CustomerPayment> {
         const SCOPE: &str = "finance.customer_payment.reverse";
         let org = meta.organization_id;
@@ -658,6 +659,30 @@ impl CustomerPaymentStore for PgDirectory {
         if let Claim::Fresh = claim::<CustomerPaymentId>(&mut tx, meta, SCOPE).await? {
             let reverser = user(meta)?;
             let (entry, credit_line) = lock(&mut tx, org, id, expected_version).await?;
+            // Money held for orders (finance F3, 4.2.8): finance confirms ending the holds.
+            let holds = super::balance_holds::live_on_line(&mut tx, credit_line).await?;
+            if !holds.is_empty() && !release_holds {
+                let orders: Vec<&str> = holds.iter().map(|(_, o)| o.as_str()).collect();
+                return Err(AppError::Precondition {
+                    code: "PAYMENT_HAS_HOLDS",
+                    message: format!(
+                        "this payment's money is held for {}: confirm to end those holds",
+                        orders.join(", ")
+                    ),
+                });
+            }
+            for (hold, _) in &holds {
+                super::balance_holds::release_in(
+                    &mut tx,
+                    meta,
+                    *hold,
+                    &format!("the payment was reversed: {reason}")
+                        .chars()
+                        .take(500)
+                        .collect::<String>(),
+                )
+                .await?;
+            }
             let undone = unmatch_all(&mut tx, meta, credit_line, reason).await?;
             let reversal = reverse_in(&mut tx, meta, entry, date, reason).await?;
             sqlx::query(

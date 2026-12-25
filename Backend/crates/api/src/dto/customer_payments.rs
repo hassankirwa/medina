@@ -344,6 +344,11 @@ pub struct PaymentReverseRequest {
     /// `bounced` (a cheque returned unpaid) or `entered_in_error`. Required for a cheque;
     /// anything else is entered in error.
     pub kind: Option<String>,
+    /// The payment's money is held for orders (balance holds): `true` confirms ending those
+    /// holds, so the orders go back to their credit or payment check. Without it the reversal
+    /// is refused with `PAYMENT_HAS_HOLDS`, naming the orders.
+    #[serde(default)]
+    pub release_holds: bool,
 }
 
 /// Why a payment was reversed.

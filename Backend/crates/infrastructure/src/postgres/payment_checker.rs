@@ -12,7 +12,7 @@ use medina_application::{AppError, AppResult};
 use medina_domain::finance::money::Money;
 use medina_domain::finance::payment_checker::{MAX_WRONG_CODES, SILENT_MINUTES};
 use medina_domain::shared::ids::{
-    BranchId, CustomerId, CustomerPaymentId, OrganizationId, PaymentCheckerDeviceId,
+    BranchId, CustomerId, CustomerPaymentId, FinanceLineId, OrganizationId, PaymentCheckerDeviceId,
     PaymentMessagePatternId, PaymentReceiptId, UnreadPaymentMessageId, UserId,
 };
 use serde_json::json;
@@ -361,14 +361,16 @@ fn confirmation_of(text: &str) -> AppResult<Confirmation> {
     })
 }
 
-async fn money_in(
+pub(crate) async fn money_in(
     conn: &mut PgConnection,
     org: OrganizationId,
     customer: CustomerId,
 ) -> AppResult<CustomerMoney> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "SELECT oi.entry_date, oi.balance_due::text AS open_text, p.id AS payment_id,
-                p.method::text AS method, p.branch_id, b.name AS branch_name, p.recorded_by,
+        "SELECT oi.line_id, oi.entry_date, oi.balance_due::text AS open_text,
+                customer_balance_held_on(oi.line_id)::text AS held_text, p.id AS payment_id,
+                p.method::text AS method, COALESCE(p.branch_id, e.branch_id) AS branch_id,
+                b.name AS branch_name, p.recorded_by,
                 CASE WHEN p.id IS NOT NULL THEN {CODE_SQL}
                      ELSE 'JE-' || e.year || '-' || CASE WHEN e.number < 100000
                           THEN lpad(e.number::text, 5, '0') ELSE e.number::text END
@@ -381,7 +383,7 @@ async fn money_in(
          JOIN finance_entries e ON e.id = l.entry_id
          LEFT JOIN customer_payments p
            ON e.source_type = 'customer_payment' AND p.id = e.source_id
-         LEFT JOIN branches b ON b.id = p.branch_id
+         LEFT JOIN branches b ON b.id = COALESCE(p.branch_id, e.branch_id)
          LEFT JOIN customer_payment_checks hc
            ON hc.organization_id = p.organization_id AND hc.payment_id = p.id
          LEFT JOIN users hu ON hu.id = hc.checked_by
@@ -395,20 +397,24 @@ async fn money_in(
     .await
     .map_err(db)?;
     let mut available = Money::ZERO;
+    let mut held_total = Money::ZERO;
     let mut waiting = Money::ZERO;
     let mut credits = Vec::new();
+    let overflow = || AppError::internal("customer money overflow");
     for r in &rows {
         let open = money_of(r, "open_text")?;
+        let held = money_of(r, "held_text")?;
+        let free = open.checked_sub(held).ok_or_else(overflow)?;
         let confirmation = confirmation_of(&r.try_get::<String, _>("confirmation").map_err(db)?)?;
         let total = if confirmation == Confirmation::Waiting {
             &mut waiting
         } else {
             &mut available
         };
-        *total = total
-            .checked_add(open)
-            .ok_or_else(|| AppError::internal("customer money overflow"))?;
+        *total = total.checked_add(free).ok_or_else(overflow)?;
+        held_total = held_total.checked_add(held).ok_or_else(overflow)?;
         credits.push(CreditLine {
+            line_id: FinanceLineId::from_uuid(r.try_get("line_id").map_err(db)?),
             payment_id: r
                 .try_get::<Option<Uuid>, _>("payment_id")
                 .map_err(db)?
@@ -426,6 +432,7 @@ async fn money_in(
                 .map_err(db)?
                 .map(UserId::from_uuid),
             open,
+            held,
             confirmation,
             checked_by_name: r.try_get("checked_by_name").map_err(db)?,
         });
@@ -433,7 +440,7 @@ async fn money_in(
     Ok(CustomerMoney {
         customer_id: customer,
         available,
-        held: Money::ZERO,
+        held: held_total,
         waiting,
         credits,
     })

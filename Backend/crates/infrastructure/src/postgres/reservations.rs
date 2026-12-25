@@ -788,6 +788,43 @@ impl ReservationStore for PgDirectory {
         for hold in &holds {
             audit_expiry(&mut tx, hold).await?;
         }
+        // Finance F3 (4.2.11): an order awaiting approval keeps its balance holds only as long
+        // as its stock hold.
+        let orders: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT DISTINCT h.order_id FROM customer_balance_holds h
+             JOIN sales_orders o ON o.id = h.order_id
+             WHERE h.status IN ('awaiting_approval', 'held') AND o.status = 'awaiting_approval'
+               AND o.hold_expires_at <= now()",
+        )
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db)?;
+        for order in orders {
+            sqlx::query(
+                "WITH gone AS (
+                     UPDATE customer_balance_holds
+                     SET released_amount = amount - applied_amount,
+                         status = CASE WHEN applied_amount > 0
+                                       THEN 'applied'::customer_balance_hold_status
+                                       ELSE 'released'::customer_balance_hold_status END,
+                         released_at = now(),
+                         release_reason = 'the order''s 4-hour hold ran out',
+                         version = version + 1
+                     WHERE order_id = $1 AND status IN ('awaiting_approval', 'held')
+                     RETURNING id, organization_id)
+                 INSERT INTO audit_events (id, organization_id, actor_type, actor_label, action,
+                     object_type, object_id, reason, changes)
+                 SELECT gen_random_uuid(), organization_id, 'service', $2,
+                        'customers.balance_hold.released', 'customer_balance_hold', id,
+                        'the order''s 4-hour hold ran out', jsonb_build_object('order_id', $1::uuid)
+                 FROM gone",
+            )
+            .bind(order)
+            .bind(WORKER_LABEL)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        }
         tx.commit().await.map_err(db)?;
         Ok(holds)
     }

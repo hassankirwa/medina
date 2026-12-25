@@ -34,13 +34,13 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 
 fn api_v1() -> Router<AppState> {
     use routes::{
-        audit, bins, branches, catalogue, collections, compliance, counts, credit, credit_notes,
-        customer_hub, customer_imports, customer_payments, customers, delivery_runs, finance,
-        finance_settings, goods_receipts, imports, invoices, me, month_end, opening_invoices,
-        payables, payment_accounts, payment_checker, payment_runs, pick_lists, price_agreements,
-        prices, pricing, products, purchase_orders, receivables, sales_orders, scanning, search,
-        statement_runs, statements, stock, supplier_bills, suppliers, tasks, telesales, transfers,
-        users, vat_relief, warehouse, write_offs,
+        audit, balance_holds, bins, branches, catalogue, collections, compliance, counts, credit,
+        credit_notes, customer_hub, customer_imports, customer_payments, customers, delivery_runs,
+        finance, finance_settings, goods_receipts, imports, invoices, me, month_end,
+        opening_invoices, payables, payment_accounts, payment_checker, payment_runs, pick_lists,
+        price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
+        scanning, search, statement_runs, statements, stock, supplier_bills, suppliers, tasks,
+        telesales, transfers, users, vat_relief, warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -325,6 +325,32 @@ fn api_v1() -> Router<AppState> {
         .route(
             "/customers/{customer_id}/money",
             get(payment_checker::customer_money),
+        )
+        .route(
+            "/sales-orders/{order_id}/balance",
+            get(balance_holds::order_balance),
+        )
+        .route(
+            "/sales-orders/{order_id}/balance-holds",
+            post(balance_holds::use_on_order),
+        )
+        .route("/balance-holds", get(balance_holds::list))
+        .route(
+            "/balance-holds/other-branch-report",
+            get(balance_holds::cross_branch_report),
+        )
+        .route("/balance-holds/{hold_id}", get(balance_holds::get))
+        .route(
+            "/balance-holds/{hold_id}/confirm",
+            post(balance_holds::confirm),
+        )
+        .route(
+            "/balance-holds/{hold_id}/release",
+            post(balance_holds::release),
+        )
+        .route(
+            "/finance/invoices/{invoice_id}/use-balance",
+            post(balance_holds::use_on_invoice),
         )
         .route(
             "/customer-payments/{payment_id}/hand-check",

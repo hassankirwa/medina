@@ -1,4 +1,5 @@
 pub mod audit;
+pub mod balance_holds;
 pub mod bins;
 pub mod branches;
 pub mod catalogue;

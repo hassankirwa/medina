@@ -331,6 +331,7 @@ export const SAMPLE_CREDIT_CONTROL: CreditControlValue = {
   write_off_vat: "gross",
   relief_years: 3,
   suggested_limit: { months: 12, cover: "1.2", round_to: "10000.00", slow_days: 15, min_months: 3 },
+  balance_approver_must_differ: false,
 };
 
 const whole = (n: number, lo: number, hi: number) => Number.isInteger(n) && n >= lo && n <= hi;

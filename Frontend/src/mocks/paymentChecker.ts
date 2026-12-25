@@ -157,7 +157,7 @@ function err(status: number, code: string, message: string, fields?: Record<stri
   );
 }
 
-function moneyOf(customerId: string): Money {
+export function moneyOf(customerId: string): Money {
   let m = money.get(customerId);
   if (!m) {
     const first = mockCustomers()[0];
@@ -165,6 +165,8 @@ function moneyOf(customerId: string): Money {
       first && first.id === customerId
         ? [
             {
+              line_id: crypto.randomUUID(),
+              held: "0.00",
               payment_id: crypto.randomUUID(),
               document: "RCP-2026-00850",
               date: "2026-12-23",
@@ -442,6 +444,8 @@ export const paymentCheckerHandlers = [
     });
     const m = moneyOf(body.customer_id ?? "");
     m.credits.push({
+      line_id: crypto.randomUUID(),
+      held: "0.00",
       payment_id: r.payment_id,
       document: paymentCode,
       date: "2026-12-24",

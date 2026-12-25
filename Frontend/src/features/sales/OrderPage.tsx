@@ -48,6 +48,7 @@ import { ErrorNotice } from "../../components/ErrorNotice";
 import { Field, inputClass } from "../../components/Form";
 import { useIdempotencyKey } from "../../lib/idempotency";
 import { useCustomer } from "../customers/api";
+import { OrderBalancePanel } from "../finance/balanceHolds/BalancePanel";
 import { invoiceAccess } from "../finance/invoices/invoices";
 import { useCurrentMe } from "../me/MeContext";
 import { formatKes } from "../products/priceMath";
@@ -488,6 +489,7 @@ function OrderView({
             </div>
           </section>
 
+          <OrderBalancePanel orderId={o.id} siteId={o.site.id} status={o.status} />
           <Provenance order={o} />
           <EventHistory order={o} />
         </aside>

@@ -6,13 +6,13 @@ use utoipa::{Modify, OpenApi};
 
 use crate::errors::ErrorBody;
 use crate::routes::{
-    audit, bins, branches, catalogue, collections, compliance, counts, credit, credit_notes,
-    customer_hub, customer_imports, customer_payments, customers, delivery_runs, finance,
-    finance_settings, goods_receipts, health, imports, invoices, me, month_end, opening_invoices,
-    payables, payment_accounts, payment_checker, payment_runs, pick_lists, price_agreements,
-    prices, pricing, products, purchase_orders, receivables, sales_orders, scanning, search,
-    statement_runs, statements, stock, supplier_bills, suppliers, tasks, telesales, transfers,
-    users, vat_relief, warehouse, write_offs,
+    audit, balance_holds, bins, branches, catalogue, collections, compliance, counts, credit,
+    credit_notes, customer_hub, customer_imports, customer_payments, customers, delivery_runs,
+    finance, finance_settings, goods_receipts, health, imports, invoices, me, month_end,
+    opening_invoices, payables, payment_accounts, payment_checker, payment_runs, pick_lists,
+    price_agreements, prices, pricing, products, purchase_orders, receivables, sales_orders,
+    scanning, search, statement_runs, statements, stock, supplier_bills, suppliers, tasks,
+    telesales, transfers, users, vat_relief, warehouse, write_offs,
 };
 
 struct BearerAuth;
@@ -145,6 +145,9 @@ impl Modify for BearerAuth {
         payment_checker::clear_stop, payment_checker::customer_money,
         payment_checker::hand_check, payment_checker::pair_phone, payment_checker::heartbeat,
         payment_checker::phone_messages,
+        balance_holds::order_balance, balance_holds::use_on_order, balance_holds::list,
+        balance_holds::get, balance_holds::confirm, balance_holds::release,
+        balance_holds::cross_branch_report, balance_holds::use_on_invoice,
         invoices::list_invoices, invoices::ready_to_invoice, invoices::generate,
         invoices::issue_many, invoices::get_invoice, invoices::issue, invoices::cancel,
         invoices::pdf,
@@ -193,6 +196,7 @@ impl Modify for BearerAuth {
         crate::routes::prices::PriceFileFormatDto,
         crate::dto::customers::DuplicateCandidateDto, crate::dto::tasks::TaskViewDto,
         crate::dto::tasks::TaskTypeDto, crate::dto::customers::LicenceFilterDto,
+        crate::dto::balance_holds::BalanceHoldStatusDto,
         crate::dto::customer_hub::DocumentKindDto,
         crate::dto::telesales::CallbackStateDto,
         crate::dto::telesales::CallPurposeDto, crate::dto::collections::OverdueBandDto,

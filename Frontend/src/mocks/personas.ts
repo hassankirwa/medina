@@ -47,6 +47,7 @@ export const branches: Record<"main" | "mombasa" | "kisumu", Branch> = {
 };
 
 const telesales = [
+  "customers.balance.use",
   "customers.payment.check",
   "customers.payment.confirm",
   "customers.manage",
@@ -73,6 +74,9 @@ const warehouse = [
 ];
 const branchHead = [
   "warehouse.stock.move",
+  "customers.balance.approve",
+  "customers.balance.override",
+  "customers.balance.use",
   "customers.payment.check",
   "customers.payment.confirm",
   "customers.hold",
@@ -109,6 +113,8 @@ const branchHeadOrg = [
   "imports.stage",
 ];
 const directorBranch = [
+  "customers.balance.approve",
+  "customers.balance.override",
   "customers.read",
   "inventory.batch.read",
   "inventory.count.approve",
@@ -118,6 +124,7 @@ const directorBranch = [
 ];
 
 const financeBranch = [
+  "customers.balance.use",
   "customers.payment.check",
   "customers.payment.confirm",
   "customers.hold",

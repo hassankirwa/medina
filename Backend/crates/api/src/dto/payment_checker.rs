@@ -437,18 +437,22 @@ pub enum ConfirmationDto {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct CustomerCreditDto {
+    /// The credit's open item: what a balance hold names as its source.
+    pub line_id: Uuid,
     pub payment_id: Option<Uuid>,
     pub document: String,
     #[schema(example = "2026-12-24")]
     pub date: String,
     /// `mpesa`, `bank_transfer`, `cash` or `cheque`; blank for other credits.
     pub method: Option<String>,
-    /// The branch the payment belongs to: where the money arrived.
+    /// Where the money arrived: the payment's branch, else its entry's.
     pub branch_id: Option<Uuid>,
     pub branch_name: Option<String>,
     pub recorded_by_id: Option<Uuid>,
     /// What is left of it on account.
     pub open: String,
+    /// Of `open`, what balance holds set aside for orders.
+    pub held: String,
     pub confirmation: ConfirmationDto,
     pub checked_by_name: Option<String>,
 }
@@ -456,6 +460,7 @@ pub struct CustomerCreditDto {
 impl From<CreditLine> for CustomerCreditDto {
     fn from(c: CreditLine) -> Self {
         Self {
+            line_id: c.line_id.as_uuid(),
             payment_id: c.payment_id.map(|p| p.as_uuid()),
             document: c.document,
             date: c.date.to_string(),
@@ -464,6 +469,7 @@ impl From<CreditLine> for CustomerCreditDto {
             branch_name: c.branch_name,
             recorded_by_id: c.recorded_by.map(|u| u.as_uuid()),
             open: c.open.to_string(),
+            held: c.held.to_string(),
             confirmation: match c.confirmation {
                 Confirmation::Cash => ConfirmationDto::Cash,
                 Confirmation::Receipt => ConfirmationDto::Receipt,

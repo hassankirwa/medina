@@ -1282,6 +1282,19 @@ const salesOrder = createRoute({
     );
   },
 });
+// A balance hold waiting for confirmation (finance F3), opened from My Tasks.
+const balanceHold = createRoute({
+  getParentRoute: () => app,
+  path: "/sales/balance-holds/$holdId",
+  component: function BalanceHoldRoute() {
+    const { holdId } = balanceHold.useParams();
+    return (
+      <Loading>
+        <SalesLazy.BalanceHoldPage key={holdId} holdId={holdId} />
+      </Loading>
+    );
+  },
+});
 const editSalesOrder = createRoute({
   getParentRoute: () => app,
   path: "/sales/orders/$orderId/edit",
@@ -2403,6 +2416,7 @@ const routeTree = root.addChildren([
     writeOffs,
     newWriteOff,
     writeOff,
+    balanceHold,
     invoices,
     readyToInvoice,
     invoice,

@@ -640,6 +640,11 @@ pub struct CreditControlValueDto {
     #[schema(example = 3)]
     pub relief_years: i64,
     pub suggested_limit: SuggestedLimitRuleDto,
+    /// Using a customer's balance received at another branch must be confirmed by someone
+    /// other than who asked. Off (default): a Balance approver may confirm their own request,
+    /// logged as self-confirmed.
+    #[serde(default)]
+    pub balance_approver_must_differ: bool,
 }
 
 fn default_relief_years() -> i64 {

@@ -100,6 +100,12 @@ pub(crate) fn refused(e: sqlx::Error, what: &'static str) -> AppError {
             "finance_matches_fixed" => {
                 AppError::InvalidState("this match was already undone".into())
             }
+            // Finance F3: money set aside for an order by a balance hold (4.2.7).
+            "customer_balance_holds_within" => AppError::Precondition {
+                code: "BALANCE_HELD",
+                message: "this money is held for an order: release the hold first, with a reason"
+                    .into(),
+            },
             _ if state == FOREIGN_KEY => AppError::NotFound(what),
             _ => db(e),
         },

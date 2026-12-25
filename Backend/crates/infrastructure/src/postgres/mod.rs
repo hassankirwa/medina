@@ -1,6 +1,7 @@
 //! PostgreSQL pool, migrations and adapters.
 
 mod audit;
+pub(crate) mod balance_holds;
 mod bins;
 mod catalogue;
 mod collections;

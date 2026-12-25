@@ -605,7 +605,7 @@ UAT supports all three classes, with rates by date and exceptions for single pro
 **Done when:** a till payment shows in Medina within a minute; the seller's correct code confirms it and a second use is refused; a pasted customer message with no matching receipt never confirms; an uncleared cheque is not available; a silent phone raises a warning; messages from other senders never leave the phone.
 
 ### F3: Balance holds
-- [ ] Sections 4.2 to 4.6, order screens, My Tasks.
+- [x] Sections 4.2 to 4.6, order screens, My Tasks. Built 25 Dec 2026 (ADR 0019, BD-62). Notes: holds are made on confirmed orders and orders waiting for approval, not drafts (a draft has no value to hold); the 4-hour limit (4.2.11) is the order's own stock hold, so its expiry releases the holds; the receiving branch's notice (4.4 step 4) is the holds list filtered by receiving branch plus the monthly report, with no separate notification; finance's re-allocation is stopped by a database guard (`BALANCE_HELD`) and a payment reversal asks to release the named orders' holds (`PAYMENT_HAS_HOLDS`).
 
 **Done when:**
 - a salesperson without finance rights uses KES 2,000 on a KES 10,000 order, and the issued invoice shows KES 8,000 owed;

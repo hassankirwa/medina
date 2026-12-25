@@ -138,6 +138,10 @@ pub struct CreditControlInput {
     #[serde(default = "default_relief_years")]
     pub relief_years: i64,
     pub suggested_limit: SuggestedLimitInput,
+    /// Using a balance received at another branch must be confirmed by someone other than who
+    /// asked (finance revision 4.4). Off: a Balance approver may confirm their own request.
+    #[serde(default)]
+    pub balance_approver_must_differ: bool,
 }
 
 fn default_relief_years() -> i64 {
@@ -178,6 +182,7 @@ pub struct CreditControl {
     pub write_off_vat: WriteOffVat,
     pub relief_years: i64,
     pub suggested_limit: SuggestedLimitRule,
+    pub balance_approver_must_differ: bool,
 }
 
 fn whole(
@@ -248,6 +253,7 @@ impl CreditControl {
             release_grace_days: 7,
             write_off_vat: WriteOffVat::Gross,
             relief_years: default_relief_years(),
+            balance_approver_must_differ: false,
             suggested_limit: SuggestedLimitInput {
                 months: 12,
                 cover: "1.2".into(),
@@ -373,6 +379,7 @@ impl CreditControl {
             release_grace_days,
             write_off_vat: input.write_off_vat,
             relief_years,
+            balance_approver_must_differ: input.balance_approver_must_differ,
             suggested_limit: SuggestedLimitRule {
                 months,
                 cover: cover.normalize(),
@@ -415,6 +422,7 @@ impl CreditControl {
             release_grace_days: self.release_grace_days,
             write_off_vat: self.write_off_vat,
             relief_years: self.relief_years,
+            balance_approver_must_differ: self.balance_approver_must_differ,
             suggested_limit: SuggestedLimitInput {
                 months: self.suggested_limit.months,
                 cover: self.suggested_limit.cover.to_string(),

@@ -123,6 +123,8 @@ fn permission(t: TaskType) -> Permission {
         TaskType::PaymentPhone => Permission::FinancePaymentCheckerApprove,
         // The head of the seller's branch clears the stop.
         TaskType::StoppedSeller => Permission::FinancePaymentAccountsManage,
+        // Overdue ones also need customers.balance.override (see `may_decide`).
+        TaskType::BalanceHold => Permission::CustomersBalanceApprove,
     }
 }
 
@@ -199,6 +201,20 @@ fn may_decide(p: &Principal, row: &TaskRow) -> bool {
         | TaskType::StoppedSeller => row
             .branch_id
             .is_some_and(|b| p.access.require_at(needed, b).is_ok()),
+        TaskType::BalanceHold => row.branch_id.is_some_and(|b| {
+            let kinds = row.collection.as_deref().unwrap_or_default();
+            let overdue_ok = !kinds.contains("overdue")
+                || (p
+                    .access
+                    .require_at(Permission::CustomersBalanceOverride, b)
+                    .is_ok()
+                    && row.requested_by != Some(p.user_id));
+            let branch_ok = !kinds.contains("cross_branch")
+                || p.access
+                    .require_at(Permission::CustomersBalanceApprove, b)
+                    .is_ok();
+            overdue_ok && branch_ok
+        }),
         _ => p.access.has(needed),
     }
 }
@@ -221,6 +237,14 @@ pub fn decidable_types(p: &Principal) -> Vec<TaskType> {
                 p.access.has(Permission::FinanceManage)
                     || p.access
                         .require_somewhere(Permission::OrderApproveException)
+                        .is_ok()
+            }
+            TaskType::BalanceHold => {
+                p.access
+                    .require_somewhere(Permission::CustomersBalanceApprove)
+                    .is_ok()
+                    || p.access
+                        .require_somewhere(Permission::CustomersBalanceOverride)
                         .is_ok()
             }
             _ => p.access.require_somewhere(permission(*t)).is_ok(),

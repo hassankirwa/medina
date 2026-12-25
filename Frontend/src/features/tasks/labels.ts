@@ -36,6 +36,7 @@ export const TASK_TYPES: TaskType[] = [
   "stock_count",
   "payment_phone",
   "stopped_seller",
+  "balance_hold",
 ];
 
 export const TASK_TYPE_LABEL: Record<TaskType, string> = {
@@ -61,6 +62,7 @@ export const TASK_TYPE_LABEL: Record<TaskType, string> = {
   stock_count: "Stock count",
   payment_phone: "Payment checker phone",
   stopped_seller: "Seller stopped: wrong payment codes",
+  balance_hold: "Customer balance to confirm",
 };
 
 export function isTaskType(v: unknown): v is TaskType {
@@ -101,6 +103,7 @@ export function documentLabel(t: Task): string {
     case "stock_count":
     case "payment_phone":
     case "stopped_seller":
+    case "balance_hold":
       return t.title;
     case "deliveries_to_invoice":
     case "sales_order":
@@ -207,6 +210,7 @@ export type TaskLink =
   | { to: "/finance/write-offs/$writeOffId"; params: { writeOffId: string } }
   | { to: "/finance/invoices/ready" }
   | { to: "/settings/payment-checker" }
+  | { to: "/sales/balance-holds/$holdId"; params: { holdId: string } }
   | { to: "/customers/$customerId"; params: { customerId: string } };
 
 export function taskLink(t: Task): TaskLink {
@@ -274,6 +278,8 @@ export function taskLink(t: Task): TaskLink {
     case "payment_phone":
     case "stopped_seller":
       return { to: "/settings/payment-checker" };
+    case "balance_hold":
+      return { to: "/sales/balance-holds/$holdId", params: { holdId: t.document_id } };
   }
 }
 

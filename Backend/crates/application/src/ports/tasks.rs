@@ -70,10 +70,15 @@ pub enum TaskType {
     /// for the head of their branch. `document_id` is the seller; it leaves the list when
     /// cleared.
     StoppedSeller,
+    /// A customer's balance to be used on an order (plan `finance-revision` 4.4, 4.2.9): money
+    /// received at another branch, for a Balance approver at the selling branch; or a customer
+    /// with overdue invoices, for someone else holding `customers.balance.override` there.
+    /// `document_id` is the hold; `collection` says `cross_branch`, `overdue` or both.
+    BalanceHold,
 }
 
 impl TaskType {
-    pub const ALL: [TaskType; 22] = [
+    pub const ALL: [TaskType; 23] = [
         TaskType::PriceChange,
         TaskType::PriceAgreement,
         TaskType::CreditLimit,
@@ -96,6 +101,7 @@ impl TaskType {
         TaskType::StockCount,
         TaskType::PaymentPhone,
         TaskType::StoppedSeller,
+        TaskType::BalanceHold,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -122,6 +128,7 @@ impl TaskType {
             Self::StockCount => "stock_count",
             Self::PaymentPhone => "payment_phone",
             Self::StoppedSeller => "stopped_seller",
+            Self::BalanceHold => "balance_hold",
         }
     }
 }

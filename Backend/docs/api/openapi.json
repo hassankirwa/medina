@@ -93,6 +93,410 @@
         ]
       }
     },
+    "/api/v1/balance-holds": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Balance holds, newest first (at most 500): finance sees all; others those selling or\nreceived at their branches.",
+        "operationId": "list_balance_holds",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "order_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/BalanceHoldStatusDto"
+            }
+          },
+          {
+            "name": "selling_branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "receiving_branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cross_branch",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "self_approved",
+            "in": "query",
+            "description": "Confirmed by the person who asked: the head of branch's daily list.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Asked on or after (`YYYY-MM-DD`, Nairobi).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Asked before (`YYYY-MM-DD`, Nairobi).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BalanceHoldDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/balance-holds/other-branch-report": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Balances used at another branch in a month, by the invoices that took them (4.4): finance.",
+        "operationId": "balance_used_at_other_branch",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "description": "`YYYY-MM`; blank: this month.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CrossBranchUseDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/balance-holds/{hold_id}": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "One balance hold, with its uses on invoices.",
+        "operationId": "get_balance_hold",
+        "parameters": [
+          {
+            "name": "hold_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceHoldDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/balance-holds/{hold_id}/confirm": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Confirms a waiting hold: money from another branch (a Balance approver at the selling\nbranch), or a customer with overdue invoices (someone else with\n`customers.balance.override`).",
+        "operationId": "confirm_balance_hold",
+        "parameters": [
+          {
+            "name": "hold_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmHoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceHoldDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "FORBIDDEN or SELF_APPROVAL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (not waiting) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/balance-holds/{hold_id}/release": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Gives back what is left of a hold (a waiting one: refuses it), with a reason.",
+        "operationId": "release_balance_hold",
+        "parameters": [
+          {
+            "name": "hold_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleaseHoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BalanceHoldDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "VERSION_CONFLICT, INVALID_STATE (finished) or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `reason`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/balance-uploads": {
       "get": {
         "tags": [
@@ -10368,6 +10772,98 @@
         ]
       }
     },
+    "/api/v1/finance/invoices/{invoice_id}/use-balance": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Uses the customer's available balance on an unpaid issued invoice now (4.3): a normal\nmatch. Another branch's money needs the user to be a Balance approver at the invoice's\nbranch (logged as self-confirmed).",
+        "operationId": "use_balance_on_invoice",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseBalanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerMoneyDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_ENOUGH_BALANCE, NEEDS_BALANCE_APPROVER, BALANCE_HELD, MATCH_TOO_LARGE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `amount` or `agreed_by`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/finance/journals": {
       "get": {
         "tags": [
@@ -11739,7 +12235,7 @@
         "tags": [
           "finance"
         ],
-        "summary": "Reverses a payment with a reason and why (`kind`: `bounced` or `entered_in_error`; required\nfor a cheque, since only a bounce counts for the bounced-cheque credit rule): its matches are\nundone, so the invoices owe again, and the mirror entry is posted on `date`. Requires\n`finance.manage` and an `Idempotency-Key`.",
+        "summary": "Reverses a payment with a reason and why (`kind`: `bounced` or `entered_in_error`; required\nfor a cheque, since only a bounce counts for the bounced-cheque credit rule): its matches are\nundone, so the invoices owe again, and the mirror entry is posted on `date`. Money of the\npayment held for orders is released only with `release_holds` (else `PAYMENT_HAS_HOLDS`,\nnaming the orders). Requires `finance.manage` and an `Idempotency-Key`.",
         "operationId": "reverse_customer_payment",
         "parameters": [
           {
@@ -11799,7 +12295,7 @@
             }
           },
           "409": {
-            "description": "VERSION_CONFLICT, INVALID_STATE (reversed), PERIOD_CLOSED or IDEMPOTENCY_CONFLICT",
+            "description": "VERSION_CONFLICT, INVALID_STATE (reversed), PAYMENT_HAS_HOLDS, PERIOD_CLOSED or IDEMPOTENCY_CONFLICT",
             "content": {
               "application/json": {
                 "schema": {
@@ -20968,6 +21464,152 @@
         ]
       }
     },
+    "/api/v1/sales-orders/{order_id}/balance": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The order's money: still to pay, the customer's available balance and its credits, overdue\ninvoices and the order's balance holds.",
+        "operationId": "get_order_balance",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderBalanceDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/sales-orders/{order_id}/balance-holds": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Use the customer's confirmed balance on the order: the money is held for it and goes onto\nits invoice when the invoice is issued.",
+        "operationId": "use_balance_on_order",
+        "parameters": [
+          {
+            "name": "order_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseBalanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrderBalanceDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "INVALID_STATE (draft or cancelled), HOLD_EXPIRED, NOT_ENOUGH_BALANCE, BALANCE_TAKEN (someone used it at the same moment), HOLD_TOO_LARGE or IDEMPOTENCY_CONFLICT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "VALIDATION_FAILED: `amount`, `agreed_by` or `reason` (required with overdue invoices)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/sales-orders/{order_id}/cancel": {
       "post": {
         "tags": [
@@ -29843,6 +30485,227 @@
           }
         }
       },
+      "BalanceHoldDto": {
+        "type": "object",
+        "description": "A customer's confirmed money set aside for one order.",
+        "required": [
+          "id",
+          "customer_id",
+          "customer_name",
+          "order_id",
+          "order_code",
+          "source_line_id",
+          "source_document",
+          "source_date",
+          "amount",
+          "applied",
+          "released",
+          "remaining",
+          "status",
+          "selling_branch_id",
+          "selling_branch_name",
+          "cross_branch",
+          "overdue",
+          "agreed_by",
+          "requested_by_id",
+          "requested_by_name",
+          "requested_at",
+          "uses",
+          "version"
+        ],
+        "properties": {
+          "agreed_by": {
+            "type": "string",
+            "description": "Who at the customer agreed."
+          },
+          "amount": {
+            "type": "string"
+          },
+          "applied": {
+            "type": "string"
+          },
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "approved_by_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "approved_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cross_branch": {
+            "type": "boolean",
+            "description": "Received at another branch: confirmed by a Balance approver at the selling branch."
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_code": {
+            "type": "string",
+            "example": "SO-00042"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "overdue": {
+            "type": "boolean",
+            "description": "The customer had overdue invoices: confirmed by someone else with\n`customers.balance.override`."
+          },
+          "receiving_branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Where the money was received; null when not known."
+          },
+          "receiving_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "release_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "released": {
+            "type": "string"
+          },
+          "released_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "released_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "remaining": {
+            "type": "string",
+            "description": "Still set aside."
+          },
+          "request_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requested_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requested_by_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requested_by_name": {
+            "type": "string"
+          },
+          "self_approved": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Confirmed by the person who asked (shown on the head of branch's list)."
+          },
+          "selling_branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "selling_branch_name": {
+            "type": "string"
+          },
+          "source_date": {
+            "type": "string",
+            "example": "2026-12-12"
+          },
+          "source_document": {
+            "type": "string",
+            "description": "The receipt or entry the money comes from.",
+            "example": "RCP-2026-00877"
+          },
+          "source_line_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BalanceHoldStatusDto"
+          },
+          "uses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BalanceHoldUseDto"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "BalanceHoldStatusDto": {
+        "type": "string",
+        "enum": [
+          "awaiting_approval",
+          "held",
+          "applied",
+          "released"
+        ]
+      },
+      "BalanceHoldUseDto": {
+        "type": "object",
+        "description": "One use of a hold on an issued invoice.",
+        "required": [
+          "invoice_id",
+          "invoice_code",
+          "amount",
+          "used_at"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "invoice_code": {
+            "type": "string",
+            "example": "INV-2026-00012"
+          },
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "used_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "BalancePage": {
         "type": "object",
         "required": [
@@ -33397,6 +34260,18 @@
           }
         }
       },
+      "ConfirmHoldRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "ConfirmRequest": {
         "type": "object",
         "required": [
@@ -34445,6 +35320,10 @@
           "suggested_limit"
         ],
         "properties": {
+          "balance_approver_must_differ": {
+            "type": "boolean",
+            "description": "Using a customer's balance received at another branch must be confirmed by someone\nother than who asked. Off (default): a Balance approver may confirm their own request,\nlogged as self-confirmed."
+          },
           "bounced_cheque": {
             "$ref": "#/components/schemas/BouncedChequeRuleDto"
           },
@@ -35224,6 +36103,76 @@
           }
         }
       },
+      "CrossBranchUseDto": {
+        "type": "object",
+        "description": "One line of \"Balances used at another branch\".",
+        "required": [
+          "hold_id",
+          "used_on",
+          "customer_id",
+          "customer_name",
+          "selling_branch_id",
+          "selling_branch_name",
+          "source_document",
+          "order_code",
+          "invoice_id",
+          "invoice_code",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": "string"
+          },
+          "hold_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invoice_code": {
+            "type": "string"
+          },
+          "invoice_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "order_code": {
+            "type": "string"
+          },
+          "receiving_branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "receiving_branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "selling_branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "selling_branch_name": {
+            "type": "string"
+          },
+          "source_document": {
+            "type": "string"
+          },
+          "used_on": {
+            "type": "string",
+            "example": "2026-12-20"
+          }
+        }
+      },
       "CustomerAddressDto": {
         "type": "object",
         "required": [
@@ -35567,9 +36516,11 @@
       "CustomerCreditDto": {
         "type": "object",
         "required": [
+          "line_id",
           "document",
           "date",
           "open",
+          "held",
           "confirmation"
         ],
         "properties": {
@@ -35579,7 +36530,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The branch the payment belongs to: where the money arrived."
+            "description": "Where the money arrived: the payment's branch, else its entry's."
           },
           "branch_name": {
             "type": [
@@ -35602,6 +36553,15 @@
           },
           "document": {
             "type": "string"
+          },
+          "held": {
+            "type": "string",
+            "description": "Of `open`, what balance holds set aside for orders."
+          },
+          "line_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The credit's open item: what a balance hold names as its source."
           },
           "method": {
             "type": [
@@ -43363,6 +44323,77 @@
           }
         }
       },
+      "OrderBalanceDto": {
+        "type": "object",
+        "description": "What an order needs to use the customer's balance.",
+        "required": [
+          "order_id",
+          "order_code",
+          "customer_id",
+          "site_id",
+          "status",
+          "hold_over",
+          "uninvoiced",
+          "held",
+          "still_to_pay",
+          "overdue",
+          "money",
+          "holds"
+        ],
+        "properties": {
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "held": {
+            "type": "string",
+            "description": "Live holds on the order."
+          },
+          "hold_over": {
+            "type": "boolean",
+            "description": "Awaiting approval and its 4-hour hold ran out: confirm it again first."
+          },
+          "holds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BalanceHoldDto"
+            }
+          },
+          "money": {
+            "$ref": "#/components/schemas/CustomerMoneyDto"
+          },
+          "order_code": {
+            "type": "string"
+          },
+          "order_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "overdue": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverdueItemDto"
+            },
+            "description": "Show these before using a balance on a new order."
+          },
+          "site_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "description": "The order's status."
+          },
+          "still_to_pay": {
+            "type": "string",
+            "description": "Uninvoiced less held: what the customer still pays."
+          },
+          "uninvoiced": {
+            "type": "string",
+            "description": "Still to be invoiced, VAT included."
+          }
+        }
+      },
       "OrderCallDto": {
         "type": "object",
         "description": "A call that took or followed up the order (linked when the call was ended with it).",
@@ -44411,6 +45442,39 @@
           "over_90"
         ]
       },
+      "OverdueItemDto": {
+        "type": "object",
+        "description": "An unpaid invoice of the customer past its due date.",
+        "required": [
+          "line_id",
+          "document",
+          "due_date",
+          "balance_due"
+        ],
+        "properties": {
+          "balance_due": {
+            "type": "string"
+          },
+          "document": {
+            "type": "string"
+          },
+          "due_date": {
+            "type": "string",
+            "example": "2026-11-30"
+          },
+          "invoice_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "line_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "OverdueRuleDto": {
         "type": "object",
         "required": [
@@ -45070,6 +46134,10 @@
               "null"
             ],
             "description": "Why, for example a bounced cheque."
+          },
+          "release_holds": {
+            "type": "boolean",
+            "description": "The payment's money is held for orders (balance holds): `true` confirms ending those\nholds, so the orders go back to their credit or payment check. Without it the reversal\nis refused with `PAYMENT_HAS_HOLDS`, naming the orders."
           }
         },
         "additionalProperties": false
@@ -50573,6 +51641,25 @@
           }
         },
         "additionalProperties": false
+      },
+      "ReleaseHoldRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why, 1-500 characters."
+          }
+        }
       },
       "ReliefGroundDto": {
         "type": "string",
@@ -56707,7 +57794,8 @@
           "vat_relief",
           "stock_count",
           "payment_phone",
-          "stopped_seller"
+          "stopped_seller",
+          "balance_hold"
         ]
       },
       "TaskViewDto": {
@@ -58238,6 +59326,42 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "UseBalanceRequest": {
+        "type": "object",
+        "description": "Use the customer's balance on this order or invoice.",
+        "properties": {
+          "agreed_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who at the customer agreed, 1-200 characters.",
+            "example": "Jane, the chemist's owner, by phone"
+          },
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2000.00"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required when the customer has overdue invoices: why the money goes here instead."
+          },
+          "source_line_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Take it from this credit only; blank: the branch's own money first, oldest first."
           }
         }
       },

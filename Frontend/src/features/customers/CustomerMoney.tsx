@@ -1,13 +1,14 @@
 //! A customer's money on account (plan `finance-revision` 4.1, 4.5, 5A.4; F2), on the Credit
 //! tab for everyone who reads customers:
-//! - Available (confirmed, not held), held (balance holds come in F3) and waiting for
-//!   confirmation, with each credit and how it was confirmed.
+//! - Available (confirmed, not held), held for orders (F3) and waiting for confirmation, with
+//!   each credit and how it was confirmed, and which orders hold what.
 //! - The seller's check: the code the customer reads out, or their whole message pasted, at
 //!   the seller's branch. The branch's payments waiting for a customer show amount, time and
 //!   account, never the code. A customer's message alone never confirms.
 //! - Mark checked (4.5), when the phone is down: someone other than who recorded the payment
 //!   saw it in Medina's own account.
 
+import { Link } from "@tanstack/react-router";
 import clsx from "clsx";
 import { useState } from "react";
 import { ErrorNotice } from "../../components/ErrorNotice";
@@ -28,6 +29,8 @@ import {
   type CodeCheck,
   type CustomerCredit,
 } from "../finance/paymentChecker/api";
+import { HoldRow } from "../finance/balanceHolds/BalancePanel";
+import { useHolds, type BalanceHold } from "../finance/balanceHolds/api";
 import type { Customer } from "./api";
 
 const newKey = () => crypto.randomUUID();
@@ -201,6 +204,41 @@ function HandCheckButton({ credit }: { credit: CustomerCredit }) {
   );
 }
 
+/** Which orders hold what (F3): live holds first, then the last finished ones. */
+function CustomerHolds({ customerId }: { customerId: string }) {
+  const holds = useHolds({ customer_id: customerId });
+  if (holds.isPending || holds.error || holds.data.length === 0) return null;
+  const rank = (h: BalanceHold) =>
+    h.status === "awaiting_approval" || h.status === "held" ? 0 : 1;
+  const shown = [...holds.data].sort((a, b) => rank(a) - rank(b)).slice(0, 10);
+  return (
+    <section
+      aria-labelledby="customer-holds"
+      className="glass flex flex-col gap-2 px-5 py-4 sm:px-7"
+    >
+      <h3 id="customer-holds" className="text-base font-bold">
+        Balance used on orders
+      </h3>
+      <ul className="flex flex-col gap-2">
+        {shown.map((h) => (
+          <li key={h.id}>
+            <Link
+              to="/sales/orders/$orderId"
+              params={{ orderId: h.order_id }}
+              className="text-sm font-semibold underline"
+            >
+              {h.order_code}
+            </Link>
+            <ul>
+              <HoldRow hold={h} />
+            </ul>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function CustomerMoneyPanel({ customer }: { customer: Customer }) {
   const me = useCurrentMe();
   const money = useCustomerMoney(customer.id);
@@ -242,12 +280,13 @@ export function CustomerMoneyPanel({ customer }: { customer: Customer }) {
               >
                 {money.data.credits.map((c) => (
                   <li
-                    key={`${c.document}-${c.date}`}
+                    key={c.line_id}
                     className="flex flex-wrap items-center justify-between gap-3 py-2"
                   >
                     <span>
                       <span className="font-semibold">{c.document}</span> · {c.date}
                       {c.branch_name && ` · ${c.branch_name}`} · KES {amount(c.open)}
+                      {c.held !== "0.00" && ` (KES ${amount(c.held)} held)`}
                       <span
                         className={clsx(
                           "block text-xs",
@@ -270,6 +309,7 @@ export function CustomerMoneyPanel({ customer }: { customer: Customer }) {
           </>
         )}
       </section>
+      <CustomerHolds customerId={customer.id} />
       <CodeCheckForm customer={customer} />
     </div>
   );

@@ -742,6 +742,8 @@ where
             Some(&date),
             Some(&reason),
             Some("bounced"),
+            // Finance marking the bounce confirms ending any balance holds on the cheque.
+            true,
         )
         .await?;
     }

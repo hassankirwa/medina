@@ -26,3 +26,6 @@ export const CustomerOrders = lazy(() =>
   import("./CustomerOrders").then((m) => ({ default: m.CustomerOrders })),
 );
 export const SalesHome = lazy(() => import("./SalesHome").then((m) => ({ default: m.SalesHome })));
+export const BalanceHoldPage = lazy(() =>
+  import("../finance/balanceHolds/HoldPage").then((m) => ({ default: m.HoldPage })),
+);

@@ -375,3 +375,7 @@ typed_id!(
     /// A receiving-message pattern the payment checker reads with.
     PaymentMessagePatternId
 );
+typed_id!(
+    /// A customer's confirmed money set aside for one order (finance F3).
+    CustomerBalanceHoldId
+);

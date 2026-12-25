@@ -601,6 +601,8 @@ impl InvoiceStore for PgDirectory {
             .execute(&mut *tx)
             .await
             .map_err(invoice_db)?;
+            // Finance F3 (4.2.4): the order's balance holds go onto it in this transaction.
+            super::balance_holds::apply_on_issue(&mut tx, meta, id).await?;
             audit_invoice(
                 &mut tx,
                 meta,

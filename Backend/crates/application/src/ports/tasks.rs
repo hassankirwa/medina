@@ -63,10 +63,17 @@ pub enum TaskType {
     /// A stock count submitted for review (plan `stock-take`), for a holder of
     /// `inventory.count.approve` at its site who neither counted nor submitted it.
     StockCount,
+    /// A payment checker phone proposed by finance, for the director's approval (plan
+    /// `finance-revision` 5A.3, 9). `document_id` is the phone.
+    PaymentPhone,
+    /// A seller stopped after five wrong payment codes today (plan `finance-revision` 5A.4.4),
+    /// for the head of their branch. `document_id` is the seller; it leaves the list when
+    /// cleared.
+    StoppedSeller,
 }
 
 impl TaskType {
-    pub const ALL: [TaskType; 20] = [
+    pub const ALL: [TaskType; 22] = [
         TaskType::PriceChange,
         TaskType::PriceAgreement,
         TaskType::CreditLimit,
@@ -87,6 +94,8 @@ impl TaskType {
         TaskType::WriteOff,
         TaskType::VatRelief,
         TaskType::StockCount,
+        TaskType::PaymentPhone,
+        TaskType::StoppedSeller,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -111,6 +120,8 @@ impl TaskType {
             Self::WriteOff => "write_off",
             Self::VatRelief => "vat_relief",
             Self::StockCount => "stock_count",
+            Self::PaymentPhone => "payment_phone",
+            Self::StoppedSeller => "stopped_seller",
         }
     }
 }

@@ -1493,6 +1493,93 @@ async fn broken_promises(
         .collect()
 }
 
+const PAYMENT_PHONES: &str = "
+    SELECT d.id, d.label, d.proposed_by AS requested_by, u.display_name AS requested_by_name,
+           d.proposed_at AS requested_at, d.approved_at AS decided_at, d.branch_id,
+           b.name AS branch_name
+    FROM payment_checker_devices d
+    JOIN branches b ON b.id = d.branch_id
+    JOIN users u ON u.id = d.proposed_by
+    WHERE d.organization_id = $1";
+
+/// Payment checker phones waiting for the director (plan `finance-revision` 5A.3); done: the
+/// ones they approved.
+async fn payment_phones(
+    store: &PgDirectory,
+    org: OrganizationId,
+    decided: Option<(UserId, OffsetDateTime)>,
+) -> AppResult<Vec<TaskRow>> {
+    let rows =
+        match decided {
+            None => sqlx::query(sqlx::AssertSqlSafe(format!(
+                "{PAYMENT_PHONES} AND d.status = 'proposed' ORDER BY d.proposed_at, d.id LIMIT $2"
+            )))
+            .bind(org.as_uuid())
+            .bind(WAITING_CAP)
+            .fetch_all(&store.pool)
+            .await,
+            Some((by, since)) => {
+                sqlx::query(sqlx::AssertSqlSafe(format!(
+                    "{PAYMENT_PHONES} AND d.approved_by = $2 AND d.approved_at >= $3
+                 ORDER BY d.approved_at DESC, d.id LIMIT $4"
+                )))
+                .bind(org.as_uuid())
+                .bind(by.as_uuid())
+                .bind(since)
+                .bind(DONE_CAP)
+                .fetch_all(&store.pool)
+                .await
+            }
+        }
+        .map_err(db)?;
+    rows.iter()
+        .map(|r| {
+            let mut t = base(r, TaskType::PaymentPhone, r.try_get("label").map_err(db)?)?;
+            t.makers = makers(r, &["requested_by"])?;
+            if decided.is_some() {
+                t.decision = Some(TaskDecision::Approved);
+                t.decided_at = decided_at(r)?;
+            }
+            Ok(t)
+        })
+        .collect()
+}
+
+/// Sellers stopped after five wrong payment codes today, for the head of their branch.
+async fn stopped_sellers(
+    store: &PgDirectory,
+    org: OrganizationId,
+    sites: Option<&[BranchId]>,
+) -> AppResult<Vec<TaskRow>> {
+    use medina_application::ports::payment_checker::PaymentCheckerStore;
+    let stopped =
+        PaymentCheckerStore::stopped_sellers(store, org, sites.map(<[BranchId]>::to_vec)).await?;
+    Ok(stopped
+        .into_iter()
+        .map(|s| TaskRow {
+            task_type: TaskType::StoppedSeller,
+            document_id: s.user_id.as_uuid(),
+            line_no: None,
+            number: None,
+            title: s.user_name.clone(),
+            collection: None,
+            agreement_id: None,
+            agreement_new: false,
+            requested_by: Some(s.user_id),
+            requested_by_name: Some(s.user_name),
+            requested_at: s.last_try_at,
+            branch_id: Some(s.branch_id),
+            branch_name: Some(s.branch_name),
+            makers: Vec::new(),
+            stake: vec![StakePart::Reason {
+                text: format!("{} wrong payment codes today", s.wrong_codes),
+            }],
+            decision: None,
+            decided_at: None,
+        })
+        .collect())
+}
+
 const WRITE_OFFS: &str = "
     SELECT w.id, w.requested_by, u.display_name AS requested_by_name,
            w.requested_at, w.decided_at, w.branch_id, b.name AS branch_name,
@@ -1705,6 +1792,12 @@ impl TaskStore for PgDirectory {
         if wants(TaskType::StockCount) {
             out.extend(stock_counts(self, organization, None, sites).await?);
         }
+        if wants(TaskType::PaymentPhone) {
+            out.extend(payment_phones(self, organization, None).await?);
+        }
+        if wants(TaskType::StoppedSeller) {
+            out.extend(stopped_sellers(self, organization, sites).await?);
+        }
         Ok(out)
     }
 
@@ -1776,6 +1869,9 @@ impl TaskStore for PgDirectory {
         }
         if wants(TaskType::StockCount) {
             out.extend(stock_counts(self, organization, by, None).await?);
+        }
+        if wants(TaskType::PaymentPhone) {
+            out.extend(payment_phones(self, organization, by).await?);
         }
         Ok(out)
     }

@@ -28,6 +28,7 @@ mod opening_invoices;
 mod organization;
 mod payables;
 mod payment_accounts;
+mod payment_checker;
 mod payment_runs;
 mod pricing;
 mod procurement;

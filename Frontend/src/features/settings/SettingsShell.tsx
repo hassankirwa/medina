@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { AppShell, type Crumb } from "../../layout/AppShell";
 import { ModuleNav, ModuleTab } from "../../layout/ModuleNav";
 
-export type SettingsSection = "documents" | "compliance" | "locations" | "payments";
+export type SettingsSection = "documents" | "compliance" | "locations" | "payments" | "checker";
 
 export function SettingsShell({
   section,
@@ -36,6 +36,9 @@ export function SettingsShell({
           </ModuleTab>
           <ModuleTab to="/settings/branch-payments" active={section === "payments"}>
             Branch payments
+          </ModuleTab>
+          <ModuleTab to="/settings/payment-checker" active={section === "checker"}>
+            Payment checker
           </ModuleTab>
         </ul>
       </nav>

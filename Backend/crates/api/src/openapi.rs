@@ -9,10 +9,10 @@ use crate::routes::{
     audit, bins, branches, catalogue, collections, compliance, counts, credit, credit_notes,
     customer_hub, customer_imports, customer_payments, customers, delivery_runs, finance,
     finance_settings, goods_receipts, health, imports, invoices, me, month_end, opening_invoices,
-    payables, payment_accounts, payment_runs, pick_lists, price_agreements, prices, pricing,
-    products, purchase_orders, receivables, sales_orders, scanning, search, statement_runs,
-    statements, stock, supplier_bills, suppliers, tasks, telesales, transfers, users, vat_relief,
-    warehouse, write_offs,
+    payables, payment_accounts, payment_checker, payment_runs, pick_lists, price_agreements,
+    prices, pricing, products, purchase_orders, receivables, sales_orders, scanning, search,
+    statement_runs, statements, stock, supplier_bills, suppliers, tasks, telesales, transfers,
+    users, vat_relief, warehouse, write_offs,
 };
 
 struct BearerAuth;
@@ -28,6 +28,13 @@ impl Modify for BearerAuth {
                 .into(),
         );
         components.add_security_scheme("bearer", SecurityScheme::Http(scheme));
+        let mut device = Http::new(HttpAuthScheme::Bearer);
+        device.description = Some(
+            "A paired payment checker phone: `Authorization: Device <token>`, the token it got \
+             by pairing with the director's code."
+                .into(),
+        );
+        components.add_security_scheme("device", SecurityScheme::Http(device));
     }
 }
 
@@ -128,6 +135,16 @@ impl Modify for BearerAuth {
         bins::issued_label_pdf,
         scanning::get_handling, scanning::write_handling, scanning::get_pack_levels,
         scanning::write_pack_levels, scanning::gaps, scanning::scan, scanning::recent,
+        payment_checker::list_devices, payment_checker::propose_device,
+        payment_checker::approve_device, payment_checker::cancel_device,
+        payment_checker::list_senders, payment_checker::write_sender,
+        payment_checker::list_patterns, payment_checker::create_pattern,
+        payment_checker::update_pattern, payment_checker::list_unread,
+        payment_checker::resolve_unread, payment_checker::list_receipts,
+        payment_checker::check_code, payment_checker::stopped_sellers,
+        payment_checker::clear_stop, payment_checker::customer_money,
+        payment_checker::hand_check, payment_checker::pair_phone, payment_checker::heartbeat,
+        payment_checker::phone_messages,
         invoices::list_invoices, invoices::ready_to_invoice, invoices::generate,
         invoices::issue_many, invoices::get_invoice, invoices::issue, invoices::cancel,
         invoices::pdf,
@@ -203,6 +220,7 @@ impl Modify for BearerAuth {
         (name = "fulfilment", description = "Picking (sales module, slice 3): pick lists of confirmed orders at one site, in walking order. A pick takes the batches the order line holds (or swaps to another free batch, with a reason when it expires later), consumes the line's reservation and moves the stock into the site's dispatch staging location; stock leaves the ledger only at delivery. Less than asked needs a reason; the rest is backordered or cancelled as the line says"),
         (name = "sales-orders", description = "Sales orders (sales module, slice 2): one workflow for every channel (phone, WhatsApp, email, walk-in; recorded by hand). Drafts are replaced whole at their version and show what confirming would do (prices at the customer's level or agreement, no fallback; stock; credit; licence). Confirming freezes prices, reserves stock earliest expiry first and confirms, or sends the order for approval with a 4-hour hold: a price set by hand or under the site's minimum (pricing.override), over the credit limit (head of the selling branch or the director), an expired licence (head of branch); never decided by a maker. What is left is cancelled with a reason, releasing its stock; backorders are allocated by staff. Orders record who received them, the salesperson, the customer PO and email subject, keep files (PDF, PNG, JPEG, WebP), change delivery until put on a delivery run, and show their history from the audit log"),
         (name = "finance", description = "Finance sub-ledger (plan finance; BD-33, ADR 0017): posted journal entries only, numbered JE-<year>-<number> without gaps, never edited, corrected by a reversal with a reason, at most once and only while nothing else is matched to it; receivable and payable lines keep a balance due that matches lower. Amounts are strings with 2 decimals. Reading needs finance.read or finance.manage; reversing needs finance.manage"),
+        (name = "payment-checker-phone", description = "The payment checker phone (plan finance-revision 5A.3): it pairs with the director's one-time code, checks in, and sends messages from approved senders. It cannot confirm a payment, choose a customer or spend anything"),
         (name = "tasks", description = "My Tasks (sales module, phase 4): every document waiting for the caller's decision across modules, scoped as each module's approve step checks it, the caller's own marked self_created; and what they decided in the last 90 days"),
         (name = "pricing", description = "Pricing (phase 2): the governed pricing setting, proposed by finance and approved by a second person (ADR 0007, BD-04, BD-42), each SKU's moving weighted-average landed cost with its history (BD-07), and selling prices per SKU, level and sale unit, effective-dated, changed only by a price change request approved by a second person (BD-42)"),
     )

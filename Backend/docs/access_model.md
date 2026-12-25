@@ -96,6 +96,8 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `finance.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `finance.collections` | organization |  |  |  | ✓ |  | ✓ |  | ✓ |  |  |  |  |  |  |  | ✓ |
 | `finance.manage` | organization |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
+| `finance.payment_checker.approve` | organization |  | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
+| `finance.payment_checker.manage` | organization |  |  |  |  |  |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
 | `finance.read` | organization |  | ✓ |  |  |  |  |  | ✓ |  |  |  |  |  |  | ✓ | ✓ |
 | `identity.session.revoke` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `identity.user.manage` | organization | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |  | ✓ |
@@ -115,6 +117,8 @@ Key: Admin = `system_admin`, Dir = `director`, Head = `branch_manager`, Tele = `
 | `warehouse.products.flag` | organization |  |  | ✓ |  |  |  |  |  |  |  |  | ✓ |  |  |  | ✓ |
 | `customers.hold` | branch |  |  | ✓ |  |  | ✓ |  | ✓ |  |  |  |  |  |  |  | ✓ |
 | `customers.manage` | branch |  |  | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |  | ✓ |
+| `customers.payment.check` | branch |  |  | ✓ | ✓ | ✓ |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
+| `customers.payment.confirm` | branch |  |  | ✓ | ✓ | ✓ |  |  | ✓ |  |  |  |  |  |  |  | ✓ |
 | `customers.read` | branch |  | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |  |  |  | ✓ | ✓ |
 | `finance.counter` | branch |  |  | ✓ |  | ✓ |  |  |  |  |  |  |  |  |  |  | ✓ |
 | `finance.credit_note.raise` | branch |  |  |  |  |  | ✓ |  |  |  |  |  |  |  |  |  | ✓ |

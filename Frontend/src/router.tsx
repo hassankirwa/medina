@@ -1682,6 +1682,18 @@ const settingsBranchPayments = createRoute({
   },
 });
 
+const settingsPaymentChecker = createRoute({
+  getParentRoute: () => app,
+  path: "/settings/payment-checker",
+  component: function SettingsPaymentCheckerRoute() {
+    return (
+      <Loading>
+        <SettingsLazy.PaymentCheckerPage />
+      </Loading>
+    );
+  },
+});
+
 const financeCreditControl = createRoute({
   getParentRoute: () => app,
   path: "/finance/settings/credit-control",
@@ -2383,6 +2395,7 @@ const routeTree = root.addChildren([
     settingsDocuments,
     settingsCompliance,
     settingsBranchPayments,
+    settingsPaymentChecker,
     settingsLocations,
     financeCreditControl,
     creditProfile,

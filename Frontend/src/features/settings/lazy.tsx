@@ -21,3 +21,8 @@ export const SitesLocationsPage = lazy(() =>
     default: m.SitesLocationsPage,
   })),
 );
+export const PaymentCheckerPage = lazy(() =>
+  import("./paymentChecker/PaymentCheckerPage").then((m) => ({
+    default: m.PaymentCheckerPage,
+  })),
+);

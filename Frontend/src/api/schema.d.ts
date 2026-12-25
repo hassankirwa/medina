@@ -1086,6 +1086,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/customer-payments/{payment_id}/hand-check": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Marks a payment checked by hand, after seeing it in Medina's own account (4.5). */
+    post: operations["hand_check_customer_payment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/customers": {
     parameters: {
       query?: never;
@@ -1328,6 +1345,23 @@ export interface paths {
     };
     /** What happened to a customer, newest first (its audit events). Requires `customers.read`. */
     get: operations["list_customer_history"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/customers/{customer_id}/money": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A customer's money on account: available, held and waiting for confirmation (4.1). */
+    get: operations["get_customer_money"];
     put?: never;
     post?: never;
     delete?: never;
@@ -3639,6 +3673,271 @@ export interface paths {
     get: operations["get_organization_document_details"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-checker/devices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Payment checker phones, with silent ones flagged. */
+    get: operations["list_payment_checker_devices"];
+    put?: never;
+    /** Proposes a company phone for a branch. The director approves it. */
+    post: operations["propose_payment_checker_device"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-checker/devices/{device_id}/approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Approves a proposed phone and shows its pairing code once. */
+    post: operations["approve_payment_checker_device"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-checker/devices/{device_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancels a phone at once: its token stops working. */
+    post: operations["cancel_payment_checker_device"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-checker/patterns": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Receiving-message patterns. */
+    get: operations["list_payment_message_patterns"];
+    put?: never;
+    /** Adds a pattern; it must read the sample message given with it. */
+    post: operations["create_payment_message_pattern"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-checker/patterns/{pattern_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Changes a pattern; it must read the sample message given with it. */
+    put: operations["update_payment_message_pattern"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-checker/phone/heartbeat": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** The phone checks in and learns its senders and patterns. */
+    post: operations["payment_checker_heartbeat"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-checker/phone/messages": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * The phone sends messages from approved senders. The same message id twice makes one
+     *     record; another sender's message is refused and not kept.
+     */
+    post: operations["payment_checker_messages"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-checker/phone/pair": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** The phone trades the director's pairing code for its own token. */
+    post: operations["pair_payment_checker_phone"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-checker/senders": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Approved senders. */
+    get: operations["list_payment_checker_senders"];
+    /** Adds a sender, or turns one on or off. */
+    put: operations["write_payment_checker_sender"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-checker/stopped-sellers": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Sellers stopped after five wrong codes today. */
+    get: operations["list_stopped_sellers"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-checker/stopped-sellers/clear": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** The head of branch lets a stopped seller try codes again. */
+    post: operations["clear_stopped_seller"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-checker/unread": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Messages the phones could not read, balance removed. */
+    get: operations["list_unread_payment_messages"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-checker/unread/{message_id}/resolve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Marks a message dealt with, saying what was done. */
+    post: operations["resolve_unread_payment_message"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-receipts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Money a branch's accounts received. Sellers never see the codes. */
+    get: operations["list_payment_receipts"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/payment-receipts/check-code": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * The seller's check: the customer's code (or their message) against what Medina received.
+     *     Every result answers 200 and says what to tell the customer; five wrong codes a day answer
+     *     409 `CODES_STOPPED`.
+     */
+    post: operations["check_payment_code"];
     delete?: never;
     options?: never;
     head?: never;
@@ -6521,6 +6820,10 @@ export interface components {
       lines?: components["schemas"]["LineReasonRequest"][];
       reason?: string | null;
     };
+    ApproveDeviceRequest: {
+      /** Format: int32 */
+      expected_version: number;
+    };
     AssignRequest: {
       /**
        * Format: uuid
@@ -7505,6 +7808,11 @@ export interface components {
       expected_version: number;
       reason: string;
     };
+    CancelDeviceRequest: {
+      /** Format: int32 */
+      expected_version: number;
+      reason?: string | null;
+    };
     CancelInvoiceRequest: {
       /**
        * Format: int32
@@ -7609,6 +7917,22 @@ export interface components {
       /** @description YYYY-MM-DD; leave out for none. */
       requested_delivery_on?: string | null;
     };
+    CheckCodeRequest: {
+      /**
+       * Format: uuid
+       * @description The seller's branch.
+       */
+      branch_id?: string | null;
+      /**
+       * @description The code the customer reads out, or their whole message pasted.
+       * @example QA00TEST01
+       */
+      code?: string | null;
+      /** Format: uuid */
+      customer_id?: string | null;
+      /** @description What the customer says they paid. */
+      expected_amount?: string | null;
+    };
     CheckItemDto: {
       /** @description A failing blocking item stops the close. */
       blocking: boolean;
@@ -7623,6 +7947,53 @@ export interface components {
       label: string;
       ok: boolean;
     };
+    /** @description A payment checker phone. */
+    CheckerDeviceDto: {
+      app_version?: string | null;
+      /** Format: date-time */
+      approved_at?: string | null;
+      approved_by_name?: string | null;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      cancel_reason?: string | null;
+      /** Format: date-time */
+      cancelled_at?: string | null;
+      /** @example 20:00 */
+      closes_at: string;
+      /** Format: uuid */
+      id: string;
+      label: string;
+      /** Format: date-time */
+      last_seen_at?: string | null;
+      /**
+       * @description The branch's opening hours, for the silent-phone warning.
+       * @example 07:00
+       */
+      opens_at: string;
+      /** Format: date-time */
+      paired_at?: string | null;
+      /**
+       * Format: date-time
+       * @description Until when the pairing code works.
+       */
+      pairing_expires_at?: string | null;
+      /** Format: date-time */
+      proposed_at: string;
+      /** Format: uuid */
+      proposed_by_id: string;
+      proposed_by_name: string;
+      /** @description Paired, inside opening hours, and not heard from for ten minutes. */
+      silent: boolean;
+      status: components["schemas"]["CheckerDeviceStatusDto"];
+      /**
+       * Format: int32
+       * @description Send it back as `expected_version`.
+       */
+      version: number;
+    };
+    /** @enum {string} */
+    CheckerDeviceStatusDto: "proposed" | "approved" | "paired" | "cancelled";
     ChequeDto: {
       amount: string;
       bank?: string | null;
@@ -7665,6 +8036,38 @@ export interface components {
       /** Format: int32 */
       expected_version: number;
     };
+    ClearStopRequest: {
+      /** Format: uuid */
+      branch_id: string;
+      /** Format: uuid */
+      user_id: string;
+    };
+    CodeCheckDto: {
+      /** @description What arrived. */
+      amount?: string | null;
+      /** @description What the customer said, when it differs. */
+      expected?: string | null;
+      /** @description What to tell the seller. */
+      message: string;
+      payment_code?: string | null;
+      /** Format: uuid */
+      payment_id?: string | null;
+      /** Format: uuid */
+      receipt_id?: string | null;
+      /** @description The branch that received it, when it is not the seller's. */
+      received_at_branch?: string | null;
+      result: components["schemas"]["CodeCheckResultDto"];
+      /**
+       * Format: int64
+       * @description Wrong codes left today.
+       */
+      tries_left: number;
+      /** Format: date-time */
+      used_at?: string | null;
+      used_by?: string | null;
+    };
+    /** @enum {string} */
+    CodeCheckResultDto: "confirmed" | "not_seen" | "code_used" | "unreadable";
     /**
      * @description The kind of catalogue record a route works on.
      * @enum {string}
@@ -7763,6 +8166,9 @@ export interface components {
       /** @description Asks a head of branch to let the order go ahead with an expired PPB licence. */
       licence_reason?: string | null;
     };
+    /** @enum {string} */
+    ConfirmationDto:
+      "cash" | "receipt" | "statement" | "cheque_cleared" | "hand_checked" | "credit" | "waiting";
     /** @description One contact added or edited on its own; the customer's other contacts stay as they are. */
     ContactChangeRequest: {
       email?: string | null;
@@ -8575,6 +8981,27 @@ export interface components {
       /** @description Customer statements go to this contact. */
       receives_statements?: boolean;
     };
+    CustomerCreditDto: {
+      /**
+       * Format: uuid
+       * @description The branch the payment belongs to: where the money arrived.
+       */
+      branch_id?: string | null;
+      branch_name?: string | null;
+      checked_by_name?: string | null;
+      confirmation: components["schemas"]["ConfirmationDto"];
+      /** @example 2026-12-24 */
+      date: string;
+      document: string;
+      /** @description `mpesa`, `bank_transfer`, `cash` or `cheque`; blank for other credits. */
+      method?: string | null;
+      /** @description What is left of it on account. */
+      open: string;
+      /** Format: uuid */
+      payment_id?: string | null;
+      /** Format: uuid */
+      recorded_by_id?: string | null;
+    };
     CustomerDocumentDto: {
       /** @description The caller may remove it: they uploaded it, or they are a super administrator. */
       can_remove: boolean;
@@ -8783,6 +9210,18 @@ export interface components {
       /** Format: uuid */
       id: string;
       status: components["schemas"]["CustomerImportStatusDto"];
+    };
+    /** @description A customer's money on account (plan 4.1): available, held and waiting. */
+    CustomerMoneyDto: {
+      /** @description Confirmed and not held. */
+      available: string;
+      credits: components["schemas"]["CustomerCreditDto"][];
+      /** Format: uuid */
+      customer_id: string;
+      /** @description Set aside for named orders. */
+      held: string;
+      /** @description Recorded, not yet confirmed. */
+      waiting: string;
     };
     /** @description What a customer owes, oldest first, and has paid on account. */
     CustomerOpenDto: {
@@ -9186,6 +9625,15 @@ export interface components {
       site_id: string;
       /** @description The next 20 open callbacks after today. */
       upcoming: components["schemas"]["CallbackDto"][];
+    };
+    /** @description The approved phone and its pairing code, shown this once. */
+    DeviceApprovalDto: {
+      device: components["schemas"]["CheckerDeviceDto"];
+      /**
+       * @description Type it on the phone within a day.
+       * @example 40715283
+       */
+      pairing_code: string;
     };
     /** @description At least one attribute is required for a device. */
     DeviceAttributesDto: {
@@ -10138,6 +10586,10 @@ export interface components {
        */
       supplier_document: string;
     };
+    HandCheckRequest: {
+      /** @description Where you saw the money in Medina's own account. */
+      note?: string | null;
+    };
     HandOverRequest: {
       /** Format: int32 */
       expected_version: number;
@@ -11025,6 +11477,42 @@ export interface components {
     };
     /** @enum {string} */
     MembershipStatusDto: "active" | "suspended";
+    MessagePatternDto: {
+      account_kind: components["schemas"]["PaymentAccountKindDto"];
+      active: boolean;
+      /** @description `dmy`, `mdy` or `ymd`. */
+      date_order: string;
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /**
+       * @description A regular expression with named groups: amount (required), code, account, date, time,
+       *     payer.
+       */
+      pattern: string;
+      sender: string;
+      /** Format: date-time */
+      updated_at: string;
+      /** Format: int32 */
+      version: number;
+    };
+    MessagePatternRequest: {
+      /** @description `mpesa_till` or `gulf_bank`. */
+      account_kind?: string | null;
+      active: boolean;
+      /** @description `dmy` (default), `mdy` or `ymd`. */
+      date_order?: string | null;
+      /**
+       * Format: int32
+       * @description Required to change a pattern.
+       */
+      expected_version?: number | null;
+      name?: string | null;
+      pattern?: string | null;
+      /** @description A real message the pattern must read; never written from guesses. */
+      sample?: string | null;
+      sender?: string | null;
+    };
     MonthFiguresDto: {
       /** Format: int64 */
       adjustments_not_posted: number;
@@ -11708,6 +12196,16 @@ export interface components {
       /** @description Only a head of branch packing what they picked (a one-person branch); needs a reason. */
       override_reason?: string | null;
     };
+    PairPhoneRequest: {
+      app_version?: string | null;
+      /** @example 40715283 */
+      pairing_code: string;
+    };
+    PairedPhoneDto: {
+      config: components["schemas"]["PhoneConfigDto"];
+      /** @description Send as `Authorization: Device <token>`. Shown this once. */
+      token: string;
+    };
     ParseBarcodeRequest: {
       /** @description What the scanner sent (FNC1 as ASCII 29) or a human-readable string with brackets. */
       text: string;
@@ -11751,6 +12249,8 @@ export interface components {
       supplier_invoice: string;
       supplier_name: string;
     };
+    /** @enum {string} */
+    PaymentAccountKindDto: "mpesa_till" | "gulf_bank";
     PaymentAllocationRequest: {
       amount: string;
       /**
@@ -11802,6 +12302,37 @@ export interface components {
       expected_version: number;
       reason?: string | null;
     };
+    /** @description Money Medina's own account received. */
+    PaymentReceiptDto: {
+      account_kind: components["schemas"]["PaymentAccountKindDto"];
+      account_ref?: string | null;
+      /** @example 2040.00 */
+      amount: string;
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** @description Shown to finance only: a seller who saw it could confirm anything. */
+      code?: string | null;
+      /** Format: date-time */
+      confirmed_at?: string | null;
+      confirmed_by_name?: string | null;
+      /** Format: uuid */
+      customer_id?: string | null;
+      customer_name?: string | null;
+      /** Format: uuid */
+      id: string;
+      payer_name?: string | null;
+      payment_code?: string | null;
+      /** Format: uuid */
+      payment_id?: string | null;
+      /** Format: date-time */
+      received_at: string;
+      /** @description `phone`, `daraja`, `bank` or `statement`. */
+      source: string;
+      status: components["schemas"]["PaymentReceiptStatusDto"];
+    };
+    /** @enum {string} */
+    PaymentReceiptStatusDto: "waiting" | "confirmed";
     PaymentReferenceDto: {
       /** @description 1-100 characters, as the bank or M-Pesa gave it. */
       reference: string;
@@ -11928,6 +12459,36 @@ export interface components {
       checks: components["schemas"]["CheckItemDto"][];
       figures: components["schemas"]["MonthFiguresDto"];
       period: components["schemas"]["PeriodDto"];
+    };
+    /** @description What the phone reads: its branch, approved senders and patterns. */
+    PhoneConfigDto: {
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** Format: uuid */
+      device_id: string;
+      patterns: components["schemas"]["MessagePatternDto"][];
+      /** @description Only these senders' messages are sent; every other is ignored on the phone. */
+      senders: string[];
+    };
+    PhoneMessageDto: {
+      /** @description The phone's own id for the message: the same id twice makes one record. */
+      client_message_id: string;
+      /** Format: date-time */
+      received_at: string;
+      /** @example MPESA */
+      sender: string;
+      /** @description The message, balance removed on the phone (removed again here). */
+      text: string;
+    };
+    /** @enum {string} */
+    PhoneMessageOutcomeDto: "recorded" | "not_understood" | "already_had" | "refused";
+    PhoneMessageResultDto: {
+      client_message_id: string;
+      outcome: components["schemas"]["PhoneMessageOutcomeDto"];
+    };
+    PhoneMessagesRequest: {
+      messages: components["schemas"]["PhoneMessageDto"][];
     };
     /** @description Base units of one batch at one location: held for the line, or picked. */
     PickBatchDto: {
@@ -13283,6 +13844,15 @@ export interface components {
       /** @description Required to reject; optional otherwise. 1-1000 characters. */
       comment?: string | null;
     };
+    ProposeDeviceRequest: {
+      /** Format: uuid */
+      branch_id?: string | null;
+      /** @description HH:MM; blank: 20:00. */
+      closes_at?: string | null;
+      label?: string | null;
+      /** @description HH:MM; blank: 07:00. */
+      opens_at?: string | null;
+    };
     /** @description An approved order as a document for the supplier. */
     PurchaseOrderDocumentDto: {
       /** Format: date-time */
@@ -14178,6 +14748,9 @@ export interface components {
       /** @description 1-500 characters. */
       reason: string;
     };
+    ResolveUnreadRequest: {
+      note?: string | null;
+    };
     /** @description Reverse a posting. */
     ReversalRequest: {
       /**
@@ -14788,6 +15361,15 @@ export interface components {
        *     ]
        */
       to: string[];
+    };
+    SenderDto: {
+      active: boolean;
+      /** @example MPESA */
+      sender: string;
+    };
+    SenderRequest: {
+      active: boolean;
+      sender: string;
     };
     /** @enum {string} */
     SentViaDto: "email" | "whatsapp" | "print" | "other";
@@ -15787,6 +16369,18 @@ export interface components {
      * @enum {string}
      */
     StopStatusDto: "pending" | "delivered" | "partly_delivered" | "failed";
+    StoppedSellerDto: {
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      /** Format: date-time */
+      last_try_at: string;
+      /** Format: uuid */
+      user_id: string;
+      user_name: string;
+      /** Format: int64 */
+      wrong_codes: number;
+    };
     /** @description `500 mg`, or `250 mg` per `5 ml`. Amounts are decimal strings, kept exactly. */
     StrengthDto: {
       /** @example 250 */
@@ -16126,7 +16720,9 @@ export interface components {
       | "broken_promise"
       | "write_off"
       | "vat_relief"
-      | "stock_count";
+      | "stock_count"
+      | "payment_phone"
+      | "stopped_seller";
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
     TaxCodeDto: {
@@ -16607,6 +17203,23 @@ export interface components {
       rows: number;
       /** @description As first seen in the file. */
       wording: string;
+    };
+    UnreadMessageDto: {
+      /** Format: uuid */
+      branch_id: string;
+      branch_name: string;
+      device_label: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      received_at: string;
+      resolve_note?: string | null;
+      /** Format: date-time */
+      resolved_at?: string | null;
+      resolved_by_name?: string | null;
+      sender: string;
+      /** @description With any balance removed. */
+      text: string;
     };
     UnreadableRowDto: {
       reason: string;
@@ -20230,6 +20843,65 @@ export interface operations {
       };
     };
   };
+  hand_check_customer_payment: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        payment_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["HandCheckRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerMoneyDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_customers: {
     parameters: {
       query?: {
@@ -21031,6 +21703,43 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["AuditEventPage"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_customer_money: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        customer_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CustomerMoneyDto"];
         };
       };
       403: {
@@ -27171,6 +27880,753 @@ export interface operations {
         };
       };
       401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_payment_checker_devices: {
+    parameters: {
+      query?: {
+        branch_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CheckerDeviceDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  propose_payment_checker_device: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProposeDeviceRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CheckerDeviceDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  approve_payment_checker_device: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        device_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ApproveDeviceRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DeviceApprovalDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  cancel_payment_checker_device: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        device_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CancelDeviceRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CheckerDeviceDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_payment_message_patterns: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MessagePatternDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  create_payment_message_pattern: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MessagePatternRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MessagePatternDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  update_payment_message_pattern: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        pattern_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MessagePatternRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MessagePatternDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  payment_checker_heartbeat: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PhoneConfigDto"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  payment_checker_messages: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PhoneMessagesRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PhoneMessageResultDto"][];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  pair_payment_checker_phone: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PairPhoneRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PairedPhoneDto"];
+        };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_payment_checker_senders: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SenderDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  write_payment_checker_sender: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SenderRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SenderDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_stopped_sellers: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StoppedSellerDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  clear_stopped_seller: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ClearStopRequest"];
+      };
+    };
+    responses: {
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_unread_payment_messages: {
+    parameters: {
+      query?: {
+        /** @description Only those not dealt with yet; true when left out. */
+        open_only?: boolean;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UnreadMessageDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  resolve_unread_payment_message: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        message_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ResolveUnreadRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["UnreadMessageDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_payment_receipts: {
+    parameters: {
+      query?: {
+        /** @description Required for sellers. */
+        branch_id?: string;
+        status?: components["schemas"]["PaymentReceiptStatusDto"];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PaymentReceiptDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  check_payment_code: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CheckCodeRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CodeCheckDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
         headers: {
           [name: string]: unknown;
         };

@@ -34,6 +34,8 @@ export const TASK_TYPES: TaskType[] = [
   "write_off",
   "vat_relief",
   "stock_count",
+  "payment_phone",
+  "stopped_seller",
 ];
 
 export const TASK_TYPE_LABEL: Record<TaskType, string> = {
@@ -57,6 +59,8 @@ export const TASK_TYPE_LABEL: Record<TaskType, string> = {
   write_off: "Write-off",
   vat_relief: "VAT bad-debt relief",
   stock_count: "Stock count",
+  payment_phone: "Payment checker phone",
+  stopped_seller: "Seller stopped: wrong payment codes",
 };
 
 export function isTaskType(v: unknown): v is TaskType {
@@ -95,6 +99,8 @@ export function documentLabel(t: Task): string {
     case "write_off":
     case "vat_relief":
     case "stock_count":
+    case "payment_phone":
+    case "stopped_seller":
       return t.title;
     case "deliveries_to_invoice":
     case "sales_order":
@@ -200,6 +206,7 @@ export type TaskLink =
   | { to: "/finance/credit-notes/$creditNoteId"; params: { creditNoteId: string } }
   | { to: "/finance/write-offs/$writeOffId"; params: { writeOffId: string } }
   | { to: "/finance/invoices/ready" }
+  | { to: "/settings/payment-checker" }
   | { to: "/customers/$customerId"; params: { customerId: string } };
 
 export function taskLink(t: Task): TaskLink {
@@ -263,6 +270,10 @@ export function taskLink(t: Task): TaskLink {
     case "write_off":
     case "vat_relief":
       return { to: "/finance/write-offs/$writeOffId", params: { writeOffId: t.document_id } };
+    // The phone to approve, or the seller to let try again, are on the status page.
+    case "payment_phone":
+    case "stopped_seller":
+      return { to: "/settings/payment-checker" };
   }
 }
 

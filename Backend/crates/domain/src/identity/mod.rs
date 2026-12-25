@@ -117,6 +117,10 @@ permissions! {
     WarehouseLabelsPrint => ("warehouse.labels.print", Branch),
     WarehouseStockMove => ("warehouse.stock.move", Branch),
     WarehouseProductsFlag => ("warehouse.products.flag", Organization),
+    FinancePaymentCheckerManage => ("finance.payment_checker.manage", Organization),
+    FinancePaymentCheckerApprove => ("finance.payment_checker.approve", Organization),
+    CustomersPaymentConfirm => ("customers.payment.confirm", Branch),
+    CustomersPaymentCheck => ("customers.payment.check", Branch),
 }
 
 impl fmt::Display for Permission {

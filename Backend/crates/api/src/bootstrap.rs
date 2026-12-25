@@ -37,10 +37,10 @@ fn api_v1() -> Router<AppState> {
         audit, bins, branches, catalogue, collections, compliance, counts, credit, credit_notes,
         customer_hub, customer_imports, customer_payments, customers, delivery_runs, finance,
         finance_settings, goods_receipts, imports, invoices, me, month_end, opening_invoices,
-        payables, payment_accounts, payment_runs, pick_lists, price_agreements, prices, pricing,
-        products, purchase_orders, receivables, sales_orders, scanning, search, statement_runs,
-        statements, stock, supplier_bills, suppliers, tasks, telesales, transfers, users,
-        vat_relief, warehouse, write_offs,
+        payables, payment_accounts, payment_checker, payment_runs, pick_lists, price_agreements,
+        prices, pricing, products, purchase_orders, receivables, sales_orders, scanning, search,
+        statement_runs, statements, stock, supplier_bills, suppliers, tasks, telesales, transfers,
+        users, vat_relief, warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -268,6 +268,68 @@ fn api_v1() -> Router<AppState> {
         .route("/warehouse/product-gaps", get(scanning::gaps))
         .route("/scans", post(scanning::scan))
         .route("/branches/{branch_id}/scans", get(scanning::recent))
+        .route(
+            "/payment-checker/devices",
+            get(payment_checker::list_devices).post(payment_checker::propose_device),
+        )
+        .route(
+            "/payment-checker/devices/{device_id}/approve",
+            post(payment_checker::approve_device),
+        )
+        .route(
+            "/payment-checker/devices/{device_id}/cancel",
+            post(payment_checker::cancel_device),
+        )
+        .route(
+            "/payment-checker/senders",
+            get(payment_checker::list_senders).put(payment_checker::write_sender),
+        )
+        .route(
+            "/payment-checker/patterns",
+            get(payment_checker::list_patterns).post(payment_checker::create_pattern),
+        )
+        .route(
+            "/payment-checker/patterns/{pattern_id}",
+            put(payment_checker::update_pattern),
+        )
+        .route("/payment-checker/unread", get(payment_checker::list_unread))
+        .route(
+            "/payment-checker/unread/{message_id}/resolve",
+            post(payment_checker::resolve_unread),
+        )
+        .route(
+            "/payment-checker/stopped-sellers",
+            get(payment_checker::stopped_sellers),
+        )
+        .route(
+            "/payment-checker/stopped-sellers/clear",
+            post(payment_checker::clear_stop),
+        )
+        .route(
+            "/payment-checker/phone/pair",
+            post(payment_checker::pair_phone),
+        )
+        .route(
+            "/payment-checker/phone/heartbeat",
+            post(payment_checker::heartbeat),
+        )
+        .route(
+            "/payment-checker/phone/messages",
+            post(payment_checker::phone_messages),
+        )
+        .route("/payment-receipts", get(payment_checker::list_receipts))
+        .route(
+            "/payment-receipts/check-code",
+            post(payment_checker::check_code),
+        )
+        .route(
+            "/customers/{customer_id}/money",
+            get(payment_checker::customer_money),
+        )
+        .route(
+            "/customer-payments/{payment_id}/hand-check",
+            post(payment_checker::hand_check),
+        )
         .route(
             "/settings/branch-payment-accounts",
             get(payment_accounts::list_accounts),

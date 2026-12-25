@@ -46,6 +46,7 @@ pub(crate) async fn audit(
             session_id,
         } => ("user", Some(user_id.as_uuid()), None, session_id.as_deref()),
         Actor::OperatorCli { label } => ("operator_cli", None, Some(label.as_str()), None),
+        Actor::Service { label } => ("service", None, Some(label.as_str()), None),
     };
     sqlx::query(
         "INSERT INTO audit_events

@@ -30,6 +30,7 @@ import { telesalesAccess } from "../telesales/telesales";
 import { ContactsPanel } from "./ContactsPanel";
 import { LicencePill } from "./CustomerChip";
 import { AccountTab } from "./CustomerAccount";
+import { CustomerMoneyPanel } from "./CustomerMoney";
 import { AutoHoldBadge } from "./CustomerChip";
 import { CreditStrip, CreditTab } from "./CustomerCredit";
 import { CustomerDocuments } from "./CustomerDocuments";
@@ -132,6 +133,7 @@ function CustomerView({
           </Suspense>
         )}
         {tab === "pricing" && <CustomerPricing customer={c} />}
+        {tab === "credit" && <CustomerMoneyPanel customer={c} />}
         {tab === "credit" && (
           <CreditTab
             customer={c}

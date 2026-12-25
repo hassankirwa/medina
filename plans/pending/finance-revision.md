@@ -596,9 +596,11 @@ UAT supports all three classes, with rates by date and exceptions for single pro
 **Done when:** a Nakuru M-Pesa payment can only go to Nakuru's till; a missing account is refused, not redirected; old payments and totals are unchanged; one person cannot change a till number alone.
 
 ### F2: Payment checker and confirmed money
-- [ ] Test on one phone first: can the app be installed and read the till and Gulf messages?
-- [ ] One "payment received" record, the app, its status page, and the seller's code check (5A).
-- [ ] Available, held and waiting figures; hand check for when the app is down (4.5).
+- [ ] Test on one phone first: can the app be installed and read the till and Gulf messages? (Owner: needs a company phone, managed Google Play and Gulf's SMS alerts.)
+- [x] One "payment received" record, its status page, and the seller's code check (5A). Server side built (25 Dec 2026): phones proposed by finance and approved by the director with a one-time pairing code, approved senders, patterns kept on the server, the "not understood" list, the silent-phone warning, five wrong codes stop a seller (My Tasks for the head of branch). Until the Android app passes the one-phone test, `medina phone-sim` acts as the phone through the same calls.
+- [ ] The Android app itself (5A.3): waits for the one-phone test above.
+- [ ] The receiving patterns: need one real till "received" message and one real Gulf alert from the owner (5A.5). None are seeded; a pattern is saved only with a real message it reads.
+- [x] Available, held and waiting figures; hand check for when the app is down (4.5). Held is 0 until F3.
 
 **Done when:** a till payment shows in Medina within a minute; the seller's correct code confirms it and a second use is refused; a pasted customer message with no matching receipt never confirms; an uncleared cheque is not available; a silent phone raises a warning; messages from other senders never leave the phone.
 

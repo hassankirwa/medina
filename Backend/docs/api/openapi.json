@@ -5060,6 +5060,96 @@
         ]
       }
     },
+    "/api/v1/customer-payments/{payment_id}/hand-check": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Marks a payment checked by hand, after seeing it in Medina's own account (4.5).",
+        "operationId": "hand_check_customer_payment",
+        "parameters": [
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HandCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerMoneyDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/customers": {
       "get": {
         "tags": [
@@ -6381,6 +6471,60 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuditEventPage"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/money": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "A customer's money on account: available, held and waiting for confirmation (4.1).",
+        "operationId": "get_customer_money",
+        "parameters": [
+          {
+            "name": "customer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerMoneyDto"
                 }
               }
             }
@@ -16063,6 +16207,1108 @@
             }
           },
           "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-checker/devices": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Payment checker phones, with silent ones flagged.",
+        "operationId": "list_payment_checker_devices",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CheckerDeviceDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Proposes a company phone for a branch. The director approves it.",
+        "operationId": "propose_payment_checker_device",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeDeviceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckerDeviceDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-checker/devices/{device_id}/approve": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Approves a proposed phone and shows its pairing code once.",
+        "operationId": "approve_payment_checker_device",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproveDeviceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceApprovalDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-checker/devices/{device_id}/cancel": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Cancels a phone at once: its token stops working.",
+        "operationId": "cancel_payment_checker_device",
+        "parameters": [
+          {
+            "name": "device_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelDeviceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckerDeviceDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-checker/patterns": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Receiving-message patterns.",
+        "operationId": "list_payment_message_patterns",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MessagePatternDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Adds a pattern; it must read the sample message given with it.",
+        "operationId": "create_payment_message_pattern",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessagePatternRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagePatternDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-checker/patterns/{pattern_id}": {
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Changes a pattern; it must read the sample message given with it.",
+        "operationId": "update_payment_message_pattern",
+        "parameters": [
+          {
+            "name": "pattern_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessagePatternRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessagePatternDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-checker/phone/heartbeat": {
+      "post": {
+        "tags": [
+          "payment-checker-phone"
+        ],
+        "summary": "The phone checks in and learns its senders and patterns.",
+        "operationId": "payment_checker_heartbeat",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneConfigDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-checker/phone/messages": {
+      "post": {
+        "tags": [
+          "payment-checker-phone"
+        ],
+        "summary": "The phone sends messages from approved senders. The same message id twice makes one\nrecord; another sender's message is refused and not kept.",
+        "operationId": "payment_checker_messages",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneMessagesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PhoneMessageResultDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-checker/phone/pair": {
+      "post": {
+        "tags": [
+          "payment-checker-phone"
+        ],
+        "summary": "The phone trades the director's pairing code for its own token.",
+        "operationId": "pair_payment_checker_phone",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PairPhoneRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PairedPhoneDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payment-checker/senders": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Approved senders.",
+        "operationId": "list_payment_checker_senders",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SenderDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Adds a sender, or turns one on or off.",
+        "operationId": "write_payment_checker_sender",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SenderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SenderDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-checker/stopped-sellers": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Sellers stopped after five wrong codes today.",
+        "operationId": "list_stopped_sellers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StoppedSellerDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-checker/stopped-sellers/clear": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The head of branch lets a stopped seller try codes again.",
+        "operationId": "clear_stopped_seller",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearStopRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-checker/unread": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Messages the phones could not read, balance removed.",
+        "operationId": "list_unread_payment_messages",
+        "parameters": [
+          {
+            "name": "open_only",
+            "in": "query",
+            "description": "Only those not dealt with yet; true when left out.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UnreadMessageDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-checker/unread/{message_id}/resolve": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Marks a message dealt with, saying what was done.",
+        "operationId": "resolve_unread_payment_message",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveUnreadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadMessageDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-receipts": {
+      "get": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "Money a branch's accounts received. Sellers never see the codes.",
+        "operationId": "list_payment_receipts",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "query",
+            "description": "Required for sellers.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PaymentReceiptStatusDto"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PaymentReceiptDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/payment-receipts/check-code": {
+      "post": {
+        "tags": [
+          "finance"
+        ],
+        "summary": "The seller's check: the customer's code (or their message) against what Medina received.\nEvery result answers 200 and says what to tell the customer; five wrong codes a day answer\n409 `CODES_STOPPED`.",
+        "operationId": "check_payment_code",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckCodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodeCheckDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
             "content": {
               "application/json": {
                 "schema": {
@@ -28297,6 +29543,18 @@
         },
         "additionalProperties": false
       },
+      "ApproveDeviceRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "AssignRequest": {
         "type": "object",
         "properties": {
@@ -31069,6 +32327,24 @@
           }
         }
       },
+      "CancelDeviceRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "CancelInvoiceRequest": {
         "type": "object",
         "required": [
@@ -31421,6 +32697,41 @@
           }
         }
       },
+      "CheckCodeRequest": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The seller's branch."
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The code the customer reads out, or their whole message pasted.",
+            "example": "QA00TEST01"
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "expected_amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the customer says they paid."
+          }
+        }
+      },
       "CheckItemDto": {
         "type": "object",
         "required": [
@@ -31451,6 +32762,135 @@
             "type": "boolean"
           }
         }
+      },
+      "CheckerDeviceDto": {
+        "type": "object",
+        "description": "A payment checker phone.",
+        "required": [
+          "id",
+          "branch_id",
+          "branch_name",
+          "label",
+          "status",
+          "opens_at",
+          "closes_at",
+          "proposed_by_id",
+          "proposed_by_name",
+          "proposed_at",
+          "silent",
+          "version"
+        ],
+        "properties": {
+          "app_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "approved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "approved_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "cancel_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "cancelled_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "closes_at": {
+            "type": "string",
+            "example": "20:00"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "label": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "opens_at": {
+            "type": "string",
+            "description": "The branch's opening hours, for the silent-phone warning.",
+            "example": "07:00"
+          },
+          "paired_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "pairing_expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Until when the pairing code works."
+          },
+          "proposed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "proposed_by_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "proposed_by_name": {
+            "type": "string"
+          },
+          "silent": {
+            "type": "boolean",
+            "description": "Paired, inside opening hours, and not heard from for ten minutes."
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckerDeviceStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Send it back as `expected_version`."
+          }
+        }
+      },
+      "CheckerDeviceStatusDto": {
+        "type": "string",
+        "enum": [
+          "proposed",
+          "approved",
+          "paired",
+          "cancelled"
+        ]
       },
       "ChequeDto": {
         "type": "object",
@@ -31587,6 +33027,108 @@
           }
         },
         "additionalProperties": false
+      },
+      "ClearStopRequest": {
+        "type": "object",
+        "required": [
+          "branch_id",
+          "user_id"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "CodeCheckDto": {
+        "type": "object",
+        "required": [
+          "result",
+          "message",
+          "tries_left"
+        ],
+        "properties": {
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What arrived."
+          },
+          "expected": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the customer said, when it differs."
+          },
+          "message": {
+            "type": "string",
+            "description": "What to tell the seller."
+          },
+          "payment_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "receipt_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "received_at_branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The branch that received it, when it is not the seller's."
+          },
+          "result": {
+            "$ref": "#/components/schemas/CodeCheckResultDto"
+          },
+          "tries_left": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Wrong codes left today."
+          },
+          "used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "used_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CodeCheckResultDto": {
+        "type": "string",
+        "enum": [
+          "confirmed",
+          "not_seen",
+          "code_used",
+          "unreadable"
+        ]
       },
       "Collection": {
         "type": "string",
@@ -31880,6 +33422,18 @@
             "description": "Asks a head of branch to let the order go ahead with an expired PPB licence."
           }
         }
+      },
+      "ConfirmationDto": {
+        "type": "string",
+        "enum": [
+          "cash",
+          "receipt",
+          "statement",
+          "cheque_cleared",
+          "hand_checked",
+          "credit",
+          "waiting"
+        ]
       },
       "ContactChangeRequest": {
         "type": "object",
@@ -34010,6 +35564,72 @@
         },
         "additionalProperties": false
       },
+      "CustomerCreditDto": {
+        "type": "object",
+        "required": [
+          "document",
+          "date",
+          "open",
+          "confirmation"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The branch the payment belongs to: where the money arrived."
+          },
+          "branch_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checked_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "confirmation": {
+            "$ref": "#/components/schemas/ConfirmationDto"
+          },
+          "date": {
+            "type": "string",
+            "example": "2026-12-24"
+          },
+          "document": {
+            "type": "string"
+          },
+          "method": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`mpesa`, `bank_transfer`, `cash` or `cheque`; blank for other credits."
+          },
+          "open": {
+            "type": "string",
+            "description": "What is left of it on account."
+          },
+          "payment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "recorded_by_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
       "CustomerDocumentDto": {
         "type": "object",
         "required": [
@@ -34692,6 +36312,41 @@
           },
           "status": {
             "$ref": "#/components/schemas/CustomerImportStatusDto"
+          }
+        }
+      },
+      "CustomerMoneyDto": {
+        "type": "object",
+        "description": "A customer's money on account (plan 4.1): available, held and waiting.",
+        "required": [
+          "customer_id",
+          "available",
+          "held",
+          "waiting",
+          "credits"
+        ],
+        "properties": {
+          "available": {
+            "type": "string",
+            "description": "Confirmed and not held."
+          },
+          "credits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CustomerCreditDto"
+            }
+          },
+          "customer_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "held": {
+            "type": "string",
+            "description": "Set aside for named orders."
+          },
+          "waiting": {
+            "type": "string",
+            "description": "Recorded, not yet confirmed."
           }
         }
       },
@@ -35978,6 +37633,24 @@
               "$ref": "#/components/schemas/CallbackDto"
             },
             "description": "The next 20 open callbacks after today."
+          }
+        }
+      },
+      "DeviceApprovalDto": {
+        "type": "object",
+        "description": "The approved phone and its pairing code, shown this once.",
+        "required": [
+          "device",
+          "pairing_code"
+        ],
+        "properties": {
+          "device": {
+            "$ref": "#/components/schemas/CheckerDeviceDto"
+          },
+          "pairing_code": {
+            "type": "string",
+            "description": "Type it on the phone within a day.",
+            "example": "40715283"
           }
         }
       },
@@ -38439,6 +40112,18 @@
           }
         },
         "additionalProperties": false
+      },
+      "HandCheckRequest": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where you saw the money in Medina's own account."
+          }
+        }
       },
       "HandOverRequest": {
         "type": "object",
@@ -40930,6 +42615,112 @@
           "suspended"
         ]
       },
+      "MessagePatternDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "sender",
+          "account_kind",
+          "pattern",
+          "date_order",
+          "active",
+          "version",
+          "updated_at"
+        ],
+        "properties": {
+          "account_kind": {
+            "$ref": "#/components/schemas/PaymentAccountKindDto"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "date_order": {
+            "type": "string",
+            "description": "`dmy`, `mdy` or `ymd`."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "pattern": {
+            "type": "string",
+            "description": "A regular expression with named groups: amount (required), code, account, date, time,\npayer."
+          },
+          "sender": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "MessagePatternRequest": {
+        "type": "object",
+        "required": [
+          "active"
+        ],
+        "properties": {
+          "account_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`mpesa_till` or `gulf_bank`."
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "date_order": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`dmy` (default), `mdy` or `ymd`."
+          },
+          "expected_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Required to change a pattern."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pattern": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sample": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A real message the pattern must read; never written from guesses."
+          },
+          "sender": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "MonthFiguresDto": {
         "type": "object",
         "required": [
@@ -42806,6 +44597,40 @@
           }
         }
       },
+      "PairPhoneRequest": {
+        "type": "object",
+        "required": [
+          "pairing_code"
+        ],
+        "properties": {
+          "app_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pairing_code": {
+            "type": "string",
+            "example": "40715283"
+          }
+        }
+      },
+      "PairedPhoneDto": {
+        "type": "object",
+        "required": [
+          "token",
+          "config"
+        ],
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/PhoneConfigDto"
+          },
+          "token": {
+            "type": "string",
+            "description": "Send as `Authorization: Device <token>`. Shown this once."
+          }
+        }
+      },
       "ParseBarcodeRequest": {
         "type": "object",
         "required": [
@@ -42947,6 +44772,13 @@
           }
         }
       },
+      "PaymentAccountKindDto": {
+        "type": "string",
+        "enum": [
+          "mpesa_till",
+          "gulf_bank"
+        ]
+      },
       "PaymentAllocationRequest": {
         "type": "object",
         "required": [
@@ -43071,6 +44903,116 @@
           }
         },
         "additionalProperties": false
+      },
+      "PaymentReceiptDto": {
+        "type": "object",
+        "description": "Money Medina's own account received.",
+        "required": [
+          "id",
+          "branch_id",
+          "branch_name",
+          "account_kind",
+          "source",
+          "amount",
+          "received_at",
+          "status"
+        ],
+        "properties": {
+          "account_kind": {
+            "$ref": "#/components/schemas/PaymentAccountKindDto"
+          },
+          "account_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "2040.00"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Shown to finance only: a seller who saw it could confirm anything."
+          },
+          "confirmed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "confirmed_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "customer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "payer_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payment_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string",
+            "description": "`phone`, `daraja`, `bank` or `statement`."
+          },
+          "status": {
+            "$ref": "#/components/schemas/PaymentReceiptStatusDto"
+          }
+        }
+      },
+      "PaymentReceiptStatusDto": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "confirmed"
+        ]
       },
       "PaymentReferenceDto": {
         "type": "object",
@@ -43470,6 +45412,108 @@
           },
           "period": {
             "$ref": "#/components/schemas/PeriodDto"
+          }
+        }
+      },
+      "PhoneConfigDto": {
+        "type": "object",
+        "description": "What the phone reads: its branch, approved senders and patterns.",
+        "required": [
+          "device_id",
+          "branch_id",
+          "branch_name",
+          "senders",
+          "patterns"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "patterns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessagePatternDto"
+            }
+          },
+          "senders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these senders' messages are sent; every other is ignored on the phone."
+          }
+        }
+      },
+      "PhoneMessageDto": {
+        "type": "object",
+        "required": [
+          "client_message_id",
+          "sender",
+          "text",
+          "received_at"
+        ],
+        "properties": {
+          "client_message_id": {
+            "type": "string",
+            "description": "The phone's own id for the message: the same id twice makes one record."
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sender": {
+            "type": "string",
+            "example": "MPESA"
+          },
+          "text": {
+            "type": "string",
+            "description": "The message, balance removed on the phone (removed again here)."
+          }
+        }
+      },
+      "PhoneMessageOutcomeDto": {
+        "type": "string",
+        "enum": [
+          "recorded",
+          "not_understood",
+          "already_had",
+          "refused"
+        ]
+      },
+      "PhoneMessageResultDto": {
+        "type": "object",
+        "required": [
+          "client_message_id",
+          "outcome"
+        ],
+        "properties": {
+          "client_message_id": {
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/PhoneMessageOutcomeDto"
+          }
+        }
+      },
+      "PhoneMessagesRequest": {
+        "type": "object",
+        "required": [
+          "messages"
+        ],
+        "properties": {
+          "messages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PhoneMessageDto"
+            }
           }
         }
       },
@@ -47136,6 +49180,38 @@
         },
         "additionalProperties": false
       },
+      "ProposeDeviceRequest": {
+        "type": "object",
+        "properties": {
+          "branch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "closes_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "HH:MM; blank: 20:00."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "opens_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "HH:MM; blank: 07:00."
+          }
+        }
+      },
       "PurchaseOrderDocumentDto": {
         "type": "object",
         "description": "An approved order as a document for the supplier.",
@@ -49123,6 +51199,17 @@
         },
         "additionalProperties": false
       },
+      "ResolveUnreadRequest": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "ReversalRequest": {
         "type": "object",
         "description": "Reverse a posting.",
@@ -50859,6 +52946,37 @@
           }
         },
         "additionalProperties": false
+      },
+      "SenderDto": {
+        "type": "object",
+        "required": [
+          "sender",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "sender": {
+            "type": "string",
+            "example": "MPESA"
+          }
+        }
+      },
+      "SenderRequest": {
+        "type": "object",
+        "required": [
+          "sender",
+          "active"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "sender": {
+            "type": "string"
+          }
+        }
       },
       "SentViaDto": {
         "type": "string",
@@ -53648,6 +55766,41 @@
           "failed"
         ]
       },
+      "StoppedSellerDto": {
+        "type": "object",
+        "required": [
+          "user_id",
+          "user_name",
+          "branch_id",
+          "branch_name",
+          "wrong_codes",
+          "last_try_at"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "last_try_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "user_name": {
+            "type": "string"
+          },
+          "wrong_codes": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "StrengthDto": {
         "type": "object",
         "description": "`500 mg`, or `250 mg` per `5 ml`. Amounts are decimal strings, kept exactly.",
@@ -54552,7 +56705,9 @@
           "broken_promise",
           "write_off",
           "vat_relief",
-          "stock_count"
+          "stock_count",
+          "payment_phone",
+          "stopped_seller"
         ]
       },
       "TaskViewDto": {
@@ -55793,6 +57948,64 @@
           "wording": {
             "type": "string",
             "description": "As first seen in the file."
+          }
+        }
+      },
+      "UnreadMessageDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "branch_id",
+          "branch_name",
+          "device_label",
+          "sender",
+          "text",
+          "received_at"
+        ],
+        "properties": {
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "branch_name": {
+            "type": "string"
+          },
+          "device_label": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "received_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "resolve_note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolved_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "resolved_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sender": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "With any balance removed."
           }
         }
       },
@@ -57072,6 +59285,11 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "description": "Keycloak access token (realm `medina`, audience `medina-api`), obtained by the client through the authorization-code flow with PKCE."
+      },
+      "device": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A paired payment checker phone: `Authorization: Device <token>`, the token it got by pairing with the director's code."
       }
     }
   },
@@ -57159,6 +59377,10 @@
     {
       "name": "finance",
       "description": "Finance sub-ledger (plan finance; BD-33, ADR 0017): posted journal entries only, numbered JE-<year>-<number> without gaps, never edited, corrected by a reversal with a reason, at most once and only while nothing else is matched to it; receivable and payable lines keep a balance due that matches lower. Amounts are strings with 2 decimals. Reading needs finance.read or finance.manage; reversing needs finance.manage"
+    },
+    {
+      "name": "payment-checker-phone",
+      "description": "The payment checker phone (plan finance-revision 5A.3): it pairs with the director's one-time code, checks in, and sends messages from approved senders. It cannot confirm a payment, choose a customer or spend anything"
     },
     {
       "name": "tasks",

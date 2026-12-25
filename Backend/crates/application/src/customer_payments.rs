@@ -70,6 +70,10 @@ pub struct PaymentInput {
     pub confirm_duplicate: bool,
     /// Recorded from an imported statement line (phase 6).
     pub statement_line: Option<crate::ports::customer_payments::StatementLink>,
+    /// Recorded from a payment receipt a seller matched to the customer's code (finance
+    /// revision F2): checked against `customers.payment.confirm`, at the branch the money
+    /// arrived at; oldest first, no certificate.
+    pub by_code: bool,
 }
 
 /// Matches `total` to the invoices in order (oldest first), each up to its balance.
@@ -290,7 +294,9 @@ pub(crate) async fn prepare_payment<
     input: PaymentInput,
 ) -> AppResult<NewPayment> {
     let org = principal.organization_id();
-    if input.at_counter {
+    if input.by_code {
+        principal.require_somewhere(Permission::CustomersPaymentConfirm)?;
+    } else if input.at_counter {
         principal.require_somewhere(Permission::FinanceCounter)?;
     } else {
         require_manage(principal)?;
@@ -383,7 +389,7 @@ pub(crate) async fn prepare_payment<
     .any(|f| f.as_deref().is_some_and(|t| !t.trim().is_empty()));
     let withholding = if !wants_withholding {
         None
-    } else if input.at_counter {
+    } else if input.at_counter || input.by_code {
         errors.push(fe(
             "withholding_number",
             "withholding certificates are recorded by finance",
@@ -424,7 +430,7 @@ pub(crate) async fn prepare_payment<
         }
     };
     let note = text(&mut errors, "note", input.note.as_deref(), 500, false);
-    if input.at_counter && input.allocations.is_some() {
+    if (input.at_counter || input.by_code) && input.allocations.is_some() {
         errors.push(fe("allocations", "the counter allocates oldest first"));
     }
     if input.at_counter && input.branch.is_none() {

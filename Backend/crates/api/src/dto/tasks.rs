@@ -62,6 +62,11 @@ pub enum TaskTypeDto {
     /// A stock count (SC-<branch>-NNNNNN) submitted for review, for a holder of
     /// `inventory.count.approve` at its site who neither counted nor submitted it.
     StockCount,
+    /// A payment checker phone proposed by finance, for the director (the id is the phone's).
+    PaymentPhone,
+    /// A seller stopped after five wrong payment codes today, for the head of their branch
+    /// (the id is the seller's user id).
+    StoppedSeller,
 }
 
 impl From<TaskType> for TaskTypeDto {
@@ -87,6 +92,8 @@ impl From<TaskType> for TaskTypeDto {
             TaskType::WriteOff => Self::WriteOff,
             TaskType::VatRelief => Self::VatRelief,
             TaskType::StockCount => Self::StockCount,
+            TaskType::PaymentPhone => Self::PaymentPhone,
+            TaskType::StoppedSeller => Self::StoppedSeller,
         }
     }
 }
@@ -114,6 +121,8 @@ impl From<TaskTypeDto> for TaskType {
             TaskTypeDto::WriteOff => Self::WriteOff,
             TaskTypeDto::VatRelief => Self::VatRelief,
             TaskTypeDto::StockCount => Self::StockCount,
+            TaskTypeDto::PaymentPhone => Self::PaymentPhone,
+            TaskTypeDto::StoppedSeller => Self::StoppedSeller,
         }
     }
 }

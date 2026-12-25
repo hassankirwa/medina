@@ -47,6 +47,8 @@ export const branches: Record<"main" | "mombasa" | "kisumu", Branch> = {
 };
 
 const telesales = [
+  "customers.payment.check",
+  "customers.payment.confirm",
   "customers.manage",
   "customers.read",
   "inventory.reserve",
@@ -71,6 +73,8 @@ const warehouse = [
 ];
 const branchHead = [
   "warehouse.stock.move",
+  "customers.payment.check",
+  "customers.payment.confirm",
   "customers.hold",
   "finance.counter",
   "finance.payment_accounts.manage",
@@ -114,6 +118,8 @@ const directorBranch = [
 ];
 
 const financeBranch = [
+  "customers.payment.check",
+  "customers.payment.confirm",
   "customers.hold",
   "customers.read",
   "inventory.batch.read",
@@ -161,6 +167,8 @@ const superOrg = [
   "finance.collections",
   "finance.manage",
   "finance.read",
+  "finance.payment_checker.approve",
+  "finance.payment_checker.manage",
 ];
 
 export interface Persona {
@@ -232,6 +240,7 @@ export const personas: Persona[] = [
         "customers.block",
         "customers.credit.approve",
         "finance.approve",
+        "finance.payment_checker.approve",
         "finance.read",
         "identity.user.read",
         "imports.commit",
@@ -369,6 +378,7 @@ export const personas: Persona[] = [
         "customers.credit.manage",
         "finance.collections",
         "finance.manage",
+        "finance.payment_checker.manage",
         "finance.read",
         "pricing.approve",
         "pricing.manage",

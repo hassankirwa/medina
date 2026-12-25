@@ -14,6 +14,7 @@ mod demo_seed;
 mod demo_seed_tests;
 mod gs1_demo;
 mod hq_bins;
+mod phone_sim;
 mod prototype;
 mod seed;
 #[cfg(test)]
@@ -62,6 +63,12 @@ enum Command {
     Gs1 {
         #[command(subcommand)]
         action: Gs1Action,
+    },
+    /// Acts as a payment checker phone (finance revision F2) until the Android app passes
+    /// the one-phone test: pair with the director's code, check in, send messages.
+    PhoneSim {
+        #[command(subcommand)]
+        action: phone_sim::PhoneSimAction,
     },
     /// Development-only helpers. Refused unless APP_ENV=development.
     Dev {
@@ -315,6 +322,10 @@ async fn main() -> anyhow::Result<()> {
                 member.roles.join(", "),
                 member.user_id
             );
+        }
+        Command::PhoneSim { action } => {
+            let store = directory().await?;
+            phone_sim::run(&store, action).await?;
         }
         Command::Gs1 {
             action:

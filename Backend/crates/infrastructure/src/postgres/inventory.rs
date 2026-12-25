@@ -607,7 +607,8 @@ async fn insert_posting(
     let id = PostingId::new();
     let session = match &meta.actor {
         medina_application::context::Actor::User { session_id, .. } => session_id.clone(),
-        medina_application::context::Actor::OperatorCli { .. } => None,
+        medina_application::context::Actor::OperatorCli { .. }
+        | medina_application::context::Actor::Service { .. } => None,
     };
     sqlx::query(
         "INSERT INTO inventory_postings (id, organization_id, branch_id, kind, source_type,

@@ -22,6 +22,7 @@ pub mod month_end;
 pub mod opening_invoices;
 pub mod payables;
 pub mod payment_accounts;
+pub mod payment_checker;
 pub mod payment_runs;
 pub mod price_agreements;
 pub mod prices;

@@ -790,7 +790,7 @@ impl ImportStore for PgDirectory {
         let user = user_of(meta, "asking for an import step")?;
         let session = match &meta.actor {
             Actor::User { session_id, .. } => session_id.clone(),
-            Actor::OperatorCli { .. } => None,
+            Actor::OperatorCli { .. } | Actor::Service { .. } => None,
         };
         let org = meta.organization_id.as_uuid();
         let scope = format!("imports.run.{step}");

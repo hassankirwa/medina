@@ -23,6 +23,8 @@ rust_xlsxwriter = "0.105"
 # Remittance advice PDFs (plan `finance` 4.3): a small writer, built-in Helvetica, no fonts or system libraries.
 pdf-writer = "0.15"
 datamatrix = "0.4.1"
+# Payment checker message patterns kept on the server (plan finance-revision 5A.3.7).
+regex = "1.13"
 # The organization's logo on branded invoice PDFs (finance gaps G5): PNG decoded to raw RGB,
 # compressed back with zlib for the PDF's FlateDecode.
 png = "0.18"

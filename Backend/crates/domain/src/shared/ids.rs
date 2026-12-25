@@ -359,3 +359,19 @@ typed_id!(
     /// A statement run: customers picked to receive their statements (finance gaps G2).
     StatementRunId
 );
+typed_id!(
+    /// A company phone that reads the branch's "payment received" messages (finance F2).
+    PaymentCheckerDeviceId
+);
+typed_id!(
+    /// Money Medina's own account received, from the phone, Daraja, the bank or a statement.
+    PaymentReceiptId
+);
+typed_id!(
+    /// A message to the payment checker that Medina could not read.
+    UnreadPaymentMessageId
+);
+typed_id!(
+    /// A receiving-message pattern the payment checker reads with.
+    PaymentMessagePatternId
+);

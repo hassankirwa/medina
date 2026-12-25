@@ -120,6 +120,9 @@ fn permission(t: TaskType) -> Permission {
         TaskType::BrokenPromise => Permission::FinanceCollections,
         TaskType::WriteOff | TaskType::VatRelief => Permission::FinanceApprove,
         TaskType::StockCount => Permission::CountApprove,
+        TaskType::PaymentPhone => Permission::FinancePaymentCheckerApprove,
+        // The head of the seller's branch clears the stop.
+        TaskType::StoppedSeller => Permission::FinancePaymentAccountsManage,
     }
 }
 
@@ -192,7 +195,8 @@ fn may_decide(p: &Principal, row: &TaskRow) -> bool {
         | TaskType::QualityRelease
         | TaskType::ShortPick
         | TaskType::DeliveryRun
-        | TaskType::StockCount => row
+        | TaskType::StockCount
+        | TaskType::StoppedSeller => row
             .branch_id
             .is_some_and(|b| p.access.require_at(needed, b).is_ok()),
         _ => p.access.has(needed),
@@ -419,6 +423,9 @@ mod tests {
                     || (t == TaskType::DeliveriesToInvoice && p.code() == "finance.manage")
                     // Credit holds: finance releases them (or the head of branch).
                     || (t == TaskType::CreditHold && p.code() == "finance.manage")
+                    // A stopped seller: the head of branch clears the stop.
+                    || (t == TaskType::StoppedSeller
+                        && p.code() == "finance.payment_accounts.manage")
                     // A notice (broken promises): collections staff.
                     || (t == TaskType::BrokenPromise && p.code() == "finance.collections")
             );

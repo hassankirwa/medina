@@ -7,6 +7,7 @@ import { catalogueHandlers, resetCatalogue } from "./catalogue";
 import { complianceHandlers, resetCompliance } from "./compliance";
 import { locationHandlers, resetLocations } from "./locations";
 import { resetScanning, scanningHandlers } from "./scanning";
+import { putAwayHandlers, resetPutAway } from "./putAway";
 import { paymentAccountHandlers, resetPaymentAccounts } from "./paymentAccounts";
 import { paymentCheckerHandlers, resetPaymentChecker } from "./paymentChecker";
 import { balanceHoldHandlers, resetBalanceHolds } from "./balanceHolds";
@@ -59,6 +60,8 @@ export function resetMockState(): void {
   resetVatClasses();
   resetLocations();
   resetScanning();
+  // After the locations: it adds its bins to the main warehouse.
+  resetPutAway();
   resetCustomers();
   resetFinance();
   resetFinanceSettings();
@@ -153,6 +156,7 @@ export const handlers = [
   ...paymentAccountHandlers,
   ...locationHandlers,
   ...scanningHandlers,
+  ...putAwayHandlers,
   ...importHandlers,
   ...procurementHandlers,
   ...productsModuleHandlers,

@@ -12,6 +12,7 @@ pub mod organization;
 pub mod platform;
 pub mod pricing;
 pub mod procurement;
+pub mod put_away;
 pub mod sales;
 pub mod scanning;
 pub mod settings;

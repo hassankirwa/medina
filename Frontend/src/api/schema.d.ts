@@ -323,6 +323,91 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/branches/{branch_id}/pick-bin-settings": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The site's pick bins with a minimum and maximum. Requires `warehouse.bins.manage` or
+     *     `warehouse.stock.move` at the site.
+     */
+    get: operations["list_pick_bin_settings"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/branches/{branch_id}/pick-bin-settings/{location_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Sets a pick bin's product, minimum and maximum (base units). A bin already below its new
+     *     minimum gets its refill task. Requires `warehouse.bins.manage` at the site.
+     */
+    put: operations["set_pick_bin"];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/branches/{branch_id}/put-away": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Released stock waiting to be put away at the site (receiving, quarantine, hold and staging
+     *     zones). Requires `warehouse.stock.move` at the site.
+     */
+    get: operations["list_put_away"];
+    put?: never;
+    /**
+     * Puts released stock in the scanned bin, or a whole pallet in a dispatch lane. Any bin that
+     *     passes the rules may be used; storage rules are refused by any route (`STORAGE_RULE`).
+     */
+    post: operations["put_away"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/branches/{branch_id}/put-away/suggestions": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Bins for the goods, best first: the zone their product belongs in (cold, controlled, bulk
+     *     for whole cases, pick for part cases, or a dispatch lane), no look-alike next door, a bin
+     *     already holding the product first, then the nearest and lowest.
+     */
+    post: operations["suggest_put_away"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/branches/{branch_id}/scans": {
     parameters: {
       query?: never;
@@ -419,6 +504,26 @@ export interface paths {
      *     `inventory.stock.read` at the site.
      */
     get: operations["reconciliation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/branches/{branch_id}/warehouse-tasks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The site's warehouse tasks: open ones (default) or the last 200. Requires
+     *     `warehouse.stock.move` at the site.
+     */
+    get: operations["list_warehouse_tasks"];
     put?: never;
     post?: never;
     delete?: never;
@@ -7030,6 +7135,78 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/warehouse-tasks/{task_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One task; an open refill lists where to take it from, earliest expiry first. */
+    get: operations["get_warehouse_task"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/warehouse-tasks/{task_id}/cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancels an open task, with a reason. */
+    post: operations["cancel_warehouse_task"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/warehouse-tasks/{task_id}/place": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Takes a refill out of the lift into its pick bin. */
+    post: operations["place_refill"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/warehouse-tasks/{task_id}/take": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Takes a refill from released stock: into the goods lift when the bins are in different
+     *     halls (`in_lift`), else straight into the pick bin (`done`). A later lot than the earliest
+     *     waiting needs `lot_reason`.
+     */
+    post: operations["take_refill"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/warehouse/bin-layouts/hq": {
     parameters: {
       query?: never;
@@ -8645,6 +8822,11 @@ export interface components {
       /** Format: int32 */
       expected_version: number;
       /** @description Why the run is not going out (1 to 500 characters). */
+      reason: string;
+    };
+    CancelTaskRequest: {
+      /** Format: int32 */
+      expected_version: number;
       reason: string;
     };
     CandidateDto: {
@@ -13624,6 +13806,29 @@ export interface components {
       location_id: string;
       lot_number: string;
     };
+    PickBinSettingDto: {
+      base_unit: string;
+      location_code: string;
+      /** Format: uuid */
+      location_id: string;
+      /** Format: int64 */
+      max_units: number;
+      /** Format: int64 */
+      min_units: number;
+      /** Format: int64 */
+      on_hand: number;
+      /**
+       * Format: uuid
+       * @description The open refill task, if the bin is low.
+       */
+      open_task_id?: string | null;
+      product_name: string;
+      sku_code: string;
+      /** Format: uuid */
+      sku_id: string;
+      /** Format: int32 */
+      version: number;
+    };
     PickLineDto: {
       customer_name?: string | null;
       /** @description What happens to a short quantity: backordered or cancelled. */
@@ -15204,6 +15409,44 @@ export interface components {
       | "received"
       | "cancelled"
       | "closed";
+    PutAwayDto: {
+      from_code: string;
+      handling_unit?: components["schemas"]["UnitRefDto"] | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      posting_id: string;
+      to_code: string;
+      to_zone_type: string;
+    };
+    /**
+     * @description Loose stock of one lot (`sku_id`, `batch_id`, `quantity` in base units) or a whole pallet
+     *     or case (`handling_unit_id`).
+     */
+    PutAwayGoodsRequest: {
+      /** Format: uuid */
+      batch_id?: string | null;
+      /** Format: uuid */
+      from_location_id: string;
+      /** Format: uuid */
+      handling_unit_id?: string | null;
+      /** Format: int64 */
+      quantity?: number | null;
+      /** Format: uuid */
+      sku_id?: string | null;
+    };
+    PutAwayRequest: components["schemas"]["PutAwayGoodsRequest"] & {
+      /**
+       * Format: uuid
+       * @description The bin scanned: a suggested one or another that passes the rules.
+       */
+      to_location_id: string;
+    };
+    PutAwaySuggestionDto: {
+      bins: components["schemas"]["SuggestedBinDto"][];
+      /** @description The zone type the goods belong in. */
+      zone_type: string;
+    };
     QualityDecisionDto: {
       /** Format: int64 */
       base_quantity: number;
@@ -15808,6 +16051,17 @@ export interface components {
       expected_version: number;
       /** @description The lines to count again, blind. */
       line_ids: string[];
+    };
+    RefillSourceDto: {
+      /** Format: uuid */
+      batch_id: string;
+      expires_on: string;
+      location_code: string;
+      /** Format: uuid */
+      location_id: string;
+      lot_number: string;
+      /** Format: int64 */
+      quantity: number;
     };
     ReleaseHoldRequest: {
       /** Format: int32 */
@@ -16844,6 +17098,22 @@ export interface components {
       expected_version: number;
       reason: string;
     };
+    SetPickBinRequest: {
+      /**
+       * Format: int32
+       * @description Omit for a bin without a setting yet.
+       */
+      expected_version?: number | null;
+      /** Format: int64 */
+      max_units: number;
+      /**
+       * Format: int64
+       * @description In the SKU's base unit; a refill is raised when the bin falls below it.
+       */
+      min_units: number;
+      /** Format: uuid */
+      sku_id: string;
+    };
     /**
      * @description What happens to the part of a line not in stock at confirmation.
      * @enum {string}
@@ -17874,6 +18144,17 @@ export interface components {
        */
       unit: "mcg" | "mg" | "g" | "ml" | "iu" | "mmol" | "percent";
     };
+    SuggestRequest: components["schemas"]["PutAwayGoodsRequest"] & {
+      /** @description Straight to a dispatch lane: a whole pallet or case only. */
+      to_dispatch?: boolean;
+    };
+    SuggestedBinDto: {
+      code: string;
+      /** Format: uuid */
+      location_id: string;
+      /** @description "Holds this product already", "Empty" or "Has room". */
+      why: string;
+    };
     SuggestedLimitRuleDto: {
       /**
        * @description Times the expected exposure (1-3).
@@ -18126,6 +18407,21 @@ export interface components {
       /** @description The codes (or whole messages) the customer reads out; at most 5. */
       mpesa_codes?: string[];
     };
+    TakeRefillRequest: {
+      /** Format: uuid */
+      batch_id: string;
+      /** Format: int32 */
+      expected_version: number;
+      /** Format: uuid */
+      from_location_id: string;
+      /** @description Required when an earlier-expiring lot is waiting. */
+      lot_reason?: string | null;
+      /**
+       * Format: int64
+       * @description In the SKU's base unit.
+       */
+      quantity: number;
+    };
     TaskBranchDto: {
       /** Format: uuid */
       id: string;
@@ -18218,6 +18514,10 @@ export interface components {
       | "stopped_seller"
       | "balance_hold"
       | "quality_review";
+    TaskVersionRequest: {
+      /** Format: int32 */
+      expected_version: number;
+    };
     /** @enum {string} */
     TaskViewDto: "waiting" | "done";
     TaxCodeDto: {
@@ -18716,6 +19016,13 @@ export interface components {
       expected_version: number;
       reason: string;
     };
+    UnitRefDto: {
+      /** Format: uuid */
+      id: string;
+      /** @description `pallet` or `case`. */
+      kind: string;
+      sscc: string;
+    };
     UnmappedFormDto: {
       /** Format: int64 */
       rows: number;
@@ -19026,6 +19333,33 @@ export interface components {
       /** Format: date-time */
       received_at: string;
     };
+    /** @description Released stock waiting to be put away. */
+    WaitingStockDto: {
+      base_unit: string;
+      /** Format: uuid */
+      batch_id: string;
+      cold_chain: boolean;
+      /** @description Null until the pharmacist decides. */
+      controlled?: boolean | null;
+      /** @example 2027-06-30 */
+      expires_on: string;
+      location_code: string;
+      /** Format: uuid */
+      location_id: string;
+      lot_number: string;
+      product_name: string;
+      /**
+       * Format: int64
+       * @description In the SKU's base unit.
+       */
+      quantity: number;
+      sku_code: string;
+      /** Format: uuid */
+      sku_id: string;
+      /** @description Pallets and cases here holding this lot. */
+      units: components["schemas"]["UnitRefDto"][];
+      zone_type: string;
+    };
     WarehouseLineDto: {
       /** Format: int64 */
       backordered: number;
@@ -19090,6 +19424,51 @@ export interface components {
       site_id: string;
       site_name: string;
       status: components["schemas"]["OrderStatusDto"];
+      /** Format: int32 */
+      version: number;
+    };
+    WarehouseTaskDto: {
+      base_unit: string;
+      /** Format: uuid */
+      batch_id?: string | null;
+      /** Format: uuid */
+      branch_id: string;
+      cancel_reason?: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** @description Null when Medina raised it. */
+      created_by_name?: string | null;
+      /** Format: date-time */
+      done_at?: string | null;
+      done_by_name?: string | null;
+      from_code?: string | null;
+      /** Format: uuid */
+      from_location_id?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** @description `refill`. */
+      kind: string;
+      lift_code?: string | null;
+      lot_number?: string | null;
+      lot_reason?: string | null;
+      /** Format: int64 */
+      moved_quantity?: number | null;
+      product_name: string;
+      /**
+       * Format: int64
+       * @description What would bring the bin to its maximum when raised.
+       */
+      quantity: number;
+      sku_code: string;
+      /** Format: uuid */
+      sku_id: string;
+      /** @description Where to take an open refill from, earliest expiry first (one task read only). */
+      sources: components["schemas"]["RefillSourceDto"][];
+      /** @description `open`, `in_lift`, `done` or `cancelled`. */
+      status: string;
+      to_code: string;
+      /** Format: uuid */
+      to_location_id: string;
       /** Format: int32 */
       version: number;
     };
@@ -20232,6 +20611,227 @@ export interface operations {
       };
     };
   };
+  list_pick_bin_settings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PickBinSettingDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  set_pick_bin: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        branch_id: string;
+        location_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SetPickBinRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PickBinSettingDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description NOT_PICK_BIN, PICK_BIN_SETTING (the product may not be stored there, or more than the bin holds) or a version conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_put_away: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WaitingStockDto"][];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  put_away: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PutAwayRequest"];
+      };
+    };
+    responses: {
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PutAwayDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description NOT_RELEASED, STORAGE_RULE, ZONE_STATUS, WHOLE_UNIT_ONLY, UNIT_NOT_HERE or INSUFFICIENT_STOCK */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  suggest_put_away: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SuggestRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PutAwaySuggestionDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description NOT_RELEASED, CONTROLLED_UNKNOWN, MIXED_STORAGE, WHOLE_UNIT_ONLY, UNIT_NOT_HERE or NO_BIN */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
   list_scans: {
     parameters: {
       query?: {
@@ -20472,6 +21072,38 @@ export interface operations {
         };
       };
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  list_warehouse_tasks: {
+    parameters: {
+      query?: {
+        /** @description `open` (default: open and in the lift) or `all` (the last 200). */
+        status?: string;
+      };
+      header?: never;
+      path: {
+        branch_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WarehouseTaskDto"][];
+        };
+      };
+      403: {
         headers: {
           [name: string]: unknown;
         };
@@ -38990,6 +39622,215 @@ export interface operations {
       };
       /** @description VERSION_CONFLICT or INVALID_STATE */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  get_warehouse_task: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        task_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WarehouseTaskDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  cancel_warehouse_task: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        task_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CancelTaskRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WarehouseTaskDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description TASK_NOT_OPEN or a version conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  place_refill: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        task_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TaskVersionRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WarehouseTaskDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description TASK_NOT_IN_LIFT or a version conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+    };
+  };
+  take_refill: {
+    parameters: {
+      query?: never;
+      header: {
+        "Idempotency-Key": string;
+      };
+      path: {
+        task_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["TakeRefillRequest"];
+      };
+    };
+    responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WarehouseTaskDto"];
+        };
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      /** @description TASK_NOT_OPEN, NOT_RELEASED, LOT_ORDER, STORAGE_RULE or a version conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorBody"];
+        };
+      };
+      422: {
         headers: {
           [name: string]: unknown;
         };

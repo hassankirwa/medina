@@ -7,6 +7,7 @@ import { AppShell, type Crumb } from "../../layout/AppShell";
 import { ModuleNav, ModuleTab } from "../../layout/ModuleNav";
 import { useCurrentMe } from "../me/MeContext";
 import { NoAccess } from "../products/ProductsShell";
+import { putAwayAccess } from "./putAwayApi";
 import { handlingAccess, scanAccess } from "./scanApi";
 import { warehouseAccess } from "./warehouse";
 
@@ -17,7 +18,7 @@ export function WarehouseShell({
   children,
 }: {
   crumbs?: Crumb[];
-  tab?: "board" | "receiving" | "scan" | "gaps";
+  tab?: "board" | "receiving" | "scan" | "put-away" | "tasks" | "pick-bins" | "gaps";
   /** The screen's own access check, when it is not the board's (scanning, the gaps report). */
   allow?: boolean;
   children: ReactNode;
@@ -26,6 +27,7 @@ export function WarehouseShell({
   const access = warehouseAccess(me);
   const scan = scanAccess(me);
   const gaps = handlingAccess(me).read;
+  const putAway = putAwayAccess(me);
   const all: Crumb[] = [
     { label: "Workspace", to: "/workspace" },
     { label: "Warehouse", to: "/warehouse" },
@@ -47,6 +49,21 @@ export function WarehouseShell({
           {scan.sites.length > 0 && (
             <ModuleTab to="/warehouse/scan" active={tab === "scan"}>
               Scan and do
+            </ModuleTab>
+          )}
+          {putAway.sites.length > 0 && (
+            <>
+              <ModuleTab to="/warehouse/put-away" active={tab === "put-away"}>
+                Put away
+              </ModuleTab>
+              <ModuleTab to="/warehouse/tasks" active={tab === "tasks"}>
+                Tasks
+              </ModuleTab>
+            </>
+          )}
+          {putAway.binSites.length > 0 && (
+            <ModuleTab to="/warehouse/pick-bins" active={tab === "pick-bins"}>
+              Pick bins
             </ModuleTab>
           )}
           {gaps && (

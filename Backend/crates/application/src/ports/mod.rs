@@ -36,6 +36,7 @@ pub mod pricing;
 pub mod procurement;
 pub mod products;
 pub mod purchase_order_emails;
+pub mod put_away;
 pub mod readiness;
 pub mod receivables;
 pub mod receiving;

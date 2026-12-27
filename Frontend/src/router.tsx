@@ -1399,6 +1399,52 @@ const warehouseScan = createRoute({
     );
   },
 });
+// Warehouse plan Phase 5: put-away, refill tasks and pick bin minimum and maximum.
+const warehousePutAway = createRoute({
+  getParentRoute: () => app,
+  path: "/warehouse/put-away",
+  component: function WarehousePutAwayRoute() {
+    return (
+      <Loading>
+        <WarehouseLazy.PutAwayPage />
+      </Loading>
+    );
+  },
+});
+const warehouseTasks = createRoute({
+  getParentRoute: () => app,
+  path: "/warehouse/tasks",
+  component: function WarehouseTasksRoute() {
+    return (
+      <Loading>
+        <WarehouseLazy.WarehouseTasksPage />
+      </Loading>
+    );
+  },
+});
+const warehouseTask = createRoute({
+  getParentRoute: () => app,
+  path: "/warehouse/tasks/$taskId",
+  component: function WarehouseTaskRoute() {
+    const { taskId } = warehouseTask.useParams();
+    return (
+      <Loading>
+        <WarehouseLazy.WarehouseTaskPage key={taskId} id={taskId} />
+      </Loading>
+    );
+  },
+});
+const pickBins = createRoute({
+  getParentRoute: () => app,
+  path: "/warehouse/pick-bins",
+  component: function PickBinsRoute() {
+    return (
+      <Loading>
+        <WarehouseLazy.PickBinsPage />
+      </Loading>
+    );
+  },
+});
 const productGaps = createRoute({
   getParentRoute: () => app,
   path: "/warehouse/product-gaps",
@@ -2521,6 +2567,10 @@ const routeTree = root.addChildren([
     salesBackorders,
     warehouseBoard,
     warehouseScan,
+    warehousePutAway,
+    warehouseTasks,
+    warehouseTask,
+    pickBins,
     productGaps,
     pickList,
     packOrder,

@@ -17,3 +17,15 @@ export const ScanPage = lazy(() => import("./ScanPage").then((m) => ({ default: 
 export const ProductGapsPage = lazy(() =>
   import("./ProductGapsPage").then((m) => ({ default: m.ProductGapsPage })),
 );
+export const PutAwayPage = lazy(() =>
+  import("./PutAwayPage").then((m) => ({ default: m.PutAwayPage })),
+);
+export const WarehouseTasksPage = lazy(() =>
+  import("./TasksPage").then((m) => ({ default: m.TasksPage })),
+);
+export const WarehouseTaskPage = lazy(() =>
+  import("./TaskPage").then((m) => ({ default: m.TaskPage })),
+);
+export const PickBinsPage = lazy(() =>
+  import("./PickBinsPage").then((m) => ({ default: m.PickBinsPage })),
+);

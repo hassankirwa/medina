@@ -79,6 +79,13 @@ fn ledger_error(e: sqlx::Error) -> AppError {
                 .map(|d| d.message().to_owned())
                 .unwrap_or_default(),
         ),
+        Some((_, name)) if name == "inventory_postings_storage" => AppError::Precondition {
+            code: "STORAGE_RULE",
+            message: e
+                .as_database_error()
+                .map(|d| d.message().to_owned())
+                .unwrap_or_default(),
+        },
         _ => db(e),
     }
 }
@@ -814,7 +821,39 @@ async fn check_statuses<K: Ord + Clone>(
             }
         }
     }
+    // Storage rules (warehouse plan 11.5, Phase 5): the database checks them again at commit.
+    if matches!(
+        posting.kind,
+        PostingKind::Receipt
+            | PostingKind::BinMove
+            | PostingKind::TransferReceipt
+            | PostingKind::PickReturn
+            | PostingKind::DeliveryReturn
+    ) {
+        for l in lines.iter().filter(|l| l.quantity > 0) {
+            let refused: Option<(String, Option<String>)> = sqlx::query_as(
+                "SELECT l.code, storage_refusal(l.organization_id, $2, l.id)
+                 FROM locations l WHERE l.id = $1",
+            )
+            .bind(l.location.as_uuid())
+            .bind(l.sku.as_uuid())
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db)?;
+            if let Some((code, Some(why))) = refused {
+                return Err(storage_rule(l.index, &code, &why));
+            }
+        }
+    }
     Ok(())
+}
+
+/// A line that would break a storage rule (plan 11.5 rules 2 and 3).
+pub(crate) fn storage_rule(index: usize, code: &str, why: &str) -> AppError {
+    AppError::Precondition {
+        code: "STORAGE_RULE",
+        message: format!("line {}: {code}: {why}", index + 1),
+    }
 }
 
 /// Commits a transaction that posted stock; deferred ledger rules are checked here.

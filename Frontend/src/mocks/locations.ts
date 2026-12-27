@@ -97,6 +97,16 @@ export function resetLocations(): void {
 }
 resetLocations();
 
+/** Adds bins at a site, for the put-away mock (its reset runs after `resetLocations`). */
+export function addMockBins(
+  branchId: string,
+  list: Array<[code: string, zoneType: string, extra?: Partial<Bin>]>,
+): Bin[] {
+  const made = list.map(([code, zoneType, extra]) => makeBin(branchId, code, zoneType, extra));
+  bins.push(...made);
+  return made;
+}
+
 function who(request: Request): Me | null {
   const id = request.headers.get("Authorization")?.replace(/^Bearer mock:/, "");
   const p = personas.find((x) => x.id === id);

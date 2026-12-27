@@ -39,9 +39,9 @@ fn api_v1() -> Router<AppState> {
         finance, finance_settings, goods_receipts, imports, invoices, me, month_end,
         opening_invoices, payables, payment_accounts, payment_checker, payment_on_delivery,
         payment_runs, pick_lists, price_agreements, prices, pricing, products, purchase_orders,
-        receivables, receiving_qa, sales_orders, scanning, search, statement_runs, statements,
-        stock, supplier_bills, suppliers, take_payment, tasks, telesales, transfers, users,
-        vat_classes, vat_relief, warehouse, write_offs,
+        put_away, receivables, receiving_qa, sales_orders, scanning, search, statement_runs,
+        statements, stock, supplier_bills, suppliers, take_payment, tasks, telesales, transfers,
+        users, vat_classes, vat_relief, warehouse, write_offs,
     };
     Router::new()
         .route("/me", get(me::me))
@@ -254,6 +254,30 @@ fn api_v1() -> Router<AppState> {
         .route("/locations/lookup", get(bins::lookup))
         .route("/locations/{location_id}/active", patch(bins::set_active))
         .route("/locations/{location_id}/aliases", post(bins::add_alias))
+        .route(
+            "/branches/{branch_id}/put-away",
+            get(put_away::waiting).post(put_away::put),
+        )
+        .route(
+            "/branches/{branch_id}/put-away/suggestions",
+            post(put_away::suggest),
+        )
+        .route(
+            "/branches/{branch_id}/pick-bin-settings",
+            get(put_away::settings),
+        )
+        .route(
+            "/branches/{branch_id}/pick-bin-settings/{location_id}",
+            put(put_away::set_setting),
+        )
+        .route(
+            "/branches/{branch_id}/warehouse-tasks",
+            get(put_away::tasks),
+        )
+        .route("/warehouse-tasks/{task_id}", get(put_away::task))
+        .route("/warehouse-tasks/{task_id}/take", post(put_away::take))
+        .route("/warehouse-tasks/{task_id}/place", post(put_away::place))
+        .route("/warehouse-tasks/{task_id}/cancel", post(put_away::cancel))
         .route(
             "/compliance/labels/{label_id}/pdf",
             get(bins::issued_label_pdf),

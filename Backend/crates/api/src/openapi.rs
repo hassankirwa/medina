@@ -11,9 +11,9 @@ use crate::routes::{
     finance, finance_settings, goods_receipts, health, imports, invoices, me, month_end,
     opening_invoices, payables, payment_accounts, payment_checker, payment_on_delivery,
     payment_runs, pick_lists, price_agreements, prices, pricing, products, purchase_orders,
-    receivables, receiving_qa, sales_orders, scanning, search, statement_runs, statements, stock,
-    supplier_bills, suppliers, take_payment, tasks, telesales, transfers, users, vat_classes,
-    vat_relief, warehouse, write_offs,
+    put_away, receivables, receiving_qa, sales_orders, scanning, search, statement_runs,
+    statements, stock, supplier_bills, suppliers, take_payment, tasks, telesales, transfers, users,
+    vat_classes, vat_relief, warehouse, write_offs,
 };
 
 struct BearerAuth;
@@ -146,6 +146,9 @@ impl Modify for BearerAuth {
         payment_on_delivery::finance_day,
         bins::zones, bins::list, bins::generate, bins::bin_labels, bins::aisle_signs,
         bins::hq_layout, bins::lookup, bins::set_active, bins::add_alias,
+        put_away::waiting, put_away::suggest, put_away::put, put_away::settings,
+        put_away::set_setting, put_away::tasks, put_away::task, put_away::take,
+        put_away::place, put_away::cancel,
         bins::issued_label_pdf,
         scanning::get_handling, scanning::write_handling, scanning::get_pack_levels,
         scanning::write_pack_levels, scanning::gaps, scanning::scan, scanning::recent,

@@ -595,8 +595,10 @@ Built 2026-12-27 (ADR 0020, BD-63). Deviations: a hold stays one person's act (i
 **Done when:** quarantined stock cannot be reserved by any route, API included; one person cannot do both sign-offs; a mixed-lot pallet becomes separate lots; a cold delivery cannot be released without a temperature result.
 
 ### Phase 5: Put-away and refill
-- [ ] Bin suggestion and rules in 11.5; straight-to-dispatch.
-- [ ] Minimum and maximum per pick bin; refill tasks; lift movements.
+- [x] Bin suggestion and rules in 11.5; straight-to-dispatch.
+- [x] Minimum and maximum per pick bin; refill tasks; lift movements.
+
+Built 2026-12-27 (ADR 0022, BD-67). Deviations: rules 2 and 3 are database rules for every posting into a storage bin (bulk, pick, controlled, cold), so Scan and do obeys them too; a product the pharmacist has not marked controlled or not gets no suggestion; Medina has no weights, so "heavy goods low" ranks low levels first for every product; the put-away list is computed from released stock waiting in receiving, quarantine, hold and staging zones, not stored as tasks; only whole pallets or cases go straight to a lane; a full bin's count task waits for Phase 8.
 
 **Done when:** a controlled product cannot be put in `PICK`; look-alikes are not suggested next to each other; a low bin creates one refill task, not several; a released pallet reaches a lane without a bulk bin.
 

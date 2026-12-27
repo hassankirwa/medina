@@ -1545,6 +1545,356 @@
         ]
       }
     },
+    "/api/v1/branches/{branch_id}/pick-bin-settings": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "The site's pick bins with a minimum and maximum. Requires `warehouse.bins.manage` or\n`warehouse.stock.move` at the site.",
+        "operationId": "list_pick_bin_settings",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PickBinSettingDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/branches/{branch_id}/pick-bin-settings/{location_id}": {
+      "put": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Sets a pick bin's product, minimum and maximum (base units). A bin already below its new\nminimum gets its refill task. Requires `warehouse.bins.manage` at the site.",
+        "operationId": "set_pick_bin",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "location_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPickBinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PickBinSettingDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_PICK_BIN, PICK_BIN_SETTING (the product may not be stored there, or more than the bin holds) or a version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/branches/{branch_id}/put-away": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Released stock waiting to be put away at the site (receiving, quarantine, hold and staging\nzones). Requires `warehouse.stock.move` at the site.",
+        "operationId": "list_put_away",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WaitingStockDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Puts released stock in the scanned bin, or a whole pallet in a dispatch lane. Any bin that\npasses the rules may be used; storage rules are refused by any route (`STORAGE_RULE`).",
+        "operationId": "put_away",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutAwayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PutAwayDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_RELEASED, STORAGE_RULE, ZONE_STATUS, WHOLE_UNIT_ONLY, UNIT_NOT_HERE or INSUFFICIENT_STOCK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/branches/{branch_id}/put-away/suggestions": {
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Bins for the goods, best first: the zone their product belongs in (cold, controlled, bulk\nfor whole cases, pick for part cases, or a dispatch lane), no look-alike next door, a bin\nalready holding the product first, then the nearest and lowest.",
+        "operationId": "suggest_put_away",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuggestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PutAwaySuggestionDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "NOT_RELEASED, CONTROLLED_UNKNOWN, MIXED_STORAGE, WHOLE_UNIT_ONLY, UNIT_NOT_HERE or NO_BIN",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/branches/{branch_id}/scans": {
       "get": {
         "tags": [
@@ -1982,6 +2332,63 @@
             }
           },
           "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/branches/{branch_id}/warehouse-tasks": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "The site's warehouse tasks: open ones (default) or the last 200. Requires\n`warehouse.stock.move` at the site.",
+        "operationId": "list_warehouse_tasks",
+        "parameters": [
+          {
+            "name": "branch_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`open` (default: open and in the lift) or `all` (the last 200).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/WarehouseTaskDto"
+                  }
+                }
+              }
+            }
+          },
+          "403": {
             "content": {
               "application/json": {
                 "schema": {
@@ -30884,6 +31291,324 @@
         ]
       }
     },
+    "/api/v1/warehouse-tasks/{task_id}": {
+      "get": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "One task; an open refill lists where to take it from, earliest expiry first.",
+        "operationId": "get_warehouse_task",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseTaskDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/warehouse-tasks/{task_id}/cancel": {
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Cancels an open task, with a reason.",
+        "operationId": "cancel_warehouse_task",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelTaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseTaskDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TASK_NOT_OPEN or a version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/warehouse-tasks/{task_id}/place": {
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Takes a refill out of the lift into its pick bin.",
+        "operationId": "place_refill",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseTaskDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TASK_NOT_IN_LIFT or a version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/warehouse-tasks/{task_id}/take": {
+      "post": {
+        "tags": [
+          "warehouse"
+        ],
+        "summary": "Takes a refill from released stock: into the goods lift when the bins are in different\nhalls (`in_lift`), else straight into the pick bin (`done`). A later lot than the earliest\nwaiting needs `lot_reason`.",
+        "operationId": "take_refill",
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TakeRefillRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WarehouseTaskDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "TASK_NOT_OPEN, NOT_RELEASED, LOT_ORDER, STORAGE_RULE or a version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/warehouse/bin-layouts/hq": {
       "get": {
         "tags": [
@@ -35341,6 +36066,22 @@
           "reason": {
             "type": "string",
             "description": "Why the run is not going out (1 to 500 characters)."
+          }
+        }
+      },
+      "CancelTaskRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "reason"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "reason": {
+            "type": "string"
           }
         }
       },
@@ -49416,6 +50157,67 @@
           }
         }
       },
+      "PickBinSettingDto": {
+        "type": "object",
+        "required": [
+          "location_id",
+          "location_code",
+          "sku_id",
+          "sku_code",
+          "product_name",
+          "base_unit",
+          "min_units",
+          "max_units",
+          "on_hand",
+          "version"
+        ],
+        "properties": {
+          "base_unit": {
+            "type": "string"
+          },
+          "location_code": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "max_units": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "min_units": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "on_hand": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "open_task_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The open refill task, if the bin is low."
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "sku_code": {
+            "type": "string"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "PickLineDto": {
         "type": "object",
         "required": [
@@ -53657,6 +54459,125 @@
           "closed"
         ]
       },
+      "PutAwayDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "posting_id",
+          "from_code",
+          "to_code",
+          "to_zone_type"
+        ],
+        "properties": {
+          "from_code": {
+            "type": "string"
+          },
+          "handling_unit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UnitRefDto"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "posting_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "to_code": {
+            "type": "string"
+          },
+          "to_zone_type": {
+            "type": "string"
+          }
+        }
+      },
+      "PutAwayGoodsRequest": {
+        "type": "object",
+        "description": "Loose stock of one lot (`sku_id`, `batch_id`, `quantity` in base units) or a whole pallet\nor case (`handling_unit_id`).",
+        "required": [
+          "from_location_id"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "from_location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "handling_unit_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "sku_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "PutAwayRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PutAwayGoodsRequest"
+          },
+          {
+            "type": "object",
+            "required": [
+              "to_location_id"
+            ],
+            "properties": {
+              "to_location_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The bin scanned: a suggested one or another that passes the rules."
+              }
+            }
+          }
+        ]
+      },
+      "PutAwaySuggestionDto": {
+        "type": "object",
+        "required": [
+          "zone_type",
+          "bins"
+        ],
+        "properties": {
+          "bins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SuggestedBinDto"
+            }
+          },
+          "zone_type": {
+            "type": "string",
+            "description": "The zone type the goods belong in."
+          }
+        }
+      },
       "QualityDecisionDto": {
         "type": "object",
         "required": [
@@ -55314,6 +56235,40 @@
           }
         },
         "additionalProperties": false
+      },
+      "RefillSourceDto": {
+        "type": "object",
+        "required": [
+          "location_id",
+          "location_code",
+          "batch_id",
+          "lot_number",
+          "expires_on",
+          "quantity"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expires_on": {
+            "type": "string"
+          },
+          "location_code": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lot_number": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "ReleaseHoldRequest": {
         "type": "object",
@@ -57945,6 +58900,37 @@
           },
           "reason": {
             "type": "string"
+          }
+        }
+      },
+      "SetPickBinRequest": {
+        "type": "object",
+        "required": [
+          "sku_id",
+          "min_units",
+          "max_units"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Omit for a bin without a setting yet."
+          },
+          "max_units": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "min_units": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In the SKU's base unit; a refill is raised when the bin falls below it."
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -60785,6 +61771,43 @@
         },
         "additionalProperties": false
       },
+      "SuggestRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PutAwayGoodsRequest"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "to_dispatch": {
+                "type": "boolean",
+                "description": "Straight to a dispatch lane: a whole pallet or case only."
+              }
+            }
+          }
+        ]
+      },
+      "SuggestedBinDto": {
+        "type": "object",
+        "required": [
+          "location_id",
+          "code",
+          "why"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "why": {
+            "type": "string",
+            "description": "\"Holds this product already\", \"Empty\" or \"Has room\"."
+          }
+        }
+      },
       "SuggestedLimitRuleDto": {
         "type": "object",
         "required": [
@@ -61487,6 +62510,41 @@
           }
         }
       },
+      "TakeRefillRequest": {
+        "type": "object",
+        "required": [
+          "expected_version",
+          "from_location_id",
+          "batch_id",
+          "quantity"
+        ],
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "from_location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lot_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required when an earlier-expiring lot is waiting."
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In the SKU's base unit."
+          }
+        }
+      },
       "TaskBranchDto": {
         "type": "object",
         "required": [
@@ -61683,6 +62741,18 @@
           "balance_hold",
           "quality_review"
         ]
+      },
+      "TaskVersionRequest": {
+        "type": "object",
+        "required": [
+          "expected_version"
+        ],
+        "properties": {
+          "expected_version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       },
       "TaskViewDto": {
         "type": "string",
@@ -62981,6 +64051,27 @@
           }
         }
       },
+      "UnitRefDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "sscc",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`pallet` or `case`."
+          },
+          "sscc": {
+            "type": "string"
+          }
+        }
+      },
       "UnmappedFormDto": {
         "type": "object",
         "required": [
@@ -63852,6 +64943,83 @@
           }
         }
       },
+      "WaitingStockDto": {
+        "type": "object",
+        "description": "Released stock waiting to be put away.",
+        "required": [
+          "location_id",
+          "location_code",
+          "zone_type",
+          "sku_id",
+          "sku_code",
+          "product_name",
+          "batch_id",
+          "lot_number",
+          "expires_on",
+          "quantity",
+          "base_unit",
+          "cold_chain",
+          "units"
+        ],
+        "properties": {
+          "base_unit": {
+            "type": "string"
+          },
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "cold_chain": {
+            "type": "boolean"
+          },
+          "controlled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Null until the pharmacist decides."
+          },
+          "expires_on": {
+            "type": "string",
+            "example": "2027-06-30"
+          },
+          "location_code": {
+            "type": "string"
+          },
+          "location_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lot_number": {
+            "type": "string"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "In the SKU's base unit."
+          },
+          "sku_code": {
+            "type": "string"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnitRefDto"
+            },
+            "description": "Pallets and cases here holding this lot."
+          },
+          "zone_type": {
+            "type": "string"
+          }
+        }
+      },
       "WarehouseLineDto": {
         "type": "object",
         "required": [
@@ -64044,6 +65212,154 @@
           },
           "status": {
             "$ref": "#/components/schemas/OrderStatusDto"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "WarehouseTaskDto": {
+        "type": "object",
+        "required": [
+          "id",
+          "branch_id",
+          "kind",
+          "status",
+          "sku_id",
+          "sku_code",
+          "product_name",
+          "base_unit",
+          "to_location_id",
+          "to_code",
+          "quantity",
+          "created_at",
+          "version",
+          "sources"
+        ],
+        "properties": {
+          "base_unit": {
+            "type": "string"
+          },
+          "batch_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "branch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "cancel_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Null when Medina raised it."
+          },
+          "done_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "done_by_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_location_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`refill`."
+          },
+          "lift_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lot_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lot_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "moved_quantity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "product_name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "integer",
+            "format": "int64",
+            "description": "What would bring the bin to its maximum when raised."
+          },
+          "sku_code": {
+            "type": "string"
+          },
+          "sku_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefillSourceDto"
+            },
+            "description": "Where to take an open refill from, earliest expiry first (one task read only)."
+          },
+          "status": {
+            "type": "string",
+            "description": "`open`, `in_lift`, `done` or `cancelled`."
+          },
+          "to_code": {
+            "type": "string"
+          },
+          "to_location_id": {
+            "type": "string",
+            "format": "uuid"
           },
           "version": {
             "type": "integer",

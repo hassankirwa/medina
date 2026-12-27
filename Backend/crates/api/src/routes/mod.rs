@@ -33,6 +33,7 @@ pub mod prices;
 pub mod pricing;
 pub mod products;
 pub mod purchase_orders;
+pub mod put_away;
 pub mod receivables;
 pub mod receiving_qa;
 pub mod sales_orders;
